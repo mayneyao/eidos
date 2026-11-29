@@ -6,6 +6,16 @@ import type {
 } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
 
+export function compactSpaceAge(elapsedMs: number): string {
+  const minutes = Math.max(0, Math.floor(elapsedMs / 60_000))
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  if (days === 7 || days >= 14) return `${Math.floor(days / 7)}w`
+  return `${days}d`
+}
+
 export function SyncedRepositoryRow({
   repository,
   serverId,
@@ -22,6 +32,11 @@ export function SyncedRepositoryRow({
   const { t, locale } = useEidosLiteI18n()
   const date = new Date(repository.updatedAtMs ?? repository.createdAtMs)
   const hasDate = Number.isFinite(date.getTime())
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [name, setName] = useState(repository.displayName)
   const [draft, setDraft] = useState(name)
   const [editing, setEditing] = useState(false)
@@ -97,16 +112,19 @@ export function SyncedRepositoryRow({
           <span className="synced-repository-label">
             <span>{name}</span>
             {hasDate && (
-              <time dateTime={date.toISOString()}>
+              <time
+                dateTime={date.toISOString()}
+                title={date.toLocaleString(locale, {
+                  dateStyle: "full",
+                  timeStyle: "long",
+                })}
+              >
                 {t(
                   repository.updatedAtMs === undefined
                     ? "Created {date}"
                     : "Updated {date}",
                   {
-                    date: date.toLocaleString(locale, {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    }),
+                    date: compactSpaceAge(now - date.getTime()),
                   }
                 )}
               </time>

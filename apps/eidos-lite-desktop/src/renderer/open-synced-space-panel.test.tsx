@@ -2,7 +2,15 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { OpenSyncedSpacePanel } from "./open-synced-space-panel"
+import { compactSpaceAge } from "./synced-repository-row"
 import type { EidosSyncProgress } from "../shared/contracts"
+
+it("keeps recent ages compact while retaining day precision in the second week", () => {
+  const day = 86_400_000
+  expect(
+    [0, 60_000, day / 24, day, 7 * day, 13 * day, 14 * day].map(compactSpaceAge)
+  ).toEqual(["0m", "1m", "1h", "1d", "1w", "13d", "2w"])
+})
 
 it("shows clone progress while opening a Space and clears it after failure", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
