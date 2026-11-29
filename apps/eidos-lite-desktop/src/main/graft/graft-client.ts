@@ -1200,6 +1200,12 @@ export class GraftClient {
     return { batches: results }
   }
 
+  async stageInitialWorktree(root: string): Promise<void> {
+    // The first checkpoint includes the entire worktree under Graft's ignore rules.
+    // stagePaths performs per-path staging even when passed a batch.
+    await this.runSdk(root, "addAll")
+  }
+
   async stageSelected(
     root: string,
     selected: string[],

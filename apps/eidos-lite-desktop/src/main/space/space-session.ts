@@ -3226,10 +3226,7 @@ export class SpaceSession {
       "Enabling local Space versioning",
       async () => {
         await this.graft.initialize(this.canonical.root)
-        await this.graft.stageAll(
-          this.canonical.root,
-          this.graftStatusOptions()
-        )
+        await this.graft.stageInitialWorktree(this.canonical.root)
         await this.graft.commit(
           this.canonical.root,
           "Enable Eidos Lite Space versioning"
