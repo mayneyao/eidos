@@ -539,7 +539,20 @@ const zh: Record<string, string> = {
   "Waiting for your browser…": "正在等待浏览器登录…",
   "Checking…": "正在检查…",
   "Check again": "重新检查",
+  "Review connection": "检查连接",
+  "Show more files": "查看更多文件",
   "Your synced Spaces": "已同步的 Space",
+  "Connect to existing Space": "连接已有 Space",
+  "Remote Space": "远端 Space",
+  "Choose a remote Space": "选择远端 Space",
+  "No existing encrypted Spaces available.":
+    "此服务器上没有可连接的加密 Space。",
+  "Create a new remote Space instead": "改为创建新的远端 Space",
+  "Local-only checkpoints: {ahead}. Remote-only checkpoints: {behind}.":
+    "仅本地有 {ahead} 个检查点，仅远端有 {behind} 个检查点。",
+  "These Spaces have no verified common history. Open the remote Space in a separate folder to reconcile your files.":
+    "无法确认两个 Space 有共同历史。请将远端 Space 打开到新文件夹，对照后合并需要的文件。",
+  "Files that differ: {count}": "存在差异的文件数：{count}",
   "Created {date}": "创建于 {date}",
   "Updated {date}": "更新于 {date}",
   "Loading your synced Spaces…": "正在读取已同步的 Space…",

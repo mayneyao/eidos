@@ -3385,6 +3385,10 @@ export class SpaceSession {
               "Another remote was configured during Sync recovery"
             )
           await this.graft.removeRemote(this.canonical.root)
+          if (previous === null) {
+            await this.graft.lockEncryptedSync(this.canonical.root)
+            return
+          }
           await this.graft.restoreEncryptedSyncBinding(
             this.canonical.root,
             previous,
@@ -3415,6 +3419,138 @@ export class SpaceSession {
     const preflight = await this.syncPreflight()
     assertSyncPreflightApproval(preflight, approval)
     return preflight
+  }
+
+  async attachHostedSync(
+    approval: EidosSyncPreflightApproval,
+    input: GraftEncryptedInput,
+    review: (
+      related: boolean,
+      history: SpaceSyncHistoryStatus | undefined,
+      paths: SpaceVersionPathChange[]
+    ) => Promise<boolean>,
+    assertCurrent: () => void,
+    signal: AbortSignal,
+    reportTransfer: SyncTransferProgressReporter
+  ): Promise<boolean> {
+    const root = this.canonical.root
+    const { url, uuid, stateDirectory } = input.connection
+    const attached = await this.gate.withRepositoryOperation(
+      "Checking existing remote Space",
+      async (gateSignal) => {
+        const operation = AbortSignal.any([gateSignal, signal])
+        const check = () => {
+          operation.throwIfAborted()
+          assertCurrent()
+        }
+        check()
+        await this.assertSyncPreflight(approval)
+        if (await this.syncState.read())
+          throw new Error("This Space is already connected")
+        const local = await this.graft.status(
+          root,
+          this.graftStatusOptions(operation)
+        )
+        if (
+          local.dirty ||
+          local.currentBranch !== "main" ||
+          !local.currentHead ||
+          local.hasConflicts
+        )
+          throw new Error(
+            "Review the local main branch before connecting this Space"
+          )
+        if (local.upstreamRemote && local.upstreamRemote !== "origin")
+          throw new Error("This branch already tracks another remote")
+        const origin = await this.graft.remoteUrl(root)
+        if (
+          origin &&
+          (origin !== url || !(await this.graft.isEncryptedRemote(root)))
+        )
+          throw new Error("This Space already has a different origin")
+        const journal = new SyncSwitchJournal(this.stateDirectory)
+        if (!origin)
+          await journal.begin({
+            previous: null,
+            encryptionUuid: uuid,
+            target: url,
+          })
+        let connected = false
+        try {
+          check()
+          if (!origin)
+            await this.graft.restoreEncryptedSyncBinding(
+              root,
+              url,
+              uuid,
+              stateDirectory
+            )
+          check()
+          await this.graft.encryptedSync(root, "unlock", input, {
+            signal: operation,
+          })
+          await this.graft.fetch(root, {
+            signal: operation,
+            onProgress: reportTransfer,
+          })
+          check()
+          const current = await this.graft.status(
+            root,
+            this.graftStatusOptions(operation)
+          )
+          if (current.currentHead !== local.currentHead || current.dirty)
+            throw new Error("Local files changed during review")
+          const history = current.sync
+          const same = history?.remoteHead === local.currentHead
+          const related =
+            same ||
+            Boolean(
+              history?.localHead === local.currentHead &&
+              history.remoteHead &&
+              (history.commonAncestor ||
+                history.state === "ahead" ||
+                history.state === "behind")
+            )
+          const paths = same
+            ? []
+            : await this.graft.compareSnapshotPaths(
+                root,
+                local.currentHead,
+                "origin/main",
+                operation
+              )
+          check()
+          if (!(await review(related, history, paths)) || !related) return false
+          check()
+          await this.assertSyncPreflight(approval)
+          await this.graft.fetch(root, {
+            signal: operation,
+            onProgress: reportTransfer,
+          })
+          const latest = await this.graft.status(
+            root,
+            this.graftStatusOptions(operation)
+          )
+          if (
+            latest.dirty ||
+            latest.currentHead !== local.currentHead ||
+            latest.sync?.remoteHead !== history?.remoteHead
+          )
+            throw new Error(
+              "The reviewed Space changed. Review the connection again."
+            )
+          check()
+          this.syncHistoryState = await this.syncState.markAttached(url, uuid)
+          connected = true
+          return true
+        } finally {
+          if (!origin) await this.recoverSyncSwitch()
+          else if (!connected) await this.graft.lockEncryptedSync(root)
+        }
+      }
+    )
+    if (attached) await this.freshSnapshotAndEmit(true)
+    return attached
   }
 
   async enableHostedSync(

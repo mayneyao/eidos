@@ -1123,6 +1123,7 @@ export interface EidosSyncPreflightApproval {
   manifestId: string
   /** Exact old connection reviewed by the user; main process confirms the switch. */
   switchFrom?: string
+  existingRemote?: { remoteUrl: string; uuid: string }
 }
 
 export interface EidosSyncEncryption {

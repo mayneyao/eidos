@@ -11,6 +11,10 @@ import {
 } from "./sync-connect-shared"
 import { useEidosLiteI18n } from "./i18n"
 import {
+  ExistingSyncSpacePicker,
+  type ExistingSpaceChoice,
+} from "./existing-sync-space-picker"
+import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
@@ -164,6 +168,8 @@ export function SyncPanel({
   ): void | Promise<void>
 }) {
   const { t } = useEidosLiteI18n()
+  const [existingChoice, setExistingChoice] =
+    useState<ExistingSpaceChoice>(undefined)
   const [initialSnapshot] = useState(() => readSyncStatusSnapshot(cacheKey))
   const [initialAccountContext] = useState(() => readSyncAccountContext())
   const [status, setStatus] = useState<EidosSyncStatus>(
@@ -188,6 +194,9 @@ export function SyncPanel({
     status.deviceUnlockAvailable === true && rememberPassword
   const [syncPassword, setSyncPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
+  const passwordReady = Boolean(
+    syncPassword && (existingChoice || syncPassword === confirmPassword)
+  )
   const confirmationErrorId = useId()
   const passwordsMismatch =
     confirmPassword.length > 0 && syncPassword !== confirmPassword
@@ -204,6 +213,7 @@ export function SyncPanel({
   useEffect(() => {
     setSyncPassword("")
     setConfirmPassword("")
+    setExistingChoice(undefined)
   }, [cacheKey])
   const encryptionSupported = supportsEncryptedSync(platform)
   const needsSetupPassword = encryptionSupported && !defaultConfigured
@@ -410,6 +420,7 @@ export function SyncPanel({
         clearSyncStatusSnapshots()
         setRepositories(null)
         setSelectedRepository(null)
+        setExistingChoice(undefined)
         setDefaultConfigured(false)
         setPreflight(null)
         setLastSyncedAtMs(undefined)
@@ -773,6 +784,7 @@ export function SyncPanel({
   }
 
   const enableSync = async () => {
+    if (existingChoice === null) return
     if (
       !preflight ||
       !status.canEnable ||
@@ -782,14 +794,11 @@ export function SyncPanel({
       preflightChecking
     )
       return
-    if (
-      needsSetupPassword &&
-      (!syncPassword || syncPassword !== confirmPassword)
-    )
-      return
-    const password = needsSetupPassword
-      ? new TextEncoder().encode(syncPassword)
-      : undefined
+    if (needsSetupPassword && !passwordReady) return
+    const password =
+      needsSetupPassword || (existingChoice && syncPassword)
+        ? new TextEncoder().encode(syncPassword)
+        : undefined
     const revision = accountRevision.current
     const isCurrent = () => revision === accountRevision.current
     clearSyncPasswords()
@@ -799,8 +808,9 @@ export function SyncPanel({
     try {
       const approval = {
         manifestId: preflight.manifestId,
+        ...(existingChoice ? { existingRemote: existingChoice } : {}),
       }
-      if (password && rememberUnlock) {
+      if (password && rememberUnlock && !existingChoice) {
         try {
           await window.eidosLite.saveDefaultSyncPassword({ password })
         } catch (cause) {
@@ -816,16 +826,18 @@ export function SyncPanel({
         setDefaultConfigured(true)
       }
       const response =
-        password && !rememberUnlock
+        password && (!rememberUnlock || existingChoice)
           ? await window.eidosLite.enableSync(approval, {
               password,
+              ...(existingChoice && rememberUnlock ? { remember: true } : {}),
             })
           : await window.eidosLite.enableSync(approval)
       if (!isCurrent()) return
       setOperationTelemetry(response.telemetry)
       if (response.ok) {
+        if (response.status.remote.state !== "connected") return
         setDisconnected(false)
-        rememberStatus(response.status, { synced: true })
+        rememberStatus(response.status, { synced: !existingChoice })
       } else {
         setSyncFailure(response.failure)
         setSyncFailureTelemetry(response.telemetry)
@@ -1444,9 +1456,9 @@ export function SyncPanel({
           setCustomSwitchFrom(undefined)
           setInitialCustomServer(undefined)
         }}
-        onConnected={(next) => {
+        onConnected={(next, initialPush) => {
           setDisconnected(false)
-          rememberStatus(next, { synced: true })
+          rememberStatus(next, { synced: initialPush })
           setCustomSetup(false)
           setCustomSwitchFrom(undefined)
           setInitialCustomServer(undefined)
@@ -1526,7 +1538,7 @@ export function SyncPanel({
         preflight?.blockerCount ||
         (needsSetupPassword &&
           (!stagedPassword || passwordStep) &&
-          (!syncPassword || syncPassword !== confirmPassword)) ? (
+          !passwordReady) ? (
           <p className="sync-setup-note" role="status">
             {t(
               !encryptionSupported
@@ -1535,8 +1547,10 @@ export function SyncPanel({
                   ? "Resolve blocked files before enabling Sync."
                   : needsSetupPassword &&
                       (!stagedPassword || passwordStep) &&
-                      (!syncPassword || syncPassword !== confirmPassword)
-                    ? "Enter matching sync passwords to continue."
+                      !passwordReady
+                    ? existingChoice
+                      ? "Enter the sync password used for this Space."
+                      : "Enter matching sync passwords to continue."
                     : ""
             )}
           </p>
@@ -1547,6 +1561,7 @@ export function SyncPanel({
             className="primary-action sync-enable"
             data-sync-enable
             disabled={
+              existingChoice === null ||
               busy !== null ||
               !encryptionSupported ||
               operationsBlocked ||
@@ -1555,7 +1570,7 @@ export function SyncPanel({
               preflight.blockerCount > 0 ||
               (needsSetupPassword &&
                 (!stagedPassword || passwordStep) &&
-                (!syncPassword || syncPassword !== confirmPassword))
+                !passwordReady)
             }
             onClick={() => {
               if (stagedPassword && !passwordStep) setPasswordStep(true)
@@ -1563,7 +1578,13 @@ export function SyncPanel({
             }}
           >
             {busy === "enable" ? <LoaderCircle className="spin" /> : null}
-            {t(busy === "enable" ? "Connecting this Space…" : "Connect")}
+            {t(
+              busy === "enable"
+                ? "Connecting this Space…"
+                : existingChoice
+                  ? "Review connection"
+                  : "Connect"
+            )}
           </button>
         ) : (
           <button
@@ -1620,7 +1641,7 @@ export function SyncPanel({
       {!showingPasswordStep ? (
         <p className="sync-password-note">
           {t(
-            mode === "enable"
+            mode === "enable" && !existingChoice
               ? "Set a sync password. Use it on your other devices."
               : "Enter the sync password used for this Space."
           )}
@@ -1630,7 +1651,11 @@ export function SyncPanel({
         {t("Sync password")}
         <input
           type="password"
-          autoComplete={mode === "enable" ? "new-password" : "current-password"}
+          autoComplete={
+            mode === "enable" && !existingChoice
+              ? "new-password"
+              : "current-password"
+          }
           required
           value={syncPassword}
           onChange={(event) => setSyncPassword(event.target.value)}
@@ -1649,7 +1674,7 @@ export function SyncPanel({
           disabled={busy !== null}
         />
       </label>
-      {mode === "enable" ? (
+      {mode === "enable" && !existingChoice ? (
         <label>
           {t("Confirm sync password")}
           <input
@@ -1681,7 +1706,7 @@ export function SyncPanel({
           />
         </label>
       ) : null}
-      {mode === "enable" && passwordsMismatch ? (
+      {mode === "enable" && !existingChoice && passwordsMismatch ? (
         <p
           className="sync-password-note"
           id={confirmationErrorId}
@@ -1708,7 +1733,7 @@ export function SyncPanel({
             : "Enter the password again after restarting."
         )}
       </p>
-      {mode === "enable" && rememberUnlock ? (
+      {mode === "enable" && !existingChoice && rememberUnlock ? (
         <p className="sync-password-note">
           {t(
             "One sync password for new Spaces. Each Space keeps its own encryption key."
@@ -1850,6 +1875,7 @@ export function SyncPanel({
             value="official"
             onChange={(value) => {
               if (value !== "official") {
+                setExistingChoice(undefined)
                 setCustomSwitchFrom(undefined)
                 setInitialCustomServer(value)
                 setCustomSetup(true)
@@ -2039,7 +2065,19 @@ export function SyncPanel({
                 {t("End-to-end encrypted")}
               </p>
             ) : null}
-            {needsSetupPassword ? setupPasswordFields : null}
+            {needsSetupPassword ? (
+              setupPasswordFields
+            ) : existingChoice ? (
+              <details
+                className="sync-more sync-clone-password"
+                onToggle={(event) => {
+                  if (!event.currentTarget.open) clearSyncPasswords()
+                }}
+              >
+                <summary>{t("Enter a different sync password")}</summary>
+                {setupPasswordFields}
+              </details>
+            ) : null}
           </div>
         ) : null}
         {encryptionSupported &&
@@ -2106,6 +2144,13 @@ export function SyncPanel({
             signedIn &&
             status.remote.state === "not-connected" ? (
               <>
+                {setupIntroduction && status.canEnable ? (
+                  <ExistingSyncSpacePicker
+                    choice={existingChoice}
+                    onChange={setExistingChoice}
+                    disabled={busy !== null}
+                  />
+                ) : null}
                 {status.canEnable && !showingPasswordStep ? (
                   <SyncFileScope
                     preflight={preflight}
