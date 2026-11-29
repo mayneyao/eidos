@@ -29,9 +29,16 @@ import { createBurstCachedLoader } from "./burst-cache"
 import {
   RepositoryDirectoryDurableObject,
   type RepositoryCreateResult,
+  type RepositoryProfile,
   type RepositoryRecord,
   type RepositoryRenameResult,
+  type RequestAdmissionMode,
 } from "./directory"
+import {
+  createEncryptedObjectBurstCache,
+  openOptimizedCloudflareRepository,
+  type EncryptedObjectLookup,
+} from "./fast-backend"
 import {
   parseContentLength,
   QuotaTrackedRepositoryBackend,
@@ -64,6 +71,7 @@ type AppEnv = {
       stub: DurableObjectStub<RepositoryDirectoryDurableObject>
       id: string
       timer: ReturnType<typeof setInterval>
+      proof: boolean
     }
   }
 }
@@ -205,6 +213,9 @@ const defaultDependencies: RemoteServiceDependencies = {
 export function createGraftRemoteWorker(
   overrides: Partial<RemoteServiceDependencies> = {}
 ): Hono<AppEnv> {
+  const hasCustomFindRepository = overrides.findRepository !== undefined
+  const hasCustomCreateBackend = overrides.createBackend !== undefined
+  const encryptedObjectCache = createEncryptedObjectBurstCache()
   const dependencies: RemoteServiceDependencies = {
     ...defaultDependencies,
     ...overrides,
@@ -227,15 +238,43 @@ export function createGraftRemoteWorker(
     } finally {
       const lease = context.get("repositoryLease")
       if (lease !== undefined) {
-        clearInterval(lease.timer)
-        try {
-          await lease.stub.finishRequest(lease.id)
-        } catch {
-          console.error(
-            JSON.stringify({
-              message: "Sync request admission cleanup will expire",
-            })
-          )
+        const release = () => {
+          clearInterval(lease.timer)
+          return lease.stub.finishRequest(lease.id).catch(() => {
+            console.error(
+              JSON.stringify({
+                message: "Sync request admission cleanup will expire",
+              })
+            )
+          })
+        }
+        const response = context.res
+        if (
+          response.ok &&
+          response.body &&
+          response.headers.get("content-type")?.includes("bundle")
+        ) {
+          // Some bundles open their next R2 object only when the client reads
+          // the next frame. Retain admission through EOF, cancel or error.
+          const size = response.headers.get("content-length")
+          const pipe =
+            size === null
+              ? new IdentityTransformStream()
+              : new FixedLengthStream(Number(size))
+          const drained = response.body
+            .pipeTo(pipe.writable)
+            .catch(() => undefined)
+            .finally(release)
+          context.res = new Response(pipe.readable, response)
+          try {
+            context.executionCtx.waitUntil(drained)
+          } catch {
+            void drained
+          }
+        } else if (lease.proof) {
+          await release()
+        } else {
+          await scheduleBackground(context, release())
         }
       }
     }
@@ -292,15 +331,13 @@ export function createGraftRemoteWorker(
   })
 
   app.get("/api/graft/repositories", async (context) => {
-    const principal = await dependencies.authenticate(
-      context.req.raw,
-      context.env
+    const principal = await measureRequestPhase(context, "authMs", () =>
+      dependencies.authenticate(context.req.raw, context.env)
     )
     context.set("principal", principal)
     dependencies.authorizeEntitlement(context.env, principal, "read")
-    const repositories = await dependencies.listRepositories(
-      context.env,
-      principal
+    const repositories = await measureRequestPhase(context, "directoryMs", () =>
+      dependencies.listRepositories(context.env, principal)
     )
     return jsonResponse({
       namespace: principal.namespace,
@@ -399,19 +436,28 @@ export function createGraftRemoteWorker(
         "Repository namespace access denied"
       )
     }
-    if (!(await admitRepositoryRequest(context, principal, name)))
+    const admitted = await admitRepositoryRequest(
+      context,
+      principal,
+      name,
+      "write"
+    )
+    if (admitted === null)
       throw new GraftProtocolError(
         404,
         "repository_not_found",
         "Repository not found"
       )
-    const retained = await encryptionDescriptor(
-      context.env,
-      result.repository.id
-    )
+    const retained =
+      admitted.profile !== undefined
+        ? admitted.profile.profile === "plain"
+          ? null
+          : admitted.profile
+        : await encryptionDescriptor(context.env, result.repository.id)
+    let resolvedProfile: RepositoryProfile
     if (encrypted) {
       if (retained === null) {
-        await createEncryptedCloudflareRepository(
+        const createdBackend = await createEncryptedCloudflareRepository(
           {
             objects: context.env.GRAFT_OBJECTS,
             repositories: context.env.GRAFT_REPOSITORIES,
@@ -419,6 +465,9 @@ export function createGraftRemoteWorker(
           result.repository.id,
           crypto.randomUUID()
         )
+        resolvedProfile = createdBackend.encryption!
+      } else {
+        resolvedProfile = retained
       }
     } else {
       if (retained !== null)
@@ -427,12 +476,27 @@ export function createGraftRemoteWorker(
           "profile_conflict",
           "Repository uses encrypted Sync"
         )
-      await openCloudflareRepository(
-        {
-          objects: context.env.GRAFT_OBJECTS,
-          repositories: context.env.GRAFT_REPOSITORIES,
-        },
-        result.repository.id
+      if (admitted.profile === undefined) {
+        const opened = await openCloudflareRepository(
+          {
+            objects: context.env.GRAFT_OBJECTS,
+            repositories: context.env.GRAFT_REPOSITORIES,
+          },
+          result.repository.id
+        )
+        if (opened.encryption !== undefined)
+          throw new GraftProtocolError(
+            409,
+            "profile_conflict",
+            "Repository uses encrypted Sync"
+          )
+      }
+      resolvedProfile = { profile: "plain" }
+    }
+    if (admitted.profile === undefined) {
+      await directory(context.env, principal).setRepositoryProfile(
+        name,
+        resolvedProfile
       )
     }
     const remoteUrl = repositoryUrl(
@@ -446,10 +510,8 @@ export function createGraftRemoteWorker(
         namespace: principal.namespace,
         repository: result.repository.name,
         display_name: result.repository.displayName,
-        encryption: await encryptionDescriptor(
-          context.env,
-          result.repository.id
-        ),
+        encryption:
+          resolvedProfile.profile === "plain" ? null : resolvedProfile,
         remote_url: remoteUrl,
       },
       result.created ? 201 : 200,
@@ -539,29 +601,56 @@ export function createGraftRemoteWorker(
     },
     async backend({ adapterContext, principal, repository, request }) {
       if (principal === undefined) return null
+      const mode = classifyRepositoryRequest(request)
       const record = await measureRequestPhase(
         adapterContext,
         "directoryMs",
-        () =>
-          dependencies.findRepository(
-            adapterContext.env,
+        async () => {
+          if (hasCustomFindRepository) {
+            const found = await dependencies.findRepository(
+              adapterContext.env,
+              principal,
+              repository.name
+            )
+            if (found === null) return null
+            const admitted = await admitRepositoryRequest(
+              adapterContext,
+              principal,
+              repository.name,
+              mode
+            )
+            if (admitted === null) return null
+            return {
+              ...found,
+              ...(admitted.profile === undefined
+                ? {}
+                : { profile: admitted.profile }),
+            }
+          }
+          return await admitRepositoryRequest(
+            adapterContext,
             principal,
-            repository.name
+            repository.name,
+            mode
           )
+        }
       )
-      return record === null ||
-        !(await admitRepositoryRequest(
-          adapterContext,
+      if (record === null) return null
+      if (hasCustomCreateBackend) {
+        return dependencies.createBackend(
+          adapterContext.env,
+          record.id,
           principal,
-          repository.name
-        ))
-        ? null
-        : dependencies.createBackend(
-            adapterContext.env,
-            record.id,
-            principal,
-            request
-          )
+          request
+        )
+      }
+      return await createOptimizedBackend(
+        adapterContext,
+        record,
+        principal,
+        request,
+        encryptedObjectCache
+      )
     },
     onError(error, request) {
       reportUnexpectedError(
@@ -590,36 +679,81 @@ export function createGraftRemoteWorker(
   return app
 }
 
+async function createOptimizedBackend(
+  context: Context<AppEnv>,
+  record: RepositoryRecord,
+  principal: EidosPrincipal,
+  request: Request,
+  objectLookup: EncryptedObjectLookup
+): Promise<GraftRepositoryBackend> {
+  const { backend, resolvedProfile, backfillNeeded } =
+    await openOptimizedCloudflareRepository(
+      {
+        objects: context.env.GRAFT_OBJECTS,
+        repositories: context.env.GRAFT_REPOSITORIES,
+      },
+      record.id,
+      record.profile,
+      objectLookup
+    )
+  if (backfillNeeded) {
+    await scheduleBackground(
+      context,
+      directory(context.env, principal)
+        .setRepositoryProfile(record.name, resolvedProfile)
+        .catch(() => undefined)
+    )
+  }
+  const mode = quotaMode(context.env.SYNC_QUOTA_ENFORCEMENT)
+  return new QuotaTrackedRepositoryBackend({
+    delegate: withObjectProof(backend, request.signal),
+    mode,
+    objects: context.env.GRAFT_OBJECTS,
+    pathContentLength: parseContentLength(request),
+    quotaBytes: principal.syncAccess?.quotaBytes ?? DEFAULT_SYNC_QUOTA_BYTES,
+    repositoryId: record.id,
+    usage: usage(context.env, principal),
+  })
+}
+
+function classifyRepositoryRequest(request: Request): RequestAdmissionMode {
+  const pathname = new URL(request.url).pathname
+  if (pathname.includes("/e2ee/object-proof/")) return "proof"
+  // A descriptor is answered from the admitted profile. Object and bundle
+  // reads still need repository storage until the handler has completed.
+  if (request.method === "GET" && /^\/[^/]+\/[^/]+\/?$/.test(pathname))
+    return "read"
+  return "write"
+}
+
 async function admitRepositoryRequest(
   context: Context<AppEnv>,
   principal: EidosPrincipal,
-  name: string
-): Promise<boolean> {
-  if (context.get("repositoryLease") !== undefined) return true
+  name: string,
+  mode: RequestAdmissionMode
+): Promise<RepositoryRecord | null> {
   const stub = directory(context.env, principal)
-  const proof = new URL(context.req.url).pathname.includes(
-    "/e2ee/object-proof/"
-  )
+  const proof = mode === "proof"
   const id = (proof ? "proof:" : "") + crypto.randomUUID()
-  const admission = proof
-    ? await stub.acquireProofRequest(name, principal.userId, id)
-    : await stub.acquireRequest(name, principal.userId, id)
-  if (admission === "busy")
+  const admission = await stub.admitRequest(name, principal.userId, id, mode)
+  if (admission.ok === "busy")
     throw new GraftProtocolError(
       429,
       "object_proof_busy",
       "Too many object proof requests"
     )
-  if (!admission) return false
-  const timer = setInterval(() => {
-    void stub.renewRequest(id).catch(() => {
-      console.error(
-        JSON.stringify({ message: "Sync request admission renewal failed" })
-      )
-    })
-  }, 20_000)
-  context.set("repositoryLease", { stub, id, timer })
-  return true
+  if (!admission.ok) return null
+  if (admission.leased && context.get("repositoryLease") === undefined) {
+    const timer = setInterval(() => {
+      void stub.renewRequest(id).catch(() => {
+        console.error(
+          JSON.stringify({ message: "Sync request admission renewal failed" })
+        )
+      })
+    }, 20_000)
+    context.set("repositoryLease", { stub, id, timer, proof })
+  }
+  return admission.repository
 }
 
 async function measureRequestPhase<T>(

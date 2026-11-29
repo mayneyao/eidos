@@ -171,32 +171,56 @@ function requestError(
   }
 }
 
+const DISCOVERY_CACHE_TTL_MS = 5 * 60_000
+
 export class OfficialSyncClient {
   private management = { rename: false, delete: false }
+  private discoveredUntil = 0
+  private pendingDiscover: Promise<void> | null = null
   constructor(
     private readonly environment: EidosLiteServiceEnvironment,
-    private readonly fetchImpl: typeof globalThis.fetch = globalThis.fetch
+    private readonly fetchImpl: typeof globalThis.fetch = globalThis.fetch,
+    private readonly now: () => number = Date.now
   ) {}
 
-  async discover(): Promise<void> {
-    const value = object(await this.requestJson("/.well-known/graft"))
-    this.management = managementCapabilities(
-      value.management,
-      this.environment.syncRemoteOrigin
-    )
-    if (
-      value.service !== "eidos-graft-remote" ||
-      value.protocol !== "graft-remote" ||
-      value.version !== 1 ||
-      value.remote_url_template !==
-        `${this.environment.syncRemoteOrigin}/{namespace}/{repository}` ||
-      object(value.authentication).scheme !== "bearer" ||
-      object(value.authentication).authority !== this.environment.accountOrigin
-    ) {
-      throw new OfficialSyncError(
-        "Eidos Sync returned untrusted discovery metadata.",
-        "invalid-discovery"
+  async discover(forceRefresh = false): Promise<void> {
+    if (!forceRefresh && this.now() < this.discoveredUntil) {
+      return
+    }
+    if (!forceRefresh && this.pendingDiscover !== null) {
+      return await this.pendingDiscover
+    }
+    const run = (async () => {
+      const value = object(await this.requestJson("/.well-known/graft"))
+      const management = managementCapabilities(
+        value.management,
+        this.environment.syncRemoteOrigin
       )
+      if (
+        value.service !== "eidos-graft-remote" ||
+        value.protocol !== "graft-remote" ||
+        value.version !== 1 ||
+        value.remote_url_template !==
+          `${this.environment.syncRemoteOrigin}/{namespace}/{repository}` ||
+        object(value.authentication).scheme !== "bearer" ||
+        object(value.authentication).authority !==
+          this.environment.accountOrigin
+      ) {
+        throw new OfficialSyncError(
+          "Eidos Sync returned untrusted discovery metadata.",
+          "invalid-discovery"
+        )
+      }
+      this.management = management
+      this.discoveredUntil = this.now() + DISCOVERY_CACHE_TTL_MS
+    })()
+    this.pendingDiscover = run
+    try {
+      await run
+    } finally {
+      if (this.pendingDiscover === run) {
+        this.pendingDiscover = null
+      }
     }
   }
 

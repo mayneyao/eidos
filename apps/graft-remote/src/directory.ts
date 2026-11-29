@@ -1,4 +1,22 @@
+import type { GraftEncryptionDescriptor } from "@eidos.space/graft-remote"
 import { DurableObject } from "cloudflare:workers"
+
+export type RepositoryProfile = { profile: "plain" } | GraftEncryptionDescriptor
+
+export type RequestAdmissionMode = "read" | "write" | "proof"
+
+export type RequestAdmissionResult =
+  | {
+      ok: true
+      repository: RepositoryRecord
+      leased: boolean
+    }
+  | {
+      ok: false
+    }
+  | {
+      ok: "busy"
+    }
 
 interface RepositoryRow {
   [key: string]: SqlStorageValue
@@ -10,6 +28,7 @@ interface RepositoryRow {
   lifecycle: "active" | "deleting" | "deleted"
   metadata_purged: number
   cleanup_ready_at: number
+  profile_json: string | null
 }
 
 interface TableColumnRow {
@@ -28,6 +47,7 @@ export interface RepositoryRecord {
   id: string
   displayName: string
   createdAt: number
+  profile?: RepositoryProfile
 }
 
 export interface ManagedRepositoryRecord extends RepositoryRecord {
@@ -36,7 +56,7 @@ export interface ManagedRepositoryRecord extends RepositoryRecord {
 
 const REQUEST_LEASE_MS = 5 * 60_000
 const REPOSITORY_COLUMNS =
-  "name, repository_id, owner_user_id, display_name, created_at, lifecycle, metadata_purged, cleanup_ready_at"
+  "name, repository_id, owner_user_id, display_name, created_at, lifecycle, metadata_purged, cleanup_ready_at, profile_json"
 
 export type RepositoryCreateResult =
   | {
@@ -94,6 +114,11 @@ export class RepositoryDirectoryDurableObject extends DurableObject<Env> {
     if (!columns.some((column) => column.name === "cleanup_ready_at")) {
       this.ctx.storage.sql.exec(
         "ALTER TABLE repositories ADD COLUMN cleanup_ready_at INTEGER NOT NULL DEFAULT 0"
+      )
+    }
+    if (!columns.some((column) => column.name === "profile_json")) {
+      this.ctx.storage.sql.exec(
+        "ALTER TABLE repositories ADD COLUMN profile_json TEXT"
       )
     }
     this.ctx.storage.sql.exec(
@@ -235,6 +260,50 @@ export class RepositoryDirectoryDurableObject extends DurableObject<Env> {
     return row === undefined || row.owner_user_id !== ownerUserId
       ? null
       : row.lifecycle
+  }
+
+  setRepositoryProfile(name: string, profile: RepositoryProfile): void {
+    this.ctx.storage.sql.exec(
+      "UPDATE repositories SET profile_json = ? WHERE name = ? AND profile_json IS NULL",
+      JSON.stringify(profile),
+      name
+    )
+  }
+
+  admitRequest(
+    name: string,
+    ownerUserId: string,
+    requestId: string,
+    mode: RequestAdmissionMode
+  ): RequestAdmissionResult {
+    const row = this.readRepository(name)
+    if (
+      row === undefined ||
+      row.owner_user_id !== ownerUserId ||
+      row.lifecycle !== "active"
+    ) {
+      return { ok: false }
+    }
+    if (mode === "read" && parseProfile(row.profile_json) !== undefined) {
+      return { ok: true, repository: repositoryRecord(row), leased: false }
+    }
+    if (mode === "proof") {
+      const active = this.ctx.storage.sql
+        .exec<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM repository_requests WHERE name = ? AND id LIKE 'proof:%' AND expires_at > ?",
+          name,
+          Date.now()
+        )
+        .toArray()[0]!.count
+      if (active >= 2) return { ok: "busy" }
+    }
+    this.ctx.storage.sql.exec(
+      "INSERT INTO repository_requests(id, name, expires_at) VALUES (?, ?, ?)",
+      requestId,
+      name,
+      Date.now() + REQUEST_LEASE_MS
+    )
+    return { ok: true, repository: repositoryRecord(row), leased: true }
   }
 
   acquireRequest(
@@ -414,10 +483,31 @@ export class RepositoryDirectoryDurableObject extends DurableObject<Env> {
 }
 
 function repositoryRecord(row: RepositoryRow): RepositoryRecord {
+  const profile = parseProfile(row.profile_json)
   return {
     name: row.name,
     id: row.repository_id,
     displayName: row.display_name ?? row.name,
     createdAt: row.created_at,
+    ...(profile === undefined ? {} : { profile }),
   }
+}
+
+function parseProfile(value: string | null): RepositoryProfile | undefined {
+  if (value === null) return undefined
+  try {
+    const parsed = JSON.parse(value) as RepositoryProfile
+    if (parsed?.profile === "plain") return { profile: "plain" }
+    if (
+      parsed?.profile === "encrypted-remote-v1" &&
+      parsed.version === 1 &&
+      parsed.suite === 1 &&
+      typeof parsed.uuid === "string"
+    ) {
+      return parsed
+    }
+  } catch {
+    // Fall back to RepositoryDurableObject if malformed.
+  }
+  return undefined
 }
