@@ -3744,7 +3744,12 @@ body {
 }
 
 .file-titlebar-breadcrumbs[data-file-metadata-breadcrumbs] {
+  align-items: center;
   overflow: hidden;
+}
+
+[data-file-metadata-breadcrumbs] > .icon-button {
+  flex: none;
 }
 
 [data-file-metadata-breadcrumbs] > .file-titlebar-breadcrumb-link {

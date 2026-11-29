@@ -4796,7 +4796,7 @@ function WorkspaceApp({
                   ))}
                   <button
                     type="button"
-                    className="file-titlebar-breadcrumb-link"
+                    className="icon-button"
                     title={t("Rescan files and properties")}
                     aria-label={t("Refresh")}
                     aria-busy={refreshingFiles}
