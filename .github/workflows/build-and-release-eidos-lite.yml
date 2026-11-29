@@ -184,7 +184,7 @@ jobs:
 
       - name: Install sandbox native dependencies
         if: matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libclang-dev
 
       - name: Install pnpm
         uses: pnpm/setup@v2

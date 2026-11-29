@@ -11,6 +11,7 @@ import {
 } from "@eidos.space/eidos-file"
 import { NodeSqliteConnectionPort } from "@eidos.space/eidos-file/node-sqlite"
 import { createFsMetaEidosFile } from "./fs-meta-file"
+import { scanFilesCatalog } from "./files-catalog-index"
 import { openEidosLiteFileRuntime } from "./eidos-file-runtime"
 import { resolveVTabExtensionPath } from "./vtab-resolver"
 import { SpaceMetadataConnectionPort } from "./space-metadata-connection"
@@ -29,6 +30,77 @@ import {
 describe("Eidos Lite fs_meta Virtual Table Integration", () => {
   const roots: string[] = []
   const runtimes: Awaited<ReturnType<typeof openEidosLiteFileRuntime>>[] = []
+  it("upgrades an existing catalog and reconciles named paths without admitting external changes", async () => {
+    const root = fs.mkdtempSync(path.join(tmpdir(), "files-index-upgrade-"))
+    roots.push(root)
+    fs.mkdirSync(path.join(root, ".eidos"))
+    fs.writeFileSync(path.join(root, "first.txt"), "")
+    const file = path.join(root, ".eidos/files.eidos")
+    createFsMetaEidosFile(file, { root: "..", ignore: [".eidos"] })
+    const db = new DatabaseSync(file, { allowExtension: true })
+    try {
+      db.loadExtension(resolveVTabExtensionPath("fs_meta")!)
+      const declaration = String(
+        db.prepare("SELECT sql FROM sqlite_schema WHERE name='files'").get()!
+          .sql
+      )
+      const legacy = declaration.replace(", index='cached'", "")
+      expect(legacy).not.toBe(declaration)
+      db.exec(`DROP TABLE files; ${legacy}`)
+      const views = db.prepare("SELECT * FROM eidos__views ORDER BY id").all()
+      const runtime = await openEidosLiteFileRuntime(file)
+      runtimes.push(runtime)
+      expect(
+        db.prepare("SELECT * FROM eidos__views ORDER BY id").all()
+      ).toEqual(views)
+      expect(
+        db.prepare("SELECT sql FROM sqlite_schema WHERE name='files'").get()!
+          .sql
+      ).toContain("index='cached'")
+      const list = () =>
+        db
+          .prepare("SELECT id FROM files ORDER BY id")
+          .all()
+          .map((row) => row.id)
+      expect(list()).toEqual(["first.txt"])
+      fs.renameSync(path.join(root, "first.txt"), path.join(root, "second.txt"))
+      fs.writeFileSync(path.join(root, "finder.txt"), "")
+      // Match the private utility boundary: the SDK and the extension ship
+      // separate SQLite engines and must coordinate through OS file locks.
+      const refresh = (paths?: string[]) =>
+        execFileSync(
+          process.execPath,
+          [
+            "--import",
+            "tsx",
+            "--input-type=module",
+            "-e",
+            `import {scanFilesCatalog} from './src/runtime/files-catalog-index.ts';
+          scanFilesCatalog(process.argv[1], JSON.parse(process.argv[2]) ?? undefined)`,
+            root,
+            JSON.stringify(paths ?? null),
+          ],
+          {
+            cwd: new URL("../../", import.meta.url),
+            env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+          }
+        )
+      refresh(["first.txt", "second.txt"])
+      expect(list()).toEqual(["second.txt"])
+      db.prepare("UPDATE files SET rating=5, tags=? WHERE id='second.txt'").run(
+        '["urgent"]'
+      )
+      expect(
+        db
+          .prepare("SELECT id FROM files WHERE rating='5' AND tags LIKE ?")
+          .all('%"urgent"%')
+      ).toEqual([{ id: "second.txt" }])
+      refresh()
+      expect(list()).toEqual(["finder.txt", "second.txt"])
+    } finally {
+      db.close()
+    }
+  })
   it.each(["new", "existing", "preview placement"])(
     "uses the native directory flag for filtering in the %s Space catalog",
     async (catalog) => {
@@ -335,10 +407,16 @@ describe("Eidos Lite fs_meta Virtual Table Integration", () => {
           "000.txt",
         ])
         expect(remaining.nextCursor).toBeUndefined()
-        // External file changes are visible on the very next batch: no retained snapshot.
+        // Cached queries retain the last scan until the Files refresh completes.
         const added = path.join(root, "new.txt")
         fs.writeFileSync(added, "new")
         fs.utimesSync(added, new Date(), new Date("2026-10-01T12:00:00Z"))
+        expect(
+          (await runtime.source.getPages(table.id, queries, 3, projection))![
+            dayIndex
+          ]!.total
+        ).toBe(5)
+        scanFilesCatalog(root)
         const refreshed = await runtime.source.getPages(
           table.id,
           queries,

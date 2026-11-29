@@ -12,6 +12,42 @@ use eidos_file_runtime::{RuntimeErrorPayload, RustRuntimeService};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
+/// Reconcile the device-local cache through xmeta's own index implementation.
+/// The caller runs this on Lite's private file properties utility process.
+#[napi]
+pub fn sync_files_catalog(
+    root: String,
+    options: Vec<String>,
+    paths: Option<Vec<String>>,
+) -> Result<()> {
+    use fs_meta::{
+        index::IndexStore,
+        schema::{IndexMode, VTabConfig},
+    };
+    let config = VTabConfig::parse(&options).map_err(Error::from_reason)?;
+    let root = Path::new(&root).canonicalize()?;
+    let mut store = IndexStore::open(
+        root,
+        config.namespace,
+        config.ignore_patterns,
+        &IndexMode::Cached,
+    )
+    .map_err(Error::from_reason)?;
+    store
+        .ensure_columns(&config.custom_columns)
+        .map_err(Error::from_reason)?;
+    if let Some(paths) = paths {
+        for path in paths {
+            store.upsert_path(&path).map_err(Error::from_reason)?;
+        }
+    } else {
+        store
+            .sync(&IndexMode::Auto, 0)
+            .map_err(Error::from_reason)?;
+    }
+    Ok(())
+}
+
 fn to_napi_err(err: RuntimeErrorPayload) -> Error {
     let encoded = serde_json::to_string(&err).unwrap_or_else(|_| err.message.clone());
     Error::new(

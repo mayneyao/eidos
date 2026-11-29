@@ -477,6 +477,28 @@ export class RuntimePool {
   ): Promise<FileMetaValues> {
     if (this.readOnly && patch !== undefined)
       throw new Error("Space is read-only")
+    const entry = this.propertyWorker()
+    return (await this.request(entry, {
+      type: "filemeta",
+      requestId: entry.nextRequestId++,
+      root: this.spaceRoot,
+      relativePath,
+      namespace,
+      patch,
+    })) as FileMetaValues
+  }
+
+  async scanFilesCatalog(paths?: string[]): Promise<void> {
+    const entry = this.propertyWorker()
+    await this.request(entry, {
+      type: "scanFilesCatalog",
+      requestId: entry.nextRequestId++,
+      root: this.spaceRoot,
+      paths,
+    })
+  }
+
+  private propertyWorker() {
     const entry = (this.propertyEntry ??= {
       sessionId: randomUUID(),
       relativePath: "",
@@ -490,14 +512,7 @@ export class RuntimePool {
       lastAccess: 0,
     })
     if (!entry.child) this.spawnChild(entry)
-    return (await this.request(entry, {
-      type: "filemeta",
-      requestId: entry.nextRequestId++,
-      root: this.spaceRoot,
-      relativePath,
-      namespace,
-      patch,
-    })) as FileMetaValues
+    return entry
   }
 
   async reopenHandles(): Promise<void> {

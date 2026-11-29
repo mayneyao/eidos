@@ -38,6 +38,7 @@ import {
   type EidosLiteCsvOperationProgress,
 } from "../shared/contracts"
 import { assertPortableFsMeta, resolveVTabExtensionPath } from "./vtab-resolver"
+import { prepareCachedCatalog } from "./files-catalog-index"
 import {
   createFsMetaEidosFile,
   ensureFsMetaDirectoryField,
@@ -1271,7 +1272,10 @@ export async function openEidosLiteFileRuntime(
         .all()
       native.setSpaceFileColumns(fields.map((field) => String(field.id)))
     }
-    if (spaceCatalog && !readOnly) ensureFsMetaDirectoryField(connection)
+    if (spaceCatalog) {
+      if (!readOnly) ensureFsMetaDirectoryField(connection)
+      prepareCachedCatalog(database, readOnly)
+    }
     const binding = await Runtime.open(
       connection,
       environment(),

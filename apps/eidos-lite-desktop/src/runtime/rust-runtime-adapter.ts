@@ -33,6 +33,7 @@ interface NativeEidosRuntimeInstance {
 }
 
 interface NativeEidosRuntimeModule {
+  syncFilesCatalog(root: string, options: string[], paths?: string[]): void
   NativeEidosRuntime: {
     create(filePath: string, title: string): NativeEidosRuntimeInstance
     open(filePath: string, readOnly: boolean): NativeEidosRuntimeInstance
@@ -56,6 +57,13 @@ export interface RustRuntimeClient extends RuntimeClient {
 }
 
 const require = createRequire(import.meta.url)
+export function syncFilesCatalog(
+  root: string,
+  options: string[],
+  paths?: string[]
+) {
+  loadAddon().syncFilesCatalog(root, options, paths)
+}
 let cachedAddon: NativeEidosRuntimeModule | null = null
 
 export function resolveEidosLiteRuntimeBackend(): EidosLiteRuntimeBackend {

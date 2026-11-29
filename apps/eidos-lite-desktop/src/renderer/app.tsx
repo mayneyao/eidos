@@ -954,6 +954,7 @@ function WorkspaceApp({
   const [openingSpace, setOpeningSpace] = useState(false)
   const [recentSpaces, setRecentSpaces] = useState<RecentSpaceEntry[]>([])
   const [busyFile, setBusyFile] = useState<string | null>(null)
+  const [refreshingFiles, setRefreshingFiles] = useState(false)
   const [versionPanelOpen, setVersionPanelOpen] = useState(false)
   const [sidebarFilePath, setSidebarFilePath] = useState<string | null>(null)
   const openFileProperties = useCallback((path: string) => {
@@ -4793,6 +4794,33 @@ function WorkspaceApp({
                       </button>
                     </Fragment>
                   ))}
+                  <button
+                    type="button"
+                    className="file-titlebar-breadcrumb-link"
+                    title={t("Rescan files and properties")}
+                    aria-label={t("Refresh")}
+                    aria-busy={refreshingFiles}
+                    disabled={refreshingFiles || localInteractionBlocked}
+                    onClick={async () => {
+                      setRefreshingFiles(true)
+                      try {
+                        await window.eidosLite.refreshFileMetadata()
+                      } catch (cause) {
+                        setError(
+                          t("Could not refresh Files. {message}", {
+                            message: errorMessage(cause),
+                          })
+                        )
+                      } finally {
+                        setRefreshingFiles(false)
+                      }
+                    }}
+                  >
+                    <RefreshCw
+                      size={14}
+                      className={refreshingFiles ? "spin" : undefined}
+                    />
+                  </button>
                 </nav>
               ) : activeDocumentPath && !titlebarPresentation.pending ? (
                 <button
@@ -4856,6 +4884,9 @@ function WorkspaceApp({
                 </button>
               ) : (
                 <strong>{titlebarPresentation.title}</strong>
+              )}
+              {busyFile === SPACE_FILE_METADATA_PATH && (
+                <small role="status">{t("Opening file index…")}</small>
               )}
               <span
                 className="text-file-save-slot"

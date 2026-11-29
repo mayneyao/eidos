@@ -12,6 +12,7 @@ import {
 } from "@eidos.space/eidos-file"
 import { NodeSqliteConnectionPort } from "@eidos.space/eidos-file/node-sqlite"
 import { assertPortableFsMeta, resolveVTabExtensionPath } from "./vtab-resolver"
+import { SPACE_FILE_METADATA_PATH } from "../shared/file-metadata"
 
 export interface FsMetaCustomField {
   name: string
@@ -211,8 +212,11 @@ export function createFsMetaEidosFile(
       })
     )
     const sqlString = (value: string) => `'${value.replaceAll("'", "''")}'`
+    const cached =
+      root === ".." &&
+      filePath.split(path.sep).slice(-2).join("/") === SPACE_FILE_METADATA_PATH
     db.exec(
-      `CREATE VIRTUAL TABLE "${tableName.replaceAll('"', '""')}" USING fs_meta(root = ${sqlString(root)}, namespace = ${sqlString(namespace)}, fields = ${sqlString(fieldsSql)}${options.ignore?.length ? `, ignore = ${sqlString(options.ignore.join(","))}` : ""});`
+      `CREATE VIRTUAL TABLE "${tableName.replaceAll('"', '""')}" USING fs_meta(root = ${sqlString(root)}, namespace = ${sqlString(namespace)}, fields = ${sqlString(fieldsSql)}${options.ignore?.length ? `, ignore = ${sqlString(options.ignore.join(","))}` : ""}${cached ? ", index='cached'" : ""});`
     )
 
     // 4. Metadata registration (eidos__tables, eidos__fields, eidos__views)

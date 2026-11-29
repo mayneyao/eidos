@@ -2120,6 +2120,9 @@ export function registerIpc(
       return opened
     }
   )
+  ipcMain.handle(IPC_CHANNELS.refreshFileMetadata, (event) =>
+    controller.requireSession(event.sender).refreshFileMetadata()
+  )
   ipcMain.handle(IPC_CHANNELS.filePropertiesOpen, (event, value: unknown) => {
     if (typeof value !== "string") throw new Error("Invalid file path")
     controller.showFileProperties(event.sender, value)
