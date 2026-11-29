@@ -37,11 +37,14 @@ export function renderPeerPairingCode(value: string): Promise<string> {
 type Device = {
   id: string
   name: string
+  restricted?: boolean
+  spaceIds?: string[]
   tokenHash: string
   lastSeenAt?: number
 }
 type Invitation = {
   id: string
+  direct?: boolean
   ticket: string
   expires: number
   name?: string
@@ -54,6 +57,7 @@ export type PeerStatus = {
   transfers?: PeerTransferDetail[]
   running: boolean
   invitation?: string
+  invitationId?: string
   qr?: string
   pending?: string
   devices: { id: string; name: string; lastSeenAt?: number }[]
@@ -147,6 +151,14 @@ export class PeerService {
       session?.canonical.id ?? "gateway"
     )
     this.deviceDirectory = path.join(userData, "peer-sync", "device")
+  }
+  invitationOnly = false
+  private allows(device: Device) {
+    return (
+      !this.session ||
+      Boolean(device.spaceIds?.includes(this.session.canonical.id)) ||
+      (!this.invitationOnly && !device.restricted)
+    )
   }
   ownsSession(session: SpaceSession): boolean {
     return this.session === session
@@ -329,7 +341,7 @@ export class PeerService {
     this.advertisement.start()
     return this.status()
   }
-  async invite(): Promise<PeerStatus> {
+  async invite(direct = false): Promise<PeerStatus> {
     const port = (this.tls?.address() as AddressInfo | null)?.port
     const urls = port
       ? peerLanAddresses(networkInterfaces()).map(
@@ -345,6 +357,7 @@ export class PeerService {
     this.invitation = {
       id: randomUUID(),
       ticket: secret(),
+      direct,
       expires: Date.now() + 5 * 60_000,
     }
     const value =
@@ -352,6 +365,7 @@ export class PeerService {
       Buffer.from(
         JSON.stringify({
           version: 1,
+          ...(direct ? { openSpace: true } : {}),
           url: this.address,
           urls,
           fingerprint: this.fingerprint,
@@ -367,7 +381,13 @@ export class PeerService {
     }
   }
   status(): PeerStatus {
+    const invite = this.invitation
+    const activeInvite =
+      invite && invite.expires > Date.now() && !invite.token && !invite.rejected
+        ? invite
+        : undefined
     return {
+      invitationId: activeInvite?.id,
       transfers: this.transferDetails.snapshot(),
       running: Boolean(this.tls),
       deviceName: hostname(),
@@ -378,18 +398,14 @@ export class PeerService {
             updatedAt: Date.now(),
           }
         : this.activity,
-      pending:
-        this.invitation &&
-        this.invitation.expires > Date.now() &&
-        !this.invitation.token &&
-        !this.invitation.rejected
-          ? this.invitation.name
-          : undefined,
-      devices: (this.host?.devices ?? []).map(({ id, name, lastSeenAt }) => ({
-        id,
-        name,
-        lastSeenAt,
-      })),
+      pending: activeInvite?.name,
+      devices: (this.host?.devices ?? [])
+        .filter((device) => this.allows(device))
+        .map(({ id, name, lastSeenAt }) => ({
+          id,
+          name,
+          lastSeenAt,
+        })),
     }
   }
   async knownStatus(): Promise<PeerStatus> {
@@ -633,12 +649,37 @@ export class PeerService {
         body += chunk
         if (body.length > 4096) return json(413, { error: "Request too large" })
       }
-      const name = (JSON.parse(body) as { name?: unknown }).name
+      const { name, existingToken } = JSON.parse(body) as {
+        name?: unknown
+        existingToken?: unknown
+      }
       if (this.invitation !== invitation || invitation.expires <= Date.now())
         return json(403, { error: "Pairing code expired" })
       if (invitation.rejected) return json(200, { state: "rejected" })
       if (typeof name !== "string" || !name.trim() || name.length > 80)
         return json(400, { error: "Invalid device name" })
+      if (invitation.direct && this.session) {
+        this.invitation = undefined
+        const spaceId = this.session.canonical.id
+        const known =
+          typeof existingToken === "string"
+            ? this.host.tokenHashes.get(digest(existingToken))
+            : undefined
+        const token = known ? String(existingToken) : secret()
+        const phone: Device = known ?? {
+          id: randomUUID(),
+          name,
+          tokenHash: digest(token),
+          restricted: true,
+        }
+        if (!known) {
+          this.host.devices.push(phone)
+          this.host.tokenHashes.set(phone.tokenHash, phone)
+        }
+        phone.spaceIds = [...new Set([...(phone.spaceIds ?? []), spaceId])]
+        await this.saveDevices()
+        return json(200, { state: "approved", token, deviceId: phone.id })
+      }
       if (invitation.name && invitation.name !== name)
         return json(409, { error: "Another device is pairing" })
       if (!invitation.name) {
@@ -651,7 +692,11 @@ export class PeerService {
       }
       return json(202, { state: "pending" })
     }
-    if (!authorized) return json(401, { error: "Device is not authorized" })
+    if (
+      !authorized ||
+      (device && url.pathname !== "/spaces" && !this.allows(device))
+    )
+      return json(401, { error: "Device is not authorized" })
     const transfer =
       device && this.session && !local && url.pathname !== "/spaces"
         ? this.transferDetails.begin(
@@ -708,7 +753,10 @@ export class PeerService {
         spaces: [...this.host.services]
           .filter(
             (service) =>
-              !service.stopping && service.session && !service.session.isClosed
+              !service.stopping &&
+              service.session &&
+              !service.session.isClosed &&
+              (!device || service.allows(device))
           )
           .map((service) => ({
             id: service.session!.canonical.id,

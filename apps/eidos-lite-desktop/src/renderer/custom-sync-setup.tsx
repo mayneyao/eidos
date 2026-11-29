@@ -183,6 +183,10 @@ export function CustomSyncSetup({
               "A new encrypted copy will be uploaded. If the upload fails, the previous connection is restored. Local files and the previous cloud copy are kept."
             )}
           </p>
+        ) : existingChoice === null ? (
+          <p className="sync-setup-note" role="status">
+            {t("Choose a remote Space")}
+          </p>
         ) : null}
         {existingChoice === undefined &&
         !passwordStep &&
@@ -341,6 +345,9 @@ export function CustomSyncSetup({
             <SyncServerSelect
               value={selected}
               disabled={busy}
+              onManageServers={() =>
+                void window.eidosLite.openSettingsDestination("account-sync")
+              }
               onChange={(value) => {
                 if (value === "official") {
                   if (switchFrom) void run(selectOfficial)
@@ -475,17 +482,6 @@ export function CustomSyncSetup({
             <p role="status">{t("Checking server…")}</p>
           )}
         </section>
-        {!passwordStep ? (
-          <button
-            type="button"
-            className="sync-text-action"
-            onClick={() =>
-              void window.eidosLite.openSettingsDestination("account-sync")
-            }
-          >
-            {t("Manage servers")}
-          </button>
-        ) : null}
         {spark && error ? (
           <p className="custom-sync-error" role="alert">
             {error}

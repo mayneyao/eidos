@@ -2407,6 +2407,7 @@ export interface EidosLiteApi extends PluginApi {
       | "devices-start"
       | "devices-status"
       | "devices-stop"
+      | "space-invite"
       | "devices-invite"
       | "devices-cancel-invite"
       | "devices-approve"
@@ -2417,6 +2418,7 @@ export interface EidosLiteApi extends PluginApi {
   ): Promise<{
     running: boolean
     invitation?: string
+    invitationId?: string
     qr?: string
     pending?: string
     devices: { id: string; name: string; lastSeenAt?: number }[]

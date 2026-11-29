@@ -930,20 +930,22 @@ describe("SyncPanel failure states", () => {
       expect(listSyncRepositories).not.toHaveBeenCalled()
       if (chooseExisting) {
         await act(async () =>
-          [...host.querySelectorAll("button")]
-            .find((el) => el.textContent === "Connect to existing Space")!
+          host
+            .querySelector<HTMLButtonElement>(
+              'button[role="radio"][data-destination="existing"]'
+            )!
             .click()
         )
         expect(
           host.querySelector<HTMLButtonElement>("[data-sync-enable]")!.disabled
         ).toBe(true)
-        const picker = [...host.querySelectorAll("select")].find((el) =>
-          [...el.options].some((option) => option.value === remoteUrl)
-        )!
-        await act(async () => {
-          picker.value = remoteUrl
-          picker.dispatchEvent(new Event("change", { bubbles: true }))
-        })
+        await act(async () =>
+          host
+            .querySelector<HTMLButtonElement>(
+              `button[role="option"][data-remote-url="${remoteUrl}"]`
+            )!
+            .click()
+        )
       }
       await act(async () =>
         host.querySelector<HTMLButtonElement>("[data-sync-enable]")!.click()

@@ -1180,7 +1180,9 @@ export function registerIpc(
           const session = controller.requireSession(event.sender)
           const id = session.canonical.id
           let peer = peers.get(id)
-          if (action === "start") {
+          if (action === "space-invite" || action === "start") {
+            const direct = action === "space-invite"
+            if (direct && !devices.status().running) await startDevices(false)
             if (!devices.status().running)
               throw new Error(
                 mainText("Turn on the LAN service in Settings → Devices first.")
@@ -1192,8 +1194,10 @@ export function registerIpc(
                 undefined,
                 mainText
               )
+              peer.invitationOnly = direct
               peers.set(id, peer)
             }
+            if (!direct) peer.invitationOnly = false
             controller.retainDeviceSync(session)
             try {
               const status = await peer.start(false)
@@ -1202,11 +1206,18 @@ export function registerIpc(
                 ...saved,
                 spaces: [
                   ...saved.spaces.filter((space) => space.id !== id),
-                  { id, root: session.canonical.root },
+                  {
+                    id,
+                    root: session.canonical.root,
+                    ...(peer.invitationOnly ? { invitationOnly: true } : {}),
+                  },
                 ],
               })
               peerNames.set(id, session.canonical.name)
-              return { ...status, serviceRunning: true }
+              return {
+                ...(direct ? await peer.invite(true) : status),
+                serviceRunning: true,
+              }
             } catch (error) {
               await peer.close()
               peers.delete(id)
@@ -4471,7 +4482,7 @@ export function registerIpc(
         .then(() =>
           peerPreferences.restore(
             () => devices.start(false),
-            async ({ id, root }) => {
+            async ({ id, root, invitationOnly }) => {
               if (peers.has(id)) return
               const session = await controller.restoreDeviceSyncSpace(root, id)
               const peer = new PeerService(
@@ -4481,6 +4492,7 @@ export function registerIpc(
                 mainText
               )
               try {
+                peer.invitationOnly = invitationOnly === true
                 await peer.start(false)
                 peers.set(id, peer)
                 peerNames.set(id, session.canonical.name)

@@ -39,7 +39,11 @@ function usePeerStatus(global: boolean, enabled = true) {
   )
   const [status, setStatus] = useState<Status>({ running: false, devices: [] })
   const [rates, setRates] = useState<Record<string, number>>({})
-  const [code, setCode] = useState<{ value: string; qr: string } | null>(null)
+  const [code, setCode] = useState<{
+    id?: string
+    value: string
+    qr: string
+  } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [pollError, setPollError] = useState("")
@@ -86,6 +90,9 @@ function usePeerStatus(global: boolean, enabled = true) {
         )
         if (active && requested === revision.current) {
           setStatus(next)
+          setCode((current) =>
+            current?.id === next.invitationId ? current : null
+          )
           updateRates(next)
           setPollError("")
           if (next.transfers?.some((item) => item.activeRequests > 0)) {
@@ -118,7 +125,7 @@ function usePeerStatus(global: boolean, enabled = true) {
       updateRates(next)
       setPollError("")
       if (next.invitation && next.qr)
-        setCode({ value: next.invitation, qr: next.qr })
+        setCode({ id: next.invitationId, value: next.invitation, qr: next.qr })
       if (
         [
           "devices-stop",
@@ -145,27 +152,23 @@ export function PeerSyncPanel({
 }: {
   standalone?: boolean
 }) {
-  return standalone ? <StandalonePeerSyncPanel /> : <LegacyPeerSyncPanel />
+  return standalone ? <SpacePeerSyncPanel /> : <LegacyPeerSyncPanel />
 }
 
-function StandalonePeerSyncPanel() {
+export function SpacePeerSyncPanel() {
   const { t, locale } = useEidosLiteI18n()
   const space = usePeerStatus(false)
   const devices = usePeerStatus(true)
-  const [pairing, setPairing] = useState(false)
+  const pairing = devices.code
   const status = space.status
   const error = space.error || devices.error
-
-  const invite = async () => {
-    if (await devices.run("devices-invite")) setPairing(true)
-  }
 
   return (
     <section
       className="peer-sync-design"
       aria-label={t("LAN sync for this Space")}
     >
-      {pairing && devices.code ? (
+      {pairing ? (
         <div className="peer-sync-hero">
           <div className="peer-sync-heading">
             <Wifi aria-hidden="true" />
@@ -176,25 +179,19 @@ function StandalonePeerSyncPanel() {
           </div>
           <img
             className="peer-sync-qr"
-            src={devices.code.qr}
+            src={pairing.qr}
             alt={t("Pairing QR code")}
           />
           <div className="peer-sync-actions">
             <button
               className="secondary-action"
-              onClick={() =>
-                void navigator.clipboard.writeText(devices.code!.value)
-              }
+              onClick={() => void navigator.clipboard.writeText(pairing.value)}
             >
               {t("Copy pairing code")}
             </button>
             <button
               disabled={devices.busy}
-              onClick={() =>
-                void devices.run("devices-cancel-invite").then((cancelled) => {
-                  if (cancelled) setPairing(false)
-                })
-              }
+              onClick={() => void devices.run("devices-cancel-invite")}
             >
               {t("Cancel")}
             </button>
@@ -211,11 +208,7 @@ function StandalonePeerSyncPanel() {
                 <button
                   className="primary-action"
                   disabled={devices.busy}
-                  onClick={() =>
-                    void devices.run("devices-approve").then((approved) => {
-                      if (approved) setPairing(false)
-                    })
-                  }
+                  onClick={() => void devices.run("devices-approve")}
                 >
                   {t("Allow pairing")}
                 </button>
@@ -264,7 +257,7 @@ function StandalonePeerSyncPanel() {
             <span>{t("Devices")}</span>
             <button
               disabled={devices.busy || !status.running}
-              onClick={() => void invite()}
+              onClick={() => void devices.run("devices-invite")}
             >
               {t("Pair a new device")}
             </button>
@@ -341,6 +334,7 @@ function StandalonePeerSyncPanel() {
           })}
         </div>
       ) : null}
+
       {error ? (
         <p className="peer-sync-error" role="alert">
           {error}

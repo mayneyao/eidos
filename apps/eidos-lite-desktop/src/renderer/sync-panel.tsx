@@ -1536,6 +1536,7 @@ export function SyncPanel({
       <div className="sync-connection-actions">
         {!encryptionSupported ||
         preflight?.blockerCount ||
+        existingChoice === null ||
         (needsSetupPassword &&
           (!stagedPassword || passwordStep) &&
           !passwordReady) ? (
@@ -1545,13 +1546,15 @@ export function SyncPanel({
                 ? "Encrypted cloud sync is not available on this platform yet. Your local files remain available."
                 : preflight?.blockerCount
                   ? "Resolve blocked files before enabling Sync."
-                  : needsSetupPassword &&
-                      (!stagedPassword || passwordStep) &&
-                      !passwordReady
-                    ? existingChoice
-                      ? "Enter the sync password used for this Space."
-                      : "Enter matching sync passwords to continue."
-                    : ""
+                  : existingChoice === null
+                    ? "Choose a remote Space"
+                    : needsSetupPassword &&
+                        (!stagedPassword || passwordStep) &&
+                        !passwordReady
+                      ? existingChoice
+                        ? "Enter the sync password used for this Space."
+                        : "Enter matching sync passwords to continue."
+                      : ""
             )}
           </p>
         ) : null}
@@ -1873,6 +1876,9 @@ export function SyncPanel({
         {setupIntroduction ? (
           <SyncServerSelect
             value="official"
+            onManageServers={() =>
+              void window.eidosLite.openSettingsDestination("account-sync")
+            }
             onChange={(value) => {
               if (value !== "official") {
                 setExistingChoice(undefined)
@@ -2052,6 +2058,20 @@ export function SyncPanel({
         ) : null}
 
         {unlockControls}
+        {mode === "enable" &&
+        signedIn &&
+        !syncFailure &&
+        !loadError &&
+        !spaceStatusPending &&
+        status.remote.state === "not-connected" &&
+        setupIntroduction &&
+        status.canEnable ? (
+          <ExistingSyncSpacePicker
+            choice={existingChoice}
+            onChange={setExistingChoice}
+            disabled={busy !== null}
+          />
+        ) : null}
         {encryptionSupported &&
         signedIn &&
         mode === "enable" &&
@@ -2059,7 +2079,7 @@ export function SyncPanel({
         (!stagedPassword || passwordStep) &&
         status.remote.state === "not-connected" ? (
           <div className="sync-setup-security">
-            {!showingPasswordStep ? (
+            {!showingPasswordStep && !setupIntroduction ? (
               <p>
                 <ShieldCheck aria-hidden="true" />
                 {t("End-to-end encrypted")}
@@ -2144,13 +2164,6 @@ export function SyncPanel({
             signedIn &&
             status.remote.state === "not-connected" ? (
               <>
-                {setupIntroduction && status.canEnable ? (
-                  <ExistingSyncSpacePicker
-                    choice={existingChoice}
-                    onChange={setExistingChoice}
-                    disabled={busy !== null}
-                  />
-                ) : null}
                 {status.canEnable && !showingPasswordStep ? (
                   <SyncFileScope
                     preflight={preflight}
@@ -2161,18 +2174,13 @@ export function SyncPanel({
                     compact={setupIntroduction && variant === "inspector"}
                   />
                 ) : null}
-                {setupIntroduction ? (
-                  <button
-                    type="button"
-                    className="sync-text-action sync-manage-servers"
-                    onClick={() =>
-                      void window.eidosLite.openSettingsDestination(
-                        "account-sync"
-                      )
-                    }
-                  >
-                    {t("Manage servers")}
-                  </button>
+                {setupIntroduction &&
+                encryptionSupported &&
+                !status.encryption ? (
+                  <p className="sync-setup-encrypted">
+                    <ShieldCheck aria-hidden="true" />
+                    {t("End-to-end encrypted")}
+                  </p>
                 ) : null}
                 {setupIntroduction && variant === "inspector"
                   ? null

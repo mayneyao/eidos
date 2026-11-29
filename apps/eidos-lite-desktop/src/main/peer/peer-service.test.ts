@@ -282,6 +282,26 @@ describe("LAN device sync", () => {
         ])
       )
       expect(secondPeer.status().pending).toBeUndefined()
+      const direct = await peer.invite(true)
+      const ticket = JSON.parse(
+        Buffer.from(
+          direct.invitation!.slice("eidos-peer:".length),
+          "base64url"
+        ).toString()
+      ).ticket
+      const firstScan = await call("/pair", ticket, { name: "Direct phone" })
+      expect(firstScan.value.state).toBe("approved")
+      expect(
+        (await call("/pair", ticket, { name: "Direct phone" })).status
+      ).toBe(403)
+      const scoped = firstScan.value.token
+      expect((await call("/spaces", scoped)).value.spaces).toEqual([
+        expect.objectContaining({ id: session.canonical.id }),
+      ])
+      expect(
+        (await call("/sync", scoped, {}, new URL(secondData.url))).status
+      ).toBe(401)
+      await peer.revoke(firstScan.value.deviceId)
       await secondPeer.close()
       secondPeer = new PeerService(secondSession, path.join(directory, "state"))
       await secondPeer.start()

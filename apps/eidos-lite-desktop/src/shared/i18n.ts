@@ -544,6 +544,8 @@ const zh: Record<string, string> = {
   "Your synced Spaces": "已同步的 Space",
   "Connect to existing Space": "连接已有 Space",
   "Remote Space": "远端 Space",
+  "Create new": "新建远端",
+  "Use existing": "选择已有",
   "Choose a remote Space": "选择远端 Space",
   "No existing encrypted Spaces available.":
     "此服务器上没有可连接的加密 Space。",
@@ -1533,6 +1535,47 @@ const zh: Record<string, string> = {
   View: "视图",
   Window: "窗口",
   Help: "帮助",
+  "Install mobile app": "安装手机版",
+  "Open current Space": "打开当前 Space",
+  "Open on your phone": "在手机上打开",
+  "On the same Wi-Fi, scan this code in Eidos to open this Space.":
+    "手机和电脑连接同一 Wi-Fi 后，用手机上的 Eidos 扫码打开这个 Space。",
+  "Space QR code": "Space 二维码",
+  "Generate a new code": "生成新的二维码",
+  "This code is no longer valid. Generate a new one to scan.":
+    "这个二维码已失效，请重新生成后扫码。",
+  "Use Eidos on your phone": "在手机上使用 Eidos",
+  "Connect both devices to the same Wi-Fi and turn on Share this Space. On a new Android phone, tap Scan computer pairing code on the Files screen.":
+    "将两台设备连接到同一 Wi-Fi，开启「共享此 Space」。首次打开 Android 版 Eidos 时，在文件首页点「扫描电脑上的配对码」。",
+  "On Android, tap Scan computer pairing code on the Files screen, or scan from Sync.":
+    "在 Android 文件首页点「扫描电脑上的配对码」，也可以从「同步」扫码。",
+  "During first-time setup, Android downloads and opens the only shared Space. If several are shared, choose Download and open beside “{name}”.":
+    "首次设置时，如果电脑只共享了一个 Space，Android 会自动下载并打开它。若有多个，请点「{name}」旁的「下载并打开」。",
+  "Choose Pair a new device to show the pairing code.":
+    "点「配对新设备」显示配对码。",
+  "Choose Pair a new device, then scan the pairing code from Sync in the mobile app.":
+    "点「配对新设备」，再到手机 Eidos 的「同步」里扫描配对二维码。",
+  "Step {step} of 2": "第 {step} 步，共 2 步",
+  "Take your Space with you.": "把 Space 带在身边。",
+  "Install Eidos on your phone": "在手机上安装 Eidos",
+  "Open “{name}” on your phone": "在手机上打开「{name}」",
+  "Keep your notes, tables and files close. Download a Space to your phone and open it offline.":
+    "把 Space 下载到手机，随时离线查看笔记、表格和文件。",
+  "Scan with your phone’s camera to install Eidos.":
+    "用手机相机扫描二维码，安装 Eidos。",
+  "Connect both devices to the same Wi-Fi. Share this Space with paired devices, then open Sync in the mobile app.":
+    "将手机和电脑连接到同一 Wi-Fi，向已配对设备共享此 Space，然后在手机上打开 Eidos 的「同步」。",
+  Platform: "平台",
+  "Open TestFlight": "打开 TestFlight",
+  "Download Android APK": "下载 Android APK",
+  "Copy install link": "复制安装链接",
+  "Installation QR code for {platform}": "{platform} 安装二维码",
+  "On your phone, select this computer and tap Download beside “{name}”. Once downloaded, open the Space from your library.":
+    "在手机上选择这台电脑，点「{name}」旁的「下载」。下载完成后，就能从「资料」中打开这个 Space。",
+  "Get started": "开始使用",
+  "I have the app": "已安装，继续",
+  "Spaces on this computer": "这台电脑的 Spaces",
+  Library: "资料",
   "Send feedback": "反馈",
   "Release notes": "版本更新日志",
   "Eidos Documentation": "Eidos 文档",

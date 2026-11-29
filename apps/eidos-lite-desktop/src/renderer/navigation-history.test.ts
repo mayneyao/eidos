@@ -23,6 +23,7 @@ describe("Eidos Lite browser navigation history", () => {
 
   it("round-trips canonical record, file, merge and release-note routes", () => {
     const locations = [
+      { type: "mobile-guide" as const },
       { type: "plugins" as const },
       { type: "plugins" as const, pluginId: "eidos.map" },
       { type: "plugin-page" as const, key: "eidos.journals/overview" },

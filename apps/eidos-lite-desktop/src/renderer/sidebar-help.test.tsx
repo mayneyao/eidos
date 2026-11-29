@@ -35,26 +35,27 @@ it("opens help actions, supports keyboard navigation, and restores focus", async
       })
     await act(async () => trigger.click())
     let items = host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-    expect(items).toHaveLength(3)
+    expect(items).toHaveLength(4)
     expect(document.activeElement).toBe(items[0])
+    expect(items[0]?.textContent).toBe("Open on your phone")
     await press("ArrowUp")
-    expect(document.activeElement).toBe(items[2])
+    expect(document.activeElement).toBe(items[3])
     await press("Escape")
     expect(host.querySelector('[role="menu"]')).toBeNull()
     expect(document.activeElement).toBe(trigger)
     await press("ArrowDown")
     items = host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-    await act(async () => items[0]!.click())
+    await act(async () => items[1]!.click())
     expect(onFeedback).toHaveBeenCalledOnce()
     expect(document.activeElement).toBe(trigger)
     await act(async () => trigger.click())
     items = host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-    await act(async () => items[1]!.click())
+    await act(async () => items[2]!.click())
     expect(onReleaseNotes).toHaveBeenCalledOnce()
     await act(async () => trigger.click())
     items = host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-    expect(items[2]?.textContent).toBe("Check for updates")
-    await act(async () => items[2]!.click())
+    expect(items[3]?.textContent).toBe("Check for updates")
+    await act(async () => items[3]!.click())
     expect(onCheckForUpdates).toHaveBeenCalledOnce()
     expect(host.querySelector('[role="menu"]')).not.toBeNull()
     await press("Escape")
@@ -95,7 +96,7 @@ it("checks in place, prevents duplicate checks, and shows the result without mov
     )!
     await act(async () => trigger.click())
     const check =
-      host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[2]!
+      host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[3]!
     check.focus()
     await act(async () => {
       check.click()
@@ -168,7 +169,7 @@ it.each([
       expect(host.querySelector('[role="status"], [role="alert"]')).toBeNull()
       await act(async () =>
         host
-          .querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[2]
+          .querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[3]
           ?.click()
       )
       expect(onCheckForUpdates).toHaveBeenCalledOnce()
@@ -207,7 +208,7 @@ it("keeps a failed check in place and lets the user retry", async () => {
         ?.click()
     )
     const check =
-      host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[2]!
+      host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[3]!
     await act(async () => check.click())
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("Offline")
     expect(host.querySelector('[role="menu"]')).not.toBeNull()

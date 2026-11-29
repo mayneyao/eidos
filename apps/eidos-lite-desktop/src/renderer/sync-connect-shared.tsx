@@ -146,17 +146,31 @@ export function SyncServerSelect({
   onChange,
   children,
   disabled,
+  onManageServers,
 }: {
   value: string
   onChange(value: string): void
   children: ReactNode
   disabled?: boolean
+  onManageServers?(): void
 }) {
   const { t } = useEidosLiteI18n()
   const id = useId()
   return (
     <section className="sync-provider-options" aria-label={t("Sync service")}>
-      <label htmlFor={id}>{t("Server")}</label>
+      <div className="sync-provider-meta">
+        <label htmlFor={id}>{t("Server")}</label>
+        {onManageServers ? (
+          <button
+            type="button"
+            className="sync-text-action sync-manage-servers"
+            disabled={disabled}
+            onClick={onManageServers}
+          >
+            {t("Manage servers")}
+          </button>
+        ) : null}
+      </div>
       <select
         id={id}
         aria-label={t("Sync service")}
