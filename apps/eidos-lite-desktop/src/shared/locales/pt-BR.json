@@ -433,6 +433,8 @@
   "Checking…": "Verificando…",
   "Check again": "Verificar novamente",
   "Your synced Spaces": "Seu Spaces sincronizado",
+  "Created {date}": "Criado em {date}",
+  "Updated {date}": "Atualizado em {date}",
   "Loading your synced Spaces…": "Carregando o seu Spaces sincronizado…",
   "Search synced Spaces": "Pesquisa sincronizada Spaces",
   "Enter the sync password to open this encrypted Space": "Digite a senha de sincronização para abrir esta Space criptografada",

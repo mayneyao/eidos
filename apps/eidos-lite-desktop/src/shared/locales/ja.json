@@ -433,6 +433,8 @@
   "Checking…": "処理中…",
   "Check again": "再度確認",
   "Your synced Spaces": "同期されたSpaces",
+  "Created {date}": "作成日 {date}",
+  "Updated {date}": "更新日 {date}",
   "Loading your synced Spaces…": "Spacesの同期データ読み込み中…",
   "Search synced Spaces": "同期されたSpacesを検索",
   "Enter the sync password to open this encrypted Space": "この暗号化されたSpaceを開くために、同期パスワードを入力。",

@@ -17398,7 +17398,19 @@ body:has(.file-properties-window)
 .open-synced-row:hover {
   background: var(--surface-hover);
 }
-.open-synced-row span {
+.open-synced-row .synced-repository-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  padding-block: 0.25rem;
+}
+.synced-repository-label time {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.synced-repository-label > span {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;

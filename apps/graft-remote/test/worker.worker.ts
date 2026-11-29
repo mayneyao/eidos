@@ -34,6 +34,7 @@ interface RepositoryListResponse {
     name: string
     display_name: string
     created_at: number
+    updated_at: number | null
     remote_url: string
   }>
 }
@@ -478,6 +479,11 @@ describe("eidos.space Graft Remote", () => {
     const created = await createRepository("alice-token", name)
     expect(created.response.status).toBe(201)
 
+    const updatedAt = async () =>
+      (await listRepositories("alice-token")).repositories.find(
+        (entry) => entry.name === name
+      )?.updated_at
+    expect(await updatedAt()).toBeNull()
     const ref = "/cas/refs/heads/main"
     const write = await protocolFetch(created.payload.remote_url, ref, {
       init: {
@@ -492,6 +498,8 @@ describe("eidos.space Graft Remote", () => {
     expect(write.status).toBe(204)
     await write.text()
 
+    const firstUpdate = await updatedAt()
+    expect(firstUpdate).toBeGreaterThan(0)
     const failedRetry = await protocolFetch(created.payload.remote_url, ref, {
       init: {
         method: "POST",
@@ -504,6 +512,7 @@ describe("eidos.space Graft Remote", () => {
     })
     expect(failedRetry.status).toBe(409)
     await failedRetry.text()
+    expect(await updatedAt()).toBe(firstUpdate)
 
     const read = await protocolFetch(
       created.payload.remote_url + "/list?prefix=refs/&limit=10"

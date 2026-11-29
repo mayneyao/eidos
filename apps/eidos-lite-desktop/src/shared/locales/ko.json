@@ -433,6 +433,8 @@
   "Checking…": "확인 중…",
   "Check again": "다시 확인",
   "Your synced Spaces": "동기화된 Spaces",
+  "Created {date}": "생성일 {date}",
+  "Updated {date}": "업데이트 {date}",
   "Loading your synced Spaces…": "동기화된 Spaces 로딩 중…",
   "Search synced Spaces": "동기화된 Spaces 검색",
   "Enter the sync password to open this encrypted Space": "암호화된 Space을 열기 위해 동기화 비밀번호 입력",

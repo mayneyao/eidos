@@ -5,6 +5,7 @@ import { normalizeCloudSpaceDisplayName } from "./cloud-space-name"
 import {
   managementCapabilities,
   repositoryStatus,
+  repositoryUpdate,
 } from "./repository-management"
 import type {
   EidosSyncRepositoryManagement,
@@ -46,6 +47,7 @@ export interface OfficialSyncRepository {
   name: string
   displayName: string
   createdAtMs: number
+  updatedAtMs?: number
   remoteUrl: string
 }
 
@@ -234,6 +236,7 @@ export class OfficialSyncClient {
       }
       return {
         status: repositoryStatus(repository.status),
+        ...repositoryUpdate(repository.updated_at),
         name: repository.name,
         displayName,
         createdAtMs: repository.created_at,

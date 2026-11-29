@@ -1143,6 +1143,7 @@ export interface EidosSyncRepository {
   name: string
   displayName: string
   createdAtMs: number
+  updatedAtMs?: number
   remoteUrl: string
 }
 

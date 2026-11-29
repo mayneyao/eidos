@@ -310,10 +310,11 @@ export function createGraftRemoteWorker(
           status: repository.status ?? "active",
           display_name: repository.displayName,
           created_at: repository.createdAt,
-          encryption:
-            repository.status === "deleting"
-              ? null
-              : await encryptionDescriptor(context.env, repository.id),
+          ...(repository.status === "deleting"
+            ? { encryption: null, updated_at: null }
+            : await context.env.GRAFT_REPOSITORIES.getByName(
+                repository.id
+              ).listEntryMetadata()),
           remote_url: repositoryUrl(
             context.env,
             principal.namespace,

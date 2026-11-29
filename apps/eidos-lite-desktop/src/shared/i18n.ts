@@ -540,6 +540,8 @@ const zh: Record<string, string> = {
   "Checking…": "正在检查…",
   "Check again": "重新检查",
   "Your synced Spaces": "已同步的 Space",
+  "Created {date}": "创建于 {date}",
+  "Updated {date}": "更新于 {date}",
   "Loading your synced Spaces…": "正在读取已同步的 Space…",
   "Search synced Spaces": "搜索已同步的 Space",
   "Enter the sync password to open this encrypted Space":

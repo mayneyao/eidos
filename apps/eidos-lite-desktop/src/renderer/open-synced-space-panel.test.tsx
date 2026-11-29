@@ -42,7 +42,11 @@ it("shows clone progress while opening a Space and clears it after failure", asy
     )
     await act(async () =>
       [...host.querySelectorAll("button")]
-        .find((button) => button.textContent === "Notes")!
+        .find(
+          (button) =>
+            button.querySelector(".synced-repository-label > span")
+              ?.textContent === "Notes"
+        )!
         .click()
     )
     expect(host.querySelector('[role="progressbar"]')).not.toBeNull()
@@ -114,6 +118,7 @@ it("switches servers without showing a stale list and clones through the selecte
             displayName: "Notes",
             remoteUrl: "https://example.test/personal/notes",
             createdAtMs: 1,
+            updatedAtMs: 1795953000000,
           },
         ],
       }),
@@ -133,6 +138,10 @@ it("switches servers without showing a stale list and clones through the selecte
       select.dispatchEvent(new Event("change", { bubbles: true }))
     })
     expect(host.textContent).toContain("Notes")
+    expect(host.querySelector("time")?.dateTime).toBe(
+      new Date(1795953000000).toISOString()
+    )
+    expect(host.querySelector("time")?.textContent).toContain("Updated")
     await act(async () =>
       resolveOfficial({
         repositories: [
@@ -148,7 +157,11 @@ it("switches servers without showing a stale list and clones through the selecte
     expect(host.textContent).not.toContain("Old Space")
     await act(async () =>
       [...host.querySelectorAll("button")]
-        .find((button) => button.textContent === "Notes")!
+        .find(
+          (button) =>
+            button.querySelector(".synced-repository-label > span")
+              ?.textContent === "Notes"
+        )!
         .click()
     )
     expect(cloneSyncRepository).toHaveBeenCalledWith(
@@ -249,7 +262,11 @@ it("requests the password for an encrypted Space and clears it on server switch"
     })
     await act(async () =>
       [...host.querySelectorAll("button")]
-        .find((button) => button.textContent === "Encrypted notes")!
+        .find(
+          (button) =>
+            button.querySelector(".synced-repository-label > span")
+              ?.textContent === "Encrypted notes"
+        )!
         .click()
     )
     expect(host.querySelector('input[type="password"]')).not.toBeNull()

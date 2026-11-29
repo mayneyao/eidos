@@ -19,7 +19,9 @@ export function SyncedRepositoryRow({
   disabled: boolean
   onOpen(repository: EidosSyncRepository): void
 }) {
-  const { t } = useEidosLiteI18n()
+  const { t, locale } = useEidosLiteI18n()
+  const date = new Date(repository.updatedAtMs ?? repository.createdAtMs)
+  const hasDate = Number.isFinite(date.getTime())
   const [name, setName] = useState(repository.displayName)
   const [draft, setDraft] = useState(name)
   const [editing, setEditing] = useState(false)
@@ -92,7 +94,24 @@ export function SyncedRepositoryRow({
           onClick={() => onOpen({ ...repository, displayName: name })}
         >
           <Folder aria-hidden="true" />
-          <span>{name}</span>
+          <span className="synced-repository-label">
+            <span>{name}</span>
+            {hasDate && (
+              <time dateTime={date.toISOString()}>
+                {t(
+                  repository.updatedAtMs === undefined
+                    ? "Created {date}"
+                    : "Updated {date}",
+                  {
+                    date: date.toLocaleString(locale, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }),
+                  }
+                )}
+              </time>
+            )}
+          </span>
           <CloudDownload aria-hidden="true" />
         </button>
         {status !== "deleted" ? (
