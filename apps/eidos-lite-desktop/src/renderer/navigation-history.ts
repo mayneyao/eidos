@@ -38,6 +38,7 @@ export type NavigationLocation =
   | { type: "plugins"; pluginId?: string }
   | { type: "plugin-page"; key: string }
   | { type: "file"; path: string; openWith: "source" | "wysiwyg" | "preview" }
+  | { type: "mobile-guide" }
   | { type: "whats-new"; lang?: "en" | "zh-CN" }
   | { type: "merge"; path: string; tableName?: string }
   | null
@@ -189,6 +190,7 @@ export function navigationHash(
   if (typeof location === "string") {
     return `#/spaces/${space}/files/${encodeURIComponent(location)}`
   }
+  if (location.type === "mobile-guide") return `#/spaces/${space}/mobile`
   if (location.type === "whats-new")
     return `#/whats-new${location.lang ? `?lang=${location.lang}` : ""}`
   if (location.type === "file")
@@ -244,6 +246,8 @@ export function parseNavigationHash(
     if (match) {
       const spaceId = decodeURIComponent(match[1])
       if (!match[2]) return { spaceId, location: null }
+      if (match[2] === "mobile")
+        return { spaceId, location: { type: "mobile-guide" } }
       const parts = match[2].split("/").map(decodeURIComponent)
       if (parts[0] === "plugins") {
         return {

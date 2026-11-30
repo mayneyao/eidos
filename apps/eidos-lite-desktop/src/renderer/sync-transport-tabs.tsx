@@ -8,6 +8,7 @@ import {
 } from "react"
 import { useEidosLiteI18n } from "./i18n"
 import { PeerSyncPanel } from "./peer-sync-panel"
+import { navigateCurrentWindow } from "./navigation-history"
 
 const SyncTransportContext = createContext<(() => void) | null>(null)
 
@@ -96,6 +97,12 @@ export function SyncTransportTabs({
         hidden={current !== "device"}
       >
         <PeerSyncPanel standalone />
+        <button
+          className="sync-inspector-link"
+          onClick={() => navigateCurrentWindow({ type: "mobile-guide" })}
+        >
+          {t("Open on your phone")}
+        </button>
       </section>
       <section
         className="sync-transport-cloud"

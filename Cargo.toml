@@ -13,6 +13,10 @@ graft-sdk = { git = "https://github.com/eidos-space/graft", rev = "6c53e90eee6d1
   "bundled-sqlite",
 ] }
 
+# xmeta's SDK and the desktop runtime use the workspace SQLite engine.
+[patch.crates-io]
+sqlite3ext-sys = { git = "https://github.com/mayneyao/xmeta", rev = "97c49713720956a32adaf3ac2403e1af03a612cc" }
+
 [profile.release]
 opt-level = 3
 lto = true

@@ -867,50 +867,95 @@ describe("SyncPanel failure states", () => {
     expect(enableSync).toHaveBeenCalledOnce()
   })
 
-  it("connects using the configured default without rendering or sending a password", async () => {
-    const enableSync = vi
-      .fn()
-      .mockResolvedValue({ ok: true, status, telemetry: { phases: [] } })
-    Object.defineProperty(window, "eidosLite", {
-      configurable: true,
-      value: {
-        getSyncStatus: vi.fn().mockResolvedValue({
-          ...status,
-          remote: { state: "not-connected" },
-          canEnable: true,
-        }),
-        getSyncPasswordSettings: vi
-          .fn()
-          .mockResolvedValue({ available: true, configured: true }),
-        getSyncPreflight: vi
-          .fn()
-          .mockResolvedValue({ ...preflight, warnings: [], warningCount: 0 }),
-        getSyncQueueStatus: vi.fn().mockResolvedValue(null),
-        onSyncProgress: vi.fn().mockReturnValue(() => undefined),
-        onSyncQueueChanged: vi.fn().mockReturnValue(() => undefined),
-        enableSync,
-      },
-    })
-    await act(async () =>
-      root.render(
-        createElement(SyncPanel, {
-          platform: "darwin",
-          mode: "enable",
-          onClose() {},
-        })
+  it.each([false, true])(
+    "connects using the configured default password (existing remote %s)",
+    async (chooseExisting) => {
+      const remoteUrl = "https://sync-staging.eidos.space/u-user/remote-b"
+      const uuid = "e6ad3f87-b93a-4ec8-ba57-b8705dab5bbd"
+      const listSyncRepositories = vi.fn().mockResolvedValue({
+        repositories: [
+          {
+            displayName: "Notes",
+            name: "remote-a",
+            remoteUrl: remoteUrl.replace("remote-b", "remote-a"),
+            createdAtMs: 1,
+            encryption: { uuid: "other" },
+          },
+          {
+            displayName: "Notes",
+            name: "remote-b",
+            remoteUrl,
+            createdAtMs: 1,
+            encryption: { uuid },
+          },
+        ],
+      })
+      const enableSync = vi
+        .fn()
+        .mockResolvedValue({ ok: true, status, telemetry: { phases: [] } })
+      Object.defineProperty(window, "eidosLite", {
+        configurable: true,
+        value: {
+          getSyncStatus: vi.fn().mockResolvedValue({
+            ...status,
+            remote: { state: "not-connected" },
+            canEnable: true,
+          }),
+          getSyncPasswordSettings: vi
+            .fn()
+            .mockResolvedValue({ available: true, configured: true }),
+          listSyncRepositories,
+          getSyncPreflight: vi
+            .fn()
+            .mockResolvedValue({ ...preflight, warnings: [], warningCount: 0 }),
+          getSyncQueueStatus: vi.fn().mockResolvedValue(null),
+          onSyncProgress: vi.fn().mockReturnValue(() => undefined),
+          onSyncQueueChanged: vi.fn().mockReturnValue(() => undefined),
+          enableSync,
+        },
+      })
+      await act(async () =>
+        root.render(
+          createElement(SyncPanel, {
+            platform: "darwin",
+            mode: "enable",
+            onClose() {},
+          })
+        )
       )
-    )
-    expect(host.querySelector("input[type=password]")).toBeNull()
-    expect(host.textContent).toContain("End-to-end encrypted")
-    expect(host.querySelector(".sync-password-options")).toBeNull()
-    expect(host.querySelector("input[type=checkbox]")).toBeNull()
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>("[data-sync-enable]")!.click()
-    )
-    expect(enableSync).toHaveBeenCalledWith({
-      manifestId: preflight.manifestId,
-    })
-  })
+      expect(host.querySelector("input[type=password]")).toBeNull()
+      expect(host.textContent).toContain("End-to-end encrypted")
+      expect(host.querySelector(".sync-password-options")).toBeNull()
+      expect(host.querySelector("input[type=checkbox]")).toBeNull()
+      expect(listSyncRepositories).not.toHaveBeenCalled()
+      if (chooseExisting) {
+        await act(async () =>
+          host
+            .querySelector<HTMLButtonElement>(
+              'button[role="radio"][data-destination="existing"]'
+            )!
+            .click()
+        )
+        expect(
+          host.querySelector<HTMLButtonElement>("[data-sync-enable]")!.disabled
+        ).toBe(true)
+        await act(async () =>
+          host
+            .querySelector<HTMLButtonElement>(
+              `button[role="option"][data-remote-url="${remoteUrl}"]`
+            )!
+            .click()
+        )
+      }
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>("[data-sync-enable]")!.click()
+      )
+      expect(enableSync).toHaveBeenCalledWith({
+        manifestId: preflight.manifestId,
+        ...(chooseExisting ? { existingRemote: { remoteUrl, uuid } } : {}),
+      })
+    }
+  )
 
   it("keeps a known configured password when the local status refresh fails", async () => {
     Object.defineProperty(window, "eidosLite", {

@@ -3,7 +3,7 @@ import path from "node:path"
 import { randomUUID } from "node:crypto"
 
 interface SwitchIntent {
-  previous: string
+  previous: string | null
   encryptionUuid: string
   target: string
 }
@@ -48,7 +48,7 @@ export class SyncSwitchJournal {
     const intent = JSON.parse(raw) as SwitchIntent
     if (
       !intent ||
-      typeof intent.previous !== "string" ||
+      (intent.previous !== null && typeof intent.previous !== "string") ||
       typeof intent.target !== "string" ||
       !/^[0-9a-f-]{36}$/.test(intent.encryptionUuid)
     )

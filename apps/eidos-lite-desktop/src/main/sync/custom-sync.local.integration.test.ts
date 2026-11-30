@@ -365,6 +365,67 @@ describe.skipIf(!enabled)("personal custom Graft through Lite main", () => {
       )
       const peer = await openSpace(peerRoot, b)
       console.info("Cloud acceptance: independent download complete")
+      await peer.session.disconnectHostedSync()
+      const peerApproval = {
+        manifestId: (await peer.session.syncPreflight()).manifestId,
+      }
+      const attach = (
+        review: Parameters<SpaceSession["attachHostedSync"]>[2],
+        suppliedPassword = password
+      ) =>
+        peer.session.attachHostedSync(
+          peerApproval,
+          input(b, suppliedPassword),
+          review,
+          () => {},
+          new AbortController().signal,
+          () => {}
+        )
+      await expect(attach(async () => true, "wrong password")).rejects.toThrow()
+      expect(await peer.graft.remoteUrl(peerRoot)).toBeNull()
+      await expect(attach(async () => false)).resolves.toBe(false)
+      expect(await peer.graft.remoteUrl(peerRoot)).toBeNull()
+      expect(
+        await attach(async (related, history, paths) => {
+          expect(related).toBe(true)
+          expect(history?.state).toBe("up_to_date")
+          expect(paths).toEqual([])
+          return true
+        })
+      ).toBe(true)
+      expect(await peer.session.officialSyncRemoteUrl()).toBe(remote)
+      const unrelatedRoot = path.join(root, "unrelated")
+      await fs.mkdir(unrelatedRoot)
+      await fs.writeFile(
+        path.join(unrelatedRoot, "local-only.txt"),
+        "Keep this file"
+      )
+      const unrelated = await openSpace(unrelatedRoot, b)
+      const separateApproval = {
+        manifestId: (await unrelated.session.syncPreflight()).manifestId,
+      }
+      await unrelated.session.prepareHostedSync(separateApproval, true)
+      const reviewSeparate = vi.fn<
+        Parameters<SpaceSession["attachHostedSync"]>[2]
+      >(async () => true)
+      expect(
+        await unrelated.session.attachHostedSync(
+          separateApproval,
+          input(b),
+          reviewSeparate,
+          () => {},
+          new AbortController().signal,
+          () => {}
+        )
+      ).toBe(false)
+      expect(reviewSeparate.mock.calls[0]?.[0]).toBe(false)
+      expect(
+        reviewSeparate.mock.calls[0]?.[2].map((item) => item.path)
+      ).toContain("local-only.txt")
+      expect(await unrelated.graft.remoteUrl(unrelatedRoot)).toBeNull()
+      expect(
+        await fs.readFile(path.join(unrelatedRoot, "local-only.txt"), "utf8")
+      ).toBe("Keep this file")
       const executor = (current: typeof a) =>
         new SyncExecutor(current.control, [], async (session) => {
           const access = await current.registry.verify(remote, descriptor.uuid)
@@ -417,7 +478,33 @@ describe.skipIf(!enabled)("personal custom Graft through Lite main", () => {
         Buffer.alloc(8192, 41)
       )
       await peer.session.createCheckpoint("Second device changes")
+      async function reattach(
+        current: typeof a,
+        session: SpaceSession,
+        expected: "ahead" | "behind" | "diverged"
+      ) {
+        await session.disconnectHostedSync()
+        const approval = {
+          manifestId: (await session.syncPreflight()).manifestId,
+        }
+        const confirmed = await session.attachHostedSync(
+          approval,
+          input(current),
+          async (related, history, paths) => {
+            expect(related).toBe(true)
+            expect(history?.state).toBe(expected)
+            expect(paths.length).toBeGreaterThan(0)
+            return true
+          },
+          () => {},
+          new AbortController().signal,
+          () => {}
+        )
+        expect(confirmed).toBe(true)
+      }
+      await reattach(b, peer.session, "ahead")
       expect((await run(b, peer.session, "sync")).pushed).toBe(true)
+      await reattach(a, source.session, "behind")
       expect((await run(a, source.session, "sync")).pulled).toBe(true)
       expect(title(sourceRoot)).toBe("second device")
       expect(
@@ -439,6 +526,18 @@ describe.skipIf(!enabled)("personal custom Graft through Lite main", () => {
       expect(
         await fs.readFile(path.join(peerRoot, "from-source.txt"), "utf8")
       ).toBe("after official sign-out\n")
+      await fs.writeFile(path.join(sourceRoot, "only-a.txt"), "a")
+      await source.session.createCheckpoint("Local branch A")
+      await fs.writeFile(path.join(peerRoot, "only-b.txt"), "b")
+      await peer.session.createCheckpoint("Local branch B")
+      await run(b, peer.session, "push")
+      await reattach(a, source.session, "diverged")
+      expect(
+        await fs.readFile(path.join(sourceRoot, "only-a.txt"), "utf8")
+      ).toBe("a")
+      await expect(
+        fs.stat(path.join(sourceRoot, "only-b.txt"))
+      ).rejects.toMatchObject({ code: "ENOENT" })
       const head = (await source.graft.history(sourceRoot)).currentHead
       console.info("Cloud acceptance: bidirectional edits complete")
       await source.session.close()

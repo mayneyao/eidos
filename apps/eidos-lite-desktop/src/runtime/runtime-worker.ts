@@ -43,6 +43,7 @@ import { inspectEidosMergeTables } from "./merge-table-inspection"
 import { readMergeTablePreview } from "./merge-table-preview"
 import type { MarkdownLinkBatch } from "./markdown-link-batch"
 import { inspectExplorerEidosSummary } from "./explorer-eidos-summary"
+import { scanFilesCatalog } from "./files-catalog-index"
 
 interface UtilityParentPort {
   on(event: "message", listener: (event: { data: unknown }) => void): void
@@ -423,6 +424,8 @@ async function handle(request: RuntimeWorkerRequest): Promise<unknown> {
       if (openedRuntime)
         throw Error("Explorer inspection requires a private worker")
       return inspectExplorerEidosSummary(request.filePath)
+    case "scanFilesCatalog":
+      return scanFilesCatalog(request.root, request.paths)
     case "filemeta": {
       const { filemeta } = await import("./filemeta")
       return filemeta(

@@ -13,16 +13,19 @@ export function assertPortableFsMeta(database: DatabaseSync): void {
     if (
       result?.mode === "database" &&
       Array.isArray(supported) &&
-      ["storage-keys", "metadata-rollback", "database-relative-uris"].every(
-        (capability) => supported.includes(capability)
-      )
+      [
+        "storage-keys",
+        "metadata-rollback",
+        "database-relative-uris",
+        "attr-index",
+      ].every((capability) => supported.includes(capability))
     )
       return
   } catch {
     /* Older extensions do not expose the capability probe. */
   }
   throw new Error(
-    "The fs_meta extension is too old: portable paths, storage keys, metadata rollback and database-relative attachment URIs are required. Update the native extension."
+    "The fs_meta extension is too old. Install xmeta 0.7.0 or later with attribute index support."
   )
 }
 

@@ -523,6 +523,8 @@ const api: EidosLiteApi = {
     ipcRenderer.invoke(IPC_CHANNELS.closeFile, sessionId),
   openFileMetadata: (directory) =>
     ipcRenderer.invoke(IPC_CHANNELS.openFileMetadata, directory),
+  refreshFileMetadata: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.refreshFileMetadata),
   createEidosFile: (parentRelativePath, name, template, contentFieldName) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.createEidosFile,

@@ -539,7 +539,24 @@ const zh: Record<string, string> = {
   "Waiting for your browser…": "正在等待浏览器登录…",
   "Checking…": "正在检查…",
   "Check again": "重新检查",
+  "Review connection": "检查连接",
+  "Show more files": "查看更多文件",
   "Your synced Spaces": "已同步的 Space",
+  "Connect to existing Space": "连接已有 Space",
+  "Remote Space": "远端 Space",
+  "Create new": "新建远端",
+  "Use existing": "选择已有",
+  "Choose a remote Space": "选择远端 Space",
+  "No existing encrypted Spaces available.":
+    "此服务器上没有可连接的加密 Space。",
+  "Create a new remote Space instead": "改为创建新的远端 Space",
+  "Local-only checkpoints: {ahead}. Remote-only checkpoints: {behind}.":
+    "仅本地有 {ahead} 个检查点，仅远端有 {behind} 个检查点。",
+  "These Spaces have no verified common history. Open the remote Space in a separate folder to reconcile your files.":
+    "无法确认两个 Space 有共同历史。请将远端 Space 打开到新文件夹，对照后合并需要的文件。",
+  "Files that differ: {count}": "存在差异的文件数：{count}",
+  "Created {date}": "创建于 {date}",
+  "Updated {date}": "更新于 {date}",
   "Loading your synced Spaces…": "正在读取已同步的 Space…",
   "Search synced Spaces": "搜索已同步的 Space",
   "Enter the sync password to open this encrypted Space":
@@ -1289,6 +1306,9 @@ const zh: Record<string, string> = {
   "Manage in Settings": "在设置中管理",
   "Sign in to manage Publish.": "登录后可管理 Publish。",
   Refresh: "刷新",
+  "Rescan files and properties": "重新扫描文件和属性",
+  "Opening file index…": "正在打开文件索引…",
+  "Could not refresh Files. {message}": "文件索引刷新失败。{message}",
   "Refreshing…": "正在刷新…",
   "{used} of {total} used": "已使用 {used} / {total}",
   Free: "剩余",
@@ -1518,6 +1538,47 @@ const zh: Record<string, string> = {
   View: "视图",
   Window: "窗口",
   Help: "帮助",
+  "Install mobile app": "安装手机版",
+  "Open current Space": "打开当前 Space",
+  "Open on your phone": "在手机上打开",
+  "On the same Wi-Fi, scan this code in Eidos to open this Space.":
+    "手机和电脑连接同一 Wi-Fi 后，用手机上的 Eidos 扫码打开这个 Space。",
+  "Space QR code": "Space 二维码",
+  "Generate a new code": "生成新的二维码",
+  "This code is no longer valid. Generate a new one to scan.":
+    "这个二维码已失效，请重新生成后扫码。",
+  "Use Eidos on your phone": "在手机上使用 Eidos",
+  "Connect both devices to the same Wi-Fi and turn on Share this Space. On a new Android phone, tap Scan computer pairing code on the Files screen.":
+    "将两台设备连接到同一 Wi-Fi，开启「共享此 Space」。首次打开 Android 版 Eidos 时，在文件首页点「扫描电脑上的配对码」。",
+  "On Android, tap Scan computer pairing code on the Files screen, or scan from Sync.":
+    "在 Android 文件首页点「扫描电脑上的配对码」，也可以从「同步」扫码。",
+  "During first-time setup, Android downloads and opens the only shared Space. If several are shared, choose Download and open beside “{name}”.":
+    "首次设置时，如果电脑只共享了一个 Space，Android 会自动下载并打开它。若有多个，请点「{name}」旁的「下载并打开」。",
+  "Choose Pair a new device to show the pairing code.":
+    "点「配对新设备」显示配对码。",
+  "Choose Pair a new device, then scan the pairing code from Sync in the mobile app.":
+    "点「配对新设备」，再到手机 Eidos 的「同步」里扫描配对二维码。",
+  "Step {step} of 2": "第 {step} 步，共 2 步",
+  "Take your Space with you.": "把 Space 带在身边。",
+  "Install Eidos on your phone": "在手机上安装 Eidos",
+  "Open “{name}” on your phone": "在手机上打开「{name}」",
+  "Keep your notes, tables and files close. Download a Space to your phone and open it offline.":
+    "把 Space 下载到手机，随时离线查看笔记、表格和文件。",
+  "Scan with your phone’s camera to install Eidos.":
+    "用手机相机扫描二维码，安装 Eidos。",
+  "Connect both devices to the same Wi-Fi. Share this Space with paired devices, then open Sync in the mobile app.":
+    "将手机和电脑连接到同一 Wi-Fi，向已配对设备共享此 Space，然后在手机上打开 Eidos 的「同步」。",
+  Platform: "平台",
+  "Open TestFlight": "打开 TestFlight",
+  "Download Android APK": "下载 Android APK",
+  "Copy install link": "复制安装链接",
+  "Installation QR code for {platform}": "{platform} 安装二维码",
+  "On your phone, select this computer and tap Download beside “{name}”. Once downloaded, open the Space from your library.":
+    "在手机上选择这台电脑，点「{name}」旁的「下载」。下载完成后，就能从「资料」中打开这个 Space。",
+  "Get started": "开始使用",
+  "I have the app": "已安装，继续",
+  "Spaces on this computer": "这台电脑的 Spaces",
+  Library: "资料",
   "Send feedback": "反馈",
   "Release notes": "版本更新日志",
   "Eidos Documentation": "Eidos 文档",

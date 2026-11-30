@@ -230,7 +230,9 @@ jobs:
           install: false
 
       - name: Install native and display dependencies
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config dbus-x11 xvfb
+        run: |
+          sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libclang-18-dev dbus-x11 xvfb
+          echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -349,7 +351,8 @@ jobs:
 
       - name: Prepare and test the plugin sandbox
         run: |
-          sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+          sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libclang-18-dev
+          echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
           pnpm --filter @eidos.space/eidos-lite-desktop prepare:plugin-compiler
           node --test packages/plugin-sandbox/scripts/build-web.test.mjs
           pnpm --filter @eidos.space/plugin-sandbox check:web

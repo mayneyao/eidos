@@ -320,6 +320,35 @@ export class SyncControlPlane {
     }
   }
 
+  async existingRepository(
+    selection: { remoteUrl: string; uuid: string },
+    context: SyncOperationContext
+  ) {
+    this.assertContext(context)
+    if (context.access !== "read_write")
+      throw new SyncPolicyError(
+        "Eidos Sync write access is required.",
+        "entitlement-inactive"
+      )
+    const entry = (await this.repositories(context)).repositories.find(
+      (item) =>
+        item.remoteUrl === selection.remoteUrl &&
+        item.encryption?.uuid === selection.uuid &&
+        (item.status ?? "active") === "active"
+    )
+    if (!entry?.encryption)
+      throw new SyncPolicyError(
+        "This remote Space is no longer available.",
+        "remote-not-found"
+      )
+    return {
+      remoteUrl: entry.remoteUrl,
+      encryption: entry.encryption,
+      accessToken: context.accessToken,
+      displayName: entry.displayName,
+    }
+  }
+
   async repositories(
     context?: SyncOperationContext
   ): Promise<EidosSyncRepositoryList> {

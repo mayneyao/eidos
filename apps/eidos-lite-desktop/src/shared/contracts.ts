@@ -176,6 +176,7 @@ export const IPC_CHANNELS = {
   closeFile: "eidos-lite:file-close",
   createEidosFile: "eidos-lite:path-create-eidos",
   openFileMetadata: "eidos-lite:file-metadata-open",
+  refreshFileMetadata: "eidos-lite:file-metadata-refresh",
   getBasicFileProperties: "eidos-lite:file-properties-basic",
   createTextFile: "eidos-lite:path-create-text",
   createFolder: "eidos-lite:path-create-folder",
@@ -1123,6 +1124,7 @@ export interface EidosSyncPreflightApproval {
   manifestId: string
   /** Exact old connection reviewed by the user; main process confirms the switch. */
   switchFrom?: string
+  existingRemote?: { remoteUrl: string; uuid: string }
 }
 
 export interface EidosSyncEncryption {
@@ -1143,6 +1145,7 @@ export interface EidosSyncRepository {
   name: string
   displayName: string
   createdAtMs: number
+  updatedAtMs?: number
   remoteUrl: string
 }
 
@@ -1949,6 +1952,12 @@ export type RuntimeWorkerRequest =
       filePath: string
     }
   | {
+      type: "scanFilesCatalog"
+      requestId: number
+      root: string
+      paths?: string[]
+    }
+  | {
       type: "filemeta"
       requestId: number
       root: string
@@ -2179,6 +2188,7 @@ export interface EidosLiteApi extends PluginApi {
   onLaunchEidosFileAvailable(listener: () => void): () => void
   openEidosFile(relativePath: string): Promise<OpenEidosFileResult>
   openFileMetadata(directory: string | null): Promise<OpenEidosFileResult>
+  refreshFileMetadata(): Promise<void>
   getBasicFileProperties(relativePath: string): Promise<{
     path: string
     /** Native absolute parent path, shared by the location label and clipboard. */
@@ -2405,6 +2415,7 @@ export interface EidosLiteApi extends PluginApi {
       | "devices-start"
       | "devices-status"
       | "devices-stop"
+      | "space-invite"
       | "devices-invite"
       | "devices-cancel-invite"
       | "devices-approve"
@@ -2415,6 +2426,7 @@ export interface EidosLiteApi extends PluginApi {
   ): Promise<{
     running: boolean
     invitation?: string
+    invitationId?: string
     qr?: string
     pending?: string
     devices: { id: string; name: string; lastSeenAt?: number }[]

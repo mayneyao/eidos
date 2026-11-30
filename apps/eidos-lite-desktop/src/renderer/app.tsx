@@ -183,6 +183,7 @@ import {
 import { SettingsPage } from "./settings-page"
 import { useWhatsNew, WhatsNewPage, releaseVersion } from "./whats-new"
 import { SidebarHelp } from "./sidebar-help"
+import { MobileGuide } from "./mobile-guide"
 import type { VersionInspection } from "./version-change-tree"
 import {
   workspaceShortcutAriaKeyShortcuts,
@@ -953,6 +954,7 @@ function WorkspaceApp({
   const [openingSpace, setOpeningSpace] = useState(false)
   const [recentSpaces, setRecentSpaces] = useState<RecentSpaceEntry[]>([])
   const [busyFile, setBusyFile] = useState<string | null>(null)
+  const [refreshingFiles, setRefreshingFiles] = useState(false)
   const [versionPanelOpen, setVersionPanelOpen] = useState(false)
   const [sidebarFilePath, setSidebarFilePath] = useState<string | null>(null)
   const openFileProperties = useCallback((path: string) => {
@@ -2012,6 +2014,9 @@ function WorkspaceApp({
         ? ("file-preview" as const)
         : null
   const mergeLocation = navigationSnapshot?.location
+  const mobileGuideOpen =
+    typeof mergeLocation === "object" && mergeLocation?.type === "mobile-guide"
+  const helpPageOpen = mobileGuideOpen || whatsNew.open
   const recordLocation =
     typeof mergeLocation === "object" && mergeLocation?.type === "record"
       ? mergeLocation
@@ -3159,6 +3164,10 @@ function WorkspaceApp({
               continue
             }
             setPluginPage(null)
+            if (typeof target === "object" && target?.type === "mobile-guide") {
+              setSyncPanelMode(null)
+              continue
+            }
             if (typeof target === "object" && target?.type === "whats-new")
               continue
             if (typeof target === "object" && target?.type === "merge") {
@@ -3470,7 +3479,7 @@ function WorkspaceApp({
       if (workspaceShortcut === "toggle-markdown-editing-mode") {
         if (
           textPreview &&
-          !whatsNew.open &&
+          !helpPageOpen &&
           !versionInspection &&
           !mergeWorkbenchOpen &&
           !pathDialog
@@ -3519,7 +3528,7 @@ function WorkspaceApp({
     pathMutationBusy,
     requestFileContentFocus,
     textPreview,
-    whatsNew.open,
+    helpPageOpen,
     versionInspection,
     mergeWorkbenchOpen,
     selectedEntry,
@@ -4335,7 +4344,7 @@ function WorkspaceApp({
     <div
       ref={workbenchRef}
       className="workbench"
-      data-whats-new-open={whatsNew.open ? "true" : "false"}
+      data-help-page-open={helpPageOpen ? "true" : "false"}
       data-platform={platform}
       data-service-environment={appInfo?.services.name ?? "unknown"}
       data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}
@@ -4686,11 +4695,11 @@ function WorkspaceApp({
         id="main-content"
         hidden={
           !editorSurfaceVisible &&
-          !whatsNew.open &&
+          !helpPageOpen &&
           !pluginPage &&
           !pluginsVisible
         }
-        data-whats-new-open={whatsNew.open ? "true" : "false"}
+        data-help-page-open={helpPageOpen ? "true" : "false"}
       >
         <header className="file-titlebar">
           {sidebarCollapsed && !terminalOwnsTitlebarNavigation
@@ -4698,7 +4707,9 @@ function WorkspaceApp({
             : null}
           <div className="file-titlebar-identity">
             <div>
-              {pluginsVisible ? (
+              {mobileGuideOpen ? (
+                <strong>{t("Open on your phone")}</strong>
+              ) : pluginsVisible ? (
                 <div className="file-titlebar-breadcrumbs">
                   {pluginDetailId ? (
                     <>
@@ -4783,6 +4794,33 @@ function WorkspaceApp({
                       </button>
                     </Fragment>
                   ))}
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title={t("Rescan files and properties")}
+                    aria-label={t("Refresh")}
+                    aria-busy={refreshingFiles}
+                    disabled={refreshingFiles || localInteractionBlocked}
+                    onClick={async () => {
+                      setRefreshingFiles(true)
+                      try {
+                        await window.eidosLite.refreshFileMetadata()
+                      } catch (cause) {
+                        setError(
+                          t("Could not refresh Files. {message}", {
+                            message: errorMessage(cause),
+                          })
+                        )
+                      } finally {
+                        setRefreshingFiles(false)
+                      }
+                    }}
+                  >
+                    <RefreshCw
+                      size={14}
+                      className={refreshingFiles ? "spin" : undefined}
+                    />
+                  </button>
                 </nav>
               ) : activeDocumentPath && !titlebarPresentation.pending ? (
                 <button
@@ -4847,20 +4885,23 @@ function WorkspaceApp({
               ) : (
                 <strong>{titlebarPresentation.title}</strong>
               )}
+              {busyFile === SPACE_FILE_METADATA_PATH && (
+                <small role="status">{t("Opening file index…")}</small>
+              )}
               <span
                 className="text-file-save-slot"
                 ref={setTextSaveStatusTarget}
                 hidden={
                   Boolean(pluginPage) ||
                   pluginsVisible ||
-                  whatsNew.open ||
+                  helpPageOpen ||
                   titlebarPresentation.pending ||
                   textPreview?.relativePath !== activeDocumentPath
                 }
               />
               {!pluginPage &&
               !pluginsVisible &&
-              !whatsNew.open &&
+              !helpPageOpen &&
               activeDocumentDirty &&
               !titlebarPresentation.pending ? (
                 <span
@@ -4870,7 +4911,7 @@ function WorkspaceApp({
                 />
               ) : null}
             </div>
-            {pluginsVisible || pluginPage ? (
+            {mobileGuideOpen || pluginsVisible || pluginPage ? (
               <button
                 type="button"
                 className="icon-button active-file-close"
@@ -4905,7 +4946,7 @@ function WorkspaceApp({
           </div>
           <div
             className="file-titlebar-actions"
-            hidden={Boolean(pluginPage) || pluginsVisible}
+            hidden={mobileGuideOpen || Boolean(pluginPage) || pluginsVisible}
             role="toolbar"
             aria-label={t("Space actions")}
           >
@@ -5158,7 +5199,7 @@ function WorkspaceApp({
               document={
                 !pluginPage &&
                 !pluginsVisible &&
-                !whatsNew.open &&
+                !helpPageOpen &&
                 editorSurfaceVisible &&
                 textPreview
                   ? {
@@ -5641,6 +5682,7 @@ function WorkspaceApp({
           </div>
         </div>
         {whatsNew.open && <WhatsNewPage />}
+        {mobileGuideOpen && <MobileGuide key={space.id} space={space} />}
       </main>
       {workbenchSurfaces.content === "diff" ? (
         versionInspection ? (

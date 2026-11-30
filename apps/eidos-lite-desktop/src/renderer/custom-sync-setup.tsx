@@ -9,6 +9,10 @@ import type {
 import { hasSparkFeature, type SparkStatus } from "../shared/spark"
 import { useEidosLiteI18n } from "./i18n"
 import {
+  ExistingSyncSpacePicker,
+  type ExistingSpaceChoice,
+} from "./existing-sync-space-picker"
+import {
   SyncFileScope,
   SyncServerSelect,
   SyncConnectProgress,
@@ -25,7 +29,7 @@ export function CustomSyncSetup({
   footerTarget,
 }: {
   onBack(): void
-  onConnected(status: EidosSyncStatus): void
+  onConnected(status: EidosSyncStatus, initialPush: boolean): void
   progress?: EidosSyncProgress | null
   switchFrom?: string
   switchFromOfficial?: boolean
@@ -33,6 +37,8 @@ export function CustomSyncSetup({
   footerTarget?: HTMLElement | null
 }) {
   const { t } = useEidosLiteI18n()
+  const [existingChoice, setExistingChoice] =
+    useState<ExistingSpaceChoice>(undefined)
   const [spark, setSpark] = useState<SparkStatus | null>(null)
   const [servers, setServers] = useState<EidosCustomSyncServer[]>([])
   const [selected, setSelected] = useState("")
@@ -117,6 +123,7 @@ export function CustomSyncSetup({
     }
   }
   const selectServer = async (server: EidosCustomSyncServer) => {
+    setExistingChoice(undefined)
     setSelected(server.id)
     setPreview(null)
     setPreflight(null)
@@ -138,6 +145,7 @@ export function CustomSyncSetup({
     }
   }
   const selectOfficial = async () => {
+    setExistingChoice(undefined)
     setSelected("official")
     setPreview(null)
     setPreflight(null)
@@ -175,8 +183,13 @@ export function CustomSyncSetup({
               "A new encrypted copy will be uploaded. If the upload fails, the previous connection is restored. Local files and the previous cloud copy are kept."
             )}
           </p>
+        ) : existingChoice === null ? (
+          <p className="sync-setup-note" role="status">
+            {t("Choose a remote Space")}
+          </p>
         ) : null}
-        {!passwordStep &&
+        {existingChoice === undefined &&
+        !passwordStep &&
         preview.deviceUnlockAvailable &&
         !preview.defaultPasswordConfigured ? (
           <button
@@ -193,9 +206,11 @@ export function CustomSyncSetup({
             className="primary-action"
             disabled={
               busy ||
+              existingChoice === null ||
               !preflight ||
               preflight.blockerCount > 0 ||
-              (passwordStep && (!password || password !== confirmation))
+              (passwordStep &&
+                (!password || (!existingChoice && password !== confirmation)))
             }
             onClick={() =>
               void run(async () => {
@@ -208,12 +223,16 @@ export function CustomSyncSetup({
                   throw new Error(
                     t("Resolve blocked files before enabling Sync.")
                   )
-                const bytes = passwordStep
-                  ? new TextEncoder().encode(password)
-                  : undefined
+                const bytes =
+                  passwordStep || (existingChoice && password)
+                    ? new TextEncoder().encode(password)
+                    : undefined
                 try {
                   const approval = {
                     manifestId: preflight.manifestId,
+                    ...(existingChoice
+                      ? { existingRemote: existingChoice }
+                      : {}),
                     ...(switchFrom ? { switchFrom } : {}),
                   }
                   const encryption = bytes
@@ -235,7 +254,8 @@ export function CustomSyncSetup({
                   setPassword("")
                   setConfirmation("")
                   if (!response.ok) throw new Error(t(response.failure.message))
-                  onConnected(response.status)
+                  if (response.status.remote.state === "connected")
+                    onConnected(response.status, !existingChoice)
                 } finally {
                   bytes?.fill(0)
                 }
@@ -246,8 +266,12 @@ export function CustomSyncSetup({
               passwordStep || preview.defaultPasswordConfigured
                 ? switchFrom
                   ? "Switch server"
-                  : "Connect"
-                : "Set a sync password"
+                  : existingChoice
+                    ? "Review connection"
+                    : "Connect"
+                : existingChoice
+                  ? "Sync password"
+                  : "Set a sync password"
             )}
           </button>
         )}
@@ -321,6 +345,9 @@ export function CustomSyncSetup({
             <SyncServerSelect
               value={selected}
               disabled={busy}
+              onManageServers={() =>
+                void window.eidosLite.openSettingsDestination("account-sync")
+              }
               onChange={(value) => {
                 if (value === "official") {
                   if (switchFrom) void run(selectOfficial)
@@ -358,35 +385,66 @@ export function CustomSyncSetup({
                   : "Add a server in Account & Services, then return here to connect this Space."
               )}
             </p>
-          ) : selected !== "official" && !enabled ? (
-            null
-          ) : preview ? (
+          ) : selected !== "official" && !enabled ? null : preview ? (
             <>
               {preview.canEnable ? (
                 <>
+                  {!passwordStep && !switchFrom ? (
+                    <ExistingSyncSpacePicker
+                      choice={existingChoice}
+                      onChange={setExistingChoice}
+                      serverId={selected === "official" ? undefined : selected}
+                      disabled={busy}
+                    />
+                  ) : null}
                   {passwordStep ? (
                     <>
                       <label>
                         {t("Sync password")}
                         <input
                           type="password"
-                          autoComplete="new-password"
+                          autoComplete={
+                            existingChoice ? "current-password" : "new-password"
+                          }
                           value={password}
                           onChange={(event) => setPassword(event.target.value)}
                         />
                       </label>
+                      {!existingChoice ? (
+                        <label>
+                          {t("Confirm sync password")}
+                          <input
+                            type="password"
+                            autoComplete="new-password"
+                            value={confirmation}
+                            onChange={(event) =>
+                              setConfirmation(event.target.value)
+                            }
+                          />
+                        </label>
+                      ) : null}
+                    </>
+                  ) : null}
+                  {!passwordStep &&
+                  existingChoice &&
+                  preview.defaultPasswordConfigured ? (
+                    <details
+                      className="sync-more"
+                      onToggle={(event) => {
+                        if (!event.currentTarget.open) setPassword("")
+                      }}
+                    >
+                      <summary>{t("Enter a different sync password")}</summary>
                       <label>
-                        {t("Confirm sync password")}
+                        {t("Sync password")}
                         <input
                           type="password"
-                          autoComplete="new-password"
-                          value={confirmation}
-                          onChange={(event) =>
-                            setConfirmation(event.target.value)
-                          }
+                          autoComplete="current-password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
                         />
                       </label>
-                    </>
+                    </details>
                   ) : null}
                   {!passwordStep ? (
                     <SyncFileScope
@@ -424,17 +482,6 @@ export function CustomSyncSetup({
             <p role="status">{t("Checking server…")}</p>
           )}
         </section>
-        {!passwordStep ? (
-          <button
-            type="button"
-            className="sync-text-action"
-            onClick={() =>
-              void window.eidosLite.openSettingsDestination("account-sync")
-            }
-          >
-            {t("Manage servers")}
-          </button>
-        ) : null}
         {spark && error ? (
           <p className="custom-sync-error" role="alert">
             {error}

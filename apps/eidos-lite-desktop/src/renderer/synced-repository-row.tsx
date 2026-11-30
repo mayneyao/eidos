@@ -1,25 +1,61 @@
 import { useEffect, useRef, useState } from "react"
-import { CloudDownload, Folder, MoreHorizontal } from "lucide-react"
+import {
+  CloudDownload,
+  Copy,
+  Folder,
+  LoaderCircle,
+  Lock,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
+} from "lucide-react"
 import type {
   EidosSyncRepository,
   EidosSyncRepositoryManagement,
 } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
 
+const UUID_SUFFIX =
+  /(?:^|-)([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function compactSpaceIdentifier(name: string): string {
+  const match = UUID_SUFFIX.exec(name)
+  return match ? match[1]! : name
+}
+
+export function compactSpaceAge(elapsedMs: number): string {
+  const minutes = Math.max(0, Math.floor(elapsedMs / 60_000))
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  if (days === 7 || days >= 14) return `${Math.floor(days / 7)}w`
+  return `${days}d`
+}
+
 export function SyncedRepositoryRow({
   repository,
   serverId,
   management,
   disabled,
+  showIdentifier = false,
   onOpen,
 }: {
   repository: EidosSyncRepository
   serverId?: string
   management?: EidosSyncRepositoryManagement
   disabled: boolean
+  showIdentifier?: boolean
   onOpen(repository: EidosSyncRepository): void
 }) {
-  const { t } = useEidosLiteI18n()
+  const { t, locale } = useEidosLiteI18n()
+  const date = new Date(repository.updatedAtMs ?? repository.createdAtMs)
+  const hasDate = Number.isFinite(date.getTime())
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [name, setName] = useState(repository.displayName)
   const [draft, setDraft] = useState(name)
   const [editing, setEditing] = useState(false)
@@ -32,6 +68,11 @@ export function SyncedRepositoryRow({
     setName(repository.displayName)
     setStatus(repository.status ?? "active")
   }, [repository])
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(""), 2500)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   useEffect(() => {
     if (status !== "deleting" || !management?.delete) return
     let active = true
@@ -82,8 +123,17 @@ export function SyncedRepositoryRow({
       setBusy(false)
     }
   }
+  const menuDisabled = disabled || busy
+  const showSlug = Boolean(
+    showIdentifier && repository.name && repository.name !== name
+  )
+  const hasMeta = hasDate || showSlug || Boolean(repository.encryption)
   return (
-    <div className="synced-repository-item">
+    <div
+      className="synced-repository-item"
+      data-row-status={status}
+      data-row-busy={busy ? "true" : undefined}
+    >
       <div className="synced-repository-line">
         <button
           type="button"
@@ -92,8 +142,58 @@ export function SyncedRepositoryRow({
           onClick={() => onOpen({ ...repository, displayName: name })}
         >
           <Folder aria-hidden="true" />
-          <span>{name}</span>
-          <CloudDownload aria-hidden="true" />
+          <span className="synced-repository-label">
+            <span title={name}>{name}</span>
+            {hasMeta ? (
+              <span className="synced-repository-meta">
+                {hasDate ? (
+                  <time
+                    dateTime={date.toISOString()}
+                    title={date.toLocaleString(locale, {
+                      dateStyle: "full",
+                      timeStyle: "long",
+                    })}
+                  >
+                    {t(
+                      repository.updatedAtMs === undefined
+                        ? "Created {date}"
+                        : "Updated {date}",
+                      {
+                        date: compactSpaceAge(now - date.getTime()),
+                      }
+                    )}
+                  </time>
+                ) : null}
+                {showSlug ? (
+                  <span
+                    className="synced-repository-slug"
+                    title={repository.name}
+                  >
+                    · {compactSpaceIdentifier(repository.name)}
+                  </span>
+                ) : null}
+                {repository.encryption ? (
+                  <span
+                    className="synced-repository-encrypted"
+                    title={t("Encrypted")}
+                  >
+                    <Lock aria-hidden="true" />
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
+          </span>
+          {busy || status === "deleting" ? (
+            <LoaderCircle
+              className="spin synced-repository-spinner"
+              aria-hidden="true"
+            />
+          ) : status === "active" ? (
+            <CloudDownload
+              className="synced-repository-open-icon"
+              aria-hidden="true"
+            />
+          ) : null}
         </button>
         {status !== "deleted" ? (
           <details
@@ -105,19 +205,28 @@ export function SyncedRepositoryRow({
               }
             }}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && menu.current) {
+              if (event.key === "Escape" && menu.current?.open) {
+                event.preventDefault()
+                event.stopPropagation()
                 menu.current.open = false
                 menu.current.querySelector("summary")?.focus()
               }
             }}
           >
-            <summary aria-label={t("Space actions")}>
+            <summary
+              aria-label={t("Space actions")}
+              aria-disabled={menuDisabled || undefined}
+              tabIndex={menuDisabled ? -1 : undefined}
+              onClick={(event) => {
+                if (menuDisabled) event.preventDefault()
+              }}
+            >
               <MoreHorizontal aria-hidden="true" />
             </summary>
             <div className="synced-repository-actions">
               <button
                 type="button"
-                disabled={disabled || busy}
+                disabled={menuDisabled}
                 onClick={() => {
                   if (menu.current) menu.current.open = false
                   void navigator.clipboard
@@ -126,27 +235,31 @@ export function SyncedRepositoryRow({
                     .catch((cause) => setError(String(cause)))
                 }}
               >
+                <Copy aria-hidden="true" />
                 {t("Copy remote address")}
               </button>
               {management?.rename && status === "active" ? (
                 <button
                   type="button"
-                  disabled={disabled || busy}
+                  disabled={menuDisabled}
                   onClick={() => {
                     if (menu.current) menu.current.open = false
                     setDraft(name)
                     setEditing(true)
                   }}
                 >
+                  <Pencil aria-hidden="true" />
                   {t("Rename remote Space")}
                 </button>
               ) : null}
               {management?.delete ? (
                 <button
                   type="button"
-                  disabled={disabled || busy}
+                  className="synced-repository-action-danger"
+                  disabled={menuDisabled}
                   onClick={() => void manage("delete")}
                 >
+                  <Trash2 aria-hidden="true" />
                   {t("Delete remote Space")}
                 </button>
               ) : null}
@@ -156,7 +269,7 @@ export function SyncedRepositoryRow({
       </div>
       {editing ? (
         <form
-          className="open-synced-password"
+          className="synced-repository-rename"
           onSubmit={(event) => {
             event.preventDefault()
             void manage("rename")
@@ -168,24 +281,33 @@ export function SyncedRepositoryRow({
               autoFocus
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setEditing(false)
+                }
+              }}
               disabled={busy}
             />
           </label>
-          <button
-            type="submit"
-            className="sync-text-action"
-            disabled={busy || !draft.trim()}
-          >
-            {t("Save")}
-          </button>
-          <button
-            type="button"
-            className="sync-text-action"
-            disabled={busy}
-            onClick={() => setEditing(false)}
-          >
-            {t("Cancel")}
-          </button>
+          <div className="synced-repository-rename-actions">
+            <button
+              type="submit"
+              className="primary-action"
+              disabled={busy || !draft.trim()}
+            >
+              {t("Save")}
+            </button>
+            <button
+              type="button"
+              className="sync-text-action"
+              disabled={busy}
+              onClick={() => setEditing(false)}
+            >
+              {t("Cancel")}
+            </button>
+          </div>
           <p>
             {t(
               "Only the remote display name changes. The address and local folder stay the same."
@@ -194,7 +316,7 @@ export function SyncedRepositoryRow({
         </form>
       ) : null}
       {busy || status !== "active" || notice ? (
-        <p role="status">
+        <p className="synced-repository-feedback" role="status">
           {busy
             ? t("Working…")
             : status === "deleting"
@@ -205,7 +327,7 @@ export function SyncedRepositoryRow({
         </p>
       ) : null}
       {error ? (
-        <p role="alert">
+        <p className="synced-repository-feedback" role="alert">
           {error} {t("Use the Space menu to try again.")}
         </p>
       ) : null}

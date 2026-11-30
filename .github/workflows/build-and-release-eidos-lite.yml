@@ -116,7 +116,8 @@ jobs:
 
       - name: Prepare plugin compiler and native sandbox
         run: |
-          sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+          sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libclang-18-dev
+          echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
           pnpm --filter @eidos.space/eidos-lite-desktop prepare:plugin-compiler
 
       - name: Test source and updater contracts
@@ -184,7 +185,9 @@ jobs:
 
       - name: Install sandbox native dependencies
         if: matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+        run: |
+          sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libclang-18-dev
+          echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
 
       - name: Install pnpm
         uses: pnpm/setup@v2

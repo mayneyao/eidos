@@ -8,6 +8,7 @@ import { createRememberedSyncUnlocks } from "./sync/create-remembered-sync-unloc
 import { canRememberSyncUnlock } from "./sync/remembered-sync-unlocks"
 import { CustomSyncServers } from "./sync/custom-sync-servers"
 import type { SpaceSession } from "./space/space-session"
+import { reviewExistingSpace } from "./sync/review-existing-space"
 import type { EidosSyncStatus } from "../shared/contracts"
 import type { GraftEncryptedInput } from "../shared/graft-sdk-contracts"
 import type { EidosSyncEncryption } from "../shared/contracts"
@@ -687,8 +688,24 @@ function syncPreflightApproval(value: unknown): EidosSyncPreflightApproval {
   ) {
     throw new Error("Invalid Sync scope approval")
   }
+  const remote = candidate.existingRemote
+  let existingRemote: EidosSyncPreflightApproval["existingRemote"]
+  if (remote !== undefined) {
+    if (
+      !remote ||
+      typeof remote !== "object" ||
+      !("remoteUrl" in remote) ||
+      typeof remote.remoteUrl !== "string" ||
+      !("uuid" in remote) ||
+      typeof remote.uuid !== "string" ||
+      candidate.switchFrom !== undefined
+    )
+      throw new Error("Invalid existing Space selection")
+    existingRemote = { remoteUrl: remote.remoteUrl, uuid: remote.uuid }
+  }
   return {
     manifestId: candidate.manifestId,
+    ...(existingRemote ? { existingRemote } : {}),
     ...(typeof candidate.switchFrom === "string"
       ? { switchFrom: candidate.switchFrom }
       : {}),
@@ -1163,7 +1180,9 @@ export function registerIpc(
           const session = controller.requireSession(event.sender)
           const id = session.canonical.id
           let peer = peers.get(id)
-          if (action === "start") {
+          if (action === "space-invite" || action === "start") {
+            const direct = action === "space-invite"
+            if (direct && !devices.status().running) await startDevices(false)
             if (!devices.status().running)
               throw new Error(
                 mainText("Turn on the LAN service in Settings → Devices first.")
@@ -1175,8 +1194,10 @@ export function registerIpc(
                 undefined,
                 mainText
               )
+              peer.invitationOnly = direct
               peers.set(id, peer)
             }
+            if (!direct) peer.invitationOnly = false
             controller.retainDeviceSync(session)
             try {
               const status = await peer.start(false)
@@ -1185,11 +1206,18 @@ export function registerIpc(
                 ...saved,
                 spaces: [
                   ...saved.spaces.filter((space) => space.id !== id),
-                  { id, root: session.canonical.root },
+                  {
+                    id,
+                    root: session.canonical.root,
+                    ...(peer.invitationOnly ? { invitationOnly: true } : {}),
+                  },
                 ],
               })
               peerNames.set(id, session.canonical.name)
-              return { ...status, serviceRunning: true }
+              return {
+                ...(direct ? await peer.invite(true) : status),
+                serviceRunning: true,
+              }
             } catch (error) {
               await peer.close()
               peers.delete(id)
@@ -2091,6 +2119,9 @@ export function registerIpc(
       controller.pinFilePropertiesRuntime(event.sender, opened.sessionId)
       return opened
     }
+  )
+  ipcMain.handle(IPC_CHANNELS.refreshFileMetadata, (event) =>
+    controller.requireSession(event.sender).refreshFileMetadata()
   )
   ipcMain.handle(IPC_CHANNELS.filePropertiesOpen, (event, value: unknown) => {
     if (typeof value !== "string") throw new Error("Invalid file path")
@@ -3473,6 +3504,14 @@ export function registerIpc(
           let replacement:
             | { remoteUrl: string; encryptionUuid: string }
             | undefined
+          if (existing && approval.existingRemote)
+            throw new Error("This Space is already connected")
+          const selected = approval.existingRemote
+            ? await syncControl.existingRepository(
+                approval.existingRemote,
+                context
+              )
+            : undefined
           if (approval.switchFrom) {
             if (existing !== approval.switchFrom)
               throw new Error(
@@ -3582,26 +3621,34 @@ export function registerIpc(
             assertCurrent()
           }
           stage = "provision"
-          transition("authorization", "Creating secure cloud access")
-          const provisioned = await syncControl.provisionRepository(
-            replacement
-              ? await session.hostedSyncReplacementName(
-                  replacement.remoteUrl,
-                  context.authenticationDomain ?? services.syncRemoteOrigin
-                )
-              : await session.hostedSyncRepositoryName(),
-            cloudDisplayNameForLocalSpace(session.canonical.name),
-            Boolean(password),
-            context
+          transition(
+            "authorization",
+            selected
+              ? "Checking existing remote Space"
+              : "Creating secure cloud access"
           )
+          const provisioned =
+            selected ??
+            (await syncControl.provisionRepository(
+              replacement
+                ? await session.hostedSyncReplacementName(
+                    replacement.remoteUrl,
+                    context.authenticationDomain ?? services.syncRemoteOrigin
+                  )
+                : await session.hostedSyncRepositoryName(),
+              cloudDisplayNameForLocalSpace(session.canonical.name),
+              Boolean(password),
+              context
+            ))
           assertCurrent()
           if (!provisioned.encryption)
             throw new Error(
               "The Sync service did not provide an encrypted repository"
             )
           eidosLiteLogger()?.info("sync.enable.remote-ready", { spaceKey })
-          stage = "initial-push"
-          transition("push", "Uploading this Space")
+          stage = selected ? "attach" : "initial-push"
+          if (selected) transition("analyze", "Checking existing remote Space")
+          else transition("push", "Uploading this Space")
           encryptionRequest =
             password && provisioned.encryption
               ? encryptedInput(
@@ -3612,16 +3659,50 @@ export function registerIpc(
                   context.subject
                 )
               : undefined
-          await session.enableHostedSync(
-            provisioned.remoteUrl,
-            provisioned.accessToken,
-            approval,
-            (progress) => tracker.transfer(progress),
-            encryptionRequest,
-            assertCurrent,
-            operation.signal,
-            replacement
-          )
+          if (selected) {
+            if (!encryptionRequest)
+              throw new Error(
+                "Unlock the selected remote Space before connecting"
+              )
+            const connected = await session.attachHostedSync(
+              approval,
+              encryptionRequest,
+              async (related, history, paths) => {
+                assertCurrent()
+                const parent = BrowserWindow.fromWebContents(event.sender)
+                if (!parent || parent.isDestroyed())
+                  throw new Error("The Space window is closed")
+                return reviewExistingSpace(
+                  parent,
+                  selected,
+                  related,
+                  history,
+                  paths,
+                  mainText,
+                  operation.signal
+                )
+              },
+              assertCurrent,
+              operation.signal,
+              (progress) => tracker.transfer(progress)
+            )
+            if (!connected)
+              return {
+                ok: true as const,
+                status: await syncControl.status(null, serverId),
+                telemetry: tracker.complete("Connection cancelled"),
+              }
+          } else
+            await session.enableHostedSync(
+              provisioned.remoteUrl,
+              provisioned.accessToken,
+              approval,
+              (progress) => tracker.transfer(progress),
+              encryptionRequest,
+              assertCurrent,
+              operation.signal,
+              replacement
+            )
           if (replacement) await syncQueue.clear(session.canonical.id)
           if (password && encryptionRequest)
             await rememberedUnlocks.finishManual(
@@ -4404,7 +4485,7 @@ export function registerIpc(
         .then(() =>
           peerPreferences.restore(
             () => devices.start(false),
-            async ({ id, root }) => {
+            async ({ id, root, invitationOnly }) => {
               if (peers.has(id)) return
               const session = await controller.restoreDeviceSyncSpace(root, id)
               const peer = new PeerService(
@@ -4414,6 +4495,7 @@ export function registerIpc(
                 mainText
               )
               try {
+                peer.invitationOnly = invitationOnly === true
                 await peer.start(false)
                 peers.set(id, peer)
                 peerNames.set(id, session.canonical.name)

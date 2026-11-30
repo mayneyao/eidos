@@ -24,6 +24,15 @@ export function managementCapabilities(
   }
 }
 
+export function repositoryUpdate(value: unknown): { updatedAtMs?: number } {
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= 8.64e15
+    ? { updatedAtMs: value }
+    : {}
+}
+
 export function repositoryStatus(value: unknown): EidosSyncRepositoryStatus {
   if (value === undefined) return "active"
   if (value === "active" || value === "deleting" || value === "deleted")

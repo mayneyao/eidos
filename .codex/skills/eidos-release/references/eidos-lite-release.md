@@ -198,8 +198,8 @@ gh run watch <run-id> --exit-status
 ```
 
 Do not manually create a duplicate GitHub Release. The workflow verifies the
-merged-PR association, major-regression result and tag/base-version contract,
-builds signed and notarized macOS packages plus
+merged-PR association and tag/base-version contract. Performance measurements
+are observation-only. The workflow builds signed and notarized macOS packages plus
 explicitly unsigned Windows/Linux packages, deploys the update router,
 normalizes update metadata, writes `SHA256SUMS`, audits the notes against recent
 Lite tags, and publishes the Release with the committed curated body in the

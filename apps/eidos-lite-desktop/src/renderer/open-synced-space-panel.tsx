@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { RefreshCw, X } from "lucide-react"
 import { SyncedRepositoryRow } from "./synced-repository-row"
 import type { EidosSyncRepositoryManagement } from "../shared/contracts"
@@ -28,8 +28,11 @@ export function OpenSyncedSpacePanel({
   onClone?(snapshot: SpaceSnapshot): void
 }) {
   const { t } = useEidosLiteI18n()
+  const serverSelectId = useId()
   const [servers, setServers] = useState<EidosCustomSyncServer[]>([])
   const [server, setServer] = useState("official")
+  const [loadedServer, setLoadedServer] = useState<string | null>(null)
+  const loadedServerRef = useRef<string | null>(null)
   const [status, setStatus] = useState<EidosSyncStatus | null>(null)
   const [repositories, setRepositories] = useState<
     EidosSyncRepository[] | null
@@ -47,6 +50,30 @@ export function OpenSyncedSpacePanel({
     null
   )
   const cloning = busy === "clone"
+  const switchingServer =
+    busy === "loading" && loadedServer !== null && loadedServer !== server
+  const refreshing =
+    busy === "loading" && loadedServer === server && repositories !== null
+  const initialLoading =
+    busy === "loading" && status === null && repositories === null
+
+  const sortedRepositories = useMemo(() => {
+    if (!repositories) return null
+    return [...repositories].sort(
+      (a, b) =>
+        (b.updatedAtMs ?? b.createdAtMs ?? 0) -
+        (a.updatedAtMs ?? a.createdAtMs ?? 0)
+    )
+  }, [repositories])
+
+  const duplicateNames = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const item of sortedRepositories ?? []) {
+      const key = item.displayName.trim().toLocaleLowerCase()
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return counts
+  }, [sortedRepositories])
 
   useEffect(() => {
     if (!window.eidosLite.onSyncProgress) return
@@ -88,11 +115,10 @@ export function OpenSyncedSpacePanel({
     const request = ++revision.current
     let active = true
     const current = () => active && revision.current === request
-    setStatus(null)
-    setManagement(undefined)
-    setRepositories(null)
-    setSelected(null)
-    setPassword("")
+    if (loadedServerRef.current !== server) {
+      setSelected(null)
+      setPassword("")
+    }
     setError("")
     setBusy("loading")
     void (async () => {
@@ -103,19 +129,36 @@ export function OpenSyncedSpacePanel({
             : { provider: "custom", serverId: server }
         )
         if (!current()) return
-        setStatus(value)
-        if (!value.canClone) return
+        if (!value.canClone) {
+          setStatus(value)
+          setRepositories(null)
+          setManagement(undefined)
+          loadedServerRef.current = server
+          setLoadedServer(server)
+          return
+        }
         const list =
           server === "official"
             ? await window.eidosLite.listSyncRepositories()
             : await window.eidosLite.listCustomSyncRepositories(server)
         if (current()) {
+          setStatus(value)
           setRepositories(list.repositories)
           setManagement(list.management)
+          loadedServerRef.current = server
+          setLoadedServer(server)
         }
       } catch (cause) {
-        if (current())
+        if (current()) {
           setError(cause instanceof Error ? cause.message : String(cause))
+          if (loadedServerRef.current !== server) {
+            setStatus(null)
+            setRepositories(null)
+            setManagement(undefined)
+            loadedServerRef.current = server
+            setLoadedServer(server)
+          }
+        }
       } finally {
         if (current()) setBusy(null)
       }
@@ -189,12 +232,33 @@ export function OpenSyncedSpacePanel({
         variant === "dialog" ? "sync-dialog-backdrop" : "sync-inspector-host"
       }
       role="presentation"
+      data-platform={platform}
+      onClick={(event) => {
+        if (
+          variant === "dialog" &&
+          !cloning &&
+          event.target === event.currentTarget
+        ) {
+          onClose()
+        }
+      }}
     >
       <aside
         className={`sync-dialog open-synced-space-panel${variant === "inspector" ? " sync-dialog-inspector" : ""}`}
         role={variant === "dialog" ? "dialog" : "complementary"}
         aria-modal={variant === "dialog" ? "true" : undefined}
         aria-label={t("Open Synced Space")}
+        onKeyDown={(event) => {
+          if (
+            variant === "dialog" &&
+            !cloning &&
+            event.key === "Escape" &&
+            !event.defaultPrevented
+          ) {
+            event.preventDefault()
+            onClose()
+          }
+        }}
       >
         <header>
           <div>
@@ -211,17 +275,20 @@ export function OpenSyncedSpacePanel({
         </header>
         <main className="open-synced-space-content">
           <div className="open-synced-server">
-            <span>{t("Server")}</span>
-            <button
-              type="button"
-              className="sync-text-action open-synced-manage"
-              onClick={() =>
-                void window.eidosLite.openSettingsDestination("account-sync")
-              }
-            >
-              {t("Manage servers")}
-            </button>
+            <div className="open-synced-server-meta">
+              <label htmlFor={serverSelectId}>{t("Server")}</label>
+              <button
+                type="button"
+                className="sync-text-action open-synced-manage"
+                onClick={() =>
+                  void window.eidosLite.openSettingsDestination("account-sync")
+                }
+              >
+                {t("Manage servers")}
+              </button>
+            </div>
             <select
+              id={serverSelectId}
               aria-label={t("Server")}
               value={server}
               disabled={cloning || busy === "sign-in"}
@@ -237,7 +304,7 @@ export function OpenSyncedSpacePanel({
           </div>
           {error ? (
             <div className="open-synced-error" role="alert">
-              {error}
+              <span>{error}</span>
               <button
                 type="button"
                 className="sync-text-action"
@@ -248,7 +315,7 @@ export function OpenSyncedSpacePanel({
               </button>
             </div>
           ) : null}
-          {busy === "loading" ? (
+          {initialLoading ? (
             <div className="open-synced-progress" role="status">
               <IndeterminateSyncProgress label={t("Transfer progress")} />
               <p>{t("Loading your synced Spaces…")}</p>
@@ -271,7 +338,9 @@ export function OpenSyncedSpacePanel({
           ) : null}
           {status && !status.canClone && !officialSignedOut && !error ? (
             <div className="open-synced-error" role="status">
-              {t(status.blocker?.message ?? "Sync access required")}
+              <span>
+                {t(status.blocker?.message ?? "Sync access required")}
+              </span>
               <button
                 type="button"
                 className="sync-text-action"
@@ -283,7 +352,7 @@ export function OpenSyncedSpacePanel({
               </button>
             </div>
           ) : null}
-          {repositories && !cloning ? (
+          {sortedRepositories && !cloning ? (
             <section
               className="open-synced-list"
               aria-label={t("Your synced Spaces")}
@@ -293,28 +362,41 @@ export function OpenSyncedSpacePanel({
                 <button
                   type="button"
                   className="icon-button"
-                  disabled={!!busy}
+                  disabled={busy !== null}
+                  aria-busy={refreshing || undefined}
                   aria-label={t("Refresh")}
                   onClick={() => setReload((value) => value + 1)}
                 >
-                  <RefreshCw />
+                  <RefreshCw
+                    className={refreshing ? "spin" : undefined}
+                    aria-hidden="true"
+                  />
                 </button>
               </div>
-              {repositories.length === 0 ? (
+              {sortedRepositories.length === 0 ? (
                 <p className="open-synced-empty">
                   {t("No synced Spaces on this server yet.")}
                 </p>
               ) : (
-                repositories.map((repository) => (
-                  <SyncedRepositoryRow
-                    key={repository.remoteUrl}
-                    repository={repository}
-                    serverId={server === "official" ? undefined : server}
-                    management={management}
-                    disabled={!!busy}
-                    onOpen={(selected) => void open(selected)}
-                  />
-                ))
+                <div className="open-synced-rows">
+                  {sortedRepositories.map((repository) => (
+                    <SyncedRepositoryRow
+                      key={repository.remoteUrl}
+                      repository={repository}
+                      serverId={server === "official" ? undefined : server}
+                      management={management}
+                      disabled={
+                        cloning || busy === "sign-in" || switchingServer
+                      }
+                      showIdentifier={
+                        (duplicateNames.get(
+                          repository.displayName.trim().toLocaleLowerCase()
+                        ) ?? 0) > 1
+                      }
+                      onOpen={(selected) => void open(selected)}
+                    />
+                  ))}
+                </div>
               )}
             </section>
           ) : null}
@@ -329,6 +411,9 @@ export function OpenSyncedSpacePanel({
                 void open(selected)
               }}
             >
+              <p className="open-synced-password-target">
+                {selected.displayName}
+              </p>
               <label>
                 {t("Sync password")}
                 <input
@@ -336,6 +421,15 @@ export function OpenSyncedSpacePanel({
                   type="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setSelected(null)
+                      setPassword("")
+                      setError("")
+                    }
+                  }}
                 />
               </label>
               <button

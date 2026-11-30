@@ -4,6 +4,7 @@ import path from "node:path"
 export interface SharedPeerSpace {
   id: string
   root: string
+  invitationOnly?: boolean
 }
 
 interface PeerPreferences {
@@ -42,7 +43,11 @@ export class PeerPreferencesStore {
         !path.isAbsolute(item.root)
       )
         throw new Error("Invalid shared Space")
-      return { id: item.id, root: item.root }
+      return {
+        id: item.id,
+        root: item.root,
+        ...(item.invitationOnly === true ? { invitationOnly: true } : {}),
+      }
     })
     return { enabled: record.enabled, spaces }
   }

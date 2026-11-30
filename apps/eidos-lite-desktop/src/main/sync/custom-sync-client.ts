@@ -8,6 +8,7 @@ import { OfficialSyncError, syncEncryption } from "./official-sync-client"
 import {
   managementCapabilities,
   repositoryStatus,
+  repositoryUpdate,
 } from "./repository-management"
 
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$/
@@ -154,6 +155,7 @@ export class CustomSyncClient {
         const encryption = syncEncryption(item.encryption)
         return {
           status: repositoryStatus(item.status),
+          ...repositoryUpdate(item.updated_at),
           name: item.name,
           displayName,
           createdAtMs: Number(item.created_at),

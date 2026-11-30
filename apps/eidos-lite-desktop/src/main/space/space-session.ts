@@ -514,6 +514,8 @@ export class SpaceSession {
   >()
   private readonly runtimeSessionByPath = new Map<string, string>()
   private fileMetadataOpen: Promise<OpenEidosFileResult> | null = null
+  private catalogScan: Promise<void> | null = null
+  private pendingCatalogPaths: Set<string> | null | undefined
 
   private async closeAndEvictRuntimeSessions(
     source: string
@@ -1074,7 +1076,7 @@ export class SpaceSession {
         "Files",
         { template: "files-index" }
       )
-      this.noteLocalChange()
+      this.invalidateGraftStatusCache()
       return created
     }
     const opened = this.readOnly
@@ -1371,7 +1373,7 @@ export class SpaceSession {
     await this.gate.withMutation(() =>
       writePluginFile(this.canonical.root, relativePath, content)
     )
-    this.noteLocalChange()
+    this.noteLocalChange([relativePath])
     this.notifyMarkdownWatchers([relativePath])
     await this.freshSnapshotAndEmit()
   }
@@ -1427,7 +1429,7 @@ export class SpaceSession {
     await this.gate.withMutation(() =>
       writePluginFile(this.canonical.root, relativePath, buffer)
     )
-    this.noteLocalChange()
+    this.noteLocalChange([relativePath])
     this.notifyMarkdownWatchers([relativePath])
     await this.freshSnapshotAndEmit()
   }
@@ -1453,7 +1455,7 @@ export class SpaceSession {
     const result = await this.gate.withMutation(() =>
       this.runtimePool.filemeta(relativePath, namespace, patch)
     )
-    this.noteLocalChange()
+    this.noteLocalChange([relativePath])
     this.notifyMarkdownWatchers([relativePath])
     await this.freshSnapshotAndEmit()
     return result
@@ -1475,7 +1477,7 @@ export class SpaceSession {
       )
       await fs.unlink(fullPath)
     })
-    this.noteLocalChange()
+    this.noteLocalChange([relativePath])
     this.notifyMarkdownWatchers([relativePath])
     await this.freshSnapshotAndEmit()
   }
@@ -1518,7 +1520,7 @@ export class SpaceSession {
       await this.closeAndEvictRuntimeSessions(source)
       await renamePluginFile(this.canonical.root, source, target)
     })
-    this.noteLocalChange()
+    this.noteLocalChange([source, target])
     this.notifyMarkdownWatchers([source, target])
     await this.freshSnapshotAndEmit()
   }
@@ -1629,7 +1631,7 @@ export class SpaceSession {
       return saveTextFile(this.canonical.root, request)
     })
     if (result.status === "saved") {
-      this.noteLocalChange()
+      this.noteLocalChange([request.relativePath])
       this.notifyMarkdownWatchers([request.relativePath])
       await this.freshSnapshotAndEmit()
       const file =
@@ -1707,7 +1709,7 @@ export class SpaceSession {
         }
       })
       if (applied) {
-        this.noteLocalChange()
+        this.noteLocalChange([source, target, ...linkedPaths])
         if (target !== source) this.recordPathMoveInBackground(source, target)
         this.notifyMarkdownWatchers([source, target, ...linkedPaths])
         await this.freshSnapshotAndEmit()
@@ -1727,7 +1729,7 @@ export class SpaceSession {
     const result = await this.gate.withMutation(() =>
       importMarkdownDocumentImage(this.canonical.root, request)
     )
-    this.noteLocalChange()
+    this.noteLocalChange([result.relativePath])
     await this.freshSnapshotAndEmit()
     return result
   }
@@ -1739,7 +1741,7 @@ export class SpaceSession {
     const result = await this.gate.withMutation(() =>
       importMarkdownDocumentFile(this.canonical.root, request)
     )
-    this.noteLocalChange()
+    this.noteLocalChange([result.relativePath])
     await this.freshSnapshotAndEmit()
     return result
   }
@@ -1838,7 +1840,7 @@ export class SpaceSession {
       this.runtimeExternalChangeState.delete(created.sessionId)
     })
     this.fileIssuesByPath.delete(relativePath)
-    this.noteLocalChange()
+    this.noteLocalChange([relativePath])
     return {
       snapshot: await this.freshSnapshotAndEmit(),
       relativePath,
@@ -1865,7 +1867,7 @@ export class SpaceSession {
         flag: "wx",
       })
     )
-    this.noteLocalChange()
+    this.noteLocalChange([relativePath])
     this.notifyMarkdownWatchers([relativePath])
     return {
       snapshot: await this.freshSnapshotAndEmit(),
@@ -1886,7 +1888,7 @@ export class SpaceSession {
     await this.gate.withMutation(() =>
       fs.mkdir(this.resolveUserPath(relativePath))
     )
-    this.noteLocalChange()
+    this.noteLocalChange([relativePath])
     this.notifyMarkdownWatchers([relativePath])
     return {
       snapshot: await this.freshSnapshotAndEmit(),
@@ -2179,7 +2181,7 @@ export class SpaceSession {
   ): Promise<SpacePathMutationResult> {
     this.prioritizeLocalWork()
     const source = normalizeMutableRelativePath(relativePath)
-    await fs.lstat(this.resolveUserPath(source))
+    const renamedEntry = await fs.lstat(this.resolveUserPath(source))
     const name = normalizeSpaceEntryName(requestedName)
     if (
       path.extname(source).toLowerCase() === ".eidos" &&
@@ -2222,7 +2224,11 @@ export class SpaceSession {
         await this.disposeMarkdownLinkMaintenance(maintenance)
       }
     })
-    this.noteLocalChange()
+    this.noteLocalChange(
+      renamedEntry.isDirectory()
+        ? undefined
+        : [source, target, ...(markdownLinks?.updatedPaths ?? [])]
+    )
     this.recordPathMoveInBackground(source, target)
     this.notifyMarkdownWatchers([
       source,
@@ -2325,7 +2331,7 @@ export class SpaceSession {
               this.canonical.root,
               parent === "." ? null : parent
             )
-            await fs.lstat(this.resolveUserPath(source))
+            const movedEntry = await fs.lstat(this.resolveUserPath(source))
             await resolveSpaceDirectory(this.canonical.root, targetDirectory)
             const target = joinSpaceRelativePath(
               targetDirectory,
@@ -2350,7 +2356,9 @@ export class SpaceSession {
               target
             )
             moves.push({ source, relativePath: target })
-            this.noteLocalChange()
+            this.noteLocalChange(
+              movedEntry.isDirectory() ? undefined : [source, target]
+            )
             this.recordPathMoveInBackground(source, target)
             this.collectMoveWatcherPaths([source, target])
           } catch (cause) {
@@ -2773,13 +2781,13 @@ export class SpaceSession {
   ): Promise<SpacePathMutationResult> {
     this.prioritizeLocalWork()
     const source = normalizeMutableRelativePath(relativePath)
-    await fs.lstat(this.resolveUserPath(source))
+    const deletedEntry = await fs.lstat(this.resolveUserPath(source))
     let invalidatedSessionIds: string[] = []
     await this.gate.withMutation(async () => {
       invalidatedSessionIds = await this.closeAndEvictRuntimeSessions(source)
       await trash(this.resolveUserPath(source))
     })
-    this.noteLocalChange()
+    this.noteLocalChange(deletedEntry.isDirectory() ? undefined : [source])
     this.notifyMarkdownWatchers([source])
     return {
       snapshot: await this.freshSnapshotAndEmit(),
@@ -2863,7 +2871,7 @@ export class SpaceSession {
     await this.pathIndex.applyChanges(
       sources.map((source) => source.relativePath)
     )
-    this.noteLocalChange()
+    this.noteLocalChange(sources.map((source) => source.relativePath))
     this.notifyMarkdownWatchers(sources.map((source) => source.relativePath))
     return {
       snapshot: await this.freshSnapshotAndEmit(),
@@ -2947,7 +2955,13 @@ export class SpaceSession {
       throw error
     }
     if (isMutation) {
-      this.noteLocalChange()
+      // xmeta writes through on virtual table commits.
+      if (this.runtimeSessionByPath.get(SPACE_FILE_METADATA_PATH) === sessionId)
+        this.invalidateGraftStatusCache()
+      else {
+        const file = this.relativePathForRuntime(sessionId)
+        this.noteLocalChange(file ? [file] : undefined)
+      }
       void this.refreshAndEmit()
     }
     return result
@@ -3001,7 +3015,7 @@ export class SpaceSession {
     imported: ImportedEidosFileAssets
   ): FileEntry[] {
     this.trackPendingEidosFileAssets(sessionId, imported.entries)
-    this.noteLocalChange()
+    this.noteLocalChange(imported.relativePaths)
     void this.refreshAndEmit()
     return imported.entries
   }
@@ -3212,10 +3226,7 @@ export class SpaceSession {
       "Enabling local Space versioning",
       async () => {
         await this.graft.initialize(this.canonical.root)
-        await this.graft.stageAll(
-          this.canonical.root,
-          this.graftStatusOptions()
-        )
+        await this.graft.stageInitialWorktree(this.canonical.root)
         await this.graft.commit(
           this.canonical.root,
           "Enable Eidos Lite Space versioning"
@@ -3385,6 +3396,10 @@ export class SpaceSession {
               "Another remote was configured during Sync recovery"
             )
           await this.graft.removeRemote(this.canonical.root)
+          if (previous === null) {
+            await this.graft.lockEncryptedSync(this.canonical.root)
+            return
+          }
           await this.graft.restoreEncryptedSyncBinding(
             this.canonical.root,
             previous,
@@ -3415,6 +3430,138 @@ export class SpaceSession {
     const preflight = await this.syncPreflight()
     assertSyncPreflightApproval(preflight, approval)
     return preflight
+  }
+
+  async attachHostedSync(
+    approval: EidosSyncPreflightApproval,
+    input: GraftEncryptedInput,
+    review: (
+      related: boolean,
+      history: SpaceSyncHistoryStatus | undefined,
+      paths: SpaceVersionPathChange[]
+    ) => Promise<boolean>,
+    assertCurrent: () => void,
+    signal: AbortSignal,
+    reportTransfer: SyncTransferProgressReporter
+  ): Promise<boolean> {
+    const root = this.canonical.root
+    const { url, uuid, stateDirectory } = input.connection
+    const attached = await this.gate.withRepositoryOperation(
+      "Checking existing remote Space",
+      async (gateSignal) => {
+        const operation = AbortSignal.any([gateSignal, signal])
+        const check = () => {
+          operation.throwIfAborted()
+          assertCurrent()
+        }
+        check()
+        await this.assertSyncPreflight(approval)
+        if (await this.syncState.read())
+          throw new Error("This Space is already connected")
+        const local = await this.graft.status(
+          root,
+          this.graftStatusOptions(operation)
+        )
+        if (
+          local.dirty ||
+          local.currentBranch !== "main" ||
+          !local.currentHead ||
+          local.hasConflicts
+        )
+          throw new Error(
+            "Review the local main branch before connecting this Space"
+          )
+        if (local.upstreamRemote && local.upstreamRemote !== "origin")
+          throw new Error("This branch already tracks another remote")
+        const origin = await this.graft.remoteUrl(root)
+        if (
+          origin &&
+          (origin !== url || !(await this.graft.isEncryptedRemote(root)))
+        )
+          throw new Error("This Space already has a different origin")
+        const journal = new SyncSwitchJournal(this.stateDirectory)
+        if (!origin)
+          await journal.begin({
+            previous: null,
+            encryptionUuid: uuid,
+            target: url,
+          })
+        let connected = false
+        try {
+          check()
+          if (!origin)
+            await this.graft.restoreEncryptedSyncBinding(
+              root,
+              url,
+              uuid,
+              stateDirectory
+            )
+          check()
+          await this.graft.encryptedSync(root, "unlock", input, {
+            signal: operation,
+          })
+          await this.graft.fetch(root, {
+            signal: operation,
+            onProgress: reportTransfer,
+          })
+          check()
+          const current = await this.graft.status(
+            root,
+            this.graftStatusOptions(operation)
+          )
+          if (current.currentHead !== local.currentHead || current.dirty)
+            throw new Error("Local files changed during review")
+          const history = current.sync
+          const same = history?.remoteHead === local.currentHead
+          const related =
+            same ||
+            Boolean(
+              history?.localHead === local.currentHead &&
+              history.remoteHead &&
+              (history.commonAncestor ||
+                history.state === "ahead" ||
+                history.state === "behind")
+            )
+          const paths = same
+            ? []
+            : await this.graft.compareSnapshotPaths(
+                root,
+                local.currentHead,
+                "origin/main",
+                operation
+              )
+          check()
+          if (!(await review(related, history, paths)) || !related) return false
+          check()
+          await this.assertSyncPreflight(approval)
+          await this.graft.fetch(root, {
+            signal: operation,
+            onProgress: reportTransfer,
+          })
+          const latest = await this.graft.status(
+            root,
+            this.graftStatusOptions(operation)
+          )
+          if (
+            latest.dirty ||
+            latest.currentHead !== local.currentHead ||
+            latest.sync?.remoteHead !== history?.remoteHead
+          )
+            throw new Error(
+              "The reviewed Space changed. Review the connection again."
+            )
+          check()
+          this.syncHistoryState = await this.syncState.markAttached(url, uuid)
+          connected = true
+          return true
+        } finally {
+          if (!origin) await this.recoverSyncSwitch()
+          else if (!connected) await this.graft.lockEncryptedSync(root)
+        }
+      }
+    )
+    if (attached) await this.freshSnapshotAndEmit(true)
+    return attached
   }
 
   async enableHostedSync(
@@ -6074,6 +6221,7 @@ export class SpaceSession {
     if (idleMarkdownWorker)
       await this.closeMarkdownLinkWorker(idleMarkdownWorker)
     await this.refreshInFlight?.catch(() => undefined)
+    await this.catalogScan?.catch(() => undefined)
     await this.gate.close()
     for (const worker of this.markdownLinkWorkers) worker.abort()
     await Promise.allSettled(
@@ -7015,6 +7163,8 @@ export class SpaceSession {
     materializedPaths?: readonly string[] | null,
     completingPathMutation = false
   ): Promise<SpaceSnapshot> {
+    if (materializedPaths === null || materializedPaths?.length)
+      this.queueCatalogChange(materializedPaths ?? undefined)
     const loadedDirectories = [...this.directoryEntriesCache.keys()]
     this.invalidateSnapshotCaches()
     const authoritativeGraftStatus = authoritativeGraft
@@ -7443,7 +7593,7 @@ export class SpaceSession {
       this.scheduleGraftStatusRefresh()
       return result
     }
-    await this.freshSnapshotAndEmit(true)
+    await this.freshSnapshotAndEmit(true, worktreeEffect.paths)
     return result
   }
 
@@ -7452,8 +7602,60 @@ export class SpaceSession {
     return Math.max(1, Math.min(Math.trunc(value), 100))
   }
 
-  private noteLocalChange(): void {
+  private noteLocalChange(paths?: readonly string[]): void {
     this.invalidateGraftStatusCache()
+    this.queueCatalogChange(paths)
+  }
+
+  private queueCatalogChange(paths?: readonly string[]): void {
+    void this.scheduleCatalogScan(paths).catch((error) =>
+      console.warn("Could not refresh Files index", error)
+    )
+  }
+
+  refreshFileMetadata(): Promise<void> {
+    return this.scheduleCatalogScan()
+  }
+
+  private scheduleCatalogScan(paths?: readonly string[]): Promise<void> {
+    if (!paths) this.pendingCatalogPaths = null
+    else if (this.pendingCatalogPaths !== null) {
+      const pending = (this.pendingCatalogPaths ??= new Set())
+      for (const file of paths) {
+        pending.add(file)
+        // Creating or removing a file can change ancestor directory timestamps.
+        let parent = path.posix.dirname(file)
+        while (parent !== "." && parent !== "/" && parent !== "") {
+          pending.add(parent)
+          parent = path.posix.dirname(parent)
+        }
+      }
+    }
+    if (this.catalogScan) return this.catalogScan
+    this.catalogScan = (async () => {
+      do {
+        const batch = this.pendingCatalogPaths
+        this.pendingCatalogPaths = undefined
+        const catalog = await fs
+          .lstat(path.join(this.canonical.root, SPACE_FILE_METADATA_PATH))
+          .catch((error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return null
+            throw error
+          })
+        if (this.closed || !catalog) return
+        await this.gate.withRuntimeRead(() =>
+          this.runtimePool.scanFilesCatalog(batch ? [...batch] : undefined)
+        )
+      } while (this.pendingCatalogPaths !== undefined && !this.closed)
+      if (
+        !this.closed &&
+        this.runtimeSessionByPath.has(SPACE_FILE_METADATA_PATH)
+      )
+        void this.refreshAndEmit(false, [], [SPACE_FILE_METADATA_PATH])
+    })().finally(() => {
+      this.catalogScan = null
+    })
+    return this.catalogScan
   }
 
   private recordPathMoveInBackground(previousPath: string, path: string): void {

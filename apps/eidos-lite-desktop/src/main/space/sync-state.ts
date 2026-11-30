@@ -21,7 +21,7 @@ export interface SpaceSyncState {
   bindingRevision?: string
   remoteUrl: string
   connectedAt: string
-  establishedBy: "first-push" | "clone"
+  establishedBy: "first-push" | "clone" | "attach"
   lastCheckedAt: string
 }
 
@@ -112,7 +112,9 @@ export class SpaceSyncStateStore {
         (value.version !== 3 && value.version !== 4) ||
         typeof value.connectedAt !== "string" ||
         !Number.isFinite(Date.parse(value.connectedAt)) ||
-        !["first-push", "clone"].includes(String(value.establishedBy)) ||
+        !["first-push", "clone", "attach"].includes(
+          String(value.establishedBy)
+        ) ||
         typeof value.lastCheckedAt !== "string" ||
         !Number.isFinite(Date.parse(value.lastCheckedAt))
       ) {
@@ -136,6 +138,13 @@ export class SpaceSyncStateStore {
     encryptionUuid?: string
   ): Promise<SpaceSyncState> {
     return this.markConnected(remoteUrl, "first-push", now, encryptionUuid)
+  }
+
+  async markAttached(
+    remoteUrl: string,
+    encryptionUuid: string
+  ): Promise<SpaceSyncState> {
+    return this.markConnected(remoteUrl, "attach", new Date(), encryptionUuid)
   }
 
   async markClone(

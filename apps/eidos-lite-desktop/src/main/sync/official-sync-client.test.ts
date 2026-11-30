@@ -243,4 +243,32 @@ describe("OfficialSyncClient", () => {
       code: "invalid-response",
     })
   })
+
+  it("caches validated discovery metadata within TTL and coalesces concurrent calls", async () => {
+    let now = 1_000
+    const fetchImpl = vi.fn(async () =>
+      Response.json({
+        service: "eidos-graft-remote",
+        protocol: "graft-remote",
+        version: 1,
+        remote_url_template:
+          staging.syncRemoteOrigin + "/{namespace}/{repository}",
+        authentication: {
+          scheme: "bearer",
+          authority: staging.accountOrigin,
+        },
+      })
+    )
+    const client = new OfficialSyncClient(staging, fetchImpl, () => now)
+    await Promise.all([client.discover(), client.discover(), client.discover()])
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+
+    now += 60_000
+    await client.discover()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+
+    now += 5 * 60_000
+    await client.discover()
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
 })

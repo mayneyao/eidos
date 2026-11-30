@@ -261,7 +261,15 @@ describe("whole-Space real Graft integration", () => {
         device: afterInitialize.dev,
         inode: afterInitialize.ino,
       }).toEqual(identity)
-      await client.stageAll(root)
+      await fs.writeFile(path.join(root, ".gitignore"), "ignored.txt\n")
+      await fs.writeFile(path.join(root, "ignored.txt"), "local only")
+      await fs.writeFile(path.join(root, "note.md"), "first version")
+      await client.stageInitialWorktree(root)
+      const { stagedPaths } = await client.status(root)
+      expect(stagedPaths).toEqual(
+        expect.arrayContaining(["records.eidos", "note.md"])
+      )
+      expect(stagedPaths).not.toContain("ignored.txt")
       const afterStage = await fs.stat(filePath)
       expect({ device: afterStage.dev, inode: afterStage.ino }).toEqual(
         identity

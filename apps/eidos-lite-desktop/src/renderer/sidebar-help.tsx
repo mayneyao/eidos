@@ -1,4 +1,11 @@
-import { CircleHelp, FileText, MessageSquare, RefreshCw } from "lucide-react"
+import {
+  CircleHelp,
+  FileText,
+  MessageSquare,
+  RefreshCw,
+  Smartphone,
+} from "lucide-react"
+import { navigateCurrentWindow } from "./navigation-history"
 import { useEffect, useId, useRef, useState } from "react"
 
 import type { EidosLiteUpdateStatus } from "../shared/contracts"
@@ -156,6 +163,17 @@ export function SidebarHelp({
             buttons[next]?.focus()
           }}
         >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() =>
+              activate(() => navigateCurrentWindow({ type: "mobile-guide" }))
+            }
+          >
+            <Smartphone aria-hidden="true" />
+            {t("Open on your phone")}
+          </button>
+          <div className="space-context-menu-separator" role="separator" />
           <button
             type="button"
             role="menuitem"

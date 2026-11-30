@@ -64,6 +64,7 @@ export interface GraftRepositoryStatus {
   dirty: boolean
   currentHead: string | null
   currentBranch: string | null
+  upstreamRemote?: string
   ahead: number
   behind: number
   hasConflicts: boolean
@@ -1199,6 +1200,12 @@ export class GraftClient {
     return { batches: results }
   }
 
+  async stageInitialWorktree(root: string): Promise<void> {
+    // The first checkpoint includes the entire worktree under Graft's ignore rules.
+    // stagePaths performs per-path staging even when passed a batch.
+    await this.runSdk(root, "addAll")
+  }
+
   async stageSelected(
     root: string,
     selected: string[],
@@ -1448,6 +1455,9 @@ export class GraftClient {
         stringValue(value.current_branch) ?? stringValue(head.name) ?? null,
       ahead,
       behind,
+      ...(typeof upstream.remote === "string"
+        ? { upstreamRemote: upstream.remote }
+        : {}),
       hasConflicts:
         value.has_conflicts === true || numberValue(value.conflicted) > 0,
       changedPaths: changed.length,
@@ -1745,6 +1755,20 @@ export class GraftClient {
       ...(previousPath ? { previousPath } : {}),
       maxBytes,
     })
+  }
+
+  async compareSnapshotPaths(
+    root: string,
+    from: string,
+    to: string,
+    signal: AbortSignal
+  ): Promise<SpaceVersionPathChange[]> {
+    const result = record(
+      await this.runSdk(root, "diff", [{ from, to, rows: false }], { signal })
+    )
+    if (!Array.isArray(result.paths))
+      throw new Error("Could not compare Space snapshots")
+    return result.paths.map(pathChange)
   }
 
   async compareRevisions(

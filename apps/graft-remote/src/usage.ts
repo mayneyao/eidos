@@ -7,6 +7,17 @@ interface BytesRow {
   bytes: number
 }
 
+interface TotalsRow {
+  [key: string]: SqlStorageValue
+  used_bytes: number
+  reserved_bytes: number
+}
+
+interface MinExpiryRow {
+  [key: string]: SqlStorageValue
+  min_expires_at: number | null
+}
+
 interface ReservationRow {
   [key: string]: SqlStorageValue
   id: string
@@ -37,6 +48,8 @@ export type SyncUsageReservationResult =
     }
 
 export class SyncUsageDurableObject extends DurableObject<Env> {
+  private nextExpiryAt: number | null = null
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     this.ctx.storage.sql.exec(
@@ -61,8 +74,27 @@ export class SyncUsageDurableObject extends DurableObject<Env> {
         "ON byte_reservations(expires_at)"
     )
     this.ctx.storage.sql.exec(
+      "CREATE INDEX IF NOT EXISTS idx_byte_reservations_path " +
+        "ON byte_reservations(repository_id, path)"
+    )
+    this.ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS deleted_repositories (repository_id TEXT PRIMARY KEY)"
     )
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS usage_totals (" +
+        "id INTEGER PRIMARY KEY CHECK (id = 1), " +
+        "used_bytes INTEGER NOT NULL CHECK (used_bytes >= 0), " +
+        "reserved_bytes INTEGER NOT NULL CHECK (reserved_bytes >= 0))"
+    )
+    this.ctx.storage.sql.exec(
+      // An older Worker can change the ledger during a deployment rollback.
+      // Reconcile once per DO activation before trusting the materialized row.
+      "INSERT OR REPLACE INTO usage_totals(id, used_bytes, reserved_bytes) " +
+        "VALUES (1, " +
+        "(SELECT COALESCE(SUM(bytes), 0) FROM immutable_objects), " +
+        "(SELECT COALESCE(SUM(bytes), 0) FROM byte_reservations))"
+    )
+    this.refreshNextExpiry()
   }
 
   reserve(input: {
@@ -74,65 +106,88 @@ export class SyncUsageDurableObject extends DurableObject<Env> {
     enforce: boolean
   }): SyncUsageReservationResult {
     validateInput(input)
-    if (this.repositoryDeleted(input.repositoryId))
-      throw new RangeError("Repository was deleted")
-    const now = Date.now()
-    this.removeExpired(now)
-    if (this.objectExists(input.repositoryId, input.path)) {
-      return {
-        ok: true,
-        reservationId: null,
-        alreadyTracked: true,
-        wouldExceed: false,
-        summary: this.readSummary(input.quotaBytes),
+    return this.ctx.storage.transactionSync(() => {
+      if (this.repositoryDeleted(input.repositoryId))
+        throw new RangeError("Repository was deleted")
+      const now = Date.now()
+      this.removeExpired(now)
+      if (this.objectExists(input.repositoryId, input.path)) {
+        return {
+          ok: true,
+          reservationId: null,
+          alreadyTracked: true,
+          wouldExceed: false,
+          summary: this.readSummary(input.quotaBytes),
+        }
       }
-    }
 
-    const existing = this.pathReservation(input.repositoryId, input.path)
-    if (existing !== undefined) {
-      if (existing.bytes !== input.bytes) {
-        throw new RangeError("Existing reservation size does not match")
+      const existing = this.pathReservation(input.repositoryId, input.path)
+      if (existing !== undefined) {
+        if (existing.bytes !== input.bytes) {
+          throw new RangeError("Existing reservation size does not match")
+        }
+        const expiresAt = now + RESERVATION_TTL_MS
+        this.ctx.storage.sql.exec(
+          "UPDATE byte_reservations SET expires_at = ? WHERE id = ?",
+          expiresAt,
+          existing.id
+        )
+        this.refreshNextExpiry()
+        const summary = this.readSummary(input.quotaBytes)
+        return {
+          ok: true,
+          reservationId: existing.id,
+          alreadyTracked: false,
+          wouldExceed:
+            summary.usedBytes + summary.reservedBytes > input.quotaBytes,
+          summary,
+        }
       }
-      this.ctx.storage.sql.exec(
-        "UPDATE byte_reservations SET expires_at = ? WHERE id = ?",
-        now + RESERVATION_TTL_MS,
-        existing.id
-      )
-      const summary = this.readSummary(input.quotaBytes)
+
+      const before = this.readSummary(input.quotaBytes)
+      const wouldExceed =
+        before.usedBytes + before.reservedBytes + input.bytes > input.quotaBytes
+      if (wouldExceed && input.enforce) {
+        return { ok: false, reason: "quota_exceeded", summary: before }
+      }
+      const expiresAt = now + RESERVATION_TTL_MS
+      const inserted = this.ctx.storage.sql
+        .exec<BytesRow>(
+          "INSERT OR IGNORE INTO byte_reservations(" +
+            "id, repository_id, path, bytes, expires_at, created_at" +
+            ") VALUES (?, ?, ?, ?, ?, ?) RETURNING bytes",
+          input.reservationId,
+          input.repositoryId,
+          input.path,
+          input.bytes,
+          expiresAt,
+          now
+        )
+        .toArray()
+      if (inserted.length > 0) {
+        this.adjustTotals(0, inserted[0]!.bytes)
+        if (this.nextExpiryAt === null || expiresAt < this.nextExpiryAt) {
+          this.nextExpiryAt = expiresAt
+        }
+      }
+      const afterReserved =
+        before.reservedBytes + (inserted.length > 0 ? inserted[0]!.bytes : 0)
       return {
         ok: true,
-        reservationId: existing.id,
+        reservationId: input.reservationId,
         alreadyTracked: false,
-        wouldExceed:
-          summary.usedBytes + summary.reservedBytes > input.quotaBytes,
-        summary,
+        wouldExceed,
+        summary: {
+          usedBytes: before.usedBytes,
+          reservedBytes: afterReserved,
+          quotaBytes: input.quotaBytes,
+          remainingBytes: Math.max(
+            0,
+            input.quotaBytes - before.usedBytes - afterReserved
+          ),
+        },
       }
-    }
-
-    const before = this.readSummary(input.quotaBytes)
-    const wouldExceed =
-      before.usedBytes + before.reservedBytes + input.bytes > input.quotaBytes
-    if (wouldExceed && input.enforce) {
-      return { ok: false, reason: "quota_exceeded", summary: before }
-    }
-    this.ctx.storage.sql.exec(
-      "INSERT OR IGNORE INTO byte_reservations(" +
-        "id, repository_id, path, bytes, expires_at, created_at" +
-        ") VALUES (?, ?, ?, ?, ?, ?)",
-      input.reservationId,
-      input.repositoryId,
-      input.path,
-      input.bytes,
-      now + RESERVATION_TTL_MS,
-      now
-    )
-    return {
-      ok: true,
-      reservationId: input.reservationId,
-      alreadyTracked: false,
-      wouldExceed,
-      summary: this.readSummary(input.quotaBytes),
-    }
+    })
   }
 
   commit(input: {
@@ -142,21 +197,23 @@ export class SyncUsageDurableObject extends DurableObject<Env> {
   }): SyncUsageSummary {
     validateBytes(input.actualBytes, "actualBytes")
     validateBytes(input.quotaBytes, "quotaBytes")
-    this.removeExpired(Date.now())
-    const reservation = this.ctx.storage.sql
-      .exec<ReservationRow>(
-        "SELECT repository_id, path, bytes FROM byte_reservations WHERE id = ?",
-        input.reservationId
+    return this.ctx.storage.transactionSync(() => {
+      this.removeExpired(Date.now())
+      const reservation = this.ctx.storage.sql
+        .exec<ReservationRow>(
+          "SELECT repository_id, path, bytes FROM byte_reservations WHERE id = ?",
+          input.reservationId
+        )
+        .toArray()[0]
+      if (reservation === undefined) return this.readSummary(input.quotaBytes)
+      this.recordObject(
+        reservation.repository_id,
+        reservation.path,
+        input.actualBytes
       )
-      .toArray()[0]
-    if (reservation === undefined) return this.readSummary(input.quotaBytes)
-    this.recordObject(
-      reservation.repository_id,
-      reservation.path,
-      input.actualBytes
-    )
-    this.removePathReservations(reservation.repository_id, reservation.path)
-    return this.readSummary(input.quotaBytes)
+      this.removePathReservations(reservation.repository_id, reservation.path)
+      return this.readSummary(input.quotaBytes)
+    })
   }
 
   observeExisting(input: {
@@ -168,23 +225,33 @@ export class SyncUsageDurableObject extends DurableObject<Env> {
     validateObjectIdentity(input.repositoryId, input.path)
     validateBytes(input.actualBytes, "actualBytes")
     validateBytes(input.quotaBytes, "quotaBytes")
-    if (this.repositoryDeleted(input.repositoryId))
+    return this.ctx.storage.transactionSync(() => {
+      if (this.repositoryDeleted(input.repositoryId))
+        return this.readSummary(input.quotaBytes)
+      this.removeExpired(Date.now())
+      this.recordObject(input.repositoryId, input.path, input.actualBytes)
+      this.removePathReservations(input.repositoryId, input.path)
       return this.readSummary(input.quotaBytes)
-    this.removeExpired(Date.now())
-    this.recordObject(input.repositoryId, input.path, input.actualBytes)
-    this.removePathReservations(input.repositoryId, input.path)
-    return this.readSummary(input.quotaBytes)
+    })
   }
 
   release(reservationId: string, quotaBytes: number): SyncUsageSummary {
     validateIdentifier(reservationId, "reservationId")
     validateBytes(quotaBytes, "quotaBytes")
-    this.ctx.storage.sql.exec(
-      "DELETE FROM byte_reservations WHERE id = ?",
-      reservationId
-    )
-    this.removeExpired(Date.now())
-    return this.readSummary(quotaBytes)
+    return this.ctx.storage.transactionSync(() => {
+      const removed = this.ctx.storage.sql
+        .exec<BytesRow>(
+          "DELETE FROM byte_reservations WHERE id = ? RETURNING bytes",
+          reservationId
+        )
+        .toArray()
+      if (removed.length > 0) {
+        this.adjustTotals(0, -removed.reduce((sum, row) => sum + row.bytes, 0))
+        this.refreshNextExpiry()
+      }
+      this.removeExpired(Date.now())
+      return this.readSummary(quotaBytes)
+    })
   }
 
   renewPath(input: {
@@ -194,16 +261,19 @@ export class SyncUsageDurableObject extends DurableObject<Env> {
   }): SyncUsageSummary {
     validateObjectIdentity(input.repositoryId, input.path)
     validateBytes(input.quotaBytes, "quotaBytes")
-    const now = Date.now()
-    this.removeExpired(now)
-    this.ctx.storage.sql.exec(
-      "UPDATE byte_reservations SET expires_at = ? " +
-        "WHERE repository_id = ? AND path = ?",
-      now + RESERVATION_TTL_MS,
-      input.repositoryId,
-      input.path
-    )
-    return this.readSummary(input.quotaBytes)
+    return this.ctx.storage.transactionSync(() => {
+      const now = Date.now()
+      this.removeExpired(now)
+      this.ctx.storage.sql.exec(
+        "UPDATE byte_reservations SET expires_at = ? " +
+          "WHERE repository_id = ? AND path = ?",
+        now + RESERVATION_TTL_MS,
+        input.repositoryId,
+        input.path
+      )
+      this.refreshNextExpiry()
+      return this.readSummary(input.quotaBytes)
+    })
   }
 
   releasePath(input: {
@@ -213,15 +283,19 @@ export class SyncUsageDurableObject extends DurableObject<Env> {
   }): SyncUsageSummary {
     validateObjectIdentity(input.repositoryId, input.path)
     validateBytes(input.quotaBytes, "quotaBytes")
-    this.removePathReservations(input.repositoryId, input.path)
-    this.removeExpired(Date.now())
-    return this.readSummary(input.quotaBytes)
+    return this.ctx.storage.transactionSync(() => {
+      this.removePathReservations(input.repositoryId, input.path)
+      this.removeExpired(Date.now())
+      return this.readSummary(input.quotaBytes)
+    })
   }
 
   summary(quotaBytes: number): SyncUsageSummary {
     validateBytes(quotaBytes, "quotaBytes")
-    this.removeExpired(Date.now())
-    return this.readSummary(quotaBytes)
+    return this.ctx.storage.transactionSync(() => {
+      this.removeExpired(Date.now())
+      return this.readSummary(quotaBytes)
+    })
   }
 
   purgeRepository(repositoryId: string): void {
@@ -231,14 +305,29 @@ export class SyncUsageDurableObject extends DurableObject<Env> {
         "INSERT OR IGNORE INTO deleted_repositories(repository_id) VALUES (?)",
         repositoryId
       )
-      this.ctx.storage.sql.exec(
-        "DELETE FROM byte_reservations WHERE repository_id = ?",
-        repositoryId
+      const removedReservations = this.ctx.storage.sql
+        .exec<BytesRow>(
+          "DELETE FROM byte_reservations WHERE repository_id = ? RETURNING bytes",
+          repositoryId
+        )
+        .toArray()
+      const removedObjects = this.ctx.storage.sql
+        .exec<BytesRow>(
+          "DELETE FROM immutable_objects WHERE repository_id = ? RETURNING bytes",
+          repositoryId
+        )
+        .toArray()
+      const usedDelta = -removedObjects.reduce((sum, row) => sum + row.bytes, 0)
+      const reservedDelta = -removedReservations.reduce(
+        (sum, row) => sum + row.bytes,
+        0
       )
-      this.ctx.storage.sql.exec(
-        "DELETE FROM immutable_objects WHERE repository_id = ?",
-        repositoryId
-      )
+      if (usedDelta !== 0 || reservedDelta !== 0) {
+        this.adjustTotals(usedDelta, reservedDelta)
+      }
+      if (removedReservations.length > 0) {
+        this.refreshNextExpiry()
+      }
     })
   }
 
@@ -258,26 +347,38 @@ export class SyncUsageDurableObject extends DurableObject<Env> {
     path: string,
     actualBytes: number
   ): void {
-    this.ctx.storage.sql.exec(
-      "INSERT OR IGNORE INTO immutable_objects(" +
-        "repository_id, path, bytes, created_at" +
-        ") VALUES (?, ?, ?, ?)",
-      repositoryId,
-      path,
-      actualBytes,
-      Date.now()
-    )
+    const inserted = this.ctx.storage.sql
+      .exec<BytesRow>(
+        "INSERT OR IGNORE INTO immutable_objects(" +
+          "repository_id, path, bytes, created_at" +
+          ") VALUES (?, ?, ?, ?) RETURNING bytes",
+        repositoryId,
+        path,
+        actualBytes,
+        Date.now()
+      )
+      .toArray()
+    if (inserted.length > 0) {
+      this.adjustTotals(inserted[0]!.bytes, 0)
+    }
   }
 
   private removePathReservations(repositoryId: string, path: string): void {
-    this.ctx.storage.sql.exec(
-      "DELETE FROM byte_reservations WHERE repository_id = ? AND path = ?",
-      repositoryId,
-      path
-    )
+    const removed = this.ctx.storage.sql
+      .exec<BytesRow>(
+        "DELETE FROM byte_reservations WHERE repository_id = ? AND path = ? RETURNING bytes",
+        repositoryId,
+        path
+      )
+      .toArray()
+    if (removed.length > 0) {
+      this.adjustTotals(0, -removed.reduce((sum, row) => sum + row.bytes, 0))
+      this.refreshNextExpiry()
+    }
   }
 
   private removeExpired(now: number): void {
+    if (this.nextExpiryAt === null || now < this.nextExpiryAt) return
     const expired = this.ctx.storage.sql
       .exec<ReservationRow>(
         "SELECT id, repository_id, path, bytes " +
@@ -295,11 +396,35 @@ export class SyncUsageDurableObject extends DurableObject<Env> {
         reservation.path,
         reservation.bytes
       )
-      this.ctx.storage.sql.exec(
-        "DELETE FROM byte_reservations WHERE id = ?",
-        reservation.id
-      )
+      const removed = this.ctx.storage.sql
+        .exec<BytesRow>(
+          "DELETE FROM byte_reservations WHERE id = ? RETURNING bytes",
+          reservation.id
+        )
+        .toArray()
+      if (removed.length > 0) {
+        this.adjustTotals(0, -removed[0]!.bytes)
+      }
     }
+    this.refreshNextExpiry()
+  }
+
+  private refreshNextExpiry(): void {
+    const row = this.ctx.storage.sql
+      .exec<MinExpiryRow>(
+        "SELECT MIN(expires_at) AS min_expires_at FROM byte_reservations"
+      )
+      .one()
+    this.nextExpiryAt = row.min_expires_at
+  }
+
+  private adjustTotals(usedDelta: number, reservedDelta: number): void {
+    if (usedDelta === 0 && reservedDelta === 0) return
+    this.ctx.storage.sql.exec(
+      "UPDATE usage_totals SET used_bytes = used_bytes + ?, reserved_bytes = reserved_bytes + ? WHERE id = 1",
+      usedDelta,
+      reservedDelta
+    )
   }
 
   private objectExists(repositoryId: string, path: string): boolean {
@@ -330,16 +455,13 @@ export class SyncUsageDurableObject extends DurableObject<Env> {
   }
 
   private readSummary(quotaBytes: number): SyncUsageSummary {
-    const usedBytes = this.ctx.storage.sql
-      .exec<BytesRow>(
-        "SELECT COALESCE(SUM(bytes), 0) AS bytes FROM immutable_objects"
+    const row = this.ctx.storage.sql
+      .exec<TotalsRow>(
+        "SELECT used_bytes, reserved_bytes FROM usage_totals WHERE id = 1"
       )
-      .one().bytes
-    const reservedBytes = this.ctx.storage.sql
-      .exec<BytesRow>(
-        "SELECT COALESCE(SUM(bytes), 0) AS bytes FROM byte_reservations"
-      )
-      .one().bytes
+      .one()
+    const usedBytes = row.used_bytes
+    const reservedBytes = row.reserved_bytes
     validateBytes(usedBytes, "usedBytes")
     validateBytes(reservedBytes, "reservedBytes")
     return {

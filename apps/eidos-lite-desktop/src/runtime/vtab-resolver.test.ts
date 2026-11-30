@@ -15,6 +15,7 @@ it("requires the portable root capability instead of trusting a binary filename"
         "storage-keys",
         "metadata-rollback",
         "database-relative-uris",
+        "attr-index",
       ])
     )
     expect(() => assertPortableFsMeta(database)).not.toThrow()

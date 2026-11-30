@@ -17,6 +17,7 @@ import {
   createEidosLiteFileRuntime,
   openEidosLiteFileRuntime,
 } from "./eidos-file-runtime"
+import { scanFilesCatalog } from "./files-catalog-index"
 
 const roots: string[] = []
 afterEach(async () => {
@@ -308,7 +309,7 @@ it("keeps lookup queues separate for files with the same entry ID", async () => 
   }
 })
 
-it("reads fresh native File facts after a rename on a physically readonly catalog", async () => {
+it("reads fresh native File facts after refreshing a readonly catalog following an external rename", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "eidos-native-entry-batch-"))
   roots.push(root)
   await mkdir(path.join(root, ".eidos"))
@@ -331,6 +332,7 @@ it("reads fresh native File facts after a rename on a physically readonly catalo
       String(before.rows[0]![field.tableColumnName])
     )[0]!
     await rename(path.join(root, "one.png"), path.join(root, "renamed.png"))
+    scanFilesCatalog(root)
     const after = await opened.source.getPage(
       table.table.id,
       0,
