@@ -228,7 +228,7 @@ describe("graft-remote performance optimizations", () => {
     })
   })
 
-  it("avoids N+1 RepositoryDurableObject.getProfile fan-out on GET /api/graft/repositories", async () => {
+  it("reads encryption and update time in one metadata lookup per listed repository", async () => {
     const f = await createFixture()
     for (const [name, encrypted] of [
       ["plain-one", false],
@@ -255,6 +255,7 @@ describe("graft-remote performance optimizations", () => {
         repositories: Array<{
           name: string
           encryption: { profile: string } | null
+          updated_at: number | null
         }>
       }
       expect(body.repositories).toHaveLength(3)
@@ -266,7 +267,10 @@ describe("graft-remote performance optimizations", () => {
         "enc-one": "encrypted-remote-v1",
         "plain-two": null,
       })
-      expect(getByNameSpy).not.toHaveBeenCalled()
+      expect(
+        body.repositories.map((repository) => repository.updated_at)
+      ).toEqual([null, null, null])
+      expect(getByNameSpy).toHaveBeenCalledTimes(body.repositories.length)
     } finally {
       getByNameSpy.mockRestore()
     }
