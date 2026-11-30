@@ -6,13 +6,13 @@ Choose **Help → Open on your phone** in Lite. The guide has install links for 
 
 ### Connect to an existing synced Space
 
-When setting up sync for a local folder, choose **Remote Space → Use existing** to connect it to an encrypted Space already on your server. The list shows when each Space last changed, so you can tell apart entries with the same name. If an update time is unavailable, Lite labels the creation time instead.
+When setting up sync for a local folder, choose **Remote Space → Use existing** and enter the sync password for the encrypted Space you select. The list shows when each Space last changed, so you can tell apart entries with the same name. If an update time is unavailable, Lite labels the creation time instead.
 
 ## Improvements
 
-### Fewer network requests during sync
+### Sync edits across computers
 
-Lite reuses the connection details it has just verified with Eidos Sync. When several sync actions start together, they share one request for those details.
+When you edit the same `.eidos` database on two computers in turn, Lite can reuse database history already on the sync server. This cuts down on repeat uploads, especially when the database is large and each edit is small. Lite also makes fewer requests when several sync actions start together.
 
 ### Browse a large Files catalog
 
