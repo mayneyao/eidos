@@ -390,11 +390,16 @@ describe("Eidos Lite surface hierarchy", () => {
     expect(rule(".sidebar-update-pill")).toContain("isolation: isolate")
     expect(rule(".sidebar-update-pill")).toContain("overflow: hidden")
     expect(rule(".sidebar-update-content")).toContain("z-index: 1")
-    const reducedMotion = styles.slice(
-      styles.lastIndexOf("@media (prefers-reduced-motion: reduce)")
+    const reducedMotionRules = [
+      ...styles.matchAll(
+        /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)^\}/gm
+      ),
+    ]
+      .map((match) => match[1])
+      .join("\n")
+    expect(reducedMotionRules).toMatch(
+      /\.sidebar-update-pill \.sidebar-update-progress-fill\s*\{[^}]*transition:\s*none/
     )
-    expect(reducedMotion).toContain(".sidebar-update-progress-fill")
-    expect(reducedMotion).toContain("transition: none")
   })
 
   it("aligns the sidebar Settings entry and toggle with the file tree inset", () => {
