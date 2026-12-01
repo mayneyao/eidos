@@ -15140,25 +15140,37 @@ body:has(.file-properties-window)
 .publish-site-panel .publish-panel-heading small {
   font-size: 0.7rem;
 }
-.publish-site-panel form > label {
-  padding: 1rem 1rem 0.875rem;
-}
-.publish-site-address {
+.publish-site-fields {
   display: grid;
-  gap: 0.3rem;
-  padding: 0 1rem 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+  padding: 1rem;
 }
-.publish-site-address > span {
+.publish-site-fields label {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.publish-site-fields small,
+.publish-site-preview {
   color: var(--ink-muted);
   font-size: 0.6875rem;
-  font-weight: 560;
-}
-.publish-site-address output {
-  color: var(--ink);
-  font-size: 0.75rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
-  user-select: text;
+}
+.publish-site-fields small + label {
+  margin-top: 0.4rem;
+}
+.publish-site-panel footer .primary-action {
+  min-width: 0;
+  height: auto;
+  min-height: 1.9rem;
+}
+.publish-site-panel footer .primary-action svg {
+  flex: none;
+}
+.publish-site-panel footer .primary-action span {
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 .publish-site-error {
   margin: 0 1rem 0.875rem;

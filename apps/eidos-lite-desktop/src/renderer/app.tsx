@@ -1205,6 +1205,7 @@ function WorkspaceApp({
   }, [space?.id, explorerDirectory])
   const [publishPanel, setPublishPanel] = useState<{
     entry: SpaceTreeEntry
+    siteName?: string
     x: number
     y: number
   } | null>(null)
@@ -5298,7 +5299,14 @@ function WorkspaceApp({
                     size: 0,
                     modifiedAtMs: 0,
                   }
-                  setPublishPanel({ entry, x: rect.left, y: rect.bottom })
+                  setPublishPanel({
+                    entry,
+                    x: rect.left,
+                    y: rect.bottom,
+                    siteName: site
+                      ? binding.slug.slice("sites/".length)
+                      : undefined,
+                  })
                 }}
               />
             )}
@@ -6289,6 +6297,7 @@ function WorkspaceApp({
         <PublishPanel
           preview={appInfo?.services.name === "staging"}
           key={publishPanel.entry.relativePath}
+          initialSiteName={publishPanel.siteName}
           entry={publishPanel.entry}
           formViews={
             activeFile?.relativePath === publishPanel.entry.relativePath
