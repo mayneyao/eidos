@@ -311,7 +311,7 @@ it("offers claims on a published site and scopes address management to that site
     Array.from(container.querySelectorAll<HTMLButtonElement>(query)).find(
       (el) => el.textContent === label
     )!
-  await act(() => button("article button", "Claim subdomain").click())
+  await act(() => button("article button", "Manage domains").click())
   const input = container.querySelector<HTMLInputElement>(
     ".publish-claim-form input"
   )!
@@ -330,7 +330,8 @@ it("offers claims on a published site and scopes address management to that site
     slug,
     name: "my-notes",
   })
-  await act(() => button("article button", "Site addresses").click())
+  await act(() => button("article button", "Manage domains").click())
+  await act(() => button("article button", "Site addresses ›").click())
   expect(
     container.querySelector<HTMLInputElement>('input[type="search"]')?.value
   ).toBe(slug)

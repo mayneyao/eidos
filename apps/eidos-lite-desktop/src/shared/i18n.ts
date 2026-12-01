@@ -1929,6 +1929,10 @@ const zh: Record<string, string> = {
   "Up to 10 Markdown pages and sites combined":
     "Markdown 页面和站点合计最多 10 个",
   "Claimed subdomains": "已认领子域名",
+  "Manage domains": "管理域名",
+  "More actions": "更多操作",
+  "Your current address will keep working.": "当前地址仍可访问。",
+  "All named subdomains are in use.": "子域名认领额度已用完。",
   "Claimed subdomain": "已认领子域名",
   "Claim subdomain": "认领子域名",
   "Set as primary": "设为主域名",

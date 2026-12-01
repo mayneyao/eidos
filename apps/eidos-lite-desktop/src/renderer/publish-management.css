@@ -326,9 +326,80 @@
   flex-wrap: wrap;
 }
 .publish-management form.publish-claim-form {
-  flex: 0 0 100%;
-  box-sizing: border-box;
   margin: 0;
+  padding: 0;
+  border: 0;
+}
+.publish-inline-domains {
+  flex: 0 0 100%;
+  padding: 4px 0 0;
+}
+.publish-management button.publish-domain-toggle,
+.publish-management button.publish-overflow-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.publish-management button.publish-domain-toggle:hover,
+.publish-management button.publish-overflow-trigger:hover {
+  color: var(--ink);
+  background: var(--surface-hover);
+}
+.publish-domain-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.publish-inline-domains > .publish-domain-toggle {
+  margin-top: 6px;
+  padding-inline: 0;
+}
+.publish-overflow {
+  position: fixed;
+  inset: auto;
+  position-area: bottom span-left;
+  justify-self: end;
+  position-try-fallbacks: flip-block;
+  margin: 4px 0;
+  padding: 4px;
+  min-width: 140px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 10%);
+}
+.publish-management .publish-overflow button {
+  display: block;
+  width: 100%;
+  border: 0;
+  text-align: start;
+}
+.publish-management .publish-unpublish-option {
+  color: var(--danger);
+}
+.publish-host-field {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--ink-muted);
+  font-size: 13px;
+  padding-inline-end: 8px;
+}
+.publish-host-field:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.publish-management .publish-host-field input {
+  width: 12ch;
+  min-width: 4ch;
+  border: 0;
+  outline: none;
+  color: var(--ink);
 }
 .publish-claim-form > div {
   flex-wrap: wrap;
