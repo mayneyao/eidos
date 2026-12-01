@@ -149,3 +149,48 @@ it("filters cached rows and preserves a separate query for each tab", async () =
   expect(input.value).toBe("missing")
   expect(manage).not.toHaveBeenCalled()
 })
+it("combines publication type and search using the cached publication kind", async () => {
+  const file = data.publications[0]!
+  storePublishCache(publishCacheKey(origin, "alice"), {
+    at: Date.now(),
+    data: {
+      ...data,
+      publications: [
+        file,
+        {
+          ...file,
+          publicationId: "site1",
+          slug: "my-blog",
+          kind: "site",
+          url: "https://my-blog.example.test/",
+        },
+      ],
+    },
+  })
+  await render("alice")
+  const filters = container.querySelectorAll<HTMLButtonElement>(
+    ".publish-kind-filter button"
+  )
+  const rows = () =>
+    Array.from(
+      container.querySelectorAll("article strong"),
+      (row) => row.textContent
+    )
+  expect(rows()).toEqual(["cached-page", "my-blog"])
+  await act(() => filters[1]!.click())
+  expect(rows()).toEqual(["my-blog"])
+  const input = container.querySelector<HTMLInputElement>(
+    'input[type="search"]'
+  )!
+  await act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )!.set!.call(input, "cached")
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  expect(container.textContent).toContain("No matches")
+  await act(() => filters[2]!.click())
+  expect(rows()).toEqual(["cached-page"])
+  expect(manage).not.toHaveBeenCalled()
+})

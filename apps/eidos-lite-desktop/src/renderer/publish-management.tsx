@@ -91,6 +91,9 @@ export function PublishManagement({
     "publications"
   )
   const [busy, setBusy] = useState(false)
+  const [publicationKind, setPublicationKind] = useState<
+    "all" | "site" | "file"
+  >("all")
   const [queries, setQueries] = useState({
     publications: "",
     addresses: "",
@@ -196,8 +199,10 @@ export function PublishManagement({
   const sources = new Map(
     bindings.map((binding) => [binding.publicationId, binding])
   )
-  const visiblePublications = publications.filter((pub) =>
-    matches(pub.slug, pub.url, sources.get(pub.publicationId)?.relativePath)
+  const visiblePublications = publications.filter(
+    (pub) =>
+      (publicationKind === "all" || pub.kind === publicationKind) &&
+      matches(pub.slug, pub.url, sources.get(pub.publicationId)?.relativePath)
   )
   const visibleAddresses =
     data?.addresses.filter((address) =>
@@ -419,11 +424,36 @@ export function PublishManagement({
                 <div className="publish-management-heading">
                   <h2>{t("Publications")}</h2>
                   <small>{visiblePublications.length}</small>
+                  <div
+                    className="publish-kind-filter"
+                    role="group"
+                    aria-label={t("Publication type")}
+                  >
+                    {(["all", "site", "file"] as const).map((kind) => (
+                      <button
+                        key={kind}
+                        aria-pressed={publicationKind === kind}
+                        onClick={() => {
+                          setPublicationKind(kind)
+                          setConfirm(null)
+                          if (list.current) list.current.scrollTop = 0
+                        }}
+                      >
+                        {t(
+                          kind === "all"
+                            ? "All types"
+                            : kind === "site"
+                              ? "Site"
+                              : "File"
+                        )}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 {!visiblePublications.length && (
                   <p>
                     {t(
-                      query
+                      query || publicationKind !== "all"
                         ? "No matches"
                         : "Published files and sites appear here."
                     )}

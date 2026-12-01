@@ -1524,6 +1524,8 @@ const zh: Record<string, string> = {
   "Find in document": "在文档中查找",
   "No matches": "无匹配项",
   "Move to Trash?": "移入回收站？",
+  "Publication type": "发布类型",
+  "All types": "全部类型",
   "Permanently delete all items?": "永久删除全部项目？",
   "Delete all hosted versions?": "删除所有托管版本？",
   "Let others claim this address?": "释放后其他人可申请，继续？",

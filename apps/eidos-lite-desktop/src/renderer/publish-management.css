@@ -265,3 +265,23 @@
 .publish-management [role="alert"] {
   overflow-wrap: anywhere;
 }
+.publish-kind-filter {
+  margin-inline-start: auto;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.publish-management .publish-kind-filter button {
+  padding: 3px 8px;
+  font-size: 12px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--ink-muted);
+}
+.publish-management .publish-kind-filter button[aria-pressed="true"] {
+  background: var(--surface-hover);
+  color: var(--ink);
+  font-weight: 600;
+}
