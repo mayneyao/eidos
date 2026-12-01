@@ -195,6 +195,7 @@ export function PublishManagement({
   const mutating = useRef(false)
   const [error, setError] = useState("")
   const [name, setName] = useState("")
+  const [claimFor, setClaimFor] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<PendingAction | null>(null)
   const accept = useCallback(
     (value: PublishManagementData) => {
@@ -261,7 +262,10 @@ export function PublishManagement({
       if (request !== sequence.current) return
       accept(value)
       setConfirm(null)
-      if (command.action === "claim") setName("")
+      if (command.action === "claim") {
+        setName("")
+        setClaimFor(null)
+      }
       if (value.skipped)
         setNotice(t("{count} changed items skipped.", { count: value.skipped }))
     } catch (reason) {
@@ -275,6 +279,8 @@ export function PublishManagement({
   const publications =
     data?.publications.filter((p) => !data.trash || p.online) ?? []
   const trash = data?.trash
+  const claimedCount =
+    data?.addresses.filter((a) => a.generated === false).length ?? 0
   const query = queries[tab].trim().normalize("NFKC").toLocaleLowerCase(locale)
   const matches = (...fields: (string | undefined)[]) =>
     !query ||
@@ -298,7 +304,7 @@ export function PublishManagement({
   })
   const visibleAddresses =
     data?.addresses.filter((address) =>
-      matches(address.name, address.hostname)
+      matches(address.name, address.hostname, address.slug ?? undefined)
     ) ?? []
   const visibleTrash =
     trash?.items.filter((item) =>
@@ -429,12 +435,14 @@ export function PublishManagement({
                   }
                 />
               )}
-              <UsageMeter
-                label={t("Site addresses")}
-                value={data.addresses.length}
-                limit={data.limit}
-                display={data.addresses.length + " / " + data.limit}
-              />
+              {data.limit > 0 && (
+                <UsageMeter
+                  label={t("Claimed subdomains")}
+                  value={claimedCount}
+                  limit={data.limit}
+                  display={claimedCount + " / " + data.limit}
+                />
+              )}
               {data.activePublicationLimit != null && (
                 <UsageMeter
                   label={t("Publications")}
@@ -685,6 +693,47 @@ export function PublishManagement({
                           ))}
                       </div>
                       <aside>
+                        {pub.kind === "site" && pub.online && (
+                          <button
+                            onClick={() => {
+                              setQueries({ ...queries, addresses: pub.slug })
+                              offsets.current.addresses = 0
+                              setConfirm(null)
+                              setClaimFor(null)
+                              setTab("addresses")
+                            }}
+                          >
+                            {t("Site addresses")}
+                          </button>
+                        )}
+                        {pub.kind === "site" &&
+                          pub.online &&
+                          claimFor !== pub.slug &&
+                          (data.plan === "pro" ? (
+                            <button
+                              disabled={
+                                busy ||
+                                (claimedCount >= data.limit &&
+                                  !data.addresses.some(
+                                    (a) =>
+                                      a.generated === false &&
+                                      !a.slug &&
+                                      !a.releasing
+                                  ))
+                              }
+                              onClick={() => {
+                                setClaimFor(pub.slug)
+                                setName("")
+                                setConfirm(null)
+                              }}
+                            >
+                              {t("Claim subdomain")}
+                            </button>
+                          ) : (
+                            <small>
+                              {t("Pro can claim a named subdomain.")}
+                            </small>
+                          ))}
                         {collectionBinding &&
                           confirm?.id !== pub.publicationId && (
                             <button
@@ -744,6 +793,47 @@ export function PublishManagement({
                             t("Unpublish")
                           )}
                       </aside>
+                      {pub.kind === "site" &&
+                        pub.online &&
+                        claimFor === pub.slug &&
+                        data.plan === "pro" && (
+                          <form
+                            className="publish-claim-form"
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              void run({
+                                action: "claim",
+                                name,
+                                slug: pub.slug,
+                              })
+                            }}
+                          >
+                            <label htmlFor="publish-site-alias">
+                              {t("Claim subdomain")}
+                            </label>
+                            <div>
+                              <input
+                                autoFocus
+                                id="publish-site-alias"
+                                placeholder="my-site"
+                                value={name}
+                                required
+                                pattern="[a-z][a-z0-9\-]{1,27}[a-z0-9]"
+                                maxLength={29}
+                                onChange={(e) => setName(e.target.value)}
+                              />
+                              <button disabled={busy}>
+                                {t("Claim and set as primary")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setClaimFor(null)}
+                              >
+                                {t("Cancel")}
+                              </button>
+                            </div>
+                          </form>
+                        )}
                     </article>
                   )
                 })}
@@ -819,63 +909,65 @@ export function PublishManagement({
                   <p>{t("No matches")}</p>
                 )}
                 {visibleAddresses.map((a) => {
-                  const online = data.publications.some(
-                    (p) => p.online && p.slug === "sites/" + a.name
+                  const site = data.publications.find(
+                    (pub) => pub.slug === a.slug && pub.kind === "site"
                   )
                   return (
-                    <article key={a.generation}>
+                    <article key={a.hostname}>
                       <Globe size={16} />
                       <div>
                         <strong>{a.hostname}</strong>
-                        <small>{t(online ? "Online" : "Reserved")}</small>
+                        <small>
+                          {[
+                            a.generated
+                              ? t("Automatic address")
+                              : t("Claimed subdomain"),
+                            a.primary ? t("Primary") : null,
+                            site?.slug,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
                       </div>
                       <aside>
-                        {actionButton(
-                          {
-                            id: a.generation,
-                            command: {
-                              action: "release",
-                              name: a.name,
-                              generation: a.generation,
+                        {data.plan === "pro" &&
+                          site?.online &&
+                          !a.primary &&
+                          !a.releasing &&
+                          a.generated !== undefined && (
+                            <button
+                              disabled={busy}
+                              onClick={() =>
+                                void run({
+                                  action: "primary",
+                                  name: a.name,
+                                  slug: site.slug,
+                                  generation: a.generation,
+                                  generated: !!a.generated,
+                                })
+                              }
+                            >
+                              {t("Set as primary")}
+                            </button>
+                          )}
+                        {a.generated === false &&
+                          actionButton(
+                            {
+                              id: a.hostname,
+                              command: {
+                                action: "release",
+                                name: a.name,
+                                generation: a.generation,
+                              },
+                              prompt: t("Let others claim this address?"),
                             },
-                            prompt: t("Let others claim this address?"),
-                          },
-                          t("Release address"),
-                          online,
-                          online
-                            ? t(
-                                "Take the site offline before releasing its address."
-                              )
-                            : undefined
-                        )}
+                            t("Release address"),
+                            a.releasing
+                          )}
                       </aside>
                     </article>
                   )
                 })}
-                {!query && data.limit > data.addresses.length && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      void run({ action: "claim", name })
-                    }}
-                  >
-                    <label htmlFor="publish-address-name">
-                      {t("Claim a site address")}
-                    </label>
-                    <div>
-                      <input
-                        id="publish-address-name"
-                        required
-                        value={name}
-                        placeholder="my-site"
-                        pattern="[a-z][a-z0-9\-]{1,27}[a-z0-9]"
-                        maxLength={29}
-                        onChange={(e) => setName(e.target.value)}
-                      />
-                      <button disabled={busy}>{t("Claim address")}</button>
-                    </div>
-                  </form>
-                )}
                 {fileHostVisible && (
                   <>
                     <div className="publish-management-heading">

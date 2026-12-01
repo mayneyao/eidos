@@ -16,8 +16,8 @@ Your local file remains the source of truth and the CLI can exit after publishin
 
 <Aside type="note" title="Hosted service">
   Publish CLI keys require a paid Publish plan. Publish Free is available
-  through Eidos Lite login for verified accounts: 10 active public Markdown
-  pages sharing 100 MiB, with Eidos branding and search indexing disabled. Free
+  through Eidos Lite login for verified accounts: up to 10 active public Markdown
+  pages and static sites in total, sharing 100 MiB with search indexing disabled. Free
   does not include Eidos Runtime or Forms. The CLI uses the production Publish
   origin by default.
 </Aside>
@@ -26,7 +26,9 @@ Your local file remains the source of truth and the CLI can exit after publishin
 
 ### Publish a built site
 
-Run `eidos cloud publish ./dist --slug my-blog` after building your site. In Lite, right-click the `dist` directory and choose **Publish as site…**. Enter a site name to see its platform address. Site publishing requires an active Pro account and a UTF-8 `index.html` at the directory root.
+In Lite, right-click the built `dist` directory and choose **Publish as site…**. Its root must contain a UTF-8 `index.html`. Free and Pro sites receive a permanent platform address. Lite assigns it automatically on first publication. From the CLI, run `eidos cloud publish ./dist --slug my-blog` and reuse that slug for updates.
+
+With Pro, open **Publish → Site**, choose **Claim subdomain** on an online site and enter a name. The new address becomes primary. **Site addresses** lets you switch the primary address or release a named address. Each account can claim five names. Automatic addresses remain available and use no named slots. Releasing the primary name makes the automatic address primary again.
 
 Each site has a separate public hostname. Directory URLs ending in a slash serve that directory’s `index.html`. Rebuild and publish with the same name to replace the entire active version. Hidden files and `.eidos` files are excluded. Symbolic links and special files cause the publish to stop.
 

@@ -378,6 +378,11 @@ async function route(
       ])
     const { trash, storage, usage, publications, lastPublished } = overview
     const siteIds = new Set(overview.siteIds)
+    const primaryBySlug = new Map(
+      addresses
+        .filter((address) => address.primary && address.slug)
+        .map((address) => [address.slug, address])
+    )
     const canonical =
       custom?.hostname ??
       canonicalHost(env, tenant.preferredHandle, tenant.publicSiteId)
@@ -401,7 +406,7 @@ async function route(
         period: usage.period,
       },
       publications: publications.map((pub) => {
-        const address = addresses.find((a) => pub.slug === "sites/" + a.name)
+        const address = primaryBySlug.get(pub.slug)
         return {
           slug: pub.slug,
           publicationId: pub.publicationId,
@@ -411,7 +416,7 @@ async function route(
           format: pub.currentVersionId
             ? overview.formats[pub.currentVersionId]
             : undefined,
-          kind: address || siteIds.has(pub.publicationId) ? "site" : "file",
+          kind: siteIds.has(pub.publicationId) ? "site" : "file",
           url: address
             ? "https://" + address.hostname + "/"
             : "https://" +
@@ -452,12 +457,32 @@ async function route(
   )
   if (
     addressMatch &&
-    (request.method === "PUT" || request.method === "DELETE")
+    (request.method === "PUT" ||
+      request.method === "PATCH" ||
+      request.method === "DELETE")
   ) {
     const name = addressMatch[1]!
     if (!/^[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(name))
       return problem(400, "invalid_site_name", "Invalid site name")
     const handle = env.PUBLISH_HANDLES.getByName(name)
+    if (request.method === "PATCH" || request.method === "PUT") {
+      if (principal.access.plan !== "pro")
+        return problem(
+          403,
+          "publish_pro_required",
+          "Named subdomains require Pro"
+        )
+    }
+    const slug = url.searchParams.get("site") ?? ""
+    if (request.method === "PATCH")
+      return durableResponse(
+        await tenant.stub.setSitePrimary(
+          slug,
+          name,
+          url.searchParams.get("generation") ?? "",
+          url.searchParams.get("default") === "1"
+        )
+      )
     if (request.method === "PUT") {
       if (!validHandle(name))
         return problem(
@@ -465,7 +490,7 @@ async function route(
           "invalid_handle",
           "Choose an available name of 3–29 lowercase letters, numbers or hyphens, starting with a letter"
         )
-      const reserved = await tenant.stub.claimSiteSlot(name, "short")
+      const reserved = await tenant.stub.claimSiteSlot(name, slug)
       if (!reserved.ok) return durableResponse(reserved)
       const owner = "site:" + tenant.publicSiteId + ":" + reserved.value
       const claim = await handle.beginClaim(name, owner)
@@ -479,8 +504,13 @@ async function route(
       }
       if (!(await handle.activate(owner, claim.claimId)))
         return problem(409, "claim_expired", "Retry the address claim")
-      if (!(await tenant.stub.confirmSiteSlot(name, reserved.value))) {
+      if (!(await tenant.stub.confirmSiteSlot(name, reserved.value, slug))) {
         await handle.releaseSiteClaim(owner)
+        const released = await tenant.stub.beginSiteRelease(
+          name,
+          reserved.value
+        )
+        if (released.ok) await tenant.stub.forgetSiteSlot(name, reserved.value)
         return problem(409, "address_changed", "Refresh the address list")
       }
       return json({ hostname: publicationHostname(name, env) })
@@ -721,11 +751,6 @@ async function route(
     if (url.searchParams.get("site") === "1") {
       if (!siteHostname(tenant.publicSiteId, slug, env))
         return problem(400, "invalid_site_name", "Invalid site name")
-      const reserved = await tenant.stub.claimSiteSlot(
-        slug.slice(6),
-        "generated"
-      )
-      if (!reserved.ok) return durableResponse(reserved)
     }
     const inputSha256 = await canonicalSha256({
       slug,
@@ -741,9 +766,10 @@ async function route(
     let hostname = siteHostname(tenant.publicSiteId, slug, env)
     if (created.ok && hostname) {
       const slot = (await tenant.stub.siteAddresses()).slots.find(
-        (s) => "sites/" + s.name === slug
+        (s) => s.slug === slug && s.primaryAddress && !s.releasing
       )
-      if (slot?.kind === "short") hostname = publicationHostname(slot.name, env)
+      if (principal.access.plan === "pro" && slot?.kind === "short")
+        hostname = publicationHostname(slot.name, env)
     }
     if (created.ok && hostname)
       return json(
@@ -1179,6 +1205,10 @@ async function siteAddressSummary(
     siteLimit: limit,
     siteAddresses: slots.map((slot) => ({
       name: slot.name,
+      slug: slot.slug,
+      generated: slot.kind === "generated",
+      primary:
+        limit === 0 ? slot.kind === "generated" : Boolean(slot.primaryAddress),
       generation: slot.generation,
       hostname:
         slot.kind === "generated"

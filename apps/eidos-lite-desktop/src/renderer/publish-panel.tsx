@@ -138,13 +138,13 @@ interface PublishPanelProps {
 
 export function publishPlanRestriction(
   account: EidosPublishAccountStatus,
-  sourceKind: "eidos-file" | "markdown" | "form" | "file",
+  sourceKind: "eidos-file" | "markdown" | "form" | "file" | "site",
   slug: string
 ): string | null {
   if (account.state !== "active")
     return "Open your account to verify your email or restore Publish access."
   if (account.plan !== "free") return null
-  if (sourceKind !== "markdown")
+  if (sourceKind !== "markdown" && sourceKind !== "site")
     return "Files, plugin Views and Forms require Publish Pro. You can publish a Markdown document with Free."
   if (
     account.activeSlugs !== null &&
@@ -184,10 +184,9 @@ export function PublishPanel({
   const { account, failed, refreshing, refresh } = usePublishAccount({
     freshOnOpen: entry.kind === "directory",
   })
-  const [destination, setDestination] = useState<string | null>(
-    initialSiteName ?? null
+  const [automaticName] = useState(() =>
+    crypto.randomUUID().replaceAll("-", "").slice(0, 24)
   )
-  const [siteDraft, setSiteDraft] = useState<string | null>(null)
   const [slug, setSlug] = useState(() =>
     defaultPublishSlug(entry.relativePath, preview)
   )
@@ -389,79 +388,20 @@ export function PublishPanel({
   }
 
   if (entry.kind === "directory") {
-    const slots =
-      account?.siteAddresses ??
-      bindings
-        .filter((item) => item.slug.startsWith("sites/"))
-        .map((item) => ({
-          name: item.slug.slice(6),
-          hostname: new URL(item.url).hostname,
-          releasing: false,
-        }))
-    const bound = (name: string) =>
-      bindings.some((item) => item.slug === "sites/" + name)
-    const available = slots.filter(
-      (item) =>
-        !item.releasing &&
-        (bound(item.name) ||
-          !account?.activeSlugs?.includes("sites/" + item.name))
-    )
-    const preferred = available.find((item) => bound(item.name)) ?? available[0]
-    const selected = destination ?? preferred?.name ?? ""
-    const creating = selected === ""
-    const slot = available.find((item) => item.name === selected)
-    const defaultName = defaultPublishSlug(
-      entry.relativePath.split("/").slice(0, -1).join("/") || "site"
-    )
-      .slice(0, 29)
-      .replace(/-+$/, "")
-    const name = creating
-      ? (siteDraft ??
-        (slots.some((item) => item.name === defaultName) ? "" : defaultName))
-      : selected
-    const validName = /^[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(name)
-    const binding = bound(name) && !creating
-    const occupied =
-      creating &&
-      (slots.some((item) => item.name === name) ||
-        account?.activeSlugs?.includes("sites/" + name))
-    const limit = account?.siteLimit
-    const quotaFull = creating && limit !== undefined && slots.length >= limit
-    const hostname = creating
-      ? validName &&
-        !occupied &&
-        account?.siteHostTemplate?.replace("{name}", name)
-      : slot?.hostname
-    const unavailable = failed || (!refreshing && !account?.siteHostTemplate)
-    let quotaNote = ""
-    if (unavailable) quotaNote = t("Could not load site addresses.")
-    else if (limit !== undefined) {
-      const used = slots.length
-      if (creating && !quotaFull)
-        quotaNote = t("Uses one address · {used} → {next} / {limit}", {
-          used,
-          next: used + 1,
-          limit,
-        })
-      else
-        quotaNote = t(
-          slot
-            ? "Reuses this address · {used} / {limit}"
-            : "Addresses used · {used} / {limit}",
-          { used, limit }
-        )
-    } else if (refreshing) quotaNote = t("Loading site addresses…")
-    const blocked =
-      !hostname ||
-      occupied ||
-      quotaFull ||
-      planRestriction ||
-      !validName ||
-      unavailable ||
-      refreshing
-    const action = hostname
-      ? t(binding ? "Update {host}" : "Publish to {host}", { host: hostname })
-      : t("Publish site")
+    const boundSite =
+      initialSiteName ??
+      bindings.find((item) => item.slug.startsWith("sites/"))?.slug.slice(6)
+    const name = boundSite || automaticName
+    const siteSlug = "sites/" + name
+    const hostname =
+      account?.siteAddresses?.find(
+        (item) => item.slug === siteSlug && item.primary
+      )?.hostname ?? account?.siteHostTemplate?.replace("{name}", name)
+    const restriction = account
+      ? publishPlanRestriction(account, "site", siteSlug)
+      : null
+    const blocked = !hostname || refreshing || failed || restriction
+    const action = t(boundSite ? "Update site" : "Publish site")
     return (
       <div
         ref={panel}
@@ -475,9 +415,7 @@ export function PublishPanel({
           <span className="publish-panel-heading">
             <Upload aria-hidden="true" />
             <span>
-              <strong id="publish-site-title">
-                {t(binding ? "Update site" : "Publish site")}
-              </strong>
+              <strong id="publish-site-title">{action}</strong>
               <small title={entry.relativePath}>{entry.relativePath}/</small>
             </span>
           </span>
@@ -502,29 +440,23 @@ export function PublishPanel({
           }}
         >
           <div className="publish-site-fields">
-            <label htmlFor="site-destination">{t("Publish to")}</label>
-            <select
-              id="site-destination"
-              value={selected}
-              onChange={(e) => setDestination(e.target.value)}
-              aria-describedby="site-quota"
-            >
-              {available.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {item.hostname}
-                </option>
-              ))}
-              {selected && !slot && (
-                <option value={selected} disabled>
-                  {t("Address unavailable")}
-                </option>
-              )}
-              <option value="">{t("Create a new address")}</option>
-            </select>
-            <small id="site-quota" role="status">
-              {quotaNote}
-            </small>
-            {unavailable && !planRestriction && (
+            <span>{t(boundSite ? "Public address" : "Automatic address")}</span>
+            {hostname && (
+              <output className="publish-site-preview">
+                https://{hostname}/
+              </output>
+            )}
+            {!boundSite && (
+              <small>
+                {t(
+                  "This address stays with the site and does not use a subdomain slot."
+                )}
+              </small>
+            )}
+            {(failed || (!refreshing && !hostname)) && (
+              <small role="alert">{t("Could not load site addresses.")}</small>
+            )}
+            {(failed || (!refreshing && !hostname)) && (
               <button
                 type="button"
                 onClick={() => void refresh({ force: true })}
@@ -532,45 +464,10 @@ export function PublishPanel({
                 {t("Retry")}
               </button>
             )}
-            {creating && (
-              <>
-                <label htmlFor="new-site-name">{t("Site name")}</label>
-                <input
-                  id="new-site-name"
-                  required
-                  maxLength={29}
-                  placeholder={defaultName}
-                  value={name}
-                  onChange={(e) => setSiteDraft(e.target.value)}
-                />
-                {hostname && (
-                  <output className="publish-site-preview">
-                    https://{hostname}/
-                  </output>
-                )}
-                {name && !validName && (
-                  <small role="alert">
-                    {t(
-                      "Use lowercase letters, numbers or hyphens. Start and end with a letter or number."
-                    )}
-                  </small>
-                )}
-              </>
-            )}
           </div>
-          {quotaFull && !planRestriction && (
-            <p className="publish-site-error" role="alert">
-              {t("Reuse an address or release one in Publish.")}
-            </p>
-          )}
-          {occupied && (
-            <p className="publish-site-error" role="alert">
-              {t("This site name is already in use.")}
-            </p>
-          )}
-          {planRestriction && (
+          {restriction && (
             <p className="publish-plan-note" role="status">
-              {t(planRestriction)}
+              {t(restriction)}
             </p>
           )}
           <footer>

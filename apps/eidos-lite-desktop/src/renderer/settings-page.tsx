@@ -652,7 +652,7 @@ export function SettingsPage() {
     : t("Publish")
   const publishPlanSummary = publishAccount
     ? publishAccount.plan === "free"
-      ? t("Up to 10 Markdown pages")
+      ? t("Up to 10 Markdown pages and sites combined")
       : t("Eidos File · Markdown · Forms")
     : publishAccountFailed
       ? t("Publish plan could not be checked. Check your connection and retry.")

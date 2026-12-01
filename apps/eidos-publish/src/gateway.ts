@@ -181,18 +181,10 @@ export async function routePublicRequest(
     if (request.method !== "GET" && request.method !== "HEAD")
       return publicNotFound()
     const tenant = env.PUBLISH_TENANTS.getByName(site.tenantId)
-    const slot = (await tenant.siteAddresses()).slots.find(
-      (s) => "sites/" + s.name === site.slug
-    )
-    if (
-      !slot ||
-      slot.releasing ||
-      (shortClaim
-        ? slot.kind !== "short" ||
-          shortClaim !== "site:" + site.tenantId + ":" + slot.generation
-        : slot.kind !== "generated")
-    )
-      return publicNotFound()
+    const addressName = site.slug.slice("sites/".length)
+    const targetSlug = await tenant.resolveSiteHost(addressName, shortClaim)
+    if (!targetSlug) return publicNotFound()
+    site = { ...site, slug: targetSlug }
     let resolved = await tenant.resolvePublication(site.slug)
     if (!resolved.ok) return publicNotFound()
     if (
@@ -200,8 +192,14 @@ export async function routePublicRequest(
         ownerUserId: resolved.value.ownerUserId,
         checkedAt: resolved.value.accessCheckedAt,
       })
-    )
+    ) {
+      if (
+        shortClaim &&
+        (await tenant.resolveSiteHost(addressName, shortClaim)) !== targetSlug
+      )
+        return publicNotFound()
       resolved = await tenant.resolvePublication(site.slug)
+    }
     if (
       !resolved.ok ||
       resolved.value.publication.accessMode !== "public" ||
@@ -269,6 +267,7 @@ export async function routePublicRequest(
         headers: {
           "Content-Type": file.mediaType,
           "Content-Length": file.bytes,
+          ...(resolved.value.noIndex ? { "X-Robots-Tag": "noindex" } : {}),
           "Cache-Control": "private, no-store",
           "X-Content-Type-Options": "nosniff",
           "Referrer-Policy": "no-referrer",

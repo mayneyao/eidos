@@ -1924,6 +1924,18 @@ const zh: Record<string, string> = {
     "使用小写字母、数字或连字符，开头和结尾须为字母或数字。",
   Publications: "发布内容",
   "Site addresses": "站点地址",
+  "Automatic address": "自动地址",
+  Primary: "主域名",
+  "Up to 10 Markdown pages and sites combined":
+    "Markdown 页面和站点合计最多 10 个",
+  "Claimed subdomains": "已认领子域名",
+  "Claimed subdomain": "已认领子域名",
+  "Claim subdomain": "认领子域名",
+  "Set as primary": "设为主域名",
+  "Claim and set as primary": "认领并设为主域名",
+  "Pro can claim a named subdomain.": "升级 Pro 可认领命名子域名。",
+  "This address stays with the site and does not use a subdomain slot.":
+    "此地址长期绑定站点，不占认领额度。",
   "Published files and sites appear here.": "发布过的文件和站点会显示在这里。",
   Site: "站点",
   Online: "已上线",

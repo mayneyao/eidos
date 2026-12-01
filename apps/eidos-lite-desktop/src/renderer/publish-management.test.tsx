@@ -277,3 +277,73 @@ it("collects a bound form into its local source and reports the result in the sa
     "2 responses collected"
   )
 })
+it("offers claims on a published site and scopes address management to that site", async () => {
+  const slug = "sites/demo"
+  const site = { ...data.publications[0]!, kind: "site" as const, slug }
+  const addresses = [
+    {
+      name: "demo",
+      slug,
+      generated: true,
+      primary: true,
+      hostname: "u-site-demo.example.test",
+      generation: "gen1",
+      releasing: false,
+    },
+    {
+      name: "notes",
+      slug,
+      generated: false,
+      primary: false,
+      hostname: "notes.example.test",
+      generation: "gen2",
+      releasing: false,
+    },
+  ]
+  const snapshot = { ...data, addresses, publications: [site] }
+  storePublishCache(publishCacheKey(origin, "alice"), {
+    at: Date.now(),
+    data: snapshot,
+  })
+  manage.mockResolvedValue(snapshot)
+  await render("alice")
+  const button = (query: string, label: string) =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>(query)).find(
+      (el) => el.textContent === label
+    )!
+  await act(() => button("article button", "Claim subdomain").click())
+  const input = container.querySelector<HTMLInputElement>(
+    ".publish-claim-form input"
+  )!
+  await act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )!.set!.call(input, "my-notes")
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await act(async () =>
+    button("form button", "Claim and set as primary").click()
+  )
+  expect(manage).toHaveBeenCalledWith({
+    action: "claim",
+    slug,
+    name: "my-notes",
+  })
+  await act(() => button("article button", "Site addresses").click())
+  expect(
+    container.querySelector<HTMLInputElement>('input[type="search"]')?.value
+  ).toBe(slug)
+  expect(container.querySelectorAll("article")).toHaveLength(2)
+  expect(container.querySelector("article")?.textContent).not.toContain(
+    "Release address"
+  )
+  await act(async () => button("article button", "Set as primary").click())
+  expect(manage).toHaveBeenCalledWith({
+    action: "primary",
+    slug,
+    name: "notes",
+    generation: "gen2",
+    generated: false,
+  })
+})

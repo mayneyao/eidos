@@ -28,7 +28,11 @@ afterEach(() => {
   container.remove()
   vi.unstubAllGlobals()
 })
-function render(limit: number) {
+function render(
+  limit: number,
+  plan: "free" | "pro" = "pro",
+  initialSiteName?: string
+) {
   const slots = ["blog", "other"].map((name) => ({
     name,
     hostname: name + ".eidos.ink",
@@ -44,7 +48,7 @@ function render(limit: number) {
       siteAddresses: slots,
       siteHostTemplate: "u-site-{name}-test.eidos.ink",
       state: "active",
-      plan: "pro",
+      plan,
       privatePublications: true,
       removeBranding: true,
       maxStorageBytes: "100",
@@ -57,6 +61,7 @@ function render(limit: number) {
   act(() =>
     root.render(
       <PublishPanel
+        initialSiteName={initialSiteName}
         entry={{
           kind: "directory",
           name: "dist",
@@ -73,39 +78,20 @@ function render(limit: number) {
     )
   )
 }
-function selectNew() {
-  const select = container.querySelector("select")!
-  act(() => {
-    select.value = ""
-    select.dispatchEvent(new Event("change", { bubbles: true }))
-  })
-}
 const submit = () =>
   container.querySelector<HTMLButtonElement>("button[type=submit]")!
-it("reuses a reserved address at full quota and excludes a different online site", () => {
-  render(2)
-  expect(
-    Array.from(container.querySelectorAll("option"), (o) => o.value)
-  ).toEqual(["blog", ""])
-  expect(submit().textContent).toBe("Publish to blog.eidos.ink")
+it("assigns a stable automatic address before first publication on Free", () => {
+  render(0, "free")
+  expect(submit().disabled).toBe(false)
+  expect(container.querySelector("select,input")).toBeNull()
+  const preview = container.querySelector("output")!.textContent
   act(() => submit().click())
-  expect(publish).toHaveBeenCalledWith({
-    slug: "sites/blog",
-    accessMode: "unchanged",
-    branding: "unchanged",
-  })
-  selectNew()
-  expect(submit().disabled).toBe(true)
+  const slug = publish.mock.calls[0]![0].slug
+  expect(slug).toMatch(/^sites\/[a-f0-9]{24}$/)
+  expect(preview).toContain(slug.slice(6))
 })
-it("previews the new hostname and projected quota then submits its site slug", () => {
-  render(5)
-  selectNew()
-  expect(container.querySelector("output")?.textContent).toBe(
-    "https://u-site-project-test.eidos.ink/"
-  )
-  expect(container.querySelector("#site-quota")?.textContent).toContain(
-    "2 → 3 / 5"
-  )
+it("updates the same site even at the named-address limit", () => {
+  render(0, "pro", "existing")
   act(() => submit().click())
-  expect(publish.mock.calls[0]?.[0].slug).toBe("sites/project")
+  expect(publish.mock.calls[0]![0].slug).toBe("sites/existing")
 })

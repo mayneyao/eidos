@@ -716,21 +716,33 @@ export class EidosPublishEngine {
         })) as { skipped: number }
         skipped += result.skipped
       }
-    } else if (command?.action === "claim" || command?.action === "release") {
+    } else if (
+      command?.action === "claim" ||
+      command?.action === "release" ||
+      command?.action === "primary"
+    ) {
       if (!/^[a-z0-9-]{1,29}$/.test(command.name))
         throw new Error("Invalid site name")
-      if (
-        command.action === "release" &&
-        !/^[a-f0-9-]{32,36}$/.test(command.generation)
-      )
-        throw new Error("Invalid address")
+      const params = new URLSearchParams()
+      if (command.action !== "release") {
+        if (!/^sites\/[a-z0-9-]{1,29}$/.test(command.slug))
+          throw new Error("Invalid site")
+        params.set("site", command.slug)
+      }
+      if (command.action !== "claim") {
+        if (!/^[a-f0-9-]{32,36}$/.test(command.generation))
+          throw new Error("Invalid address")
+        params.set("generation", command.generation)
+      }
+      if (command.action === "primary" && command.generated)
+        params.set("default", "1")
       await request(
-        "/api/site-addresses/" +
-          command.name +
-          (command.action === "release"
-            ? "?generation=" + command.generation
-            : ""),
-        command.action === "claim" ? "PUT" : "DELETE"
+        "/api/site-addresses/" + command.name + "?" + params,
+        command.action === "claim"
+          ? "PUT"
+          : command.action === "primary"
+            ? "PATCH"
+            : "DELETE"
       )
     } else if (command?.action === "unpublish") {
       if (

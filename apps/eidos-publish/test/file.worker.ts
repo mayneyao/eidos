@@ -18,6 +18,7 @@ import {
 import { probeStaticTarget } from "../src/static"
 import type { SourceBundleManifest } from "../src/contracts"
 import { renderPublishedHtml } from "../src/html"
+import { PublishTenant } from "../src/tenant"
 
 it("rewrites HTML resources and retains only static document content", () => {
   const file = {
@@ -546,98 +547,167 @@ describe("File publications", () => {
     expect((await SELF.fetch(url, { headers: { cookie } })).status).toBe(200)
     expect((await SELF.fetch(direct, { headers: { cookie } })).status).toBe(200)
   })
-  it("enforces the account quota across short and generated addresses and fences stale releases", async () => {
-    const token = "standard-site-" + crypto.randomUUID()
-    const api = (name: string, method = "PUT") =>
-      fetchApi("/api/site-addresses/" + name, token, { method })
-    const names = Array.from({ length: 6 }, (_, i) => "test-slot-" + i)
-    const responses = await Promise.all(names.map((name) => api(name)))
-    expect(responses.map((r) => r.status).sort()).toEqual([
-      200, 200, 200, 200, 200, 409,
-    ])
+  it("binds named subdomains to an online site, switches primary and preserves its default address", async () => {
+    const token = "standard-alias-" + crypto.randomUUID()
+    const slug = "sites/stable"
+    const api = (name: string, method = "PUT", extra = "") =>
+      fetchApi(
+        "/api/site-addresses/" +
+          name +
+          "?site=" +
+          encodeURIComponent(slug) +
+          extra,
+        token,
+        { method }
+      )
     const list = async () =>
       (await fetchApi("/api/site-addresses", token)).json<{
-        addresses: Array<{ name: string; generation: string }>
-        limit: number
+        addresses: Array<{
+          hostname: string
+          generated: boolean
+          name: string
+          generation: string
+          primary: boolean
+        }>
+        publications: Array<{ url: string }>
       }>()
+    expect((await api("short-name")).status).toBe(409)
+    const data = await upload(undefined, token, slug, "index.html", [
+      "about.html",
+    ])
+    expect((await api("short-name")).status).toBe(409)
+    await activate(data)
+    const original = (await list()).addresses[0]!
+    expect(original.generated).toBe(true)
+    expect((await api("short-name")).status).toBe(200)
+    const other = await upload(
+      undefined,
+      "standard-other-" + crypto.randomUUID(),
+      slug,
+      "index.html",
+      []
+    )
+    await activate(other)
+    expect(
+      (
+        await fetchApi(
+          "/api/site-addresses/short-name?site=" + encodeURIComponent(slug),
+          other.token,
+          { method: "PUT" }
+        )
+      ).status
+    ).toBe(409)
+    expect((await api("second-name")).status).toBe(200)
     const state = await list()
-    expect(state.limit).toBe(5)
-    const slot = state.addresses[0]!
+    const alias = state.addresses.find((a) => a.name === "second-name")!
+    expect(state.publications[0]?.url).toBe("https://" + alias.hostname + "/")
+    for (const address of state.addresses)
+      expect(
+        (await SELF.fetch("https://" + address.hostname + "/about.html")).status
+      ).toBe(200)
     expect(
       (
-        await fetchApi(
-          "/api/site-addresses/" + slot.name,
-          "standard-another-account",
-          { method: "PUT" }
+        await api(
+          original.name,
+          "PATCH",
+          "&default=1&generation=" + original.generation
         )
       ).status
+    ).toBe(200)
+    expect((await list()).publications[0]?.url).toBe(
+      "https://" + original.hostname + "/"
+    )
+    expect(
+      (await api(alias.name, "PATCH", "&generation=" + alias.generation)).status
+    ).toBe(200)
+    expect(
+      (await api(alias.name, "DELETE", "&generation=" + alias.generation))
+        .status
+    ).toBe(200)
+    expect((await list()).publications[0]?.url).toBe(
+      "https://" + original.hostname + "/"
+    )
+    expect((await SELF.fetch("https://" + alias.hostname + "/")).status).toBe(
+      404
+    )
+    expect(
+      (await api(original.name, "DELETE", "&generation=" + original.generation))
+        .status
     ).toBe(409)
-    expect(
-      (
-        await fetchApi(
-          "/api/site-addresses/free-name",
-          "free-address-account",
-          { method: "PUT" }
+    const attempts = await Promise.all(
+      [
+        "third-name",
+        "fourth-name",
+        "fifth-name",
+        "sixth-name",
+        "seventh-name",
+      ].map((n) => api(n))
+    )
+    expect(attempts.map((r) => r.status).sort()).toEqual([
+      200, 200, 200, 200, 409,
+    ])
+  })
+  it("preserves a legacy short site's identity and gives it a permanent default", async () => {
+    const data = await upload(
+      undefined,
+      "standard-legacy-" + crypto.randomUUID(),
+      "sites/legacy",
+      "index.html",
+      []
+    )
+    await activate(data)
+    const migrated = await runInDurableObject(
+      data.stub,
+      async (_instance, state) => {
+        state.storage.sql.exec(
+          "DROP TABLE site_alias; DELETE FROM publish_schema_migrations WHERE version=16; UPDATE site_address SET kind='short' WHERE name='legacy';"
         )
-      ).status
-    ).toBe(403)
-    expect((await api(slot.name)).status).toBe(200)
-    expect(
-      (
-        await fetchApi(
-          "/api/publications/sites%2Fextra?site=1",
-          token,
-          mutation({ visibility: "public" }, "PUT")
-        )
-      ).status
-    ).toBe(409)
-    const release = () =>
-      api(slot.name + "?generation=" + slot.generation, "DELETE")
-    expect((await release()).status).toBe(200)
-    expect((await api(slot.name)).status).toBe(200)
-    expect((await release()).status).toBe(409)
-    expect((await list()).addresses).toHaveLength(5)
+        return (await new PublishTenant(state, env).siteAddresses()).slots
+      }
+    )
+    expect(migrated.filter((s) => s.slug === "sites/legacy")).toHaveLength(2)
+    expect(migrated.find((s) => s.primaryAddress)?.kind).toBe("short")
+    expect(migrated.find((s) => s.kind === "generated")?.generation).toBe(
+      migrated.find((s) => s.kind === "short")?.generation
+    )
+  })
+  it("serves a Free site at its permanent address and rejects named subdomains", async () => {
+    const token = "free-site-" + crypto.randomUUID()
     const data = await upload(
       undefined,
       token,
-      "sites/" + slot.name,
+      "sites/free-site",
       "index.html",
       ["about.html"]
     )
     await activate(data)
-    const current = (await list()).addresses.find((a) => a.name === slot.name)!
-    const hostname =
-      slot.name + env.PUBLISH_HOST_LABEL_SUFFIX + "." + env.PUBLISH_ROOT
-    expect((await SELF.fetch("https://" + hostname + "/")).status).toBe(200)
-    expect(
-      (await api(slot.name + "?generation=" + current.generation, "DELETE"))
-        .status
-    ).toBe(409)
-    const publicationPath =
-      "/api/publications/" + encodeURIComponent("sites/" + slot.name)
+    const state = await (
+      await fetchApi("/api/site-addresses", token)
+    ).json<{ limit: number; addresses: Array<{ hostname: string }> }>()
+    expect(state.limit).toBe(0)
+    const home = "https://" + state.addresses[0]!.hostname + "/"
+    expect((await SELF.fetch(home)).status).toBe(200)
     expect(
       (
         await fetchApi(
-          publicationPath + "?version=" + crypto.randomUUID(),
+          "/api/site-addresses/free-name?site=sites/free-site",
           token,
-          mutation(undefined, "DELETE")
+          { method: "PUT" }
         )
       ).status
-    ).toBe(409)
-    expect(
-      (
-        await fetchApi(
-          publicationPath + "?version=" + data.version.versionId,
-          token,
-          mutation(undefined, "DELETE")
-        )
-      ).ok
-    ).toBe(true)
-    expect((await list()).addresses).toHaveLength(5)
-    expect(
-      (await api(slot.name + "?generation=" + current.generation, "DELETE")).ok
-    ).toBe(true)
-    expect((await SELF.fetch("https://" + hostname + "/")).status).toBe(404)
+    ).toBe(403)
+    await fetchApi(
+      "/api/publications/sites%2Ffree-site",
+      token,
+      mutation(undefined, "DELETE")
+    )
+    expect((await SELF.fetch(home)).status).toBe(404)
+    await activate(
+      await upload(undefined, token, "sites/free-site", "index.html", [
+        "new.html",
+      ])
+    )
+    expect((await SELF.fetch(home + "new.html")).status).toBe(200)
   })
 
   it("streams the original file from its stable URL, supports ranges and HEAD", async () => {

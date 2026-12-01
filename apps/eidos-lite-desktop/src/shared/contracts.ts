@@ -335,7 +335,14 @@ export interface EidosPublishRequest {
 export type PublishManagementCommand =
   | { action: "purge"; events: string[] }
   | { action: "list" }
-  | { action: "claim"; name: string }
+  | { action: "claim"; name: string; slug: string }
+  | {
+      action: "primary"
+      name: string
+      slug: string
+      generation: string
+      generated: boolean
+    }
   | { action: "release"; name: string; generation: string }
   | { action: "unpublish"; slug: string; version: string }
 export interface PublishManagementData {
@@ -367,6 +374,9 @@ export interface PublishManagementData {
   fileHost: string
   addresses: Array<{
     name: string
+    generated?: boolean
+    primary?: boolean
+    slug?: string | null
     hostname: string
     generation: string
     releasing: boolean

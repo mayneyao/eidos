@@ -62,19 +62,25 @@ export function enforceFreeGrant(
 export function freeBundleError(
   bundle: Pick<ValidatedSourceBundle, "entrypoint" | "sourceBytes"> & {
     driver: { id: string }
-    manifest: { files: SourceBundleFile[] }
+    manifest: { files: SourceBundleFile[]; presentation?: { kind: string } }
   }
 ): string | null {
-  if (bundle.driver.id !== "org.eidos.driver.markdown")
-    return "Publish Free supports Markdown only; Eidos Files and Forms require Pro"
-  if (BigInt(bundle.entrypoint.bytes) > BigInt(FREE_LIMITS.markdownBytes))
+  const site =
+    bundle.driver.id === "org.eidos.driver.file" &&
+    bundle.manifest.presentation?.kind === "site"
+  if (!site && bundle.driver.id !== "org.eidos.driver.markdown")
+    return "Publish Free supports Markdown and static sites; other file publications require Pro"
+  if (
+    !site &&
+    BigInt(bundle.entrypoint.bytes) > BigInt(FREE_LIMITS.markdownBytes)
+  )
     return "Publish Free Markdown documents cannot exceed 2 MiB"
   if (BigInt(bundle.sourceBytes) > BigInt(FREE_LIMITS.bundleBytes))
     return "Publish Free Source Bundles cannot exceed 50 MiB"
   const attachments = bundle.manifest.files.filter(
     (file) => file.role === "attachment"
   )
-  if (attachments.length > FREE_LIMITS.attachments)
+  if (!site && attachments.length > FREE_LIMITS.attachments)
     return "Publish Free allows up to 20 attachments per publication"
   if (
     bundle.manifest.files.some(
@@ -83,6 +89,7 @@ export function freeBundleError(
   )
     return "Publish Free attachments cannot exceed 25 MiB"
   if (
+    !site &&
     attachments.some(
       (file) => !ATTACHMENT_TYPES.has(file.mediaType.toLowerCase())
     )

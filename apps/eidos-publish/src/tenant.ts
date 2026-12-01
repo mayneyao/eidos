@@ -885,6 +885,27 @@ export class PublishTenant extends DurableObject<Env> {
           }
         })
       }
+      if (
+        !this.ctx.storage.sql
+          .exec(
+            "SELECT version FROM publish_schema_migrations WHERE version=16"
+          )
+          .toArray().length
+      ) {
+        this.ctx.storage.transactionSync(() =>
+          this.ctx.storage.sql.exec(`
+          CREATE TABLE site_alias(name TEXT PRIMARY KEY, kind TEXT NOT NULL, generation TEXT NOT NULL, releasing INTEGER NOT NULL, slug TEXT, is_primary INTEGER NOT NULL DEFAULT 0);
+          CREATE UNIQUE INDEX primary_site_alias ON site_alias(slug) WHERE is_primary=1;
+          INSERT INTO site_alias(name,kind,generation,releasing,slug,is_primary)
+          SELECT a.name,a.kind,a.generation,a.releasing,p.slug,CASE WHEN p.slug IS NOT NULL AND a.kind='short' AND a.releasing=0 THEN 1 ELSE 0 END
+          FROM site_address a LEFT JOIN publication p ON p.slug='sites/'||a.name AND EXISTS(SELECT 1 FROM site_version v WHERE v.publication_id=p.publication_id AND v.generation=a.generation)
+          WHERE a.kind!='generated';
+          DELETE FROM site_address WHERE kind!='generated' AND name IN (SELECT name FROM site_alias WHERE slug IS NULL);
+          UPDATE site_address SET kind='generated',releasing=0;
+          INSERT INTO publish_schema_migrations VALUES(16,datetime('now'));
+        `)
+        )
+      }
     })
   }
 
@@ -895,8 +916,12 @@ export class PublishTenant extends DurableObject<Env> {
         kind: string
         generation: string
         releasing: number
+        slug: string | null
+        primaryAddress: number
       }>(
-        "SELECT name,kind,generation,releasing FROM site_address ORDER BY name"
+        `SELECT name,kind,generation,releasing,'sites/'||name AS slug,
+        NOT EXISTS(SELECT 1 FROM site_alias a WHERE a.slug='sites/'||g.name AND a.is_primary=1 AND a.releasing=0) AS primaryAddress
+        FROM site_address g UNION ALL SELECT name,kind,generation,releasing,slug,is_primary FROM site_alias ORDER BY name`
       )
       .toArray()
   }
@@ -906,6 +931,31 @@ export class PublishTenant extends DurableObject<Env> {
       limit: this.tenant() && this.currentAccess().plan === "pro" ? 5 : 0,
       slots: this.siteSlots(),
     }
+  }
+  async resolveSiteHost(name: string, claim: string | null) {
+    await this.ready
+    const sql = this.ctx.storage.sql
+    if (!claim)
+      return (
+        sql
+          .exec<{ slug: string }>(
+            "SELECT 'sites/'||name AS slug FROM site_address WHERE name=? AND releasing=0",
+            name
+          )
+          .toArray()[0]?.slug ?? null
+      )
+    const tenant = this.tenant()
+    if (tenant?.plan !== "pro" || tenant.status !== "active") return null
+    return (
+      sql
+        .exec<{ slug: string | null }>(
+          "SELECT slug FROM site_alias WHERE name=? AND kind='short' AND releasing=0 AND ?='site:'||?||':'||generation",
+          name,
+          claim,
+          tenant.public_site_id
+        )
+        .toArray()[0]?.slug ?? null
+    )
   }
   async lastPublicationTimes() {
     await this.ready
@@ -927,79 +977,165 @@ export class PublishTenant extends DurableObject<Env> {
       .toArray()
       .map((row) => row.publication_id)
   }
-  private reserveSite(name: string, kind: "short" | "generated") {
-    const existing = this.siteSlots().find((slot) => slot.name === name)
+  private reserveSite(name: string) {
+    const sql = this.ctx.storage.sql
+    sql.exec(
+      "INSERT OR IGNORE INTO site_address VALUES(?,'generated',?,0)",
+      name,
+      crypto.randomUUID()
+    )
+    return sql
+      .exec<{ generation: string }>(
+        "SELECT generation FROM site_address WHERE name=?",
+        name
+      )
+      .one().generation
+  }
+  private onlineSite(slug: string) {
+    return !!this.ctx.storage.sql
+      .exec(
+        "SELECT 1 FROM publication p JOIN site_version v ON p.current_version_id=v.version_id WHERE p.slug=?",
+        slug
+      )
+      .toArray().length
+  }
+  async claimSiteSlot(name: string, slug: string) {
+    await this.ready
     const grant = this.currentAccess()
-    if (grant.state !== "active" || grant.plan !== "pro")
+    if (grant.plan !== "pro" || grant.state !== "active")
       return failure<string>(
         403,
         "publish_pro_required",
-        "Site addresses require an active Pro account"
+        "Named subdomains require Pro"
       )
-    if (existing)
-      return existing.releasing ||
-        (kind === "short" && existing.kind === "generated") ||
-        (kind === "generated" && existing.kind === "pending")
-        ? failure<string>(
-            409,
-            "address_unavailable",
-            "This name already has an address"
-          )
-        : ok(existing.generation)
-    if (this.siteSlots().length >= 5)
+    if (!this.onlineSite(slug))
+      return failure<string>(
+        409,
+        "site_required",
+        "Publish this site before claiming an address"
+      )
+    const sql = this.ctx.storage.sql
+    const existing = sql
+      .exec<{ slug: string | null; generation: string; releasing: number }>(
+        "SELECT slug,generation,releasing FROM site_alias WHERE name=?",
+        name
+      )
+      .toArray()[0]
+    if (existing) {
+      if (existing.releasing || (existing.slug && existing.slug !== slug))
+        return failure<string>(
+          409,
+          "address_unavailable",
+          "Address is bound to another site"
+        )
+      if (!existing.slug)
+        sql.exec(
+          "UPDATE site_alias SET slug=?,kind='pending' WHERE name=?",
+          slug,
+          name
+        )
+      return ok(existing.generation)
+    }
+    if (
+      sql.exec<CountRow>("SELECT count(*) AS count FROM site_alias").one()
+        .count >= 5
+    )
       return failure<string>(
         409,
         "site_address_limit",
-        "All five site addresses are in use. Reuse or release an address in Publish."
+        "All five named subdomains are in use"
       )
     const generation = crypto.randomUUID()
-    this.ctx.storage.sql.exec(
-      "INSERT INTO site_address (name,kind,generation,releasing) VALUES (?,?,?,0)",
+    sql.exec(
+      "INSERT INTO site_alias(name,kind,generation,releasing,slug) VALUES(?,'pending',?,0,?)",
       name,
-      kind === "short" ? "pending" : kind,
-      generation
+      generation,
+      slug
     )
     return ok(generation)
   }
-  async claimSiteSlot(name: string, kind: "short" | "generated") {
-    await this.ready
-    return this.reserveSite(name, kind)
-  }
   async beginSiteRelease(name: string, generation: string) {
     await this.ready
-    const slot = this.siteSlots().find(
-      (s) => s.name === name && s.generation === generation
-    )
-    if (!slot)
-      return failure<string>(409, "address_changed", "Refresh the address list")
-    if (this.publication("sites/" + name)?.current_version_id)
-      return failure<string>(
-        409,
-        "site_is_online",
-        "Take the site offline before releasing its address"
+    const row = this.ctx.storage.sql
+      .exec(
+        "UPDATE site_alias SET releasing=1,is_primary=0 WHERE name=? AND generation=? RETURNING name",
+        name,
+        generation
       )
-    this.ctx.storage.sql.exec(
-      "UPDATE site_address SET releasing=1 WHERE name=?",
-      name
-    )
-    return ok(slot.kind === "pending" ? "short" : slot.kind)
+      .toArray()[0]
+    return row
+      ? ok("short")
+      : failure<string>(409, "address_changed", "Refresh the address list")
   }
-  async confirmSiteSlot(name: string, generation: string) {
+  async confirmSiteSlot(name: string, generation: string, slug: string) {
     await this.ready
-    return (
-      this.ctx.storage.sql
-        .exec(
-          "UPDATE site_address SET kind='short' WHERE name=? AND generation=? AND releasing=0 AND kind IN ('pending','short') RETURNING name",
+    if (!this.onlineSite(slug) || this.currentAccess().plan !== "pro")
+      return false
+    const sql = this.ctx.storage.sql
+    return this.ctx.storage.transactionSync(() => {
+      const row = sql
+        .exec<{ kind: string }>(
+          "SELECT kind FROM site_alias WHERE name=? AND generation=? AND slug=? AND releasing=0",
           name,
-          generation
+          generation,
+          slug
         )
-        .toArray().length === 1
-    )
+        .toArray()[0]
+      if (!row) return false
+      if (row.kind === "pending") {
+        sql.exec("UPDATE site_alias SET is_primary=0 WHERE slug=?", slug)
+        sql.exec(
+          "UPDATE site_alias SET kind='short',is_primary=1 WHERE name=?",
+          name
+        )
+      }
+      return true
+    })
+  }
+  async setSitePrimary(
+    slug: string,
+    name: string,
+    generation: string,
+    generated: boolean
+  ) {
+    await this.ready
+    if (this.currentAccess().plan !== "pro" || !this.onlineSite(slug))
+      return failure<string>(
+        403,
+        "site_required",
+        "An online Pro site is required"
+      )
+    const sql = this.ctx.storage.sql
+    return this.ctx.storage.transactionSync(() => {
+      const match = generated
+        ? sql.exec(
+            "SELECT 1 FROM site_address WHERE name=? AND generation=? AND 'sites/'||name=?",
+            name,
+            generation,
+            slug
+          )
+        : sql.exec(
+            "SELECT 1 FROM site_alias WHERE slug=? AND name=? AND generation=? AND kind='short' AND releasing=0",
+            slug,
+            name,
+            generation
+          )
+      if (!match.toArray().length)
+        return failure<string>(
+          409,
+          "address_changed",
+          "Refresh the address list"
+        )
+      sql.exec("UPDATE site_alias SET is_primary=0 WHERE slug=?", slug)
+      if (!generated)
+        sql.exec("UPDATE site_alias SET is_primary=1 WHERE name=?", name)
+      return ok(name)
+    })
   }
   async forgetSiteSlot(name: string, generation: string) {
     await this.ready
     this.ctx.storage.sql.exec(
-      "DELETE FROM site_address WHERE name=? AND generation=? AND releasing=1",
+      "DELETE FROM site_alias WHERE name=? AND generation=? AND releasing=1",
       name,
       generation
     )
@@ -2114,13 +2250,12 @@ export class PublishTenant extends DurableObject<Env> {
         if (bundle.manifest.presentation?.kind === "site") {
           if (!/^sites\/[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(slug))
             return failure(400, "invalid_site_name", "Invalid site name")
-          const reserved = this.reserveSite(slug.slice(6), "generated")
-          if (!reserved.ok) return reserved
+          const generation = this.reserveSite(slug.slice(6))
           this.ctx.storage.sql.exec(
             "INSERT INTO site_version VALUES(?,?,?)",
             versionId,
             publication.publication_id,
-            reserved.value
+            generation
           )
         }
         const createdAt = new Date().toISOString()
@@ -3087,12 +3222,13 @@ export class PublishTenant extends DurableObject<Env> {
           .toArray()[0]
         if (
           siteVersion &&
-          !this.siteSlots().some(
-            (s) =>
-              s.name === slug.slice(6) &&
-              s.generation === siteVersion.generation &&
-              !s.releasing
-          )
+          !this.ctx.storage.sql
+            .exec(
+              "SELECT 1 FROM site_address WHERE name=? AND generation=? AND releasing=0",
+              slug.slice(6),
+              siteVersion.generation
+            )
+            .toArray().length
         )
           return failure(
             409,
@@ -3399,7 +3535,7 @@ export class PublishTenant extends DurableObject<Env> {
   private freeVersionError(version: VersionRow): string | null {
     const files = this.ctx.storage.sql
       .exec<VersionFileRow>(
-        "SELECT * FROM version_file WHERE version_id = ? ORDER BY path LIMIT ?",
+        "SELECT * FROM version_file WHERE version_id = ? ORDER BY CAST(bytes AS INTEGER) DESC LIMIT ?",
         version.version_id,
         FREE_LIMITS.attachments + 2
       )
@@ -3409,6 +3545,14 @@ export class PublishTenant extends DurableObject<Env> {
       entrypoint: parseJson<SourceBundleFile>(version.entrypoint_json),
       sourceBytes: version.source_bytes,
       manifest: {
+        presentation: this.ctx.storage.sql
+          .exec(
+            "SELECT 1 FROM site_version WHERE version_id=?",
+            version.version_id
+          )
+          .toArray().length
+          ? { kind: "site" }
+          : undefined,
         files: files.map((file) => ({
           path: file.path,
           role: file.role,
@@ -3683,7 +3827,7 @@ export class PublishTenant extends DurableObject<Env> {
     )
       return failure(404, "publication_not_found", "Publication not found")
     // A downgrade may leave more than ten paid pointers. Keep their source and
-    // pointers recoverable, but serve only the ten newest public Markdown pages.
+    // pointers recoverable, but serve only the ten newest public Markdown pages and sites.
     if (
       tenant.plan === "free" &&
       !this.ctx.storage.sql
@@ -3691,7 +3835,7 @@ export class PublishTenant extends DurableObject<Env> {
           `SELECT publication.* FROM publication
          JOIN publication_version AS version ON version.version_id = publication.current_version_id
          JOIN publication_access AS access ON access.publication_id = publication.publication_id
-        WHERE version.driver_id = 'org.eidos.driver.markdown' AND access.mode = 'public'
+        WHERE (version.driver_id = 'org.eidos.driver.markdown' OR EXISTS(SELECT 1 FROM site_version s WHERE s.version_id=version.version_id)) AND access.mode = 'public'
         ORDER BY publication.created_at DESC, publication.publication_id DESC LIMIT ?`,
           FREE_LIMITS.activePublications
         )

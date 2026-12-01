@@ -325,3 +325,11 @@
 .publish-list-controls .publish-management-heading {
   flex-wrap: wrap;
 }
+.publish-management form.publish-claim-form {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  margin: 0;
+}
+.publish-claim-form > div {
+  flex-wrap: wrap;
+}
