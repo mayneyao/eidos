@@ -879,6 +879,8 @@ const api: EidosLiteApi = {
     ipcRenderer.invoke(IPC_CHANNELS.publishRun, request),
   getPublishAccountStatus: () =>
     ipcRenderer.invoke(IPC_CHANNELS.publishAccountStatus),
+  managePublish: (command) =>
+    ipcRenderer.invoke(IPC_CHANNELS.publishManagement, command),
   collectPublishedForm: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.publishCollectRun, request),
   listPublicationBindings: (request) =>

@@ -13,6 +13,8 @@ import { app } from "electron"
 import type {
   EidosPublicationBinding,
   EidosPublishAccountStatus,
+  PublishManagementData,
+  PublishManagementCommand,
   EidosPublicationBindingsRequest,
   EidosPublishProgress,
   EidosPublishCollectRequest,
@@ -670,6 +672,62 @@ export class EidosPublishEngine {
     >
   ) {}
 
+  async manage(
+    command: PublishManagementCommand
+  ): Promise<PublishManagementData> {
+    const token = await this.account.accountAccessToken()
+    const request = async (path: string, method = "GET") => {
+      const res = await fetch(new URL(path, this.services.publishOrigin), {
+        method,
+        redirect: "error",
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          Authorization: "Bearer " + token,
+          Accept: "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+      })
+      const body = await boundedResponseJson(res, MAX_RESULT_BYTES)
+      if (!res.ok)
+        throw new Error(
+          (body as { error?: { message?: string } })?.error?.message ??
+            "Publish request failed (" + res.status + ")"
+        )
+      return body
+    }
+    if (command?.action === "claim" || command?.action === "release") {
+      if (!/^[a-z0-9-]{1,29}$/.test(command.name))
+        throw new Error("Invalid site name")
+      if (
+        command.action === "release" &&
+        !/^[a-f0-9-]{32,36}$/.test(command.generation)
+      )
+        throw new Error("Invalid address")
+      await request(
+        "/api/site-addresses/" +
+          command.name +
+          (command.action === "release"
+            ? "?generation=" + command.generation
+            : ""),
+        command.action === "claim" ? "PUT" : "DELETE"
+      )
+    } else if (command?.action === "unpublish") {
+      if (
+        !validPublicationPath(command.slug) ||
+        !/^[a-f0-9-]{36}$/.test(command.version)
+      )
+        throw new Error("Invalid publication")
+      await request(
+        "/api/publications/" +
+          encodeURIComponent(command.slug) +
+          "?version=" +
+          command.version,
+        "DELETE"
+      )
+    } else if (command?.action !== "list")
+      throw new Error("Invalid Publish action")
+    return (await request("/api/site-addresses")) as PublishManagementData
+  }
   async getAccountStatus(): Promise<EidosPublishAccountStatus> {
     const token = await this.account.accountAccessToken()
     const headers = {
@@ -710,6 +768,19 @@ export class EidosPublishEngine {
       const record = summary as Record<string, unknown>
       if (typeof record.siteHostTemplate === "string")
         status.siteHostTemplate = record.siteHostTemplate
+      if (
+        typeof record.siteLimit === "number" &&
+        Array.isArray(record.siteAddresses)
+      ) {
+        status.siteLimit = record.siteLimit
+        status.siteAddresses = record.siteAddresses.filter(
+          (item) =>
+            item &&
+            typeof item.name === "string" &&
+            typeof item.hostname === "string" &&
+            typeof item.generation === "string"
+        )
+      }
       const storage = record.storage as Record<string, unknown> | undefined
       if (
         typeof storage?.usedBytes === "string" &&

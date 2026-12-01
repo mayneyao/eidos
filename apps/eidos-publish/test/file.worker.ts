@@ -459,6 +459,99 @@ describe("File publications", () => {
     expect((await SELF.fetch(url, { headers: { cookie } })).status).toBe(200)
     expect((await SELF.fetch(direct, { headers: { cookie } })).status).toBe(200)
   })
+  it("enforces the account quota across short and generated addresses and fences stale releases", async () => {
+    const token = "standard-site-" + crypto.randomUUID()
+    const api = (name: string, method = "PUT") =>
+      fetchApi("/api/site-addresses/" + name, token, { method })
+    const names = Array.from({ length: 6 }, (_, i) => "test-slot-" + i)
+    const responses = await Promise.all(names.map((name) => api(name)))
+    expect(responses.map((r) => r.status).sort()).toEqual([
+      200, 200, 200, 200, 200, 409,
+    ])
+    const list = async () =>
+      (await fetchApi("/api/site-addresses", token)).json<{
+        addresses: Array<{ name: string; generation: string }>
+        limit: number
+      }>()
+    const state = await list()
+    expect(state.limit).toBe(5)
+    const slot = state.addresses[0]!
+    expect(
+      (
+        await fetchApi(
+          "/api/site-addresses/" + slot.name,
+          "standard-another-account",
+          { method: "PUT" }
+        )
+      ).status
+    ).toBe(409)
+    expect(
+      (
+        await fetchApi(
+          "/api/site-addresses/free-name",
+          "free-address-account",
+          { method: "PUT" }
+        )
+      ).status
+    ).toBe(403)
+    expect((await api(slot.name)).status).toBe(200)
+    expect(
+      (
+        await fetchApi(
+          "/api/publications/sites%2Fextra?site=1",
+          token,
+          mutation({ visibility: "public" }, "PUT")
+        )
+      ).status
+    ).toBe(409)
+    const release = () =>
+      api(slot.name + "?generation=" + slot.generation, "DELETE")
+    expect((await release()).status).toBe(200)
+    expect((await api(slot.name)).status).toBe(200)
+    expect((await release()).status).toBe(409)
+    expect((await list()).addresses).toHaveLength(5)
+    const data = await upload(
+      undefined,
+      token,
+      "sites/" + slot.name,
+      "index.html",
+      ["about.html"]
+    )
+    await activate(data)
+    const current = (await list()).addresses.find((a) => a.name === slot.name)!
+    const hostname =
+      slot.name + env.PUBLISH_HOST_LABEL_SUFFIX + "." + env.PUBLISH_ROOT
+    expect((await SELF.fetch("https://" + hostname + "/")).status).toBe(200)
+    expect(
+      (await api(slot.name + "?generation=" + current.generation, "DELETE"))
+        .status
+    ).toBe(409)
+    const publicationPath =
+      "/api/publications/" + encodeURIComponent("sites/" + slot.name)
+    expect(
+      (
+        await fetchApi(
+          publicationPath + "?version=" + crypto.randomUUID(),
+          token,
+          mutation(undefined, "DELETE")
+        )
+      ).status
+    ).toBe(409)
+    expect(
+      (
+        await fetchApi(
+          publicationPath + "?version=" + data.version.versionId,
+          token,
+          mutation(undefined, "DELETE")
+        )
+      ).ok
+    ).toBe(true)
+    expect((await list()).addresses).toHaveLength(5)
+    expect(
+      (await api(slot.name + "?generation=" + current.generation, "DELETE")).ok
+    ).toBe(true)
+    expect((await SELF.fetch("https://" + hostname + "/")).status).toBe(404)
+  })
 
   it("streams the original file from its stable URL, supports ranges and HEAD", async () => {
     const data = await upload()

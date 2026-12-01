@@ -1519,7 +1519,15 @@ pub fn run(
         client
             .put(endpoint(
                 &origin,
-                &format!("/api/publications/{}", route_slug),
+                &format!(
+                    "/api/publications/{}{}",
+                    route_slug,
+                    if source_kind == PublishSourceKind::Site {
+                        "?site=1"
+                    } else {
+                        ""
+                    }
+                ),
             )?)
             .header(AUTHORIZATION, authorization.clone())
             .header("Idempotency-Key", random_idempotency_key("publication"))

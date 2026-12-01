@@ -78,6 +78,7 @@ import { PluginEditor } from "./plugin-editor"
 import { fileViewRequest } from "./plugin-file-request"
 import { PluginWorkspace, PluginPage } from "./plugin-workspace"
 import { PluginManager } from "./plugin-manager"
+import { PublishManagement } from "./publish-management"
 import { TerminalPluginDetails } from "./terminal-plugin-details"
 import type { PluginOpenResult, PluginInstallIntent } from "../shared/plugins"
 import {
@@ -911,7 +912,14 @@ function WorkspaceApp({
     | (NonNullable<PluginOpenResult["instance"]> & { relativePath: string })
     | null
   >(null)
-  const [pluginsVisible, setPluginsVisible] = useState(false)
+  const [workspaceTool, setWorkspaceTool] = useState<
+    "plugins" | "publish" | null
+  >(null)
+  const pluginsVisible = workspaceTool !== null
+  const setPluginsVisible = useCallback(
+    (visible: boolean) => setWorkspaceTool(visible ? "plugins" : null),
+    []
+  )
   const [pluginInstallRequest, setPluginInstallRequest] =
     useState<PluginInstallIntent | null>(null)
   const pluginInstallSequence = useRef(0)
@@ -3140,6 +3148,11 @@ function WorkspaceApp({
 
             let currentSpace = launchSpace.current
             if (!currentSpace) continue
+            if (typeof target === "object" && target?.type === "publish") {
+              setWorkspaceTool("publish")
+              setPluginPage(null)
+              continue
+            }
             if (
               typeof target === "object" &&
               target !== null &&
@@ -4639,11 +4652,26 @@ function WorkspaceApp({
               data-sidebar-action="plugins"
               aria-label={t("Plugins")}
               disabled={pathMutationBusy || localInteractionBlocked}
-              aria-current={pluginsVisible ? "page" : undefined}
+              aria-current={workspaceTool === "plugins" ? "page" : undefined}
               onClick={goToPluginsList}
               title={t("Plugins")}
             >
               <Blocks aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="sidebar-settings-button"
+              aria-label={t("Publish")}
+              title={t("Publish")}
+              aria-current={workspaceTool === "publish" ? "page" : undefined}
+              disabled={!space || pathMutationBusy || localInteractionBlocked}
+              onClick={() => {
+                setWorkspaceTool("publish")
+                setPluginPage(null)
+                recordNavigationLocation({ type: "publish" })
+              }}
+            >
+              <Upload aria-hidden="true" />
             </button>
             <div className="sidebar-pages-target" ref={setSidebarPagesTarget} />
             <SidebarHelp
@@ -4710,6 +4738,8 @@ function WorkspaceApp({
             <div>
               {mobileGuideOpen ? (
                 <strong>{t("Open on your phone")}</strong>
+              ) : workspaceTool === "publish" ? (
+                <strong>{t("Publish")}</strong>
               ) : pluginsVisible ? (
                 <div className="file-titlebar-breadcrumbs">
                   {pluginDetailId ? (
@@ -5250,7 +5280,28 @@ function WorkspaceApp({
                 void openEntry(entry)
               }}
             />
-            {pluginsVisible && pluginManager}
+            {workspaceTool === "plugins" && pluginManager}
+            {workspaceTool === "publish" && (
+              <PublishManagement
+                key={space.id + publishAccountState}
+                bindings={publicationBindings}
+                onUpdate={(binding, site, rect) => {
+                  const path = binding.relativePath
+                  const entry = findSpaceEntry(space.entries, path) ?? {
+                    name: path.split("/").at(-1)!,
+                    relativePath: path,
+                    kind: site
+                      ? "directory"
+                      : path.endsWith(".eidos")
+                        ? "eidos"
+                        : "file",
+                    size: 0,
+                    modifiedAtMs: 0,
+                  }
+                  setPublishPanel({ entry, x: rect.left, y: rect.bottom })
+                }}
+              />
+            )}
             <div
               className="editor-work-content"
               hidden={pluginsVisible}

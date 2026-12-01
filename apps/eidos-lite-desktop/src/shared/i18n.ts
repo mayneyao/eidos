@@ -1895,6 +1895,26 @@ const zh: Record<string, string> = {
   "Publish as site…": "发布为站点…",
   "Update site…": "更新站点…",
   "Site name": "站点名称",
+  Publications: "发布内容",
+  "Site addresses": "站点地址",
+  "Published files and sites appear here.": "发布过的文件和站点会显示在这里。",
+  Site: "站点",
+  Online: "已上线",
+  Offline: "已下线",
+  "Take offline": "下线",
+  "Take the site offline before releasing its address.":
+    "请先下线站点，再释放地址。",
+  "Release address": "释放地址",
+  "Claim a site address": "申请站点地址",
+  "Claim address": "申请地址",
+  "File publishing address": "文件发布地址",
+  "Releasing this address allows another account to claim it.":
+    "释放后，其他账户可以申请这个地址。",
+  "This publication will go offline. Its site address stays reserved.":
+    "此内容将下线。已申请的站点地址会保留。",
+  "Reuse an address or release one in Publish.":
+    "请复用已有地址，或到「发布」中释放一个地址。",
+  "Show source": "显示源文件",
   "Public address": "公开地址",
   "Publish site": "发布站点",
   "Update site": "更新站点",

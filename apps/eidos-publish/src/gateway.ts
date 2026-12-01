@@ -166,11 +166,33 @@ export async function routePublicRequest(
   const headers = new Headers(request.headers)
   headers.delete(BINDING_HEADER)
   const officialLabel = publicationHostLabel(url.hostname, env)
-  const site = officialLabel && siteAddress(officialLabel)
+  let site = officialLabel && siteAddress(officialLabel)
+  let shortClaim: string | null = null
+  if (!site && officialLabel && validHandle(officialLabel)) {
+    shortClaim =
+      await env.PUBLISH_HANDLES.getByName(officialLabel).resolveSiteClaim()
+    if (shortClaim)
+      site = {
+        tenantId: shortClaim.split(":")[1]!,
+        slug: "sites/" + officialLabel,
+      }
+  }
   if (site) {
     if (request.method !== "GET" && request.method !== "HEAD")
       return publicNotFound()
     const tenant = env.PUBLISH_TENANTS.getByName(site.tenantId)
+    const slot = (await tenant.siteAddresses()).slots.find(
+      (s) => "sites/" + s.name === site.slug
+    )
+    if (
+      !slot ||
+      slot.releasing ||
+      (shortClaim
+        ? slot.kind !== "short" ||
+          shortClaim !== "site:" + site.tenantId + ":" + slot.generation
+        : slot.kind !== "generated")
+    )
+      return publicNotFound()
     let resolved = await tenant.resolvePublication(site.slug)
     if (!resolved.ok) return publicNotFound()
     if (

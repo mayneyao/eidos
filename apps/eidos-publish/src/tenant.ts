@@ -308,6 +308,24 @@ export class PublicSiteClaimDurableObject extends DurableObject<Env> {
 }
 
 export class PublishHandleDurableObject extends DurableObject<Env> {
+  async resolveSiteClaim(): Promise<string | null> {
+    await this.ready
+    return (
+      this.ctx.storage.sql
+        .exec<{ owner: string }>(
+          "SELECT owner_public_site_id AS owner FROM handle_claim WHERE singleton=1 AND status='active' AND owner_public_site_id LIKE 'site:%'"
+        )
+        .toArray()[0]?.owner ?? null
+    )
+  }
+  async releaseSiteClaim(owner: string) {
+    await this.ready
+    if (owner.startsWith("site:"))
+      this.ctx.storage.sql.exec(
+        "DELETE FROM handle_claim WHERE singleton=1 AND owner_public_site_id=?",
+        owner
+      )
+  }
   private readonly ready: Promise<void>
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -418,6 +436,7 @@ export class PublishHandleDurableObject extends DurableObject<Env> {
       )
       .toArray()[0]
     if (existing?.status !== "active") return null
+    if (existing.owner_public_site_id.startsWith("site:")) return null
     const tenant = this.env.PUBLISH_TENANTS.getByName(
       existing.owner_public_site_id
     )
@@ -778,9 +797,176 @@ export class PublishTenant extends DurableObject<Env> {
           `)
         })
       }
+      if (
+        !this.ctx.storage.sql
+          .exec(
+            "SELECT version FROM publish_schema_migrations WHERE version=13"
+          )
+          .toArray().length
+      ) {
+        const candidates = this.ctx.storage.sql
+          .exec<{
+            name: string
+            id: string
+            publication: string
+            manifest: string
+          }>(
+            `SELECT substr(p.slug,7) AS name,v.version_id AS id,p.publication_id AS publication,v.source_manifest_key AS manifest FROM publication_version v JOIN publication p ON p.publication_id=v.publication_id WHERE p.slug LIKE 'sites/%' AND v.driver_id='org.eidos.driver.file' AND v.state NOT IN ('deleting','deleted') AND json_extract(v.entrypoint_json,'$.path')='index.html'`
+          )
+          .toArray()
+        const sites: typeof candidates = []
+        for (const candidate of candidates) {
+          if (!/^[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(candidate.name))
+            continue
+          const object = await this.env.PUBLISH_OBJECTS.get(candidate.manifest)
+          if (
+            object &&
+            (await object.json<{ presentation?: { kind: string } }>())
+              .presentation?.kind === "site"
+          )
+            sites.push(candidate)
+        }
+        this.ctx.storage.transactionSync(() => {
+          this.ctx.storage.sql.exec(`
+          CREATE TABLE site_address(name TEXT PRIMARY KEY,kind TEXT NOT NULL,generation TEXT NOT NULL,releasing INTEGER NOT NULL);
+          CREATE TABLE site_version(version_id TEXT PRIMARY KEY,publication_id TEXT NOT NULL,generation TEXT NOT NULL);
+          CREATE INDEX site_version_publication ON site_version(publication_id);
+          INSERT INTO publish_schema_migrations (version,applied_at) VALUES(13,datetime('now'));
+        `)
+          for (const site of sites) {
+            this.ctx.storage.sql.exec(
+              "INSERT OR IGNORE INTO site_address VALUES(?,'generated',?,0)",
+              site.name,
+              crypto.randomUUID()
+            )
+            this.ctx.storage.sql.exec(
+              "INSERT INTO site_version SELECT ?,?,generation FROM site_address WHERE name=?",
+              site.id,
+              site.publication,
+              site.name
+            )
+          }
+        })
+      }
     })
   }
 
+  private siteSlots() {
+    return this.ctx.storage.sql
+      .exec<{
+        name: string
+        kind: string
+        generation: string
+        releasing: number
+      }>(
+        "SELECT name,kind,generation,releasing FROM site_address ORDER BY name"
+      )
+      .toArray()
+  }
+  async siteAddresses() {
+    await this.ready
+    return {
+      limit: this.tenant() && this.currentAccess().plan === "pro" ? 5 : 0,
+      slots: this.siteSlots(),
+    }
+  }
+  async lastPublicationTimes() {
+    await this.ready
+    return Object.fromEntries(
+      this.ctx.storage.sql
+        .exec<{ id: string; at: string }>(
+          "SELECT publication_id AS id,MAX(activated_at) AS at FROM activation_event GROUP BY publication_id"
+        )
+        .toArray()
+        .map((row) => [row.id, row.at])
+    )
+  }
+  async sitePublicationIds() {
+    await this.ready
+    return this.ctx.storage.sql
+      .exec<{ publication_id: string }>(
+        "SELECT DISTINCT publication_id FROM site_version"
+      )
+      .toArray()
+      .map((row) => row.publication_id)
+  }
+  private reserveSite(name: string, kind: "short" | "generated") {
+    const existing = this.siteSlots().find((slot) => slot.name === name)
+    const grant = this.currentAccess()
+    if (grant.state !== "active" || grant.plan !== "pro")
+      return failure<string>(
+        403,
+        "publish_pro_required",
+        "Site addresses require an active Pro account"
+      )
+    if (existing)
+      return existing.releasing ||
+        (kind === "short" && existing.kind === "generated") ||
+        (kind === "generated" && existing.kind === "pending")
+        ? failure<string>(
+            409,
+            "address_unavailable",
+            "This name already has an address"
+          )
+        : ok(existing.generation)
+    if (this.siteSlots().length >= 5)
+      return failure<string>(
+        409,
+        "site_address_limit",
+        "All five site addresses are in use. Reuse or release an address in Publish."
+      )
+    const generation = crypto.randomUUID()
+    this.ctx.storage.sql.exec(
+      "INSERT INTO site_address (name,kind,generation,releasing) VALUES (?,?,?,0)",
+      name,
+      kind === "short" ? "pending" : kind,
+      generation
+    )
+    return ok(generation)
+  }
+  async claimSiteSlot(name: string, kind: "short" | "generated") {
+    await this.ready
+    return this.reserveSite(name, kind)
+  }
+  async beginSiteRelease(name: string, generation: string) {
+    await this.ready
+    const slot = this.siteSlots().find(
+      (s) => s.name === name && s.generation === generation
+    )
+    if (!slot)
+      return failure<string>(409, "address_changed", "Refresh the address list")
+    if (this.publication("sites/" + name)?.current_version_id)
+      return failure<string>(
+        409,
+        "site_is_online",
+        "Take the site offline before releasing its address"
+      )
+    this.ctx.storage.sql.exec(
+      "UPDATE site_address SET releasing=1 WHERE name=?",
+      name
+    )
+    return ok(slot.kind === "pending" ? "short" : slot.kind)
+  }
+  async confirmSiteSlot(name: string, generation: string) {
+    await this.ready
+    return (
+      this.ctx.storage.sql
+        .exec(
+          "UPDATE site_address SET kind='short' WHERE name=? AND generation=? AND releasing=0 AND kind IN ('pending','short') RETURNING name",
+          name,
+          generation
+        )
+        .toArray().length === 1
+    )
+  }
+  async forgetSiteSlot(name: string, generation: string) {
+    await this.ready
+    this.ctx.storage.sql.exec(
+      "DELETE FROM site_address WHERE name=? AND generation=? AND releasing=1",
+      name,
+      generation
+    )
+  }
   async initialize(
     userId: string,
     publicSiteId: string,
@@ -1888,6 +2074,18 @@ export class PublishTenant extends DurableObject<Env> {
           )
         }
         const jobId = crypto.randomUUID()
+        if (bundle.manifest.presentation?.kind === "site") {
+          if (!/^sites\/[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(slug))
+            return failure(400, "invalid_site_name", "Invalid site name")
+          const reserved = this.reserveSite(slug.slice(6), "generated")
+          if (!reserved.ok) return reserved
+          this.ctx.storage.sql.exec(
+            "INSERT INTO site_version VALUES(?,?,?)",
+            versionId,
+            publication.publication_id,
+            reserved.value
+          )
+        }
         const createdAt = new Date().toISOString()
         this.ctx.storage.sql.exec(
           `INSERT INTO publication_version (
@@ -2843,6 +3041,26 @@ export class PublishTenant extends DurableObject<Env> {
             "activation_canceled",
             "Automatic publication was canceled"
           )
+        const siteVersion = this.ctx.storage.sql
+          .exec<{ generation: string }>(
+            "SELECT generation FROM site_version WHERE version_id=?",
+            versionId
+          )
+          .toArray()[0]
+        if (
+          siteVersion &&
+          !this.siteSlots().some(
+            (s) =>
+              s.name === slug.slice(6) &&
+              s.generation === siteVersion.generation &&
+              !s.releasing
+          )
+        )
+          return failure(
+            409,
+            "address_changed",
+            "Publish again to the current site address"
+          )
         const effectiveAccess = this.currentAccess()
         if (effectiveAccess.state !== "active")
           return failure(
@@ -2920,7 +3138,8 @@ export class PublishTenant extends DurableObject<Env> {
   async unpublishPublication(
     slug: string,
     idempotencyKey: string,
-    inputSha256: string
+    inputSha256: string,
+    expectedVersion?: string | null
   ): Promise<DurableResult<PublicationRecord>> {
     await this.ready
     const result = this.idempotent<PublicationRecord>(
@@ -2931,6 +3150,15 @@ export class PublishTenant extends DurableObject<Env> {
         const publication = this.publication(slug)
         if (publication === null)
           return failure(404, "publication_not_found", "Publication not found")
+        if (
+          expectedVersion &&
+          expectedVersion !== publication.current_version_id
+        )
+          return failure(
+            409,
+            "publication_changed",
+            "The online version changed. Refresh before taking it offline."
+          )
         if (publication.current_version_id !== null)
           this.ctx.storage.sql.exec(
             "INSERT INTO publication_unpublish_event (event_id, publication_id, version_id, unpublished_at) VALUES (?, ?, ?, ?)",

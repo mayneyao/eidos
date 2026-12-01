@@ -286,6 +286,7 @@ export const IPC_CHANNELS = {
   publishCollectRun: "eidos-lite:publish-collect-run",
   publishBindingsList: "eidos-lite:publish-bindings-list",
   publishAccountStatus: "eidos-lite:publish-account-status",
+  publishManagement: "eidos-lite:publish-management",
   revealPath: "eidos-lite:path-reveal",
   openPath: "eidos-lite:path-open",
   copyPathText: "eidos-lite:path-copy-text",
@@ -331,6 +332,31 @@ export interface EidosPublishRequest {
   password?: string
 }
 
+export type PublishManagementCommand =
+  | { action: "list" }
+  | { action: "claim"; name: string }
+  | { action: "release"; name: string; generation: string }
+  | { action: "unpublish"; slug: string; version: string }
+export interface PublishManagementData {
+  limit: number
+  fileHost: string
+  addresses: Array<{
+    name: string
+    hostname: string
+    generation: string
+    releasing: boolean
+  }>
+  publications: Array<{
+    publicationId: string
+    slug: string
+    kind: "file" | "site"
+    url: string
+    online: boolean
+    version: string | null
+    publishedAt: string | null
+  }>
+}
+
 export type EidosPublishProgress =
   | {
       requestId: string
@@ -347,6 +373,8 @@ export type EidosPublishProgress =
     }
 
 export interface EidosPublishAccountStatus {
+  siteAddresses?: PublishManagementData["addresses"]
+  siteLimit?: number
   siteHostTemplate?: string
   state: "active" | "blocked"
   plan: "free" | "pro"
@@ -2509,6 +2537,9 @@ export interface EidosLiteApi extends PluginApi {
   openSyncHelp(destination: EidosSyncHelpDestination): Promise<void>
   publishFile(request: EidosPublishRequest): Promise<EidosPublishResponse>
   getPublishAccountStatus(): Promise<EidosPublishAccountStatus>
+  managePublish(
+    command: PublishManagementCommand
+  ): Promise<PublishManagementData>
   collectPublishedForm(
     request: EidosPublishCollectRequest
   ): Promise<EidosPublishCollectResponse>

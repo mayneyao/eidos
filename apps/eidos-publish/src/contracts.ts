@@ -448,6 +448,13 @@ export interface MultipartPartRecord {
 }
 
 export interface TenantSummary {
+  siteLimit?: number
+  siteAddresses?: Array<{
+    name: string
+    hostname: string
+    generation: string
+    releasing: boolean
+  }>
   siteHostTemplate?: string
   customDomains: DomainSummary
   publicSiteId: string

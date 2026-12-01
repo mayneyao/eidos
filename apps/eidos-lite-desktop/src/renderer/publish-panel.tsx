@@ -389,9 +389,16 @@ export function PublishPanel({
 
   if (entry.kind === "directory") {
     const binding = bindings.find((item) => item.slug === "sites/" + slug)
+    const slots = account?.siteAddresses ?? []
+    const slot = slots.find((item) => item.name === slug)
+    const quotaFull =
+      !slot &&
+      account?.siteLimit !== undefined &&
+      slots.length >= account.siteLimit
     const occupied = !binding && account?.activeSlugs?.includes("sites/" + slug)
     const address =
       binding?.url ??
+      (slot && "https://" + slot.hostname + "/") ??
       (account?.siteHostTemplate &&
         "https://" + account.siteHostTemplate.replace("{name}", slug) + "/")
     return (
@@ -425,7 +432,7 @@ export function PublishPanel({
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            if (occupied || planRestriction) return
+            if (occupied || quotaFull || planRestriction) return
             onPublish({
               slug: "sites/" + slug,
               accessMode: "unchanged",
@@ -439,10 +446,34 @@ export function PublishPanel({
               required
               pattern="[a-z0-9]([a-z0-9\-]{0,27}[a-z0-9])?"
               maxLength={29}
+              list="available-site-addresses"
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
             />
+            <datalist id="available-site-addresses">
+              {slots
+                .filter(
+                  (item) =>
+                    !item.releasing &&
+                    !account?.activeSlugs?.includes("sites/" + item.name)
+                )
+                .map((item) => (
+                  <option key={item.name} value={item.name}>
+                    {item.hostname}
+                  </option>
+                ))}
+            </datalist>
           </label>
+          {account?.siteLimit !== undefined && (
+            <small>
+              {t("Site addresses")} · {slots.length} / {account.siteLimit}
+            </small>
+          )}
+          {quotaFull && !planRestriction && (
+            <p role="alert">
+              {t("Reuse an address or release one in Publish.")}
+            </p>
+          )}
           {address && (
             <div className="publish-site-address">
               <span>{t("Public address")}</span>
@@ -466,7 +497,7 @@ export function PublishPanel({
             <button
               type="submit"
               className="primary-action"
-              disabled={Boolean(occupied || planRestriction)}
+              disabled={Boolean(occupied || quotaFull || planRestriction)}
             >
               <Upload aria-hidden="true" />
               {t(binding ? "Update site" : "Publish site")}
