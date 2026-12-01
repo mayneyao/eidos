@@ -1431,6 +1431,149 @@
       ]
     },
     {
+      "id": "bounded-json-constructor-rows",
+      "description": "Escaped UTF-8 budget in projections, dependencies, predicates and sort",
+      "steps": [
+        {
+          "op": "createTable",
+          "name": "Limits",
+          "fields": [
+            {
+              "clientKey": "label",
+              "name": "Label",
+              "kind": "text",
+              "position": "0"
+            },
+            {
+              "clientKey": "width",
+              "name": "Width",
+              "kind": "integer",
+              "position": "1"
+            },
+            {
+              "clientKey": "encoded",
+              "name": "Encoded",
+              "kind": "formula",
+              "position": "2",
+              "definition": {
+                "sourceText": "JSON_ARRAY(PRINTF('%0*d',\"Width\",1))",
+                "resultType": "text"
+              }
+            },
+            {
+              "clientKey": "quoted",
+              "name": "Quoted",
+              "kind": "formula",
+              "position": "3",
+              "definition": {
+                "sourceText": "JSON_QUOTE(\"Encoded\")",
+                "resultType": "text"
+              }
+            }
+          ],
+          "labelFieldClientKey": "label",
+          "saveTableAs": "limits"
+        },
+        {
+          "op": "insertRows",
+          "table": "limits",
+          "rows": [
+            {
+              "clientKey": "good",
+              "values": {
+                "label": "good",
+                "width": "1"
+              }
+            },
+            {
+              "clientKey": "limit",
+              "values": {
+                "label": "limit",
+                "width": "1048572"
+              }
+            },
+            {
+              "clientKey": "large",
+              "values": {
+                "label": "large",
+                "width": "1048573"
+              }
+            }
+          ]
+        },
+        {
+          "op": "previewFormula",
+          "table": "limits",
+          "sourceText": "LENGTH(\"Encoded\")",
+          "declaredResultType": "integer",
+          "expectValid": true,
+          "expectValues": ["5", "1048576", null]
+        },
+        {
+          "op": "previewFormula",
+          "table": "limits",
+          "sourceText": "LENGTH(\"Quoted\")",
+          "declaredResultType": "integer",
+          "expectValid": true,
+          "expectValues": ["9", null, "4"]
+        },
+        {
+          "op": "wire",
+          "method": "queryRows",
+          "request": {
+            "tableId": "$tables.limits",
+            "query": {
+              "filter": {
+                "op": "is-null",
+                "fieldId": "$fields.limits.encoded"
+              },
+              "sort": [
+                {
+                  "fieldId": "$fields.limits.encoded",
+                  "direction": "desc"
+                }
+              ]
+            },
+            "projection": {
+              "fields": ["$fields.limits.label"],
+              "resolveRelations": []
+            },
+            "limit": 1
+          },
+          "check": {
+            "rows.0.values": ["large"]
+          }
+        },
+        {
+          "op": "wire",
+          "method": "queryRows",
+          "request": {
+            "tableId": "$tables.limits",
+            "query": {
+              "filter": {
+                "op": "is-not-null",
+                "fieldId": "$fields.limits.encoded"
+              },
+              "sort": [
+                {
+                  "fieldId": "$fields.limits.encoded",
+                  "direction": "desc"
+                }
+              ]
+            },
+            "projection": {
+              "fields": ["$fields.limits.label"],
+              "resolveRelations": []
+            },
+            "limit": 1
+          },
+          "check": {
+            "rows.0.values": ["good"]
+          }
+        }
+      ]
+    },
+    {
       "id": "formula-and-conversion",
       "description": "Previews formula evaluation and converts numeric text column to number",
       "steps": [
@@ -1487,6 +1630,154 @@
               "values": { "label": "Three", "raw_num": null, "base": 30 }
             }
           ]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "LOG(2,8)",
+          "declaredResultType": "number",
+          "expectValid": true,
+          "expectValues": [3, 3, 3]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "LOG(0.5,2)",
+          "declaredResultType": "number",
+          "expectValid": true,
+          "expectValues": [null, null, null]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "EXP(1000)",
+          "declaredResultType": "number",
+          "expectValid": true,
+          "expectValues": [null, null, null]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "ATANH(1)",
+          "declaredResultType": "number",
+          "expectValid": true,
+          "expectValues": [null, null, null]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "SQRT(-1)",
+          "declaredResultType": "number",
+          "expectValid": true,
+          "expectValues": [null, null, null]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "MOD(5.5,2)",
+          "declaredResultType": "number",
+          "expectValid": true,
+          "expectValues": [1.5, 1.5, 1.5]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "TRUNC(9223372036854775807)",
+          "declaredResultType": "integer",
+          "expectValid": true,
+          "expectValues": [
+            "9223372036854775807",
+            "9223372036854775807",
+            "9223372036854775807"
+          ]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_VALID(NULL)",
+          "declaredResultType": "checkbox",
+          "expectValid": true,
+          "expectValues": [null, null, null]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_VALID('{x:1}')",
+          "declaredResultType": "checkbox",
+          "expectValid": true,
+          "expectValues": [false, false, false]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_ERROR_POSITION('{x:1}')",
+          "declaredResultType": "integer",
+          "expectValid": true,
+          "expectValues": ["0", "0", "0"]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_ERROR_POSITION('{\"王\":!}')",
+          "declaredResultType": "integer",
+          "expectValid": true,
+          "expectValues": ["6", "6", "6"]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_ARRAY('[1]',JSON_ARRAY(1),TRUE,NULL,9223372036854775807)",
+          "declaredResultType": "text",
+          "expectValid": true,
+          "expectValues": [
+            "[\"[1]\",[1],1,null,9223372036854775807]",
+            "[\"[1]\",[1],1,null,9223372036854775807]",
+            "[\"[1]\",[1],1,null,9223372036854775807]"
+          ]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_OBJECT('a',JSON_QUOTE(NULL))",
+          "declaredResultType": "text",
+          "expectValid": true,
+          "expectValues": ["{\"a\":null}", "{\"a\":null}", "{\"a\":null}"]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_ARRAY(PRINTF('%01048576d',1))",
+          "declaredResultType": "text",
+          "expectValid": true,
+          "expectValues": [null, null, null]
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_OBJECT('x',1,'x',2)",
+          "declaredResultType": "text",
+          "expectValid": false
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_OBJECT('',1)",
+          "declaredResultType": "text",
+          "expectValid": false
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_OBJECT(\"RawNum\",1)",
+          "declaredResultType": "text",
+          "expectValid": false
+        },
+        {
+          "op": "previewFormula",
+          "table": "metrics",
+          "sourceText": "JSON_VALID('{}',1)",
+          "declaredResultType": "checkbox",
+          "expectValid": false
         },
         {
           "op": "previewFormula",

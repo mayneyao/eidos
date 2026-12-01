@@ -2230,19 +2230,23 @@ Aggregate/window use of `MAX` or `MIN`, every table-valued function, `random`,
 `randomblob`, `changes`, `last_insert_rowid`, `total_changes`, `sqlite_version`,
 `sqlite_source_id`, `sqlite_compileoption_get`, `sqlite_compileoption_used`,
 `sqlite_offset`, `load_extension`, `likely`, `likelihood`, `unlikely`,
-`soundex`, `unhex`, `zeroblob`, JSON functions, and all Host UDFs are outside
+`soundex`, `unhex`, `zeroblob`, unlisted JSON functions, and all Host UDFs are outside
 Formula 1.0. Functions introduced in newer SQLite versions are also outside
 the profile. Without a Runtime context function in its dependency graph, a
 Formula's result depends only on the row, referenced canonical state, and
 definition. Normal Runtime response and logical-value byte limits apply to all
 generated text.
 
-At Runtime construction, the Host MUST prove that every whitelisted SQLite
+At Runtime construction, the Host MUST prove that each core (pre-extension) SQLite
 built-in is callable. A SQLite build that omits a compile-time optional
 function MAY install a deterministic, direct-only scalar compatibility
 function under the same official SQLite name. Its accepted values and SQLite
 storage-class result MUST match SQLite 3.45. Runtime construction fails with
-`unsupported-feature` when the complete profile is unavailable.
+`unsupported-feature` when the core profile is unavailable. Additional math and JSON calls must work in supported distributions. They are not prerequisites for opening files that only use the core profile.
+
+Numeric inputs are Integer or Number. TRUNC preserves the input type. PI() returns Number. ACOS, ACOSH, ASIN, ASINH, ATAN, ATANH, COS, COSH, DEGREES, EXP, LN, LOG10, LOG2, RADIANS, SIN, SINH, SQRT, TAN and TANH take one numeric argument and return Number. ATAN2(y,x), MOD(x,y), POW(x,y) and POWER(x,y) return Number. LOG(x) is base ten and LOG(b,x) accepts b > 1. Domain errors, non-finite results and NULL numeric operands yield NULL in projections, filters and ordering.
+
+JSON_VALID(text) returns nullable Checkbox for strict JSON. JSON_ERROR_POSITION(text) returns nullable Integer, zero for JSON or JSON5 and otherwise a one-based character position. JSON_ARRAY takes 0–16 scalars, JSON_QUOTE takes one, and JSON_OBJECT takes 0–8 pairs with distinct nonempty literal text keys. Constructors return Text. SQL NULL encodes as JSON null, checkbox as 0/1, and integers retain int64 precision. Direct constructor arguments embed JSON structure. Text field references encode as strings. A constructor result exceeding 1,048,576 UTF-8 bytes yields SQL NULL on that row.
 
 #### Eidos Runtime context functions
 

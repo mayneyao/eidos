@@ -2084,16 +2084,20 @@ calendar semantics。
 `random`、`randomblob`、`changes`、`last_insert_rowid`、`total_changes`、
 `sqlite_version`、`sqlite_source_id`、`sqlite_compileoption_get`、
 `sqlite_compileoption_used`、`sqlite_offset`、`load_extension`、`likely`、
-`likelihood`、`unlikely`、`soundex`、`unhex`、`zeroblob`、JSON function 与
+`likelihood`、`unlikely`、`soundex`、`unhex`、`zeroblob`、未列出的 JSON 函数与
 所有 Host UDF 均不属于 Formula 1.0。新版 SQLite 新增的函数也不属于该 profile。
 当依赖图中没有 Runtime 上下文函数时，Formula 的结果只取决于行、引用的规范状态
 和公式定义。所有生成的文本均受普通 Runtime 响应和逻辑值字节数上限约束。
 
-Runtime 构造时，Host 必须证明白名单中的每个 SQLite 内置函数都可调用。如果 SQLite build
+Runtime 构造时，Host 必须证明原核心白名单中的每个 SQLite 内置函数都可调用。如果 SQLite build
 省略了 compile-time optional function，Host 可以在同一个官方 SQLite name 下安装
 deterministic、direct-only scalar compatibility function，但其 accepted value 与
-SQLite storage-class result 必须匹配 SQLite 3.45。完整 profile 不可用时，Runtime
+SQLite storage-class result 必须匹配 SQLite 3.45。受支持的发行构建必须支持新增 Math 和 JSON 函数。只使用核心函数的文件可以独立打开。核心 profile 不可用时，Runtime
 构造以 `unsupported-feature` 失败。
+
+数学参数接受 Integer 或 Number。TRUNC 保持输入类型。PI() 返回 Number。ACOS、ACOSH、ASIN、ASINH、ATAN、ATANH、COS、COSH、DEGREES、EXP、LN、LOG10、LOG2、RADIANS、SIN、SINH、SQRT、TAN、TANH 接受一个数值并返回 Number。ATAN2(y,x)、MOD(x,y)、POW(x,y)、POWER(x,y) 返回 Number。LOG(x) 以十为底，LOG(b,x) 要求 b > 1。定义域错误、非有限结果和 NULL 数值参数在投影、筛选和排序中均产生行内 NULL。
+
+JSON_VALID(text) 以可空 Checkbox 表示严格 JSON 有效性。JSON_ERROR_POSITION(text) 返回可空 Integer，合法 JSON 或 JSON5 返回零，错误位置从一开始按字符计数。JSON_ARRAY 接受 0–16 个标量，JSON_QUOTE 接受一个，JSON_OBJECT 接受 0–8 对键值，键必须是唯一非空文本字面量。构造器返回 Text。SQL NULL 编码为 JSON null，checkbox 编码为 0/1，整数保持 int64 精度。直接嵌套构造器保留 JSON 结构，文本字段引用编码为字符串。构造结果超过 1,048,576 UTF-8 字节时该行返回 SQL NULL。
 
 #### Eidos Runtime 上下文函数
 
