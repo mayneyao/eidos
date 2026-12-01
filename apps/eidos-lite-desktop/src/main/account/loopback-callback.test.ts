@@ -12,7 +12,7 @@ describe("OAuthLoopbackCallback", () => {
     )
     expect(accepted.status).toBe(200)
     const html = await accepted.text()
-    expect(html).toContain("<h1>Authorization received</h1>")
+    expect(html).toContain("<h1>认证成功</h1>")
     expect(html).not.toContain("trusted-code")
     await expect(callback.waitForCode()).resolves.toBe("trusted-code")
     await callback.close()
@@ -29,7 +29,7 @@ describe("OAuthLoopbackCallback", () => {
       )
       expect(response.status).toBe(400)
       const html = await response.text()
-      expect(html).toContain("<h1>Sign-in incomplete</h1>")
+      expect(html).toContain("<h1>认证失败</h1>")
       expect(html).not.toContain("access_denied")
       await rejected
     } finally {
