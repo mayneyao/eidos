@@ -22,6 +22,13 @@ import type {
 import { useEidosLiteI18n } from "./i18n"
 import "./publish-management.css"
 
+type PendingAction = {
+  id: string
+  command: PublishManagementCommand
+  prompt: string
+  detail?: string
+}
+
 function UsageMeter({
   label,
   value,
@@ -100,11 +107,7 @@ export function PublishManagement({
   const mutating = useRef(false)
   const [error, setError] = useState("")
   const [name, setName] = useState("")
-  const [confirm, setConfirm] = useState<{
-    command: PublishManagementCommand
-    label: string
-    detail?: string
-  } | null>(null)
+  const [confirm, setConfirm] = useState<PendingAction | null>(null)
   const accept = useCallback(
     (value: PublishManagementData) => {
       if (value.accountId && value.accountId !== accountId)
@@ -212,14 +215,53 @@ export function PublishManagement({
         ? "Search addresses"
         : "Search trash"
   )
-  const actionLabel = (action: PublishManagementCommand["action"]) =>
-    t(
-      action === "purge"
-        ? "Delete permanently"
-        : action === "release"
-          ? "Release address"
-          : "Unpublish"
+  function actionButton(
+    action: PendingAction,
+    label: string,
+    disabled = false,
+    title?: string
+  ) {
+    const pending = confirm?.id === action.id ? confirm : null
+    return (
+      <span
+        className="publish-row-action"
+        onKeyDown={(event) => {
+          if (pending && !busy && event.key === "Escape") {
+            event.stopPropagation()
+            event.currentTarget
+              .querySelector<HTMLButtonElement>("[data-action-trigger]")
+              ?.focus({ preventScroll: true })
+            setConfirm(null)
+          }
+        }}
+      >
+        {pending && (
+          <>
+            <span className="publish-action-prompt" role="status">
+              {pending.prompt}
+              {pending.detail && <small>{pending.detail}</small>}
+            </span>
+            <button
+              className="publish-action-accept"
+              disabled={busy || disabled}
+              onClick={() => void run(pending.command)}
+            >
+              {label}
+            </button>
+          </>
+        )}
+        <button
+          key="trigger"
+          data-action-trigger=""
+          disabled={busy || (!pending && disabled)}
+          title={pending ? undefined : title}
+          onClick={() => setConfirm(pending ? null : action)}
+        >
+          {pending ? t("Cancel") : label}
+        </button>
+      </span>
     )
+  }
   return (
     <section className="publish-management" aria-label={t("Publish")}>
       <div className="publish-management-inner">
@@ -417,7 +459,7 @@ export function PublishManagement({
                         )}
                       </div>
                       <aside>
-                        {binding && (
+                        {binding && confirm?.id !== pub.publicationId && (
                           <button
                             onClick={() =>
                               void window.eidosLite
@@ -428,7 +470,7 @@ export function PublishManagement({
                             {t("Show source")}
                           </button>
                         )}
-                        {binding && (
+                        {binding && confirm?.id !== pub.publicationId && (
                           <button
                             disabled={busy}
                             onClick={(e) =>
@@ -442,23 +484,20 @@ export function PublishManagement({
                             {t("Update")}
                           </button>
                         )}
-                        {pub.online && pub.version && (
-                          <button
-                            disabled={busy}
-                            onClick={() =>
-                              setConfirm({
-                                label: pub.url,
-                                command: {
-                                  action: "unpublish",
-                                  slug: pub.slug,
-                                  version: pub.version!,
-                                },
-                              })
-                            }
-                          >
-                            {t("Unpublish")}
-                          </button>
-                        )}
+                        {pub.online &&
+                          pub.version &&
+                          actionButton(
+                            {
+                              id: pub.publicationId,
+                              command: {
+                                action: "unpublish",
+                                slug: pub.slug,
+                                version: pub.version,
+                              },
+                              prompt: t("Move to Trash?"),
+                            },
+                            t("Unpublish")
+                          )}
                       </aside>
                     </article>
                   )
@@ -468,31 +507,27 @@ export function PublishManagement({
               <>
                 <div className="publish-management-heading">
                   <h2>{t("Trash")}</h2>
-                  {!query && trash.items.length > 0 && (
-                    <button
-                      disabled={
-                        busy || trash.items.every((item) => item.deleting)
-                      }
-                      onClick={() =>
-                        setConfirm({
-                          command: {
-                            action: "purge",
-                            events: trash.items.map((item) => item.eventId),
-                          },
-                          label: t("Empty trash"),
-                          detail: t(
-                            "{count} items · Estimated space to free {size}",
-                            {
-                              count: trash.items.length,
-                              size: formatBytes(trash.totalBytes, locale),
-                            }
-                          ),
-                        })
-                      }
-                    >
-                      {t("Empty trash")}
-                    </button>
-                  )}
+                  {!query &&
+                    trash.items.length > 0 &&
+                    actionButton(
+                      {
+                        id: "empty-trash",
+                        command: {
+                          action: "purge",
+                          events: trash.items.map((item) => item.eventId),
+                        },
+                        prompt: t("Permanently delete all items?"),
+                        detail: t(
+                          "{count} items · Estimated space to free {size}",
+                          {
+                            count: trash.items.length,
+                            size: formatBytes(trash.totalBytes, locale),
+                          }
+                        ),
+                      },
+                      t("Empty trash"),
+                      trash.items.every((item) => item.deleting)
+                    )}
                 </div>
                 {!visibleTrash.length && (
                   <p>{t(query ? "No matches" : "Trash is empty.")}</p>
@@ -513,23 +548,18 @@ export function PublishManagement({
                       </small>
                     </div>
                     <aside>
-                      <button
-                        disabled={busy || item.deleting}
-                        onClick={() =>
-                          setConfirm({
-                            command: {
-                              action: "purge",
-                              events: [item.eventId],
-                            },
-                            label: item.slug,
-                            detail: t("Estimated space to free {size}", {
-                              size: formatBytes(item.bytes, locale),
-                            }),
-                          })
-                        }
-                      >
-                        {t("Delete permanently")}
-                      </button>
+                      {actionButton(
+                        {
+                          id: item.eventId,
+                          command: { action: "purge", events: [item.eventId] },
+                          prompt: t("Delete all hosted versions?"),
+                          detail: t("Estimated space to free {size}", {
+                            size: formatBytes(item.bytes, locale),
+                          }),
+                        },
+                        t("Delete permanently"),
+                        item.deleting
+                      )}
                     </aside>
                   </article>
                 ))}
@@ -555,28 +585,24 @@ export function PublishManagement({
                         <small>{t(online ? "Online" : "Reserved")}</small>
                       </div>
                       <aside>
-                        <button
-                          disabled={online || busy}
-                          title={
-                            online
-                              ? t(
-                                  "Take the site offline before releasing its address."
-                                )
-                              : undefined
-                          }
-                          onClick={() =>
-                            setConfirm({
-                              label: a.hostname,
-                              command: {
-                                action: "release",
-                                name: a.name,
-                                generation: a.generation,
-                              },
-                            })
-                          }
-                        >
-                          {t("Release address")}
-                        </button>
+                        {actionButton(
+                          {
+                            id: a.generation,
+                            command: {
+                              action: "release",
+                              name: a.name,
+                              generation: a.generation,
+                            },
+                            prompt: t("Let others claim this address?"),
+                          },
+                          t("Release address"),
+                          online,
+                          online
+                            ? t(
+                                "Take the site offline before releasing its address."
+                              )
+                            : undefined
+                        )}
                       </aside>
                     </article>
                   )
@@ -615,33 +641,6 @@ export function PublishManagement({
                 )}
               </>
             ))}
-          {confirm && (
-            <section
-              ref={(element) => {
-                element?.scrollIntoView({ block: "nearest" })
-              }}
-              className="publish-management-confirm"
-              role="alert"
-            >
-              <strong>{confirm.label}</strong>
-              {confirm.detail && <p>{confirm.detail}</p>}
-              <p>
-                {t(
-                  confirm.command.action === "release"
-                    ? "Releasing this address allows another account to claim it."
-                    : confirm.command.action === "purge"
-                      ? "All hosted versions of the selected items will be permanently deleted. Local files and reserved addresses are kept."
-                      : "The public link will stop serving content. Hosted versions move to Trash."
-                )}
-              </p>
-              <button disabled={busy} onClick={() => setConfirm(null)}>
-                {t("Cancel")}
-              </button>{" "}
-              <button disabled={busy} onClick={() => void run(confirm.command)}>
-                {actionLabel(confirm.command.action)}
-              </button>
-            </section>
-          )}
         </div>
       </div>
     </section>

@@ -92,6 +92,36 @@ it("reopens fresh local data without another list request", async () => {
   expect(container.textContent).toContain("cached-page")
   expect(manage).not.toHaveBeenCalled()
 })
+it("confirms within the selected publication and keeps focus when dismissed", async () => {
+  storePublishCache(publishCacheKey(origin, "alice"), { at: Date.now(), data })
+  manage.mockResolvedValue(data)
+  await render("alice")
+  const row = container.querySelector("article")!
+  const trigger = row.querySelector<HTMLButtonElement>("[data-action-trigger]")!
+  trigger.focus()
+  await act(() => trigger.click())
+  expect(row.querySelector(".publish-action-prompt")?.textContent).toBe(
+    "Move to Trash?"
+  )
+  expect(trigger.textContent).toBe("Cancel")
+  await act(() => {
+    trigger.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    )
+  })
+  expect(document.activeElement).toBe(trigger)
+  expect(row.querySelector(".publish-action-accept")).toBeNull()
+  expect(manage).not.toHaveBeenCalled()
+  await act(() => trigger.click())
+  await act(async () =>
+    row.querySelector<HTMLButtonElement>(".publish-action-accept")!.click()
+  )
+  expect(manage).toHaveBeenCalledExactlyOnceWith({
+    action: "unpublish",
+    slug: "cached-page",
+    version: "v",
+  })
+})
 it("filters cached rows and preserves a separate query for each tab", async () => {
   storePublishCache(publishCacheKey(origin, "alice"), { at: Date.now(), data })
   await render("alice")

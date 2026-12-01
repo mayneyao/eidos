@@ -222,8 +222,26 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
-.publish-management form,
-.publish-management-confirm {
+.publish-row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.publish-action-prompt {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.publish-action-prompt small {
+  display: block;
+}
+.publish-management button.publish-action-accept {
+  color: var(--danger);
+  border-color: currentColor;
+}
+.publish-management form {
   margin: 22px 0;
   padding: 16px;
   border: 1px solid var(--line);
