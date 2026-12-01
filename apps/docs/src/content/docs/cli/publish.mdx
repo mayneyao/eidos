@@ -28,7 +28,7 @@ Your local file remains the source of truth and the CLI can exit after publishin
 
 In Lite, right-click the built `dist` directory and choose **Publish as site…**. Its root must contain a UTF-8 `index.html`. Free and Pro sites receive a permanent platform address. Lite assigns it automatically on first publication. From the CLI, run `eidos cloud publish ./dist --slug my-blog` and reuse that slug for updates.
 
-With Pro, open **Publish → Site**, choose **Claim subdomain** on an online site and enter a name. The new address becomes primary. **Site addresses** lets you switch the primary address or release a named address. Each account can claim five names. Automatic addresses remain available and use no named slots. Releasing the primary name makes the automatic address primary again.
+In **Publish → Site**, select a site name to open its details. The public URL opens the live site. In the site's **Site addresses** section, Pro users can claim a subdomain, switch the primary address or release a named address. A newly claimed name becomes primary. Each account can claim five names. Automatic addresses remain available and use no named slots. Releasing the primary name makes the automatic address primary again.
 
 Each site has a separate public hostname. Directory URLs ending in a slash serve that directory’s `index.html`. Rebuild and publish with the same name to replace the entire active version. Hidden files and `.eidos` files are excluded. Symbolic links and special files cause the publish to stop.
 

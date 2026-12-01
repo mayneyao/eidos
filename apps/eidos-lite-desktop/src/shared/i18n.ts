@@ -1930,6 +1930,8 @@ const zh: Record<string, string> = {
     "Markdown 页面和站点合计最多 10 个",
   "Claimed subdomains": "已认领子域名",
   "Manage domains": "管理域名",
+  "Site details": "站点详情",
+  "This site is no longer online.": "该站点已下线。",
   "More actions": "更多操作",
   "Your current address will keep working.": "当前地址仍可访问。",
   "All named subdomains are in use.": "子域名认领额度已用完。",

@@ -25,6 +25,7 @@ describe("Eidos Lite browser navigation history", () => {
     const locations = [
       { type: "mobile-guide" as const },
       { type: "publish" as const },
+      { type: "publish" as const, siteId: "site-123" },
       { type: "plugins" as const },
       { type: "plugins" as const, pluginId: "eidos.map" },
       { type: "plugin-page" as const, key: "eidos.journals/overview" },

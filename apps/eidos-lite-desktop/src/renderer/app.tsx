@@ -913,6 +913,7 @@ function WorkspaceApp({
     | (NonNullable<PluginOpenResult["instance"]> & { relativePath: string })
     | null
   >(null)
+  const [publishSiteId, setPublishSiteId] = useState<string | null>(null)
   const [workspaceTool, setWorkspaceTool] = useState<
     "plugins" | "publish" | null
   >(null)
@@ -3183,6 +3184,7 @@ function WorkspaceApp({
             let currentSpace = launchSpace.current
             if (!currentSpace) continue
             if (typeof target === "object" && target?.type === "publish") {
+              setPublishSiteId(target.siteId ?? null)
               setWorkspaceTool("publish")
               setPluginPage(null)
               continue
@@ -4700,6 +4702,7 @@ function WorkspaceApp({
               aria-current={workspaceTool === "publish" ? "page" : undefined}
               disabled={!space || pathMutationBusy || localInteractionBlocked}
               onClick={() => {
+                setPublishSiteId(null)
                 setWorkspaceTool("publish")
                 setPluginPage(null)
                 recordNavigationLocation({ type: "publish" })
@@ -5317,6 +5320,13 @@ function WorkspaceApp({
             {workspaceTool === "plugins" && pluginManager}
             {workspaceTool === "publish" && (
               <PublishManagement
+                siteId={publishSiteId}
+                setSiteId={(siteId) => {
+                  setPublishSiteId(siteId)
+                  recordNavigationLocation(
+                    siteId ? { type: "publish", siteId } : { type: "publish" }
+                  )
+                }}
                 key={JSON.stringify([
                   appInfo?.services.publishOrigin,
                   publishAccountId,

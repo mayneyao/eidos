@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react"
+import { act, useState, type ComponentProps } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type {
@@ -53,6 +53,12 @@ afterEach(() => {
 })
 const collect = vi.fn()
 const openResponses = vi.fn()
+function TestPage(
+  props: Omit<ComponentProps<typeof PublishManagement>, "siteId" | "setSiteId">
+) {
+  const [siteId, setSiteId] = useState<string | null>(null)
+  return <PublishManagement {...props} siteId={siteId} setSiteId={setSiteId} />
+}
 const render = (
   accountId: string,
   service = origin,
@@ -60,7 +66,7 @@ const render = (
 ) =>
   act(() =>
     root.render(
-      <PublishManagement
+      <TestPage
         key={service + accountId}
         accountId={accountId}
         origin={service}
@@ -155,7 +161,7 @@ it("filters cached rows and preserves a separate query for each tab", async () =
   await act(() => tabs[1]!.click())
   expect(input.value).toBe("")
   await type("FILES.EXAMPLE")
-  expect(container.textContent).toContain("files.example.test")
+  expect(container.textContent).toContain("No matches")
   await act(() => tabs[0]!.click())
   expect(input.value).toBe("missing")
   expect(manage).not.toHaveBeenCalled()
@@ -311,7 +317,13 @@ it("offers claims on a published site and scopes address management to that site
     Array.from(container.querySelectorAll<HTMLButtonElement>(query)).find(
       (el) => el.textContent === label
     )!
-  await act(() => button("article button", "Manage domains").click())
+  expect(container.querySelector("nav")?.textContent).not.toContain(
+    "Site addresses"
+  )
+  await act(() => button("article button", "demo").click())
+  await act(() =>
+    button(".publish-site-detail button", "Claim subdomain").click()
+  )
   const input = container.querySelector<HTMLInputElement>(
     ".publish-claim-form input"
   )!
@@ -330,11 +342,7 @@ it("offers claims on a published site and scopes address management to that site
     slug,
     name: "my-notes",
   })
-  await act(() => button("article button", "Manage domains").click())
-  await act(() => button("article button", "Site addresses ›").click())
-  expect(
-    container.querySelector<HTMLInputElement>('input[type="search"]')?.value
-  ).toBe(slug)
+  expect(container.querySelector("input[type=search]")).toBeNull()
   expect(container.querySelectorAll("article")).toHaveLength(2)
   expect(container.querySelector("article")?.textContent).not.toContain(
     "Release address"
@@ -347,4 +355,10 @@ it("offers claims on a published site and scopes address management to that site
     generation: "gen2",
     generated: false,
   })
+  await act(() =>
+    container.querySelector<HTMLButtonElement>(".publish-back")!.click()
+  )
+  expect(container.querySelector(".publish-site-title")?.textContent).toBe(
+    "demo"
+  )
 })

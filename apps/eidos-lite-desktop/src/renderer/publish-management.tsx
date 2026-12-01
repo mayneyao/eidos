@@ -78,6 +78,16 @@ function usageRingStyle(value: number, limit: number): CSSProperties {
   } as CSSProperties
 }
 
+function siteTitle(
+  pub: PublishManagementData["publications"][number],
+  binding?: EidosPublicationBinding
+) {
+  const path = binding?.relativePath
+  return (
+    (path?.endsWith("/dist") ? path.split("/").at(-2) : path) ||
+    pub.slug.replace(/^sites\//, "")
+  )
+}
 function UsageMeter({
   label,
   value,
@@ -110,6 +120,8 @@ function UsageMeter({
 }
 
 export function PublishManagement({
+  siteId,
+  setSiteId,
   bindings,
   origin,
   accountId,
@@ -117,6 +129,8 @@ export function PublishManagement({
   onOpenResponses,
   onUpdate,
 }: {
+  siteId: string | null
+  setSiteId: (id: string | null) => void
   bindings: EidosPublicationBinding[]
   origin?: string
   accountId: string | null
@@ -138,9 +152,7 @@ export function PublishManagement({
     readPublishCache(cacheKey, accountId)
   )
   const data = snapshot?.data
-  const [tab, setTab] = useState<"publications" | "addresses" | "trash">(
-    "publications"
-  )
+  const [tab, setTab] = useState<"publications" | "trash">("publications")
   const [busy, setBusy] = useState(false)
   const [fileFormat, setFileFormat] = useState<FileFormat | "all">("all")
   const [publicationKind, setPublicationKind] = useState<
@@ -182,14 +194,16 @@ export function PublishManagement({
   }
   const [queries, setQueries] = useState({
     publications: "",
-    addresses: "",
     trash: "",
   })
+  const site = data?.publications.find(
+    (pub) => pub.publicationId === siteId && pub.kind === "site" && pub.online
+  )
   const list = useRef<HTMLDivElement>(null)
-  const offsets = useRef({ publications: 0, addresses: 0, trash: 0 })
+  const offsets = useRef({ publications: 0, trash: 0 })
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = offsets.current[tab]
-  }, [tab])
+    if (list.current) list.current.scrollTop = site ? 0 : offsets.current[tab]
+  }, [tab, site?.publicationId])
   const [refreshing, setRefreshing] = useState(false)
   const [notice, setNotice] = useState("")
   const sequence = useRef(0)
@@ -263,6 +277,7 @@ export function PublishManagement({
       if (request !== sequence.current) return
       accept(value)
       setConfirm(null)
+      if (command.action === "unpublish") setSiteId(null)
       if (command.action === "claim") {
         setName("")
         setClaimFor(null)
@@ -303,21 +318,20 @@ export function PublishManagement({
       matches(pub.slug, pub.url, binding?.relativePath)
     )
   })
-  const visibleAddresses =
-    data?.addresses.filter((address) =>
-      matches(address.name, address.hostname, address.slug ?? undefined)
-    ) ?? []
+  const siteAddresses = site
+    ? data!.addresses.filter((a) => a.slug === site.slug)
+    : []
+  const suffix =
+    /^u-site-.+-[0123456789abcdefghjkmnpqrstvwxyz]{16}([.-].+)$/.exec(
+      siteAddresses.find((a) => a.generated)?.hostname ?? ""
+    )?.[1] ?? ""
+  const source = site ? sources.get(site.publicationId) : undefined
   const visibleTrash =
     trash?.items.filter((item) =>
       matches(item.slug, sources.get(item.publicationId)?.relativePath)
     ) ?? []
-  const fileHostVisible = matches(data?.fileHost)
   const searchLabel = t(
-    tab === "publications"
-      ? "Search publications"
-      : tab === "addresses"
-        ? "Search addresses"
-        : "Search trash"
+    tab === "publications" ? "Search publications" : "Search trash"
   )
   function actionButton(
     action: PendingAction,
@@ -490,55 +504,48 @@ export function PublishManagement({
             </small>
           </section>
         )}
-        <div className="publish-toolbar">
-          <nav aria-label={t("Publish")}>
-            <button
-              aria-pressed={tab === "publications"}
-              onClick={() => {
-                setTab("publications")
-                setConfirm(null)
-              }}
-            >
-              {t("Publications")}
-            </button>
-            <button
-              aria-pressed={tab === "addresses"}
-              onClick={() => {
-                setTab("addresses")
-                setConfirm(null)
-              }}
-            >
-              {t("Site addresses")}
-            </button>
-            {trash && (
+        {!siteId && (
+          <div className="publish-toolbar">
+            <nav aria-label={t("Publish")}>
               <button
-                aria-pressed={tab === "trash"}
+                aria-pressed={tab === "publications"}
                 onClick={() => {
-                  setTab("trash")
+                  setTab("publications")
                   setConfirm(null)
                 }}
               >
-                {t("Trash")} · {trash.items.length}
+                {t("Publications")}
               </button>
-            )}
-          </nav>
-          <label className="publish-search">
-            <Search size={14} aria-hidden="true" />
-            <input
-              type="search"
-              aria-label={searchLabel}
-              placeholder={searchLabel}
-              value={queries[tab]}
-              onChange={(event) => {
-                setQueries({ ...queries, [tab]: event.target.value })
-                setConfirm(null)
-                offsets.current[tab] = 0
-                if (list.current) list.current.scrollTop = 0
-              }}
-            />
-          </label>
-        </div>
-        {data && tab === "publications" && (
+              {trash && (
+                <button
+                  aria-pressed={tab === "trash"}
+                  onClick={() => {
+                    setTab("trash")
+                    setConfirm(null)
+                  }}
+                >
+                  {t("Trash")} · {trash.items.length}
+                </button>
+              )}
+            </nav>
+            <label className="publish-search">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label={searchLabel}
+                placeholder={searchLabel}
+                value={queries[tab]}
+                onChange={(event) => {
+                  setQueries({ ...queries, [tab]: event.target.value })
+                  setConfirm(null)
+                  offsets.current[tab] = 0
+                  if (list.current) list.current.scrollTop = 0
+                }}
+              />
+            </label>
+          </div>
+        )}
+        {data && !siteId && tab === "publications" && (
           <div className="publish-list-controls">
             <div className="publish-management-heading">
               <h2>
@@ -609,15 +616,241 @@ export function PublishManagement({
           className="publish-results"
           ref={list}
           onScroll={(event) => {
-            offsets.current[tab] = event.currentTarget.scrollTop
+            if (!site) offsets.current[tab] = event.currentTarget.scrollTop
           }}
         >
           {error && <p role="alert">{error}</p>}
           {notice && <p role="status">{notice}</p>}
           {!data && refreshing && <p role="status">{t("Loading…")}</p>}
           {!accountId && <p>{t("Sign in to manage publications.")}</p>}
+          {siteId && data && !site && (
+            <div className="publish-site-detail">
+              <button className="publish-back" onClick={() => setSiteId(null)}>
+                ← {t("Publications")}
+              </button>
+              <p>{t("This site is no longer online.")}</p>
+            </div>
+          )}
           {data &&
-            (tab === "publications" ? (
+            (!siteId || site) &&
+            (site ? (
+              <section
+                className="publish-site-detail"
+                aria-label={t("Site details")}
+              >
+                <button
+                  className="publish-back"
+                  onClick={() => {
+                    setSiteId(null)
+                    setClaimFor(null)
+                    setConfirm(null)
+                    setError("")
+                    setNotice("")
+                  }}
+                >
+                  ← {t("Publications")}
+                </button>
+                <div className="publish-detail-heading">
+                  <div>
+                    <h2>{siteTitle(site, source)}</h2>
+                    <small>
+                      {[t("Online"), source?.relativePath]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </div>
+                  {source && (
+                    <button
+                      disabled={busy}
+                      onClick={(e) =>
+                        onUpdate(
+                          source,
+                          true,
+                          e.currentTarget.getBoundingClientRect()
+                        )
+                      }
+                    >
+                      {t("Update site")}
+                    </button>
+                  )}
+                  <button
+                    aria-label={t("More actions")}
+                    {...{ popoverTarget: usageId + "-site-menu" }}
+                    className="publish-overflow-trigger"
+                  >
+                    <Ellipsis size={17} />
+                  </button>
+                  <div
+                    id={usageId + "-site-menu"}
+                    {...{ popover: "auto" }}
+                    className="publish-overflow"
+                    onClick={(e) => e.currentTarget.hidePopover?.()}
+                  >
+                    {source && (
+                      <button
+                        onClick={() =>
+                          void window.eidosLite
+                            .revealPath(source.relativePath)
+                            .catch((e) => setError(String(e)))
+                        }
+                      >
+                        {t("Show source")}
+                      </button>
+                    )}
+                    {site.version && (
+                      <button
+                        className="publish-unpublish-option"
+                        onClick={() =>
+                          setConfirm({
+                            id: site.publicationId,
+                            command: {
+                              action: "unpublish",
+                              slug: site.slug,
+                              version: site.version!,
+                            },
+                            prompt: t("Move to Trash?"),
+                          })
+                        }
+                      >
+                        {t("Unpublish")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {confirm?.id === site.publicationId &&
+                  actionButton(confirm, t("Unpublish"))}
+                <div className="publish-detail-heading">
+                  <h3>{t("Site addresses")}</h3>
+                  {data.plan === "pro" && claimFor !== site.slug && (
+                    <button
+                      disabled={busy || claimedCount >= data.limit}
+                      onClick={() => {
+                        setConfirm(null)
+                        setName("")
+                        setClaimFor(site.slug)
+                      }}
+                    >
+                      {t("Claim subdomain")}
+                    </button>
+                  )}
+                </div>
+                {claimFor === site.slug && data.plan === "pro" && (
+                  <div className="publish-detail-claim">
+                    <small>
+                      {t("Claimed subdomains")} · {claimedCount} / {data.limit}
+                    </small>
+                    <form
+                      className="publish-claim-form"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        void run({
+                          action: "claim",
+                          name,
+                          slug: site.slug,
+                        })
+                      }}
+                    >
+                      <label htmlFor="publish-site-alias">
+                        {t("Claim subdomain")}
+                      </label>
+                      <div>
+                        <span className="publish-host-field">
+                          <input
+                            autoFocus
+                            id="publish-site-alias"
+                            placeholder="my-site"
+                            value={name}
+                            required
+                            pattern="[a-z][a-z0-9\-]{1,27}[a-z0-9]"
+                            maxLength={29}
+                            onChange={(e) => setName(e.target.value)}
+                          />
+                          {suffix && <span>{suffix}</span>}
+                        </span>
+                        <button disabled={busy}>
+                          {t("Claim and set as primary")}
+                        </button>
+                        <button type="button" onClick={() => setClaimFor(null)}>
+                          {t("Cancel")}
+                        </button>
+                      </div>
+                      <small>
+                        {t("Your current address will keep working.")}
+                      </small>
+                    </form>
+                  </div>
+                )}
+                {siteAddresses.map((a) => {
+                  return (
+                    <article key={a.hostname}>
+                      <Globe size={16} />
+                      <div>
+                        <button
+                          className="publish-management-url"
+                          onClick={() =>
+                            void window.eidosLite
+                              .openExternalUrl("https://" + a.hostname + "/")
+                              .catch((e) => setError(String(e)))
+                          }
+                        >
+                          {a.hostname}
+                          <ExternalLink size={12} />
+                        </button>
+                        <small>
+                          {[
+                            a.generated
+                              ? t("Automatic address")
+                              : t("Claimed subdomain"),
+                            a.primary ? t("Primary") : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
+                      </div>
+                      <aside>
+                        {data.plan === "pro" &&
+                          site?.online &&
+                          !a.primary &&
+                          !a.releasing &&
+                          a.generated !== undefined && (
+                            <button
+                              disabled={busy}
+                              onClick={() =>
+                                void run({
+                                  action: "primary",
+                                  name: a.name,
+                                  slug: site.slug,
+                                  generation: a.generation,
+                                  generated: !!a.generated,
+                                })
+                              }
+                            >
+                              {t("Set as primary")}
+                            </button>
+                          )}
+                        {a.generated === false &&
+                          actionButton(
+                            {
+                              id: a.hostname,
+                              command: {
+                                action: "release",
+                                name: a.name,
+                                generation: a.generation,
+                              },
+                              prompt: t("Let others claim this address?"),
+                            },
+                            t("Release address"),
+                            a.releasing
+                          )}
+                      </aside>
+                    </article>
+                  )
+                })}
+                {data.plan === "free" && (
+                  <small>{t("Pro can claim a named subdomain.")}</small>
+                )}
+              </section>
+            ) : tab === "publications" ? (
               <>
                 {!visiblePublications.length && (
                   <p>
@@ -642,34 +875,26 @@ export function PublishManagement({
                       : undefined
                   const collector = collectionBinding?.collector
                   const isSite = pub.kind === "site"
-                  const domainOpen = isSite && claimFor === pub.slug
                   const menuId = usageId + "-actions-" + pub.publicationId
-                  const automaticHost =
-                    domainOpen &&
-                    data.addresses.find(
-                      (a) => a.slug === pub.slug && a.generated
-                    )?.hostname
-                  const suffix = automaticHost
-                    ? (/^u-site-.+-[0123456789abcdefghjkmnpqrstvwxyz]{16}([.-].+)$/.exec(
-                        automaticHost
-                      )?.[1] ?? "")
-                    : ""
-                  const claimAllowed =
-                    data.plan === "pro" &&
-                    (claimedCount < data.limit ||
-                      data.addresses.some(
-                        (a) => a.generated === false && !a.slug && !a.releasing
-                      ))
                   return (
                     <article key={pub.publicationId}>
                       <div>
                         <strong>
-                          {isSite && binding?.relativePath.endsWith("/dist")
-                            ? binding.relativePath
-                                .slice(0, -5)
-                                .split("/")
-                                .at(-1)
-                            : (binding?.relativePath ?? pub.slug)}
+                          {isSite ? (
+                            <button
+                              className="publish-site-title"
+                              onClick={() => {
+                                setSiteId(pub.publicationId)
+                                setName("")
+                                setConfirm(null)
+                                setClaimFor(null)
+                              }}
+                            >
+                              {siteTitle(pub, binding)}
+                            </button>
+                          ) : (
+                            (binding?.relativePath ?? pub.slug)
+                          )}
                         </strong>
                         <small>
                           {t(
@@ -699,20 +924,6 @@ export function PublishManagement({
                                   .replace(/\/$/, "")
                               : pub.url}
                             <ExternalLink size={12} />
-                          </button>
-                        )}
-                        {isSite && pub.online && (
-                          <button
-                            className="publish-domain-toggle"
-                            aria-expanded={domainOpen}
-                            onClick={() => {
-                              setClaimFor(domainOpen ? null : pub.slug)
-                              setName("")
-                              setConfirm(null)
-                            }}
-                          >
-                            {t("Manage domains")}
-                            <ChevronDown size={12} />
                           </button>
                         )}
                         {isForm && (
@@ -870,66 +1081,6 @@ export function PublishManagement({
                             t("Unpublish")
                           )}
                       </aside>
-                      {domainOpen && pub.online && (
-                        <section className="publish-inline-domains">
-                          {claimAllowed && (
-                            <form
-                              className="publish-claim-form"
-                              onSubmit={(e) => {
-                                e.preventDefault()
-                                void run({
-                                  action: "claim",
-                                  name,
-                                  slug: pub.slug,
-                                })
-                              }}
-                            >
-                              <label htmlFor="publish-site-alias">
-                                {t("Claim subdomain")}
-                              </label>
-                              <div>
-                                <span className="publish-host-field">
-                                  <input
-                                    autoFocus
-                                    id="publish-site-alias"
-                                    placeholder="my-site"
-                                    value={name}
-                                    required
-                                    pattern="[a-z][a-z0-9\-]{1,27}[a-z0-9]"
-                                    maxLength={29}
-                                    onChange={(e) => setName(e.target.value)}
-                                  />
-                                  {suffix && <span>{suffix}</span>}
-                                </span>
-                                <button disabled={busy}>
-                                  {t("Claim and set as primary")}
-                                </button>
-                              </div>
-                              <small>
-                                {t("Your current address will keep working.")}
-                              </small>
-                            </form>
-                          )}
-                          {!claimAllowed && (
-                            <small>
-                              {data.plan === "pro"
-                                ? t("All named subdomains are in use.")
-                                : t("Pro can claim a named subdomain.")}
-                            </small>
-                          )}
-                          <button
-                            className="publish-domain-toggle"
-                            onClick={() => {
-                              setQueries({ ...queries, addresses: pub.slug })
-                              offsets.current.addresses = 0
-                              setClaimFor(null)
-                              setTab("addresses")
-                            }}
-                          >
-                            {t("Site addresses")} ›
-                          </button>
-                        </section>
-                      )}
                     </article>
                   )
                 })}
@@ -995,85 +1146,7 @@ export function PublishManagement({
                   </article>
                 ))}
               </>
-            ) : (
-              <>
-                <div className="publish-management-heading">
-                  <h2>{t("Site addresses")}</h2>
-                  <small>{visibleAddresses.length}</small>
-                </div>
-                {query && !visibleAddresses.length && !fileHostVisible && (
-                  <p>{t("No matches")}</p>
-                )}
-                {visibleAddresses.map((a) => {
-                  const site = data.publications.find(
-                    (pub) => pub.slug === a.slug && pub.kind === "site"
-                  )
-                  return (
-                    <article key={a.hostname}>
-                      <Globe size={16} />
-                      <div>
-                        <strong>{a.hostname}</strong>
-                        <small>
-                          {[
-                            a.generated
-                              ? t("Automatic address")
-                              : t("Claimed subdomain"),
-                            a.primary ? t("Primary") : null,
-                            site?.slug,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </small>
-                      </div>
-                      <aside>
-                        {data.plan === "pro" &&
-                          site?.online &&
-                          !a.primary &&
-                          !a.releasing &&
-                          a.generated !== undefined && (
-                            <button
-                              disabled={busy}
-                              onClick={() =>
-                                void run({
-                                  action: "primary",
-                                  name: a.name,
-                                  slug: site.slug,
-                                  generation: a.generation,
-                                  generated: !!a.generated,
-                                })
-                              }
-                            >
-                              {t("Set as primary")}
-                            </button>
-                          )}
-                        {a.generated === false &&
-                          actionButton(
-                            {
-                              id: a.hostname,
-                              command: {
-                                action: "release",
-                                name: a.name,
-                                generation: a.generation,
-                              },
-                              prompt: t("Let others claim this address?"),
-                            },
-                            t("Release address"),
-                            a.releasing
-                          )}
-                      </aside>
-                    </article>
-                  )
-                })}
-                {fileHostVisible && (
-                  <>
-                    <div className="publish-management-heading">
-                      <h2>{t("File publishing address")}</h2>
-                    </div>
-                    <p>{data.fileHost}</p>
-                  </>
-                )}
-              </>
-            ))}
+            ) : null)}
         </div>
       </div>
     </section>

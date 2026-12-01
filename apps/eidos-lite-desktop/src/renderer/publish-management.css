@@ -330,11 +330,6 @@
   padding: 0;
   border: 0;
 }
-.publish-inline-domains {
-  flex: 0 0 100%;
-  padding: 4px 0 0;
-}
-.publish-management button.publish-domain-toggle,
 .publish-management button.publish-overflow-trigger {
   display: inline-flex;
   align-items: center;
@@ -344,17 +339,9 @@
   color: var(--ink-muted);
   font-size: 12px;
 }
-.publish-management button.publish-domain-toggle:hover,
 .publish-management button.publish-overflow-trigger:hover {
   color: var(--ink);
   background: var(--surface-hover);
-}
-.publish-domain-toggle[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
-.publish-inline-domains > .publish-domain-toggle {
-  margin-top: 6px;
-  padding-inline: 0;
 }
 .publish-overflow {
   position: fixed;
@@ -403,4 +390,54 @@
 }
 .publish-claim-form > div {
   flex-wrap: wrap;
+}
+.publish-management button.publish-site-title,
+.publish-management button.publish-back {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: start;
+}
+.publish-management button.publish-site-title {
+  font-weight: 650;
+}
+.publish-management button.publish-site-title:hover,
+.publish-management button.publish-back:hover {
+  text-decoration: underline;
+}
+.publish-management button.publish-back {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.publish-site-detail {
+  padding: 14px 0;
+}
+.publish-detail-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 0;
+}
+.publish-detail-heading > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.publish-detail-heading h2 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+.publish-detail-heading h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.publish-detail-heading:has(h3) {
+  border-bottom: 1px solid var(--line);
+}
+.publish-detail-claim {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.publish-detail-claim > small {
+  display: block;
+  margin-bottom: 8px;
 }
