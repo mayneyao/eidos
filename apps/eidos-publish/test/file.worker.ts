@@ -323,6 +323,9 @@ describe("File publications", () => {
     const slug = "sites/mayne-blog"
     const data = await upload(undefined, token, slug, "index.html", [
       "posts/index.html",
+      "about.html",
+      "both.html",
+      "both/index.html",
       "中文/index.html",
       "assets/图.png",
     ])
@@ -336,6 +339,10 @@ describe("File publications", () => {
       ["/posts", "/posts/"],
       ["/posts/index.html", "/posts/"],
       ["/中文/index.html", "/中文/"],
+      ["/about.html", "/about"],
+      ["/about/", "/about"],
+      ["/both.html", "/both"],
+      ["/both/index.html", "/both/"],
     ]) {
       for (const method of ["GET", "HEAD"]) {
         const response = await SELF.fetch(origin + from + "?q=1", {
@@ -348,8 +355,15 @@ describe("File publications", () => {
         )
       }
     }
-    for (const path of ["/", "/posts/", "/assets/图.png"]) {
-      const result = await SELF.fetch(origin + path)
+    for (const path of [
+      "/",
+      "/posts/",
+      "/assets/图.png",
+      "/about",
+      "/both",
+      "/both/",
+    ]) {
+      const result = await SELF.fetch(origin + path, { redirect: "manual" })
       expect(result.status).toBe(200)
       expect(await result.text()).toBe(new TextDecoder().decode(source))
     }

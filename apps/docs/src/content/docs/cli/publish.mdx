@@ -30,7 +30,7 @@ Run `eidos cloud publish ./dist --slug my-blog` after building your site. In Lit
 
 Each site has a separate public hostname. Directory URLs ending in a slash serve that directory’s `index.html`. Rebuild and publish with the same name to replace the entire active version. Hidden files and `.eidos` files are excluded. Symbolic links and special files cause the publish to stop.
 
-Requests for `/posts` and `/posts/index.html` redirect to `/posts/` when `posts/index.html` exists. Query parameters are preserved.
+A page built as `about.html` uses `/about`. A directory built with `posts/index.html` uses `/posts/`, so relative links resolve inside `posts`. Publish redirects alternate spellings and preserves query parameters. If both `about.html` and `about/index.html` exist, `/about` and `/about/` serve their respective pages.
 
 `--slug` accepts directory paths such as `rides/2026/today.gpx`, including
 Unicode names and spaces. For an ordinary file copied to a temporary snapshot,

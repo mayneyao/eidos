@@ -194,26 +194,40 @@ export async function routePublicRequest(
     } catch {
       return publicNotFound()
     }
-    if (url.pathname.endsWith("/")) requested += "index.html"
-    const file = bundle.manifest.files.find((file) => file.path === requested)
-    if (!url.pathname.endsWith("/")) {
-      const index =
-        file ??
-        bundle.manifest.files.find(
-          (candidate) => candidate.path === requested + "/index.html"
-        )
-      if (
-        index &&
-        (index.path === "index.html" || index.path.endsWith("/index.html"))
-      ) {
-        const directory = index.path.slice(0, -"index.html".length)
-        url.pathname =
-          "/" + directory.split("/").map(encodeURIComponent).join("/")
-        return new Response(null, {
-          status: 308,
-          headers: { Location: url.href, "Cache-Control": "private, no-store" },
-        })
+    const files = bundle.manifest.files
+    const lookup = (name: string) =>
+      files.find((candidate) => candidate.path === name)
+    const directory = requested === "" || requested.endsWith("/")
+    const stem = directory ? requested.slice(0, -1) : requested
+    const flatPage = (name: string) => {
+      const leaf = name.split("/").at(-1)
+      if (!leaf || leaf.includes(".") || leaf === "index") return undefined
+      const page = lookup(name + ".html")
+      return page?.mediaType === "text/html" ? page : undefined
+    }
+    let file = lookup(directory ? requested + "index.html" : requested)
+    let canonical: string | undefined
+    if (directory) {
+      if (!file && flatPage(stem) && !lookup(stem)) canonical = stem
+    } else if (file) {
+      if (requested === "index.html" || requested.endsWith("/index.html")) {
+        canonical = requested.slice(0, requested.lastIndexOf("/") + 1)
+      } else if (requested.endsWith(".html")) {
+        const name = requested.slice(0, -5)
+        if (flatPage(name) && !lookup(name)) canonical = name
       }
+    } else {
+      file = flatPage(requested)
+      if (!file && lookup(requested + "/index.html"))
+        canonical = requested + "/"
+    }
+    if (canonical !== undefined) {
+      url.pathname =
+        "/" + canonical.split("/").map(encodeURIComponent).join("/")
+      return new Response(null, {
+        status: 308,
+        headers: { Location: url.href, "Cache-Control": "private, no-store" },
+      })
     }
     if (!file) return publicNotFound()
     const key = contentObjectKey(site.tenantId, file.sha256)
