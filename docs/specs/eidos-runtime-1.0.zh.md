@@ -2097,7 +2097,7 @@ SQLite storage-class result 必须匹配 SQLite 3.45。受支持的发行构建�
 
 数学参数接受 Integer 或 Number。TRUNC 保持输入类型。PI() 返回 Number。ACOS、ACOSH、ASIN、ASINH、ATAN、ATANH、COS、COSH、DEGREES、EXP、LN、LOG10、LOG2、RADIANS、SIN、SINH、SQRT、TAN、TANH 接受一个数值并返回 Number。ATAN2(y,x)、MOD(x,y)、POW(x,y)、POWER(x,y) 返回 Number。LOG(x) 以十为底，LOG(b,x) 要求 b > 1。定义域错误、非有限结果和 NULL 数值参数在投影、筛选和排序中均产生行内 NULL。
 
-JSON_VALID(text) 以可空 Checkbox 表示严格 JSON 有效性。JSON_ERROR_POSITION(text) 返回可空 Integer，合法 JSON 或 JSON5 返回零，错误位置从一开始按字符计数。JSON_ARRAY 接受 0–16 个标量，JSON_QUOTE 接受一个，JSON_OBJECT 接受 0–8 对键值，键必须是唯一非空文本字面量。构造器返回 Text。SQL NULL 编码为 JSON null，checkbox 编码为 0/1，整数保持 int64 精度。直接嵌套构造器保留 JSON 结构，文本字段引用编码为字符串。构造结果超过 1,048,576 UTF-8 字节时该行返回 SQL NULL。
+JSON_VALID(text) 以可空 Checkbox 表示严格 JSON 有效性。JSON_ERROR_POSITION(text) 返回可空 Integer，合法 JSON 或 JSON5 返回零，错误位置从一开始按字符计数。JSON_ARRAY 接受 0–16 个标量，JSON_QUOTE 接受一个，JSON_OBJECT 接受 0–8 对键值，键必须是唯一非空文本字面量。构造器返回 Text。SQL NULL 编码为 JSON null，checkbox 编码为 0/1，整数保持 int64 精度。REAL 值使用 SQLite printf 格式 `%!.15g`。直接嵌套构造器保留 JSON 结构，文本字段引用编码为字符串。构造结果超过 1,048,576 UTF-8 字节时该行返回 SQL NULL。
 
 #### Eidos Runtime 上下文函数
 

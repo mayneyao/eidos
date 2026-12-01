@@ -65,13 +65,10 @@ export async function expectConnectionPortConformance(
       "text"
     )
   ).toEqual({ tag: "text", value: '["[1]",[1],9223372036854775807,null]' })
-  const bounded = compileEidosFileFormulaSource(
-    "JSON_ARRAY(PRINTF('%0*d',1,1))",
-    [],
-    () => "",
-    "text"
-  )
-  expect(bounded.expression).toContain("eidos_formula_json_string_size")
+  expect(evaluate("JSON_ARRAY(0.84551240822557006,1.0)", "text")).toEqual({
+    tag: "text",
+    value: "[0.84551240822557,1.0]",
+  })
   expect(evaluate("JSON_ARRAY(PRINTF('%01048576d',1))", "text")).toEqual({
     tag: "null",
   })

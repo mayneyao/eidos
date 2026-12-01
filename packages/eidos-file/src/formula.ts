@@ -1408,7 +1408,9 @@ function compileExactFormulaNode(
         const nested =
           child.type === "call" &&
           constructors.has(String(child.function?.name).toLowerCase())
-        const value = nested ? `coalesce(v${i},'null')` : `json_quote(v${i})`
+        const value = nested
+          ? `coalesce(v${i},'null')`
+          : `CASE WHEN typeof(v${i})='real' THEN printf('%!.15g',v${i}) ELSE json_quote(v${i}) END`
         sizes.push(
           nested
             ? `octet_length(${value})`

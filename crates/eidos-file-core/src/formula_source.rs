@@ -557,7 +557,9 @@ impl Parser<'_> {
                                 let encode = if arg.json_constructor {
                                     format!("coalesce(v{i},'null')")
                                 } else {
-                                    format!("json_quote(v{i})")
+                                    format!(
+                                        "CASE WHEN typeof(v{i})='real' THEN printf('%!.15g',v{i}) ELSE json_quote(v{i}) END"
+                                    )
                                 };
                                 columns.push(format!("{} AS v{i}", arg.sql));
                                 sizes.push(if arg.json_constructor {format!("octet_length({encode})")}else{format!("CASE WHEN typeof(v{i})='text' THEN eidos_formula_json_string_size(v{i}) ELSE octet_length({encode}) END")});
