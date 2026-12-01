@@ -676,14 +676,18 @@ export class EidosPublishEngine {
     command: PublishManagementCommand
   ): Promise<PublishManagementData> {
     const token = await this.account.accountAccessToken()
-    const request = async (path: string, method = "GET") => {
+    const request = async (path: string, method = "GET", payload?: unknown) => {
       const res = await fetch(new URL(path, this.services.publishOrigin), {
         method,
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
         redirect: "error",
         signal: AbortSignal.timeout(15000),
         headers: {
           Authorization: "Bearer " + token,
           Accept: "application/json",
+          ...(payload === undefined
+            ? {}
+            : { "Content-Type": "application/json" }),
           "Idempotency-Key": crypto.randomUUID(),
         },
       })
@@ -695,7 +699,24 @@ export class EidosPublishEngine {
         )
       return body
     }
-    if (command?.action === "claim" || command?.action === "release") {
+    let skipped = 0
+    if (command?.action === "purge") {
+      if (
+        !Array.isArray(command.events) ||
+        !command.events.length ||
+        !command.events.every(
+          (e) => typeof e === "string" && PUBLICATION_ID.test(e)
+        )
+      )
+        throw new Error("Invalid trash selection")
+      const events = [...new Set(command.events)]
+      for (let i = 0; i < events.length; i += 100) {
+        const result = (await request("/api/publish-trash/purge", "POST", {
+          events: events.slice(i, i + 100),
+        })) as { skipped: number }
+        skipped += result.skipped
+      }
+    } else if (command?.action === "claim" || command?.action === "release") {
       if (!/^[a-z0-9-]{1,29}$/.test(command.name))
         throw new Error("Invalid site name")
       if (
@@ -726,7 +747,10 @@ export class EidosPublishEngine {
       )
     } else if (command?.action !== "list")
       throw new Error("Invalid Publish action")
-    return (await request("/api/site-addresses")) as PublishManagementData
+    return {
+      ...((await request("/api/site-addresses")) as PublishManagementData),
+      skipped,
+    }
   }
   async getAccountStatus(): Promise<EidosPublishAccountStatus> {
     const token = await this.account.accountAccessToken()

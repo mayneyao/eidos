@@ -1,4 +1,5 @@
 import { decodePublicationPath } from "./publication-path"
+import { FREE_LIMITS } from "./free"
 import {
   domainCommand,
   domainSummary,
@@ -367,15 +368,16 @@ async function route(
   }
   const tenant = await tenantForPrincipal(env, principal)
   if (url.pathname === "/api/site-addresses" && request.method === "GET") {
-    const { siteAddresses: addresses, siteLimit: limit } =
-      await siteAddressSummary(env, tenant)
-    const publications = await tenant.stub.listPublications()
-    const lastPublished = await tenant.stub.lastPublicationTimes()
-    const siteIds = new Set(await tenant.stub.sitePublicationIds())
-    const custom =
-      principal.access.plan === "pro"
-        ? await activeCustomDomain(env, tenant.publicSiteId)
-        : null
+    const [overview, { siteAddresses: addresses, siteLimit: limit }, custom] =
+      await Promise.all([
+        tenant.stub.managementOverview(),
+        siteAddressSummary(env, tenant),
+        principal.access.plan === "pro"
+          ? activeCustomDomain(env, tenant.publicSiteId)
+          : null,
+      ])
+    const { trash, storage, usage, publications, lastPublished } = overview
+    const siteIds = new Set(overview.siteIds)
     const canonical =
       custom?.hostname ??
       canonicalHost(env, tenant.preferredHandle, tenant.publicSiteId)
@@ -383,6 +385,21 @@ async function route(
       limit,
       addresses,
       fileHost: canonical,
+      trash,
+      accountId: principal.userId,
+      plan: principal.access.plan,
+      activePublicationLimit:
+        principal.access.plan === "free"
+          ? FREE_LIMITS.activePublications
+          : null,
+      storage,
+      runtime: {
+        seconds: Number(usage.runtimeActiveSeconds),
+        secondsLimit: Number(principal.access.runtimeSecondsPerPeriod),
+        starts: usage.runtimeStarts,
+        startsLimit: principal.access.runtimeStartsPerPeriod,
+        period: usage.period,
+      },
       publications: publications.map((pub) => {
         const address = addresses.find((a) => pub.slug === "sites/" + a.name)
         return {
@@ -401,6 +418,31 @@ async function route(
         }
       }),
     })
+  }
+  if (
+    url.pathname === "/api/publish-trash/purge" &&
+    request.method === "POST"
+  ) {
+    const body = (await boundedJson(request, 8192)) as { events?: unknown }
+    if (
+      !Array.isArray(body?.events) ||
+      body.events.length < 1 ||
+      body.events.length > 100 ||
+      !body.events.every((e) => typeof e === "string" && VERSION_ID.test(e))
+    )
+      return problem(
+        400,
+        "invalid_trash_selection",
+        "Select up to 100 trash entries"
+      )
+    return json(
+      await tenant.stub.purgeTrash(
+        [...new Set<string>(body.events)],
+        principal.userId,
+        requestId
+      ),
+      202
+    )
   }
   const addressMatch = /^\/api\/site-addresses\/([a-z0-9-]+)$/.exec(
     url.pathname

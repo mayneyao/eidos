@@ -800,6 +800,29 @@ export class PublishTenant extends DurableObject<Env> {
       if (
         !this.ctx.storage.sql
           .exec(
+            "SELECT version FROM publish_schema_migrations WHERE version=14"
+          )
+          .toArray().length
+      ) {
+        this.ctx.storage.transactionSync(() =>
+          this.ctx.storage.sql.exec(`
+          CREATE TABLE trash_snapshot(publication_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, watermark INTEGER NOT NULL);
+          INSERT INTO trash_snapshot
+          SELECT p.publication_id,e.event_id,coalesce((SELECT max(v.rowid) FROM publication_version v WHERE v.publication_id=p.publication_id AND v.created_at<=e.unpublished_at),0)
+          FROM publication p JOIN publication_unpublish_event e ON e.rowid=(SELECT max(u.rowid) FROM publication_unpublish_event u WHERE u.publication_id=p.publication_id)
+          WHERE p.current_version_id IS NULL;
+          CREATE VIEW trash_versions AS SELECT v.version_id,p.publication_id,p.slug,s.event_id,e.unpublished_at,v.state FROM trash_snapshot s
+          JOIN publication p USING(publication_id) JOIN publication_unpublish_event e ON e.event_id=s.event_id
+          JOIN publication_version v ON v.publication_id=p.publication_id AND v.rowid<=s.watermark
+          WHERE p.current_version_id IS NULL AND v.state!='deleted' AND NOT EXISTS
+          (SELECT 1 FROM publication_version n WHERE n.publication_id=p.publication_id AND n.rowid>s.watermark AND n.state!='deleted');
+          INSERT INTO publish_schema_migrations VALUES(14,datetime('now'));
+        `)
+        )
+      }
+      if (
+        !this.ctx.storage.sql
+          .exec(
             "SELECT version FROM publish_schema_migrations WHERE version=13"
           )
           .toArray().length
@@ -3132,6 +3155,24 @@ export class PublishTenant extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    await this.ready
+    const queued = this.ctx.storage.sql
+      .exec<{
+        id: string
+      }>(`SELECT v.version_id AS id FROM publication_version v
+      WHERE v.state='deleting' AND EXISTS (SELECT 1 FROM version_lifecycle_event e WHERE e.version_id=v.version_id AND e.event_type='deletion_started' AND e.reason='user') LIMIT 8`)
+      .toArray()
+    if (queued.length) {
+      for (const { id } of queued) {
+        const event = this.deletionContext(id)
+        if (event)
+          await this.executeVersionDeletion(id, event.actor, event.request_id)
+      }
+      await this.ctx.storage.setAlarm(
+        Date.now() + (queued.length === 8 ? 1000 : 10 * 60000)
+      )
+      return
+    }
     await this.runRetention(new Date().toISOString())
   }
 
@@ -3159,14 +3200,22 @@ export class PublishTenant extends DurableObject<Env> {
             "publication_changed",
             "The online version changed. Refresh before taking it offline."
           )
-        if (publication.current_version_id !== null)
+        if (publication.current_version_id !== null) {
+          const eventId = crypto.randomUUID()
           this.ctx.storage.sql.exec(
             "INSERT INTO publication_unpublish_event (event_id, publication_id, version_id, unpublished_at) VALUES (?, ?, ?, ?)",
-            crypto.randomUUID(),
+            eventId,
             publication.publication_id,
             publication.current_version_id,
             new Date().toISOString()
           )
+          this.ctx.storage.sql.exec(
+            "INSERT OR REPLACE INTO trash_snapshot SELECT ?,?,coalesce(max(rowid),0) FROM publication_version WHERE publication_id=?",
+            publication.publication_id,
+            eventId,
+            publication.publication_id
+          )
+        }
         this.ctx.storage.sql.exec(
           "UPDATE publication_version SET activate_on_ready = 0 WHERE publication_id = ?",
           publication.publication_id
@@ -3182,6 +3231,93 @@ export class PublishTenant extends DurableObject<Env> {
     return result
   }
 
+  async managementOverview() {
+    const [trash, storage, usage, publications, lastPublished, siteIds] =
+      await Promise.all([
+        this.trashSummary(),
+        this.getStorageUsage(),
+        this.getCurrentUsage(),
+        this.listPublications(),
+        this.lastPublicationTimes(),
+        this.sitePublicationIds(),
+      ])
+    return { trash, storage, usage, publications, lastPublished, siteIds }
+  }
+  private async trashSummary() {
+    await this.ready
+    const sql = this.ctx.storage.sql
+    const items = sql
+      .exec<{
+        publicationId: string
+        slug: string
+        eventId: string
+        unpublishedAt: string
+        deleting: number
+      }>(
+        "SELECT publication_id AS publicationId,slug,event_id AS eventId,unpublished_at AS unpublishedAt,min(state='deleting') AS deleting FROM trash_versions GROUP BY publication_id ORDER BY unpublished_at DESC"
+      )
+      .toArray()
+    const bytes = new Map<string, number>()
+    let total = 0
+    // A digest shared by several trashed publications is reclaimed only by the batch.
+    for (const row of sql.exec<{ owner: string | null; bytes: number }>(`
+      SELECT owner,sum(bytes) AS bytes FROM (
+        SELECT CASE WHEN count(DISTINCT t.publication_id)=1 THEN min(t.publication_id) END AS owner,CAST(o.bytes AS INTEGER) AS bytes
+        FROM trash_versions t JOIN version_file f USING(version_id) JOIN content_object o USING(sha256)
+        GROUP BY o.sha256 HAVING count(DISTINCT t.version_id)=o.reference_count
+        UNION ALL SELECT t.publication_id,CAST(a.bytes AS INTEGER) FROM trash_versions t JOIN version_artifact a USING(version_id)
+      ) GROUP BY owner`)) {
+      total += row.bytes
+      if (row.owner) bytes.set(row.owner, row.bytes)
+    }
+    const retention = Math.max(
+      600000,
+      this.currentAccess().retentionDays * 86400000
+    )
+    return {
+      totalBytes: total,
+      items: items.map((item) => ({
+        ...item,
+        deleting: Boolean(item.deleting),
+        bytes: bytes.get(item.publicationId) ?? 0,
+        cleanupAfter: new Date(
+          Date.parse(item.unpublishedAt) + retention
+        ).toISOString(),
+      })),
+    }
+  }
+  async purgeTrash(events: string[], actor: string, requestId: string) {
+    await this.ready
+    // Arm the alarm before committing the intent so interruption cannot strand it.
+    await this.ctx.storage.setAlarm(Date.now() + 1000)
+    return this.ctx.storage.transactionSync(() => {
+      let accepted = 0
+      for (const event of events) {
+        const versions = this.ctx.storage.sql
+          .exec<{ version_id: string }>(
+            "SELECT version_id FROM trash_versions WHERE event_id=?",
+            event
+          )
+          .toArray()
+        if (!versions.length) continue
+        for (const v of versions) {
+          this.ctx.storage.sql.exec(
+            "UPDATE publication_version SET state='deleting',activate_on_ready=0 WHERE version_id=?",
+            v.version_id
+          )
+          this.recordLifecycleEvent(
+            v.version_id,
+            "deletion_started",
+            actor,
+            requestId,
+            "user"
+          )
+        }
+        accepted++
+      }
+      return { accepted, skipped: events.length - accepted }
+    })
+  }
   private activePublicationCount(): number {
     return this.ctx.storage.sql
       .exec<CountRow>(
@@ -3229,6 +3365,7 @@ export class PublishTenant extends DurableObject<Env> {
     const abandonedCutoff = new Date(
       now.getTime() - 24 * 60 * 60_000
     ).toISOString()
+    let deletedVersions = 0
     for (const publication of this.ctx.storage.sql
       .exec<PublicationRow>(
         `SELECT publication_id, slug, visibility, current_version_id, created_at
@@ -3306,6 +3443,10 @@ export class PublishTenant extends DurableObject<Env> {
           deletionContext?.request_id ?? `retention:${version.version_id}`,
           deletionContext?.reason ?? "retention"
         )
+        if (++deletedVersions >= 8) {
+          await this.ctx.storage.setAlarm(Date.now() + 1000)
+          return
+        }
       }
     }
     const remaining = this.ctx.storage.sql
@@ -3318,7 +3459,14 @@ export class PublishTenant extends DurableObject<Env> {
       )
       .one().count
     if (remaining > 0) {
-      await this.ctx.storage.setAlarm(Date.now() + 24 * 60 * 60_000)
+      const deleting = this.ctx.storage.sql
+        .exec(
+          "SELECT 1 FROM publication_version WHERE state='deleting' LIMIT 1"
+        )
+        .toArray().length
+      await this.ctx.storage.setAlarm(
+        Date.now() + (deleting ? 1000 : 24 * 60 * 60_000)
+      )
     }
   }
 
@@ -3624,6 +3772,29 @@ export class PublishTenant extends DurableObject<Env> {
     requestId: string,
     reason: "user" | "retention"
   ): Promise<void> {
+    // Serialize the last-reference check, R2 delete and SQL accounting with uploads.
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const fresh = this.versionById(version.version_id)
+      if (
+        !fresh ||
+        fresh.state === "deleted" ||
+        this.ctx.storage.sql
+          .exec(
+            "SELECT 1 FROM publication WHERE current_version_id=?",
+            version.version_id
+          )
+          .toArray().length
+      )
+        return
+      await this.removeVersionResources(fresh, actor, requestId, reason)
+    })
+  }
+  private async removeVersionResources(
+    version: VersionRow,
+    actor: string,
+    requestId: string,
+    reason: "user" | "retention"
+  ) {
     this.recordLifecycleEvent(
       version.version_id,
       "deletion_started",
@@ -3659,14 +3830,18 @@ export class PublishTenant extends DurableObject<Env> {
       )
       .toArray()
     const artifacts = this.versionArtifacts(version.version_id)
-    await this.bindings.PUBLISH_OBJECTS.delete([
+    const keys = [
       version.source_manifest_key,
       ...objects
         .filter((object) => object.reference_count === 1)
         .map((object) => object.object_key),
       ...artifacts.map((artifact) => artifact.object_key),
       ...this.staticTargetObjectKeys(version),
-    ])
+    ]
+    for (let offset = 0; offset < keys.length; offset += 1000)
+      await this.bindings.PUBLISH_OBJECTS.delete(
+        keys.slice(offset, offset + 1000)
+      )
     const orchestrationMode: string = this.bindings.ORCHESTRATION_MODE
     if (orchestrationMode !== "control-only-test") {
       const target = nullableJson<ServingTarget>(version.serving_target_json)

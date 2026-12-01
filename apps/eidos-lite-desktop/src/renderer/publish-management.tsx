@@ -1,4 +1,11 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef, useCallback } from "react"
+import { formatBytes } from "./format-bytes"
+import {
+  publishCacheKey,
+  readPublishCache,
+  storePublishCache,
+  PUBLISH_CHANGED,
+} from "./publish-management-cache"
 import { ExternalLink, Globe, RefreshCw } from "lucide-react"
 import type {
   EidosPublicationBinding,
@@ -8,11 +15,42 @@ import type {
 import { useEidosLiteI18n } from "./i18n"
 import "./publish-management.css"
 
+function UsageMeter({
+  label,
+  value,
+  limit,
+  display,
+}: {
+  label: string
+  value: number
+  limit: number
+  display: string
+}) {
+  return (
+    <div className="publish-meter">
+      <div>
+        <span>{label}</span>
+        <span>{display}</span>
+      </div>
+      <progress
+        aria-label={label}
+        aria-valuetext={display}
+        max={Math.max(1, limit)}
+        value={Math.min(value, Math.max(1, limit))}
+      />
+    </div>
+  )
+}
+
 export function PublishManagement({
   bindings,
+  origin,
+  accountId,
   onUpdate,
 }: {
   bindings: EidosPublicationBinding[]
+  origin?: string
+  accountId: string | null
   onUpdate: (
     binding: EidosPublicationBinding,
     site: boolean,
@@ -20,47 +58,114 @@ export function PublishManagement({
   ) => void
 }) {
   const { t, locale } = useEidosLiteI18n()
-  const [data, setData] = useState<PublishManagementData | null>(null)
-  const [tab, setTab] = useState<"publications" | "addresses">("publications")
-  const [busy, setBusy] = useState(true)
+  const cacheKey =
+    origin && accountId ? publishCacheKey(origin, accountId) : null
+  const [snapshot, setSnapshot] = useState(() =>
+    readPublishCache(cacheKey, accountId)
+  )
+  const data = snapshot?.data
+  const [tab, setTab] = useState<"publications" | "addresses" | "trash">(
+    "publications"
+  )
+  const [busy, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [notice, setNotice] = useState("")
+  const sequence = useRef(0)
+  const mutating = useRef(false)
   const [error, setError] = useState("")
   const [name, setName] = useState("")
   const [confirm, setConfirm] = useState<{
     command: PublishManagementCommand
     label: string
+    detail?: string
   } | null>(null)
-  useEffect(() => {
-    let active = true
-    window.eidosLite
-      .managePublish({ action: "list" })
-      .then(
-        (value) => {
-          if (active) setData(value)
-        },
-        (reason) => {
-          if (active) setError(String(reason.message ?? reason))
-        }
-      )
-      .finally(() => {
-        if (active) setBusy(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [])
-  async function run(command: PublishManagementCommand) {
-    setBusy(true)
-    setError("")
+  const accept = useCallback(
+    (value: PublishManagementData) => {
+      if (value.accountId && value.accountId !== accountId)
+        throw Error(t("Account changed. Reopen Publish."))
+      const next = { at: Date.now(), data: value }
+      setSnapshot(next)
+      if (cacheKey && value.accountId === accountId)
+        storePublishCache(cacheKey, next)
+    },
+    [cacheKey, accountId, t]
+  )
+  const refresh = useCallback(async () => {
+    if (!cacheKey || mutating.current) return
+    const request = ++sequence.current
+    setRefreshing(true)
     try {
-      setData(await window.eidosLite.managePublish(command))
+      const value = await window.eidosLite.managePublish({ action: "list" })
+      if (sequence.current === request) {
+        accept(value)
+        setError("")
+      }
+    } catch (reason) {
+      if (sequence.current === request)
+        setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      if (sequence.current === request) setRefreshing(false)
+    }
+  }, [cacheKey, accept])
+  useEffect(() => {
+    const revalidate = () => {
+      const cached = readPublishCache(cacheKey, accountId)
+      if (!cached || cached.stale || Date.now() - cached.at >= 60000)
+        void refresh()
+    }
+    const changed = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === cacheKey) void refresh()
+    }
+    revalidate()
+    window.addEventListener(PUBLISH_CHANGED, changed)
+    window.addEventListener("online", revalidate)
+    return () => {
+      sequence.current++
+      window.removeEventListener(PUBLISH_CHANGED, changed)
+      window.removeEventListener("online", revalidate)
+    }
+  }, [refresh, cacheKey, accountId])
+  const pending = data?.trash?.items.some((item) => item.deleting)
+  useEffect(() => {
+    if (!pending || busy || refreshing) return
+    const timer = setTimeout(() => void refresh(), 4000)
+    return () => clearTimeout(timer)
+  }, [pending, busy, refreshing, refresh])
+  async function run(command: PublishManagementCommand) {
+    if (mutating.current) return
+    mutating.current = true
+    const request = ++sequence.current
+    setBusy(true)
+    setRefreshing(false)
+    setError("")
+    setNotice("")
+    try {
+      const value = await window.eidosLite.managePublish(command)
+      if (request !== sequence.current) return
+      accept(value)
       setConfirm(null)
       if (command.action === "claim") setName("")
+      if (value.skipped)
+        setNotice(t("{count} changed items skipped.", { count: value.skipped }))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      if (request === sequence.current)
+        setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
-      setBusy(false)
+      mutating.current = false
+      if (request === sequence.current) setBusy(false)
     }
   }
+  const publications =
+    data?.publications.filter((p) => !data.trash || p.online) ?? []
+  const trash = data?.trash
+  const actionLabel = (action: PublishManagementCommand["action"]) =>
+    t(
+      action === "purge"
+        ? "Delete permanently"
+        : action === "release"
+          ? "Release address"
+          : "Unpublish"
+    )
   return (
     <section className="publish-management" aria-label={t("Publish")}>
       <div className="publish-management-inner">
@@ -69,12 +174,87 @@ export function PublishManagement({
           <button
             aria-label={t("Refresh")}
             title={t("Refresh")}
-            disabled={busy}
-            onClick={() => void run({ action: "list" })}
+            disabled={busy || refreshing || !cacheKey}
+            onClick={() => void refresh()}
           >
             <RefreshCw size={16} />
           </button>
         </header>
+        {data && (
+          <section className="publish-usage" aria-label={t("Plan usage")}>
+            <div className="publish-usage-title">
+              <strong>{t("Plan usage")}</strong>
+              {data.plan && <span>{data.plan === "pro" ? "Pro" : "Free"}</span>}
+            </div>
+            <div className="publish-meters">
+              {data.storage && (
+                <UsageMeter
+                  label={t("Storage")}
+                  value={Number(data.storage.usedBytes)}
+                  limit={Number(data.storage.maxBytes)}
+                  display={
+                    formatBytes(Number(data.storage.usedBytes), locale) +
+                    " / " +
+                    formatBytes(Number(data.storage.maxBytes), locale)
+                  }
+                />
+              )}
+              <UsageMeter
+                label={t("Site addresses")}
+                value={data.addresses.length}
+                limit={data.limit}
+                display={data.addresses.length + " / " + data.limit}
+              />
+              {data.activePublicationLimit != null && (
+                <UsageMeter
+                  label={t("Publications")}
+                  value={publications.length}
+                  limit={data.activePublicationLimit}
+                  display={
+                    publications.length + " / " + data.activePublicationLimit
+                  }
+                />
+              )}
+              {data.runtime && data.runtime.secondsLimit > 0 && (
+                <UsageMeter
+                  label={t("Runtime minutes · {period}", {
+                    period: data.runtime.period,
+                  })}
+                  value={data.runtime.seconds}
+                  limit={data.runtime.secondsLimit}
+                  display={
+                    Math.ceil(data.runtime.seconds / 60).toLocaleString(
+                      locale
+                    ) +
+                    " / " +
+                    Math.floor(data.runtime.secondsLimit / 60).toLocaleString(
+                      locale
+                    )
+                  }
+                />
+              )}
+              {data.runtime && data.runtime.startsLimit > 0 && (
+                <UsageMeter
+                  label={t("Runtime starts · {period}", {
+                    period: data.runtime.period,
+                  })}
+                  value={data.runtime.starts}
+                  limit={data.runtime.startsLimit}
+                  display={
+                    data.runtime.starts.toLocaleString(locale) +
+                    " / " +
+                    data.runtime.startsLimit.toLocaleString(locale)
+                  }
+                />
+              )}
+            </div>
+            <small>
+              {t("Last updated {time}", {
+                time: new Date(snapshot!.at).toLocaleString(locale),
+              })}
+            </small>
+          </section>
+        )}
         <nav aria-label={t("Publish")}>
           <button
             aria-pressed={tab === "publications"}
@@ -94,20 +274,33 @@ export function PublishManagement({
           >
             {t("Site addresses")}
           </button>
+          {trash && (
+            <button
+              aria-pressed={tab === "trash"}
+              onClick={() => {
+                setTab("trash")
+                setConfirm(null)
+              }}
+            >
+              {t("Trash")} · {trash.items.length}
+            </button>
+          )}
         </nav>
         {error && <p role="alert">{error}</p>}
-        {!data && busy && <p role="status">{t("Loading…")}</p>}
+        {notice && <p role="status">{notice}</p>}
+        {!data && refreshing && <p role="status">{t("Loading…")}</p>}
+        {!accountId && <p>{t("Sign in to manage publications.")}</p>}
         {data &&
           (tab === "publications" ? (
             <>
               <div className="publish-management-heading">
                 <h2>{t("Publications")}</h2>
-                <small>{data.publications.length}</small>
+                <small>{publications.length}</small>
               </div>
-              {!data.publications.length && (
+              {!publications.length && (
                 <p>{t("Published files and sites appear here.")}</p>
               )}
-              {data.publications.map((pub) => {
+              {publications.map((pub) => {
                 const binding = bindings.find(
                   (b) => b.publicationId === pub.publicationId
                 )
@@ -178,13 +371,78 @@ export function PublishManagement({
                             })
                           }
                         >
-                          {t("Take offline")}
+                          {t("Unpublish")}
                         </button>
                       )}
                     </aside>
                   </article>
                 )
               })}
+            </>
+          ) : tab === "trash" && trash ? (
+            <>
+              <div className="publish-management-heading">
+                <h2>{t("Trash")}</h2>
+                {trash.items.length > 0 && (
+                  <button
+                    disabled={
+                      busy || trash.items.every((item) => item.deleting)
+                    }
+                    onClick={() =>
+                      setConfirm({
+                        command: {
+                          action: "purge",
+                          events: trash.items.map((item) => item.eventId),
+                        },
+                        label: t("Empty trash"),
+                        detail: t(
+                          "{count} items · Estimated space to free {size}",
+                          {
+                            count: trash.items.length,
+                            size: formatBytes(trash.totalBytes, locale),
+                          }
+                        ),
+                      })
+                    }
+                  >
+                    {t("Empty trash")}
+                  </button>
+                )}
+              </div>
+              {!trash.items.length && <p>{t("Trash is empty.")}</p>}
+              {trash.items.map((item) => (
+                <article key={item.eventId}>
+                  <div>
+                    <strong>{item.slug}</strong>
+                    <small>
+                      {item.deleting
+                        ? t("Deleting…")
+                        : t("Scheduled for cleanup after {date}", {
+                            date: new Date(
+                              item.cleanupAfter
+                            ).toLocaleDateString(locale),
+                          })}{" "}
+                      · {formatBytes(item.bytes, locale)}
+                    </small>
+                  </div>
+                  <aside>
+                    <button
+                      disabled={busy || item.deleting}
+                      onClick={() =>
+                        setConfirm({
+                          command: { action: "purge", events: [item.eventId] },
+                          label: item.slug,
+                          detail: t("Estimated space to free {size}", {
+                            size: formatBytes(item.bytes, locale),
+                          }),
+                        })
+                      }
+                    >
+                      {t("Delete permanently")}
+                    </button>
+                  </aside>
+                </article>
+              ))}
             </>
           ) : (
             <>
@@ -271,22 +529,21 @@ export function PublishManagement({
             role="alert"
           >
             <strong>{confirm.label}</strong>
+            {confirm.detail && <p>{confirm.detail}</p>}
             <p>
               {t(
                 confirm.command.action === "release"
                   ? "Releasing this address allows another account to claim it."
-                  : "This publication will go offline. Its site address stays reserved."
+                  : confirm.command.action === "purge"
+                    ? "All hosted versions of the selected items will be permanently deleted. Local files and reserved addresses are kept."
+                    : "The public link will stop serving content. Hosted versions move to Trash."
               )}
             </p>
             <button disabled={busy} onClick={() => setConfirm(null)}>
               {t("Cancel")}
             </button>{" "}
             <button disabled={busy} onClick={() => void run(confirm.command)}>
-              {t(
-                confirm.command.action === "release"
-                  ? "Release address"
-                  : "Take offline"
-              )}
+              {actionLabel(confirm.command.action)}
             </button>
           </section>
         )}

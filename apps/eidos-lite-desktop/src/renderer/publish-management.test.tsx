@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import type { PublishManagementData } from "../shared/contracts"
+import { PublishManagement } from "./publish-management"
+import { publishCacheKey, storePublishCache } from "./publish-management-cache"
+
+const origin = "https://publish.example.test"
+const data: PublishManagementData = {
+  accountId: "alice",
+  plan: "pro",
+  limit: 5,
+  fileHost: "files.example.test",
+  addresses: [],
+  storage: { usedBytes: "1024", maxBytes: "4096" },
+  trash: { totalBytes: 0, items: [] },
+  publications: [
+    {
+      publicationId: "id",
+      slug: "cached-page",
+      kind: "file",
+      online: true,
+      version: "v",
+      publishedAt: null,
+      url: "https://files.example.test/cached-page",
+    },
+  ],
+}
+const manage = vi.fn()
+let container: HTMLDivElement
+let root: ReturnType<typeof createRoot>
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  container = document.createElement("div")
+  document.body.append(container)
+  root = createRoot(container)
+  vi.stubGlobal("eidosLite", { managePublish: manage })
+  manage.mockReset()
+  localStorage.clear()
+  storePublishCache(publishCacheKey(origin, "alice"), {
+    at: Date.now() - 86400000,
+    data,
+  })
+})
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  vi.unstubAllGlobals()
+})
+const render = (accountId: string, service = origin) =>
+  act(() =>
+    root.render(
+      <PublishManagement
+        key={service + accountId}
+        accountId={accountId}
+        origin={service}
+        bindings={[]}
+        onUpdate={() => {}}
+      />
+    )
+  )
+it("renders local usage and publications before the request settles and keeps them offline", async () => {
+  let reject!: (reason: Error) => void
+  manage.mockReturnValue(
+    new Promise((_, r) => {
+      reject = r
+    })
+  )
+  await render("alice")
+  expect(container.innerText ?? container.textContent).toContain("cached-page")
+  expect(
+    container
+      .querySelector('progress[aria-label="Storage"]')
+      ?.getAttribute("value")
+  ).toBe("1024")
+  expect(container.textContent).not.toContain("Loading")
+  await act(async () => reject(new Error("Network offline")))
+  expect(container.textContent).toContain("cached-page")
+  expect(container.textContent).toContain("Network offline")
+})
+it("isolates account and environment snapshots", async () => {
+  manage.mockReturnValue(new Promise(() => {}))
+  await render("bob")
+  expect(container.textContent).not.toContain("cached-page")
+  await render("alice", "https://another.example.test")
+  expect(container.textContent).not.toContain("cached-page")
+})
+it("reopens fresh local data without another list request", async () => {
+  storePublishCache(publishCacheKey(origin, "alice"), { at: Date.now(), data })
+  await render("alice")
+  expect(container.textContent).toContain("cached-page")
+  expect(manage).not.toHaveBeenCalled()
+})

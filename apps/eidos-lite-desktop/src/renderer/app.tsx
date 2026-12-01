@@ -79,6 +79,7 @@ import { fileViewRequest } from "./plugin-file-request"
 import { PluginWorkspace, PluginPage } from "./plugin-workspace"
 import { PluginManager } from "./plugin-manager"
 import { PublishManagement } from "./publish-management"
+import { invalidatePublishCache } from "./publish-management-cache"
 import { TerminalPluginDetails } from "./terminal-plugin-details"
 import type { PluginOpenResult, PluginInstallIntent } from "../shared/plugins"
 import {
@@ -1216,6 +1217,7 @@ function WorkspaceApp({
   >([])
   const [publishAccountState, setPublishAccountState] =
     useState<PublishAccountState>("checking")
+  const [publishAccountId, setPublishAccountId] = useState<string | null>(null)
   const [pathDialog, setPathDialog] = useState<PathDialogState | null>(null)
   const [pathMutationBusy, setPathMutationBusy] = useState(false)
   const [treeRenameRequest, setTreeRenameRequest] = useState<{
@@ -1244,15 +1246,22 @@ function WorkspaceApp({
   const refreshPublishAccountState = useCallback(async () => {
     try {
       const status = await window.eidosLite.getAccountStatus()
+      setPublishAccountId(
+        status.state === "signed-in" ? (status.user?.id ?? null) : null
+      )
       setPublishAccountState(status.state)
     } catch {
       setPublishAccountState("unavailable")
+      setPublishAccountId(null)
     }
   }, [])
 
   useEffect(() => {
     void refreshPublishAccountState()
     return window.eidosLite.onAccountChanged((status) => {
+      setPublishAccountId(
+        status.state === "signed-in" ? (status.user?.id ?? null) : null
+      )
       setPublishAccountState(status.state)
     })
   }, [refreshPublishAccountState])
@@ -1318,7 +1327,14 @@ function WorkspaceApp({
           ...(options.password ? { password: options.password } : {}),
         })
         .then((response) => {
-          if (response.ok) void refreshPublicationBindings()
+          if (response.ok) {
+            void refreshPublicationBindings()
+            if (appInfo?.services.publishOrigin && publishAccountId)
+              invalidatePublishCache(
+                appInfo.services.publishOrigin,
+                publishAccountId
+              )
+          }
           setPublishTask((current) => {
             if (!current || current.requestId !== requestId) return current
             return response.ok
@@ -1353,7 +1369,11 @@ function WorkspaceApp({
           )
         })
     },
-    [refreshPublicationBindings]
+    [
+      refreshPublicationBindings,
+      appInfo?.services.publishOrigin,
+      publishAccountId,
+    ]
   )
 
   useEffect(() => {
@@ -5284,7 +5304,12 @@ function WorkspaceApp({
             {workspaceTool === "plugins" && pluginManager}
             {workspaceTool === "publish" && (
               <PublishManagement
-                key={space.id + publishAccountState}
+                key={JSON.stringify([
+                  appInfo?.services.publishOrigin,
+                  publishAccountId,
+                ])}
+                accountId={publishAccountId}
+                origin={appInfo?.services.publishOrigin}
                 bindings={publicationBindings}
                 onUpdate={(binding, site, rect) => {
                   const path = binding.relativePath

@@ -1915,6 +1915,27 @@ const zh: Record<string, string> = {
   Online: "已上线",
   Offline: "已下线",
   "Take offline": "下线",
+  Unpublish: "取消发布",
+  Trash: "回收站",
+  "Empty trash": "清空回收站",
+  "Delete permanently": "永久删除",
+  "Plan usage": "套餐用量",
+  "Trash is empty.": "回收站为空。",
+  "Deleting…": "正在删除…",
+  "Scheduled for cleanup after {date}": "预计 {date} 后自动清理",
+  "{count} items · Estimated space to free {size}":
+    "共 {count} 项 · 预计可释放 {size}",
+  "Estimated space to free {size}": "预计可释放 {size}",
+  "The public link will stop serving content. Hosted versions move to Trash.":
+    "公开链接将停止提供内容，已托管的版本将移入回收站。",
+  "All hosted versions of the selected items will be permanently deleted. Local files and reserved addresses are kept.":
+    "所选内容的所有托管版本将被永久删除。本地文件和已申请的地址会保留。",
+  "{count} changed items skipped.": "已跳过 {count} 个状态已变更的项目。",
+  "Last updated {time}": "最近更新于 {time}",
+  "Account changed. Reopen Publish.": "账户已变化，请重新打开发布管理。",
+  "Sign in to manage publications.": "请登录以管理发布内容。",
+  "Runtime minutes · {period}": "运行时分钟数 · {period}",
+  "Runtime starts · {period}": "运行时启动次数 · {period}",
   "Take the site offline before releasing its address.":
     "请先下线站点，再释放地址。",
   "Release address": "释放地址",

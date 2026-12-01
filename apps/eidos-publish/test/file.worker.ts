@@ -1,4 +1,4 @@
-import { env, SELF } from "cloudflare:test"
+import { env, SELF, runDurableObjectAlarm } from "cloudflare:test"
 import { describe, expect, it, vi } from "vitest"
 import { gzipSync } from "node:zlib"
 import { validateSourceBundle, FILE_DRIVER } from "../src/bundle"
@@ -318,6 +318,81 @@ async function activate(data: Awaited<ReturnType<typeof upload>>) {
   expect(response.status, await response.clone().text()).toBe(200)
 }
 describe("File publications", () => {
+  it("empties only the confirmed trash generations and accounts for shared file bytes", async () => {
+    const token = "standard-trash-" + crypto.randomUUID()
+    const first = await upload(undefined, token, "first")
+    const second = await upload(undefined, token, "second")
+    await activate(first)
+    await activate(second)
+    const unpublish = (slug: string) =>
+      fetchApi(
+        "/api/publications/" + slug,
+        token,
+        mutation(undefined, "DELETE")
+      )
+    const list = async () =>
+      (await fetchApi("/api/site-addresses", token)).json<{
+        storage: { usedBytes: string }
+        trash: {
+          totalBytes: number
+          items: Array<{
+            slug: string
+            eventId: string
+            bytes: number
+            deleting: boolean
+          }>
+        }
+      }>()
+    const purge = (events: string[], owner = token) =>
+      fetchApi("/api/publish-trash/purge", owner, mutation({ events }))
+    expect((await unpublish("first")).ok).toBe(true)
+    const initial = (await list()).trash.items[0]!
+    expect(
+      (
+        await (
+          await purge([initial.eventId], "standard-trash-other")
+        ).json<{ skipped: number }>()
+      ).skipped
+    ).toBe(1)
+    expect(
+      (
+        await fetchApi(
+          "/api/publications/first/versions/" +
+            first.version.versionId +
+            "/activate",
+          token,
+          mutation()
+        )
+      ).ok
+    ).toBe(true)
+    expect(
+      (await (await purge([initial.eventId])).json<{ skipped: number }>())
+        .skipped
+    ).toBe(1)
+    expect((await unpublish("first")).ok).toBe(true)
+    expect((await unpublish("second")).ok).toBe(true)
+    const both = await list()
+    expect(both.trash.items).toHaveLength(2)
+    expect(both.trash.totalBytes).toBe(Number(both.storage.usedBytes))
+    expect(
+      both.trash.totalBytes -
+        both.trash.items.reduce((sum, i) => sum + i.bytes, 0)
+    ).toBe(source.byteLength)
+    const firstEvent = both.trash.items.find((i) => i.slug === "first")!.eventId
+    expect((await purge([firstEvent])).status).toBe(202)
+    await runDurableObjectAlarm(first.stub)
+    const left = await list()
+    expect(left.trash.items.map((i) => i.slug)).toEqual(["second"])
+    expect(Number(left.storage.usedBytes)).toBeGreaterThanOrEqual(
+      source.byteLength
+    )
+    const lastEvent = left.trash.items[0]!.eventId
+    expect((await purge([firstEvent, lastEvent])).status).toBe(202)
+    await runDurableObjectAlarm(first.stub)
+    const empty = await list()
+    expect(empty.trash.items).toHaveLength(0)
+    expect(empty.storage.usedBytes).toBe("0")
+  })
   it("switches the complete site on its own hostname and enforces current access", async () => {
     const token = "pro-token"
     const slug = "sites/mayne-blog"

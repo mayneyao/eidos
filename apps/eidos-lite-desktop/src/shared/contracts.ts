@@ -333,11 +333,36 @@ export interface EidosPublishRequest {
 }
 
 export type PublishManagementCommand =
+  | { action: "purge"; events: string[] }
   | { action: "list" }
   | { action: "claim"; name: string }
   | { action: "release"; name: string; generation: string }
   | { action: "unpublish"; slug: string; version: string }
 export interface PublishManagementData {
+  accountId?: string
+  plan?: "free" | "pro"
+  activePublicationLimit?: number | null
+  storage?: { usedBytes: string; maxBytes: string }
+  runtime?: {
+    seconds: number
+    secondsLimit: number
+    starts: number
+    startsLimit: number
+    period: string
+  }
+  trash?: {
+    totalBytes: number
+    items: Array<{
+      publicationId: string
+      slug: string
+      eventId: string
+      unpublishedAt: string
+      cleanupAfter: string
+      deleting: boolean
+      bytes: number
+    }>
+  }
+  skipped?: number
   limit: number
   fileHost: string
   addresses: Array<{
