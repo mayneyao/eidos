@@ -4,6 +4,7 @@ import {
   useState,
   useRef,
   useCallback,
+  useId,
   type CSSProperties,
 } from "react"
 import { formatBytes } from "./format-bytes"
@@ -13,7 +14,13 @@ import {
   storePublishCache,
   PUBLISH_CHANGED,
 } from "./publish-management-cache"
-import { ExternalLink, Globe, RefreshCw, Search } from "lucide-react"
+import {
+  ChevronDown,
+  ExternalLink,
+  Globe,
+  RefreshCw,
+  Search,
+} from "lucide-react"
 import type {
   EidosPublicationBinding,
   PublishManagementCommand,
@@ -63,6 +70,12 @@ function publicationFormat(
   return "unknown"
 }
 
+function usageRingStyle(value: number, limit: number): CSSProperties {
+  return {
+    "--usage-angle": (limit > 0 ? Math.min(1, value / limit) * 360 : 0) + "deg",
+  } as CSSProperties
+}
+
 function UsageMeter({
   label,
   value,
@@ -84,12 +97,7 @@ function UsageMeter({
         aria-valuemin={0}
         aria-valuemax={Math.max(limit, 1)}
         aria-valuenow={Math.min(value, Math.max(limit, 1))}
-        style={
-          {
-            "--usage-angle":
-              (limit > 0 ? Math.min(1, value / limit) * 360 : 0) + "deg",
-          } as CSSProperties
-        }
+        style={usageRingStyle(value, limit)}
       />
       <div>
         <span>{label}</span>
@@ -115,6 +123,7 @@ export function PublishManagement({
   ) => void
 }) {
   const { t, locale } = useEidosLiteI18n()
+  const usageId = useId()
   const cacheKey =
     origin && accountId ? publishCacheKey(origin, accountId) : null
   const [snapshot, setSnapshot] = useState(() =>
@@ -311,6 +320,31 @@ export function PublishManagement({
       <div className="publish-management-inner">
         <header>
           <h1>{t("Publish")}</h1>
+          {data && (
+            <button
+              className="publish-usage-trigger"
+              popoverTarget={usageId}
+              aria-label={t("Plan usage")}
+              title={t("Plan usage")}
+            >
+              {data.storage && (
+                <span
+                  aria-hidden="true"
+                  className="publish-ring"
+                  style={usageRingStyle(
+                    Number(data.storage.usedBytes),
+                    Number(data.storage.maxBytes)
+                  )}
+                />
+              )}
+              {data.plan
+                ? data.plan === "pro"
+                  ? "Pro"
+                  : "Free"
+                : t("Plan usage")}
+              <ChevronDown size={12} aria-hidden="true" />
+            </button>
+          )}
           <button
             aria-label={t("Refresh")}
             title={t("Refresh")}
@@ -321,7 +355,12 @@ export function PublishManagement({
           </button>
         </header>
         {data && (
-          <section className="publish-usage" aria-label={t("Plan usage")}>
+          <section
+            id={usageId}
+            popover="auto"
+            className="publish-usage"
+            aria-label={t("Plan usage")}
+          >
             <div className="publish-usage-title">
               <strong>{t("Plan usage")}</strong>
               <span>

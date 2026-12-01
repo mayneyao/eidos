@@ -18,12 +18,33 @@
   padding: clamp(12px, 3vw, 32px) clamp(12px, 4vw, 40px) 0;
 }
 .publish-usage {
-  container-type: inline-size;
-  margin: 10px 0 4px;
-  padding: 8px 0;
-  max-height: 30vh;
+  position: fixed;
+  position-area: bottom span-left;
+  justify-self: end;
+  inset: auto;
+  margin: 5px 0 0;
+  padding: 12px 14px;
+  width: min(290px, 90vw);
+  box-sizing: border-box;
+  max-height: 65vh;
   overflow: auto;
-  border-block: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 10%);
+}
+.publish-management button.publish-usage-trigger {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  font-size: 12px;
+}
+.publish-usage-trigger .publish-ring {
+  width: 14px;
+  height: 14px;
 }
 .publish-usage-title {
   display: flex;
@@ -38,14 +59,9 @@
 }
 .publish-meters {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 12px;
   margin: 8px 0 4px;
-}
-@container (max-width: 640px) {
-  .publish-meters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 .publish-meter {
   display: flex;
