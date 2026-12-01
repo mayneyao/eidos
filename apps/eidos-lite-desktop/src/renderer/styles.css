@@ -16466,6 +16466,17 @@ body:has(.file-properties-window)
   height: 100%;
   border: 0;
 }
+.html-preview-back {
+  z-index: 1;
+  justify-self: end;
+  align-self: end;
+  margin: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+}
 .html-preview-host[data-html-preview-state="loading"] .html-preview-webview,
 .html-preview-host[data-html-preview-state="error"] .html-preview-webview {
   visibility: hidden;

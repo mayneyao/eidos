@@ -1,17 +1,21 @@
 import {
   session as electronSession,
+  shell,
   type Event,
   type Input,
   type Session,
   type WebContents,
 } from "electron"
+import { fileURLToPath } from "node:url"
 import {
   EIDOS_SPACE_DOCUMENT_SCHEME,
   IPC_CHANNELS,
   type HtmlPreviewOpenRequest,
 } from "../shared/contracts"
 import {
+  canNavigatePreview,
   htmlPreviewPartition,
+  isSitePreview,
   isHtmlPreviewUrlForRoot,
   serveDocumentPreview,
 } from "./space/document-file-preview"
@@ -40,6 +44,10 @@ export function installHtmlPreviewGuestGuard(owner: WebContents): void {
       return
     }
     delete preferences.preload
+    if (isSitePreview(record.url))
+      preferences.preload = fileURLToPath(
+        new URL("./site-link-preload.cjs", import.meta.url)
+      )
     Object.assign(preferences, {
       nodeIntegration: false,
       nodeIntegrationInSubFrames: false,
@@ -98,7 +106,8 @@ export class HtmlPreviewViewManager {
     if (!partition) throw new Error("Invalid HTML preview session")
     this.close(owner)
     this.configureSession(
-      electronSession.fromPartition(partition, { cache: false })
+      electronSession.fromPartition(partition, { cache: false }),
+      partition
     )
     authorizedPreviews.set(owner.id, {
       owner,
@@ -114,8 +123,27 @@ export class HtmlPreviewViewManager {
           }
         })
         guest.setWindowOpenHandler(() => ({ action: "deny" }))
-        guest.on("will-navigate", (event, url) => {
-          if (url !== request.url) event.preventDefault()
+        if (isSitePreview(request.url)) {
+          guest.ipc.on("eidos-site:external-link", (event, href: unknown) => {
+            if (
+              event.senderFrame !== guest.mainFrame ||
+              typeof href !== "string" ||
+              !canNavigatePreview(request.url, guest.getURL())
+            )
+              return
+            const url = URL.parse(href)
+            if (
+              url &&
+              ["https:", "http:"].includes(url.protocol) &&
+              !url.username &&
+              !url.password
+            )
+              void shell.openExternal(url.href).catch(() => {})
+          })
+        }
+        guest.on("will-navigate", (event) => {
+          if (!canNavigatePreview(request.url, event.url))
+            event.preventDefault()
         })
         guest.on("will-redirect", (event) => event.preventDefault())
         guest.on("will-frame-navigate", (event) => {
@@ -147,7 +175,7 @@ export class HtmlPreviewViewManager {
     for (const record of [...authorizedPreviews.values()])
       this.close(record.owner)
   }
-  private configureSession(previewSession: Session): void {
+  private configureSession(previewSession: Session, partition: string): void {
     if (this.configuredSessions.has(previewSession)) return
     this.configuredSessions.add(previewSession)
     if (
@@ -162,7 +190,12 @@ export class HtmlPreviewViewManager {
       (_webContents, _permission, reply) => reply(false)
     )
     previewSession.webRequest.onBeforeRequest((details, reply) =>
-      reply({ cancel: !allowedPreviewRequest(details.url) })
+      reply({
+        cancel:
+          !allowedPreviewRequest(details.url) ||
+          (details.url.startsWith(EIDOS_SPACE_DOCUMENT_SCHEME + ":") &&
+            htmlPreviewPartition(details.url) !== partition),
+      })
     )
     previewSession.on("will-download", (event) => event.preventDefault())
   }

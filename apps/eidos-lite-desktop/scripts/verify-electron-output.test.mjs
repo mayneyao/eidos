@@ -21,6 +21,7 @@ const cleanOutput = [
   "graft-worker.js",
   "main.js",
   "preload.js",
+  "site-link-preload.cjs",
   "runtime-worker.js",
   "application-Ab-cD_e1.js",
   "automatic-sync-CtpZ3yCv.js",
@@ -82,7 +83,7 @@ test("accepts the exact main/worker/preload outputs and the new split chunks", a
   const result = await execute(process.execPath, [verifier, root])
   assert.match(
     result.stdout,
-    /Verified clean Eidos Lite Electron output \(40 files\)/
+    /Verified clean Eidos Lite Electron output \(41 files\)/
   )
 })
 
