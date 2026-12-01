@@ -2,6 +2,7 @@ FROM rust:1.91.1-bookworm AS builder
 
 WORKDIR /build
 COPY Cargo.toml Cargo.lock pnpm-lock.yaml ./
+COPY .cargo/config.toml ./.cargo/config.toml
 COPY crates ./crates
 COPY apps/cli ./apps/cli
 COPY apps/plugin-sandbox ./apps/plugin-sandbox

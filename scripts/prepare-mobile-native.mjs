@@ -74,6 +74,7 @@ const copy = async (relative) => {
   })
 }
 await copy("Cargo.toml")
+await copy(".cargo/config.toml")
 await copy("Cargo.lock")
 await copy("pnpm-lock.yaml")
 await copy("crates")

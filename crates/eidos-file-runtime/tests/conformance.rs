@@ -8,6 +8,31 @@ use eidos_file_runtime::RustRuntimeService;
 use serde_json::{Value, json};
 
 #[test]
+fn formula_math_profile_on_runtime_connections() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("math.eidos");
+    let writer = RustRuntimeService::create(&path, "Math").unwrap();
+    let reader = RustRuntimeService::open(&path, true).unwrap();
+    let snapshot = RustRuntimeService::open_snapshot(&path).unwrap();
+    for runtime in [writer, reader, snapshot] {
+        let matches: bool = runtime
+            .connection()
+            .query_row(
+                "SELECT (SELECT count(*) FROM pragma_function_list
+                         WHERE name IN ('ceil','ceiling','floor','sign') AND builtin AND narg = 1) = 4
+             AND CEIL(1.25) = 2 AND CEILING(-1.25) = -1 AND FLOOR(-1.25) = -2
+             AND SIGN(-0.5) = -1 AND CEIL(NULL) IS NULL AND FLOOR('abc') IS NULL
+             AND CEIL(9223372036854775807) = 9223372036854775807
+             AND typeof(CEILING(9223372036854775807)) = 'integer'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(matches);
+    }
+}
+
+#[test]
 fn batch_pages_scan_live_source_once() {
     use std::sync::{
         Arc,

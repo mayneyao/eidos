@@ -14,8 +14,21 @@ use crate::contract::{RuntimeDiagnostic, RuntimeErrorPayload, RuntimeResult};
 
 pub const FORMULA_CALENDAR_CTE: &str = r#""__eidos_formula_calendar"("today") AS (VALUES (?))"#;
 
-pub(crate) fn register_arithmetic(conn: &rusqlite::Connection) -> RuntimeResult<()> {
+pub(crate) fn initialize_functions(conn: &rusqlite::Connection) -> RuntimeResult<()> {
     use rusqlite::{functions::FunctionFlags, types::Value};
+    // Prepare a legal invocation of each SQLite built-in in the Formula 1.0 profile.
+    conn.prepare(
+        "SELECT coalesce(1,2), ifnull(1,2), iif(1,2,3), nullif(1,2),
+                abs(1), ceil(1), ceiling(1), floor(1), round(1), sign(1), max(1,2), min(1,2),
+                char(65), concat('x'), concat_ws(',', 'x'), format('%s','x'), printf('%s','x'),
+                instr('x','x'), length('x'), octet_length('x'), lower('x'), upper('x'),
+                ltrim('x'), rtrim('x'), trim('x'), replace('x','x','y'), substr('x',1),
+                substring('x',1), unicode('x'), glob('*','x'), like('%','x'),
+                hex('x'), quote('x'), typeof(1), date('2000-01-01'), datetime('2000-01-01'),
+                time('00:00'), julianday('2000-01-01'), unixepoch('2000-01-01'),
+                strftime('%Y','2000-01-01'), timediff('2000-01-02','2000-01-01')",
+    )
+    .map_err(|error| RuntimeErrorPayload::new("unsupported-feature", error.to_string()))?;
     conn.create_scalar_function(
         "eidos_formula_arithmetic",
         3,
