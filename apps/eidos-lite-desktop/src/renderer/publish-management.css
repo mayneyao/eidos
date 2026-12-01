@@ -19,8 +19,8 @@
 }
 .publish-usage {
   position: fixed;
-  position-area: bottom span-left;
-  justify-self: end;
+  position-area: bottom span-right;
+  justify-self: start;
   inset: auto;
   margin: 5px 0 0;
   padding: 12px 14px;
@@ -35,7 +35,6 @@
   box-shadow: 0 4px 16px rgb(0 0 0 / 10%);
 }
 .publish-management button.publish-usage-trigger {
-  margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -156,7 +155,10 @@
   gap: 12px;
 }
 .publish-management header {
-  justify-content: space-between;
+  gap: 6px;
+}
+.publish-management header > button:last-child {
+  margin-inline-start: auto;
 }
 .publish-management h1 {
   margin: 0;
