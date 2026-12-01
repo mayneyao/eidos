@@ -71,8 +71,8 @@ it("renders local usage and publications before the request settles and keeps th
   expect(container.innerText ?? container.textContent).toContain("cached-page")
   expect(
     container
-      .querySelector('progress[aria-label="Storage"]')
-      ?.getAttribute("value")
+      .querySelector('[role="meter"][aria-label="Storage"]')
+      ?.getAttribute("aria-valuenow")
   ).toBe("1024")
   expect(container.textContent).not.toContain("Loading")
   await act(async () => reject(new Error("Network offline")))
@@ -90,5 +90,32 @@ it("reopens fresh local data without another list request", async () => {
   storePublishCache(publishCacheKey(origin, "alice"), { at: Date.now(), data })
   await render("alice")
   expect(container.textContent).toContain("cached-page")
+  expect(manage).not.toHaveBeenCalled()
+})
+it("filters cached rows and preserves a separate query for each tab", async () => {
+  storePublishCache(publishCacheKey(origin, "alice"), { at: Date.now(), data })
+  await render("alice")
+  const input = container.querySelector<HTMLInputElement>(
+    'input[type="search"]'
+  )!
+  const type = async (value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(input, value)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  await type("CACHED")
+  expect(container.querySelectorAll("article")).toHaveLength(1)
+  await type("missing")
+  expect(container.textContent).toContain("No matches")
+  const tabs = container.querySelectorAll<HTMLButtonElement>("nav button")
+  await act(() => tabs[1]!.click())
+  expect(input.value).toBe("")
+  await type("FILES.EXAMPLE")
+  expect(container.textContent).toContain("files.example.test")
+  await act(() => tabs[0]!.click())
+  expect(input.value).toBe("missing")
   expect(manage).not.toHaveBeenCalled()
 })
