@@ -408,6 +408,9 @@ async function route(
           publishedAt: lastPublished[pub.publicationId] ?? null,
           online: !!pub.currentVersionId,
           version: pub.currentVersionId,
+          format: pub.currentVersionId
+            ? overview.formats[pub.currentVersionId]
+            : undefined,
           kind: address || siteIds.has(pub.publicationId) ? "site" : "file",
           url: address
             ? "https://" + address.hostname + "/"

@@ -375,6 +375,14 @@ export interface PublishManagementData {
     publicationId: string
     slug: string
     kind: "file" | "site"
+    format?:
+      | "eidos"
+      | "form"
+      | "markdown"
+      | "html"
+      | "plugin-view"
+      | "download"
+      | "site"
     url: string
     online: boolean
     version: string | null

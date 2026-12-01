@@ -1,4 +1,9 @@
-import { env, SELF, runDurableObjectAlarm } from "cloudflare:test"
+import {
+  env,
+  SELF,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test"
 import { describe, expect, it, vi } from "vitest"
 import { gzipSync } from "node:zlib"
 import { validateSourceBundle, FILE_DRIVER } from "../src/bundle"
@@ -345,6 +350,13 @@ describe("File publications", () => {
       }>()
     const purge = (events: string[], owner = token) =>
       fetchApi("/api/publish-trash/purge", owner, mutation({ events }))
+    const summary = await (
+      await fetchApi("/api/site-addresses", token)
+    ).json<{ publications: Array<{ format: string }> }>()
+    expect(summary.publications.map((pub) => pub.format)).toEqual([
+      "download",
+      "download",
+    ])
     expect((await unpublish("first")).ok).toBe(true)
     const initial = (await list()).trash.items[0]!
     expect(
@@ -647,6 +659,18 @@ describe("File publications", () => {
   it("binds the plugin to the version without a public package download", async () => {
     const data = await upload(pkg())
     await activate(data)
+    await runInDurableObject(data.stub, (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE publication_version SET file_presentation=NULL WHERE version_id=?",
+        data.version.versionId
+      )
+    })
+    const summary = await (
+      await fetchApi("/api/site-addresses", data.token)
+    ).json<{ publications: Array<{ slug: string; format: string }> }>()
+    expect(
+      summary.publications.find((pub) => pub.slug === data.slug)?.format
+    ).toBe("plugin-view")
     const response = await SELF.fetch(
       "https://" + data.tenant.canonicalHost + "/" + data.slug
     )

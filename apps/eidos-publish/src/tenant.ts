@@ -756,6 +756,20 @@ export class PublishTenant extends DurableObject<Env> {
         CREATE INDEX IF NOT EXISTS idx_publication_version_publication_created
           ON publication_version (publication_id, created_at DESC, version_id DESC);
       `)
+      if (
+        !this.ctx.storage.sql
+          .exec(
+            "SELECT version FROM publish_schema_migrations WHERE version=15"
+          )
+          .toArray().length
+      ) {
+        this.ctx.storage.transactionSync(() =>
+          this.ctx.storage.sql.exec(`
+          ALTER TABLE publication_version ADD COLUMN file_presentation TEXT;
+          INSERT INTO publish_schema_migrations VALUES(15,datetime('now'));
+        `)
+        )
+      }
       this.ctx.storage.sql.exec(
         `INSERT OR IGNORE INTO publish_schema_migrations (version, applied_at)
          VALUES (10, datetime('now'))`
@@ -2114,8 +2128,8 @@ export class PublishTenant extends DurableObject<Env> {
           `INSERT INTO publication_version (
            version_id, publication_id, state, job_id, activate_on_ready, source_manifest_key,
            source_manifest_sha256, source_bytes, entrypoint_json,
-           entrypoint_object_key, driver_id, driver_version, client_metadata_json, created_at
-         ) VALUES (?, ?, 'uploading', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           entrypoint_object_key, driver_id, driver_version, client_metadata_json, created_at, file_presentation
+         ) VALUES (?, ?, 'uploading', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           versionId,
           publication.publication_id,
           jobId,
@@ -2128,7 +2142,8 @@ export class PublishTenant extends DurableObject<Env> {
           bundle.driver.id,
           bundle.driver.version,
           clientMetadata ? JSON.stringify(clientMetadata) : null,
-          createdAt
+          createdAt,
+          bundle.manifest.presentation?.kind ?? "download"
         )
         for (const file of uniqueFiles.values()) {
           const existing = this.contentObject(file.sha256)
@@ -3232,16 +3247,71 @@ export class PublishTenant extends DurableObject<Env> {
   }
 
   async managementOverview() {
-    const [trash, storage, usage, publications, lastPublished, siteIds] =
-      await Promise.all([
-        this.trashSummary(),
-        this.getStorageUsage(),
-        this.getCurrentUsage(),
-        this.listPublications(),
-        this.lastPublicationTimes(),
-        this.sitePublicationIds(),
-      ])
-    return { trash, storage, usage, publications, lastPublished, siteIds }
+    const [
+      trash,
+      storage,
+      usage,
+      publications,
+      lastPublished,
+      siteIds,
+      formats,
+    ] = await Promise.all([
+      this.trashSummary(),
+      this.getStorageUsage(),
+      this.getCurrentUsage(),
+      this.listPublications(),
+      this.lastPublicationTimes(),
+      this.sitePublicationIds(),
+      this.currentPublicationFormats(),
+    ])
+    return {
+      trash,
+      storage,
+      usage,
+      publications,
+      lastPublished,
+      siteIds,
+      formats,
+    }
+  }
+  private async currentPublicationFormats() {
+    await this.ready
+    const sql = this.ctx.storage.sql
+    const rows = sql
+      .exec<{
+        id: string
+        driver: string
+        presentation: string | null
+        manifest: string
+      }>(`
+      SELECT v.version_id AS id, v.driver_id AS driver, v.file_presentation AS presentation,
+             v.source_manifest_key AS manifest
+      FROM publication p JOIN publication_version v ON v.version_id=p.current_version_id
+    `)
+      .toArray()
+    const formats: Record<string, string> = {}
+    for (const row of rows) {
+      if (row.driver !== "org.eidos.driver.file") {
+        formats[row.id] = row.driver.replace(/^org\.eidos\.driver\./, "")
+      } else if (row.presentation) {
+        formats[row.id] = row.presentation
+      } else {
+        // Older file versions stored their presentation only in the immutable manifest.
+        const object = await this.env.PUBLISH_OBJECTS.get(row.manifest)
+        if (!object) continue
+        const manifest = await object.json<{
+          presentation?: { kind: string }
+        }>()
+        const format = manifest.presentation?.kind ?? "download"
+        sql.exec(
+          "UPDATE publication_version SET file_presentation=? WHERE version_id=?",
+          format,
+          row.id
+        )
+        formats[row.id] = format
+      }
+    }
+    return formats
   }
   private async trashSummary() {
     await this.ready

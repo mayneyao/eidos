@@ -29,6 +29,40 @@ type PendingAction = {
   detail?: string
 }
 
+const formatLabels = {
+  eidos: "Interactive Eidos File",
+  form: "Form",
+  markdown: "Markdown",
+  html: "HTML",
+  "plugin-view": "Plugin View",
+  download: "Download file",
+  unknown: "Unknown format",
+} as const
+type FileFormat = keyof typeof formatLabels
+function publicationFormat(
+  pub: PublishManagementData["publications"][number],
+  binding?: EidosPublicationBinding
+): FileFormat {
+  if (
+    pub.format &&
+    pub.format !== "site" &&
+    Object.hasOwn(formatLabels, pub.format)
+  )
+    return pub.format
+  if (!binding || !pub.version || binding.currentVersionId !== pub.version)
+    return "unknown"
+  if (binding.driverId === "org.eidos.driver.file")
+    return binding.pluginView
+      ? "plugin-view"
+      : binding.htmlPage
+        ? "html"
+        : "download"
+  if (binding.driverId === "org.eidos.driver.markdown") return "markdown"
+  if (binding.driverId === "org.eidos.driver.form") return "form"
+  if (binding.driverId === "org.eidos.driver.eidos") return "eidos"
+  return "unknown"
+}
+
 function UsageMeter({
   label,
   value,
@@ -91,6 +125,7 @@ export function PublishManagement({
     "publications"
   )
   const [busy, setBusy] = useState(false)
+  const [fileFormat, setFileFormat] = useState<FileFormat | "all">("all")
   const [publicationKind, setPublicationKind] = useState<
     "all" | "site" | "file"
   >("all")
@@ -202,6 +237,10 @@ export function PublishManagement({
   const visiblePublications = publications.filter(
     (pub) =>
       (publicationKind === "all" || pub.kind === publicationKind) &&
+      (publicationKind !== "file" ||
+        fileFormat === "all" ||
+        publicationFormat(pub, sources.get(pub.publicationId)) ===
+          fileFormat) &&
       matches(pub.slug, pub.url, sources.get(pub.publicationId)?.relativePath)
   )
   const visibleAddresses =
@@ -450,6 +489,28 @@ export function PublishManagement({
                     ))}
                   </div>
                 </div>
+                {publicationKind === "file" && (
+                  <label className="publish-format-filter">
+                    {t("Published as")}
+                    <select
+                      value={fileFormat}
+                      onChange={(event) => {
+                        setFileFormat(event.target.value as FileFormat | "all")
+                        setConfirm(null)
+                        if (list.current) list.current.scrollTop = 0
+                      }}
+                    >
+                      <option value="all">{t("All formats")}</option>
+                      {(Object.keys(formatLabels) as FileFormat[]).map(
+                        (format) => (
+                          <option key={format} value={format}>
+                            {t(formatLabels[format])}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  </label>
+                )}
                 {!visiblePublications.length && (
                   <p>
                     {t(
@@ -466,8 +527,12 @@ export function PublishManagement({
                       <div>
                         <strong>{binding?.relativePath ?? pub.slug}</strong>
                         <small>
-                          {t(pub.kind === "site" ? "Site" : "File")} ·{" "}
-                          {t(pub.online ? "Online" : "Offline")}
+                          {t(
+                            pub.kind === "site"
+                              ? "Site"
+                              : formatLabels[publicationFormat(pub, binding)]
+                          )}{" "}
+                          · {t(pub.online ? "Online" : "Offline")}
                           {pub.publishedAt &&
                             " · " +
                               new Date(pub.publishedAt).toLocaleDateString(

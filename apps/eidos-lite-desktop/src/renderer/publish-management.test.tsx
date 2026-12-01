@@ -156,7 +156,7 @@ it("combines publication type and search using the cached publication kind", asy
     data: {
       ...data,
       publications: [
-        file,
+        { ...file, format: "form" },
         {
           ...file,
           publicationId: "site1",
@@ -192,5 +192,18 @@ it("combines publication type and search using the cached publication kind", asy
   expect(container.textContent).toContain("No matches")
   await act(() => filters[2]!.click())
   expect(rows()).toEqual(["cached-page"])
+  const select = container.querySelector<HTMLSelectElement>(
+    ".publish-format-filter select"
+  )!
+  for (const format of ["download", "form"]) {
+    await act(() => {
+      select.value = format
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    expect(rows()).toEqual(format === "form" ? ["cached-page"] : [])
+  }
+  expect(container.querySelector("article small")?.textContent).toContain(
+    "Form"
+  )
   expect(manage).not.toHaveBeenCalled()
 })
