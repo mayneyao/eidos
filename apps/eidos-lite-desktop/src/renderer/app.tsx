@@ -2546,6 +2546,7 @@ function WorkspaceApp({
         recordHistory?: boolean
         tableId?: string
         fileOpenMode?: EidosLiteMarkdownEditingMode | "preview"
+        formViewId?: string
         pluginEditor?: string
         metadataDirectory?: string
         preview?: TextFilePreviewResult
@@ -2726,8 +2727,20 @@ function WorkspaceApp({
             })
           }),
         ])
+        const formTable = options.formViewId
+          ? opened.snapshot.tables.find((table) =>
+              table.views.some(
+                (view) => view.type === "form" && view.id === options.formViewId
+              )
+            )
+          : undefined
+        if (options.formViewId && !formTable)
+          throw new Error(t("The form view is no longer in this file."))
         const tableId =
-          options.tableId ?? opened.snapshot.tables[0]?.table.id ?? ""
+          formTable?.table.id ??
+          options.tableId ??
+          opened.snapshot.tables[0]?.table.id ??
+          ""
         if (
           options.tableId &&
           !opened.snapshot.tables.some((table) => table.table.id === tableId)
@@ -5307,10 +5320,30 @@ function WorkspaceApp({
                 key={JSON.stringify([
                   appInfo?.services.publishOrigin,
                   publishAccountId,
+                  space.id,
                 ])}
                 accountId={publishAccountId}
                 origin={appInfo?.services.publishOrigin}
-                bindings={publicationBindings}
+                bindings={publicationBindings.filter(
+                  (binding) => binding.spaceId === space.id
+                )}
+                onCollect={collectPublicationBinding}
+                onOpenResponses={(binding) => {
+                  const entry = findSpaceEntry(
+                    space.entries,
+                    binding.relativePath
+                  ) ?? {
+                    name: binding.relativePath.split("/").at(-1)!,
+                    relativePath: binding.relativePath,
+                    kind: "eidos" as const,
+                    size: 0,
+                    modifiedAtMs: 0,
+                  }
+                  void openEntry(entry, {
+                    formViewId: binding.formViewId ?? undefined,
+                    pluginEditor: "builtin",
+                  })
+                }}
                 onUpdate={(binding, site, rect) => {
                   const path = binding.relativePath
                   const entry = findSpaceEntry(space.entries, path) ?? {

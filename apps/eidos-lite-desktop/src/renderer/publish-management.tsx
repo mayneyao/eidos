@@ -23,6 +23,7 @@ import {
 } from "lucide-react"
 import type {
   EidosPublicationBinding,
+  EidosPublishCollectResponse,
   PublishManagementCommand,
   PublishManagementData,
 } from "../shared/contracts"
@@ -111,11 +112,17 @@ export function PublishManagement({
   bindings,
   origin,
   accountId,
+  onCollect,
+  onOpenResponses,
   onUpdate,
 }: {
   bindings: EidosPublicationBinding[]
   origin?: string
   accountId: string | null
+  onOpenResponses: (binding: EidosPublicationBinding) => void
+  onCollect: (
+    binding: EidosPublicationBinding
+  ) => Promise<EidosPublishCollectResponse>
   onUpdate: (
     binding: EidosPublicationBinding,
     site: boolean,
@@ -136,8 +143,42 @@ export function PublishManagement({
   const [busy, setBusy] = useState(false)
   const [fileFormat, setFileFormat] = useState<FileFormat | "all">("all")
   const [publicationKind, setPublicationKind] = useState<
-    "all" | "site" | "file"
+    "all" | "site" | "file" | "form"
   >("all")
+  const [collecting, setCollecting] = useState<string | null>(null)
+  const collectionLock = useRef(false)
+  const [feedback, setFeedback] = useState<{
+    id: string
+    message: string
+    failed: boolean
+  } | null>(null)
+  async function collect(binding: EidosPublicationBinding) {
+    if (collectionLock.current) return
+    collectionLock.current = true
+    setCollecting(binding.publicationId)
+    setFeedback(null)
+    try {
+      const result = await onCollect(binding)
+      setFeedback({
+        id: binding.publicationId,
+        failed: !result.ok,
+        message: result.ok
+          ? t("{count} responses collected", {
+              count: result.result.importedSubmissions,
+            })
+          : result.failure.message,
+      })
+    } catch (error) {
+      setFeedback({
+        id: binding.publicationId,
+        failed: true,
+        message: error instanceof Error ? error.message : String(error),
+      })
+    } finally {
+      collectionLock.current = false
+      setCollecting(null)
+    }
+  }
   const [queries, setQueries] = useState({
     publications: "",
     addresses: "",
@@ -243,15 +284,18 @@ export function PublishManagement({
   const sources = new Map(
     bindings.map((binding) => [binding.publicationId, binding])
   )
-  const visiblePublications = publications.filter(
-    (pub) =>
-      (publicationKind === "all" || pub.kind === publicationKind) &&
+  const visiblePublications = publications.filter((pub) => {
+    const binding = sources.get(pub.publicationId)
+    const format = publicationFormat(pub, binding)
+    const kind = pub.kind === "file" && format === "form" ? "form" : pub.kind
+    return (
+      (publicationKind === "all" || kind === publicationKind) &&
       (publicationKind !== "file" ||
         fileFormat === "all" ||
-        publicationFormat(pub, sources.get(pub.publicationId)) ===
-          fileFormat) &&
-      matches(pub.slug, pub.url, sources.get(pub.publicationId)?.relativePath)
-  )
+        format === fileFormat) &&
+      matches(pub.slug, pub.url, binding?.relativePath)
+    )
+  })
   const visibleAddresses =
     data?.addresses.filter((address) =>
       matches(address.name, address.hostname)
@@ -495,7 +539,7 @@ export function PublishManagement({
                 role="group"
                 aria-label={t("Publication type")}
               >
-                {(["all", "site", "file"] as const).map((kind) => (
+                {(["all", "site", "file", "form"] as const).map((kind) => (
                   <button
                     key={kind}
                     aria-pressed={publicationKind === kind}
@@ -510,7 +554,9 @@ export function PublishManagement({
                         ? "All types"
                         : kind === "site"
                           ? "Site"
-                          : "File"
+                          : kind === "form"
+                            ? "Form"
+                            : "File"
                     )}
                   </button>
                 ))}
@@ -528,11 +574,13 @@ export function PublishManagement({
                   }}
                 >
                   <option value="all">{t("All formats")}</option>
-                  {(Object.keys(formatLabels) as FileFormat[]).map((format) => (
-                    <option key={format} value={format}>
-                      {t(formatLabels[format])}
-                    </option>
-                  ))}
+                  {(Object.keys(formatLabels) as FileFormat[])
+                    .filter((format) => format !== "form")
+                    .map((format) => (
+                      <option key={format} value={format}>
+                        {t(formatLabels[format])}
+                      </option>
+                    ))}
                 </select>
               </label>
             )}
@@ -563,6 +611,17 @@ export function PublishManagement({
                 )}
                 {visiblePublications.map((pub) => {
                   const binding = sources.get(pub.publicationId)
+                  const isForm =
+                    pub.kind === "file" &&
+                    publicationFormat(pub, binding) === "form"
+                  const collectionBinding =
+                    isForm &&
+                    binding?.sourceKind === "form" &&
+                    binding.accountId === accountId &&
+                    binding.serviceOrigin === origin
+                      ? binding
+                      : undefined
+                  const collector = collectionBinding?.collector
                   return (
                     <article key={pub.publicationId}>
                       <div>
@@ -593,17 +652,67 @@ export function PublishManagement({
                             <ExternalLink size={12} />
                           </button>
                         )}
+                        {isForm && (
+                          <small>
+                            {collectionBinding
+                              ? collector?.lastSucceededAt
+                                ? t(
+                                    "Last collected {time} · {count} imported here",
+                                    {
+                                      time: new Date(
+                                        collector.lastSucceededAt
+                                      ).toLocaleString(locale),
+                                      count: collector.importedSubmissions,
+                                    }
+                                  )
+                                : t("No collection recorded in this Space")
+                              : t(
+                                  "Open the Space linked to this form to collect responses."
+                                )}
+                          </small>
+                        )}
+                        {isForm &&
+                          (feedback?.id === pub.publicationId ? (
+                            <small role={feedback.failed ? "alert" : "status"}>
+                              {feedback.message}
+                            </small>
+                          ) : (
+                            collector?.lastErrorMessage && (
+                              <small role="alert">
+                                {collector.lastErrorMessage}
+                              </small>
+                            )
+                          ))}
                       </div>
                       <aside>
+                        {collectionBinding &&
+                          confirm?.id !== pub.publicationId && (
+                            <button
+                              disabled={
+                                busy ||
+                                collecting !== null ||
+                                data.plan === "free"
+                              }
+                              onClick={() => void collect(collectionBinding)}
+                            >
+                              {collecting === pub.publicationId
+                                ? t("Collecting…")
+                                : t("Collect now")}
+                            </button>
+                          )}
                         {binding && confirm?.id !== pub.publicationId && (
                           <button
-                            onClick={() =>
+                            onClick={() => {
+                              if (collectionBinding?.formViewId)
+                                return onOpenResponses(collectionBinding)
                               void window.eidosLite
                                 .revealPath(binding.relativePath)
                                 .catch((e) => setError(String(e)))
-                            }
+                            }}
                           >
-                            {t("Show source")}
+                            {collectionBinding?.formViewId
+                              ? t("Open response table")
+                              : t("Show source")}
                           </button>
                         )}
                         {binding && confirm?.id !== pub.publicationId && (

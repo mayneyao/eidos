@@ -2078,6 +2078,14 @@ const zh: Record<string, string> = {
   "Already up to date": "已是最新版本",
   "{count} responses collected": "已收集 {count} 条回复",
   "Collect now": "立即收集",
+  "Open response table": "打开回复表",
+  "The form view is no longer in this file.": "当前文件中已找不到此表单视图。",
+  "Collecting…": "收集中…",
+  "No collection recorded in this Space": "此 Space 暂无收集记录",
+  "Open the Space linked to this form to collect responses.":
+    "打开此表单绑定的 Space 以收集回复。",
+  "Last collected {time} · {count} imported here":
+    "最近收集于 {time} · 已导入此处 {count} 条",
   "Copy link": "复制链接",
   "Copy block link": "复制块链接",
   "Create linked note?": "创建被引用的笔记？",

@@ -2,7 +2,10 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import type { PublishManagementData } from "../shared/contracts"
+import type {
+  EidosPublicationBinding,
+  PublishManagementData,
+} from "../shared/contracts"
 import { PublishManagement } from "./publish-management"
 import { publishCacheKey, storePublishCache } from "./publish-management-cache"
 
@@ -48,14 +51,22 @@ afterEach(() => {
   container.remove()
   vi.unstubAllGlobals()
 })
-const render = (accountId: string, service = origin) =>
+const collect = vi.fn()
+const openResponses = vi.fn()
+const render = (
+  accountId: string,
+  service = origin,
+  bindings: EidosPublicationBinding[] = []
+) =>
   act(() =>
     root.render(
       <PublishManagement
         key={service + accountId}
         accountId={accountId}
         origin={service}
-        bindings={[]}
+        bindings={bindings}
+        onCollect={collect}
+        onOpenResponses={openResponses}
         onUpdate={() => {}}
       />
     )
@@ -156,7 +167,14 @@ it("combines publication type and search using the cached publication kind", asy
     data: {
       ...data,
       publications: [
-        { ...file, format: "form" },
+        { ...file, format: "markdown" },
+        {
+          ...file,
+          publicationId: "form1",
+          slug: "survey",
+          url: "https://files.example.test/survey",
+          format: "form",
+        },
         {
           ...file,
           publicationId: "site1",
@@ -176,7 +194,10 @@ it("combines publication type and search using the cached publication kind", asy
       container.querySelectorAll("article strong"),
       (row) => row.textContent
     )
-  expect(rows()).toEqual(["cached-page", "my-blog"])
+  expect(rows()).toEqual(["cached-page", "survey", "my-blog"])
+  await act(() => filters[3]!.click())
+  expect(rows()).toEqual(["survey"])
+  expect(container.textContent).toContain("Open the Space linked to this form")
   await act(() => filters[1]!.click())
   expect(rows()).toEqual(["my-blog"])
   const input = container.querySelector<HTMLInputElement>(
@@ -195,15 +216,64 @@ it("combines publication type and search using the cached publication kind", asy
   const select = container.querySelector<HTMLSelectElement>(
     ".publish-format-filter select"
   )!
-  for (const format of ["download", "form"]) {
+  for (const format of ["download", "markdown"]) {
     await act(() => {
       select.value = format
       select.dispatchEvent(new Event("change", { bubbles: true }))
     })
-    expect(rows()).toEqual(format === "form" ? ["cached-page"] : [])
+    expect(rows()).toEqual(format === "markdown" ? ["cached-page"] : [])
   }
   expect(container.querySelector("article small")?.textContent).toContain(
-    "Form"
+    "Markdown"
   )
   expect(manage).not.toHaveBeenCalled()
+})
+it("collects a bound form into its local source and reports the result in the same row", async () => {
+  const pub = { ...data.publications[0]!, format: "form" as const }
+  storePublishCache(publishCacheKey(origin, "alice"), {
+    at: Date.now(),
+    data: { ...data, publications: [pub] },
+  })
+  const binding: EidosPublicationBinding = {
+    publicationId: pub.publicationId,
+    slug: pub.slug,
+    url: pub.url,
+    currentVersionId: "v",
+    accountId: "alice",
+    serviceOrigin: origin,
+    spaceId: "space",
+    bindingId: "b",
+    relativePath: "survey.eidos",
+    sourceKind: "form",
+    driverId: "org.eidos.driver.form",
+    formViewId: "survey",
+    accessMode: "public",
+    showBranding: true,
+    formPolicy: null,
+    sourceSha256: "",
+    fingerprintSpec: null,
+    publishFingerprint: null,
+    contentStatus: "current",
+    publishedAt: "",
+    updatedAt: "",
+    collector: null,
+  }
+  await render("alice", origin, [binding])
+  collect.mockResolvedValueOnce({
+    ok: true,
+    result: { importedSubmissions: 2 },
+  })
+  const button = Array.from(container.querySelectorAll("article button")).find(
+    (el) => el.textContent === "Collect now"
+  ) as HTMLButtonElement
+  await act(async () => button.click())
+  expect(collect).toHaveBeenCalledExactlyOnceWith(binding)
+  const openButton = Array.from(
+    container.querySelectorAll<HTMLButtonElement>("article button")
+  ).find((el) => el.textContent === "Open response table")!
+  await act(() => openButton.click())
+  expect(openResponses).toHaveBeenCalledExactlyOnceWith(binding)
+  expect(container.querySelector('article [role="status"]')?.textContent).toBe(
+    "2 responses collected"
+  )
 })
