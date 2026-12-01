@@ -397,12 +397,31 @@ export function PublishPanel({
     return (
       <div
         ref={panel}
-        className="publish-panel"
+        className="publish-panel publish-site-panel"
         role="dialog"
-        aria-label={t("Publish as site…")}
+        aria-labelledby="publish-site-title"
         style={position}
         onPointerDown={(event) => event.stopPropagation()}
       >
+        <header>
+          <span className="publish-panel-heading">
+            <Upload aria-hidden="true" />
+            <span>
+              <strong id="publish-site-title">
+                {t(binding ? "Update site" : "Publish site")}
+              </strong>
+              <small title={entry.relativePath}>{entry.relativePath}/</small>
+            </span>
+          </span>
+          <button
+            type="button"
+            className="publish-icon-button"
+            onClick={onClose}
+            aria-label={t("Close Publish")}
+          >
+            <X />
+          </button>
+        </header>
         <form
           onSubmit={(event) => {
             event.preventDefault()
@@ -414,21 +433,8 @@ export function PublishPanel({
             })
           }}
         >
-          <header>
-            <strong>
-              {t(bindings.length ? "Update site…" : "Publish as site…")}
-            </strong>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t("Close Publish")}
-            >
-              <X />
-            </button>
-          </header>
-          <p>{entry.relativePath}/</p>
           <label>
-            {t("Site name")}
+            <span>{t("Site name")}</span>
             <input
               required
               pattern="[a-z0-9]([a-z0-9\-]{0,27}[a-z0-9])?"
@@ -437,15 +443,35 @@ export function PublishPanel({
               onChange={(e) => setSlug(e.target.value)}
             />
           </label>
-          {address && <p>{address}</p>}
-          {occupied && (
-            <p role="alert">{t("This site name is already in use.")}</p>
+          {address && (
+            <div className="publish-site-address">
+              <span>{t("Public address")}</span>
+              <output>{address}</output>
+            </div>
           )}
-          {planRestriction && <p role="status">{t(planRestriction)}</p>}
-          <p>{t("Publish this directory at its own public address.")}</p>
-          <button type="submit" disabled={Boolean(occupied || planRestriction)}>
-            {t(binding ? "Update site…" : "Publish as site…")}
-          </button>
+          {occupied && (
+            <p className="publish-site-error" role="alert">
+              {t("This site name is already in use.")}
+            </p>
+          )}
+          {planRestriction && (
+            <p className="publish-plan-note" role="status">
+              {t(planRestriction)}
+            </p>
+          )}
+          <footer>
+            <button type="button" onClick={onClose}>
+              {t("Cancel")}
+            </button>
+            <button
+              type="submit"
+              className="primary-action"
+              disabled={Boolean(occupied || planRestriction)}
+            >
+              <Upload aria-hidden="true" />
+              {t(binding ? "Update site" : "Publish site")}
+            </button>
+          </footer>
         </form>
       </div>
     )

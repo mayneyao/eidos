@@ -15131,6 +15131,40 @@ body:has(.file-properties-window)
   background: var(--primary-action);
 }
 
+.publish-panel.publish-site-panel {
+  width: min(25rem, calc(100vw - 1rem));
+}
+.publish-site-panel > header {
+  padding: 0.65rem 0.8rem 0.65rem 1rem;
+}
+.publish-site-panel .publish-panel-heading small {
+  font-size: 0.7rem;
+}
+.publish-site-panel form > label {
+  padding: 1rem 1rem 0.875rem;
+}
+.publish-site-address {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0 1rem 1rem;
+}
+.publish-site-address > span {
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  font-weight: 560;
+}
+.publish-site-address output {
+  color: var(--ink);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.publish-site-error {
+  margin: 0 1rem 0.875rem;
+  color: var(--danger);
+  font-size: 0.75rem;
+}
 .publish-result {
   display: grid;
   grid-template-columns: 2rem minmax(0, 1fr);
