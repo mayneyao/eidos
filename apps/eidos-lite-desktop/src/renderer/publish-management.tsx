@@ -323,7 +323,7 @@ export function PublishManagement({
           {data && (
             <button
               className="publish-usage-trigger"
-              popoverTarget={usageId}
+              {...{ popoverTarget: usageId }}
               aria-label={t("Plan usage")}
               title={t("Plan usage")}
             >
@@ -357,7 +357,7 @@ export function PublishManagement({
         {data && (
           <section
             id={usageId}
-            popover="auto"
+            {...{ popover: "auto" }}
             className="publish-usage"
             aria-label={t("Plan usage")}
           >
