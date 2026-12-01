@@ -224,7 +224,7 @@ export async function routePublicRequest(
         true
       )
     }
-    const slug = shellSlug(url.pathname)
+    const slug = url.pathname === "/" ? "index.html" : shellSlug(url.pathname)
     if (slug !== null) {
       const response = await servePublicationDocument(
         request,
@@ -1830,7 +1830,8 @@ function publicationLocation(
   const parameters = new URLSearchParams()
   appendPublicationNavigation(parameters, navigation)
   const search = parameters.toString()
-  return `/${publicationUrlPath(slug)}${search.length === 0 ? "" : `?${search}`}`
+  const path = slug === "index.html" ? "/" : `/${publicationUrlPath(slug)}`
+  return path + (search.length === 0 ? "" : `?${search}`)
 }
 
 function navigationHiddenInput(name: string, value: string | null): string {

@@ -311,6 +311,36 @@ async function activate(data: Awaited<ReturnType<typeof upload>>) {
   expect(response.status, await response.clone().text()).toBe(200)
 }
 describe("File publications", () => {
+  it("serves the active index.html at the root with the same access policy", async () => {
+    const data = await upload(pkg(), "pro-token", "index.html")
+    const root = "https://" + data.tenant.canonicalHost + "/"
+    expect((await SELF.fetch(root)).status).toBe(404)
+    await activate(data)
+    const page = await SELF.fetch(root, { redirect: "manual" })
+    expect(page.status).toBe(200)
+    expect(page.headers.get("location")).toBeNull()
+    expect(await page.text()).toBe(
+      await (await SELF.fetch(root + "index.html")).text()
+    )
+    expect((await SELF.fetch(root, { method: "HEAD" })).status).toBe(200)
+    expect((await SELF.fetch(root + "missing/")).status).toBe(404)
+    const update = await fetchApi(
+      "/api/publications/index.html/access",
+      data.token,
+      mutation({ mode: "password", password: "test-password-1234" }, "PUT")
+    )
+    expect(update.status).toBe(200)
+    expect((await SELF.fetch(root)).status).toBe(401)
+    const unlock = await SELF.fetch(root + "_eidos/password", {
+      method: "POST",
+      redirect: "manual",
+      body: new URLSearchParams({
+        slug: "index.html",
+        password: "test-password-1234",
+      }),
+    })
+    expect(unlock.headers.get("location")).toBe("/")
+  })
   it("publishes nested Unicode paths independently from the bound source and protects them with passwords", async () => {
     const slug = "运动/2026/今日 骑行(1).gpx"
     const data = await upload(pkg(), "pro-token", slug, "轨迹/原始.gpx")

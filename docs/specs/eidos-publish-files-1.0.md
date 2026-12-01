@@ -8,6 +8,9 @@ It adds no Eidos File Format or Runtime semantics.
 ## Resource and snapshot
 
 A Publication slug identifies one stable URL and one active immutable Version.
+On a publication domain, GET and HEAD on `/` resolve the active `index.html`
+publication with its normal access policy. A public homepage is served directly
+at `/`. A missing or inactive homepage returns 404.
 The same local file MAY have multiple Publications with different slugs.
 Slugs MAY contain multiple path segments, Unicode names, spaces and file
 extensions, up to 1024 UTF-8 bytes total and 255 bytes per segment. Empty,
