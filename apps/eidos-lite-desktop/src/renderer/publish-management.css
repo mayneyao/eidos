@@ -316,3 +316,10 @@
   border-radius: 5px;
   padding: 3px 6px;
 }
+.publish-list-controls {
+  flex: none;
+  padding-bottom: 6px;
+}
+.publish-list-controls .publish-management-heading {
+  flex-wrap: wrap;
+}

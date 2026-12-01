@@ -485,6 +485,59 @@ export function PublishManagement({
             />
           </label>
         </div>
+        {data && tab === "publications" && (
+          <div className="publish-list-controls">
+            <div className="publish-management-heading">
+              <h2>{t("Publications")}</h2>
+              <small>{visiblePublications.length}</small>
+              <div
+                className="publish-kind-filter"
+                role="group"
+                aria-label={t("Publication type")}
+              >
+                {(["all", "site", "file"] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    aria-pressed={publicationKind === kind}
+                    onClick={() => {
+                      setPublicationKind(kind)
+                      setConfirm(null)
+                      if (list.current) list.current.scrollTop = 0
+                    }}
+                  >
+                    {t(
+                      kind === "all"
+                        ? "All types"
+                        : kind === "site"
+                          ? "Site"
+                          : "File"
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {publicationKind === "file" && (
+              <label className="publish-format-filter">
+                {t("Published as")}
+                <select
+                  value={fileFormat}
+                  onChange={(event) => {
+                    setFileFormat(event.target.value as FileFormat | "all")
+                    setConfirm(null)
+                    if (list.current) list.current.scrollTop = 0
+                  }}
+                >
+                  <option value="all">{t("All formats")}</option>
+                  {(Object.keys(formatLabels) as FileFormat[]).map((format) => (
+                    <option key={format} value={format}>
+                      {t(formatLabels[format])}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
         <div
           className="publish-results"
           ref={list}
@@ -499,57 +552,6 @@ export function PublishManagement({
           {data &&
             (tab === "publications" ? (
               <>
-                <div className="publish-management-heading">
-                  <h2>{t("Publications")}</h2>
-                  <small>{visiblePublications.length}</small>
-                  <div
-                    className="publish-kind-filter"
-                    role="group"
-                    aria-label={t("Publication type")}
-                  >
-                    {(["all", "site", "file"] as const).map((kind) => (
-                      <button
-                        key={kind}
-                        aria-pressed={publicationKind === kind}
-                        onClick={() => {
-                          setPublicationKind(kind)
-                          setConfirm(null)
-                          if (list.current) list.current.scrollTop = 0
-                        }}
-                      >
-                        {t(
-                          kind === "all"
-                            ? "All types"
-                            : kind === "site"
-                              ? "Site"
-                              : "File"
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {publicationKind === "file" && (
-                  <label className="publish-format-filter">
-                    {t("Published as")}
-                    <select
-                      value={fileFormat}
-                      onChange={(event) => {
-                        setFileFormat(event.target.value as FileFormat | "all")
-                        setConfirm(null)
-                        if (list.current) list.current.scrollTop = 0
-                      }}
-                    >
-                      <option value="all">{t("All formats")}</option>
-                      {(Object.keys(formatLabels) as FileFormat[]).map(
-                        (format) => (
-                          <option key={format} value={format}>
-                            {t(formatLabels[format])}
-                          </option>
-                        )
-                      )}
-                    </select>
-                  </label>
-                )}
                 {!visiblePublications.length && (
                   <p>
                     {t(
