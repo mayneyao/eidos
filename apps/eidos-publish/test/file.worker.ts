@@ -323,6 +323,7 @@ describe("File publications", () => {
     const slug = "sites/mayne-blog"
     const data = await upload(undefined, token, slug, "index.html", [
       "posts/index.html",
+      "中文/index.html",
       "assets/图.png",
     ])
     const { siteHostname } = await import("../src/hostnames")
@@ -330,6 +331,23 @@ describe("File publications", () => {
       "https://" + siteHostname(data.tenant.publicSiteId, slug, env)
     expect((await SELF.fetch(origin)).status).toBe(404)
     await activate(data)
+    for (const [from, to] of [
+      ["/index.html", "/"],
+      ["/posts", "/posts/"],
+      ["/posts/index.html", "/posts/"],
+      ["/中文/index.html", "/中文/"],
+    ]) {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await SELF.fetch(origin + from + "?q=1", {
+          method,
+          redirect: "manual",
+        })
+        expect(response.status).toBe(308)
+        expect(response.headers.get("location")).toBe(
+          new URL(to + "?q=1", origin).href
+        )
+      }
+    }
     for (const path of ["/", "/posts/", "/assets/图.png"]) {
       const result = await SELF.fetch(origin + path)
       expect(result.status).toBe(200)
@@ -341,6 +359,13 @@ describe("File publications", () => {
     expect((await SELF.fetch(origin + "/new.html")).status).toBe(404)
     await activate(updated)
     expect((await SELF.fetch(origin + "/posts/")).status).toBe(404)
+    expect(
+      (await SELF.fetch(origin + "/posts/index.html", { redirect: "manual" }))
+        .status
+    ).toBe(404)
+    expect(
+      (await SELF.fetch(origin + "/posts", { redirect: "manual" })).status
+    ).toBe(404)
     expect((await SELF.fetch(origin + "/new.html")).status).toBe(200)
     expect((await SELF.fetch(origin + "/blog.eidos")).status).toBe(404)
     const change = await fetchApi(

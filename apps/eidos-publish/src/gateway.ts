@@ -196,6 +196,25 @@ export async function routePublicRequest(
     }
     if (url.pathname.endsWith("/")) requested += "index.html"
     const file = bundle.manifest.files.find((file) => file.path === requested)
+    if (!url.pathname.endsWith("/")) {
+      const index =
+        file ??
+        bundle.manifest.files.find(
+          (candidate) => candidate.path === requested + "/index.html"
+        )
+      if (
+        index &&
+        (index.path === "index.html" || index.path.endsWith("/index.html"))
+      ) {
+        const directory = index.path.slice(0, -"index.html".length)
+        url.pathname =
+          "/" + directory.split("/").map(encodeURIComponent).join("/")
+        return new Response(null, {
+          status: 308,
+          headers: { Location: url.href, "Cache-Control": "private, no-store" },
+        })
+      }
+    }
     if (!file) return publicNotFound()
     const key = contentObjectKey(site.tenantId, file.sha256)
     const object =
