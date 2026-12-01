@@ -97,6 +97,7 @@ export interface SourceBundleManifest {
   presentation?:
     | { kind: "plugin-view"; pluginPath: string; viewId: string }
     | { kind: "html" }
+    | { kind: "site" }
 }
 
 export interface EidosDriverDescriptor {
@@ -447,6 +448,7 @@ export interface MultipartPartRecord {
 }
 
 export interface TenantSummary {
+  siteHostTemplate?: string
   customDomains: DomainSummary
   publicSiteId: string
   canonicalHost: string

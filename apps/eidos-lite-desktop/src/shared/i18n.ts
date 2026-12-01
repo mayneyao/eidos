@@ -1892,6 +1892,12 @@ const zh: Record<string, string> = {
   Copy: "复制",
   Open: "打开",
   "Publish…": "发布…",
+  "Publish as site…": "发布为站点…",
+  "Update site…": "更新站点…",
+  "Site name": "站点名称",
+  "This site name is already in use.": "该站点名称已被使用。",
+  "Publish this directory at its own public address.":
+    "将此目录发布到独立的公开站点地址。",
   "Manage Publish…": "管理发布…",
   Publish: "发布",
   "Publish… (Sign in required)": "发布…（需登录）",

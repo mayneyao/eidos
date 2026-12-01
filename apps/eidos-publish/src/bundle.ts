@@ -320,15 +320,38 @@ function parseManifest(value: unknown): SourceBundleManifest {
     const html =
       isExactRecord(value.presentation, ["kind"]) &&
       value.presentation.kind === "html"
+    const site =
+      isExactRecord(value.presentation, ["kind"]) &&
+      value.presentation.kind === "site"
     if (
       assetReferences.length ||
-      (!html && files.some((file) => file.role === "attachment"))
+      (!site && !html && files.some((file) => file.role === "attachment"))
     )
       throw invalid(
         "invalid_file_bundle",
         "File bundles cannot contain attachments"
       )
-    if (html) {
+    if (site) {
+      if (
+        plugins.length ||
+        entrypoint.path !== "index.html" ||
+        entrypoint.mediaType !== "text/html" ||
+        files.some((file) =>
+          file.path
+            .split("/")
+            .some(
+              (part) =>
+                part.startsWith(".") ||
+                /\.eidos(?:-wal|-shm|-journal)?$/i.test(part)
+            )
+        )
+      )
+        throw invalid(
+          "invalid_site_bundle",
+          "Sites require index.html and public build output"
+        )
+      presentation = { kind: "site" }
+    } else if (html) {
       if (
         plugins.length ||
         entrypoint.mediaType !== "text/html" ||
@@ -390,6 +413,7 @@ function parseManifest(value: unknown): SourceBundleManifest {
   }
   if (
     presentation?.kind !== "html" &&
+    presentation?.kind !== "site" &&
     attachmentFiles.some((file) => !referencedPaths.has(file.path))
   ) {
     throw invalid(

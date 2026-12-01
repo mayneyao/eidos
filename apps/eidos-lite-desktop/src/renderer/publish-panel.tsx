@@ -52,7 +52,11 @@ export function defaultPublishSlug(
 }
 
 export function isPublishableEntry(entry: SpaceTreeEntry): boolean {
-  return entry.kind === "eidos" || entry.kind === "file"
+  return (
+    entry.kind === "eidos" ||
+    entry.kind === "file" ||
+    (entry.kind === "directory" && entry.name === "dist")
+  )
 }
 
 export type PublishAccountState =
@@ -177,7 +181,14 @@ export function PublishPanel({
   // lets the service enforce entitlements, so the panel never blocks on a check.
   const { account } = usePublishAccount()
   const [slug, setSlug] = useState(() =>
-    defaultPublishSlug(entry.relativePath, preview)
+    entry.kind === "directory"
+      ? (bindings[0]?.slug.replace(/^sites\//, "") ??
+        defaultPublishSlug(
+          entry.relativePath.split("/").slice(0, -1).join("/") || "site"
+        )
+          .slice(0, 29)
+          .replace(/-+$/, ""))
+      : defaultPublishSlug(entry.relativePath, preview)
   )
   const [accessMode, setAccessMode] =
     useState<EidosPublishAccessSelection>("unchanged")
@@ -376,6 +387,69 @@ export function PublishPanel({
     )
   }
 
+  if (entry.kind === "directory") {
+    const binding = bindings.find((item) => item.slug === "sites/" + slug)
+    const occupied = !binding && account?.activeSlugs?.includes("sites/" + slug)
+    const address =
+      binding?.url ??
+      (account?.siteHostTemplate &&
+        "https://" + account.siteHostTemplate.replace("{name}", slug) + "/")
+    return (
+      <div
+        ref={panel}
+        className="publish-panel"
+        role="dialog"
+        aria-label={t("Publish as site…")}
+        style={position}
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (occupied || planRestriction) return
+            onPublish({
+              slug: "sites/" + slug,
+              accessMode: "unchanged",
+              branding: "unchanged",
+            })
+          }}
+        >
+          <header>
+            <strong>
+              {t(bindings.length ? "Update site…" : "Publish as site…")}
+            </strong>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t("Close Publish")}
+            >
+              <X />
+            </button>
+          </header>
+          <p>{entry.relativePath}/</p>
+          <label>
+            {t("Site name")}
+            <input
+              required
+              pattern="[a-z0-9]([a-z0-9\-]{0,27}[a-z0-9])?"
+              maxLength={29}
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+            />
+          </label>
+          {address && <p>{address}</p>}
+          {occupied && (
+            <p role="alert">{t("This site name is already in use.")}</p>
+          )}
+          {planRestriction && <p role="status">{t(planRestriction)}</p>}
+          <p>{t("Publish this directory at its own public address.")}</p>
+          <button type="submit" disabled={Boolean(occupied || planRestriction)}>
+            {t(binding ? "Update site…" : "Publish as site…")}
+          </button>
+        </form>
+      </div>
+    )
+  }
   return (
     <div
       ref={panel}

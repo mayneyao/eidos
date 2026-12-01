@@ -318,6 +318,7 @@ export interface EidosPublishPluginView {
 }
 
 export interface EidosPublishRequest {
+  site?: true
   pluginView?: EidosPublishPluginView
   requestId: string
   relativePath: string
@@ -346,6 +347,7 @@ export type EidosPublishProgress =
     }
 
 export interface EidosPublishAccountStatus {
+  siteHostTemplate?: string
   state: "active" | "blocked"
   plan: "free" | "pro"
   privatePublications: boolean

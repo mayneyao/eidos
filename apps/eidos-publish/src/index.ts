@@ -29,6 +29,7 @@ import { activateFormRevision, parsePublishedFormDefinition } from "./form"
 import {
   isRelayPublicHostname,
   publicationHostname,
+  siteHostname,
   reservedPublishHandle,
 } from "./hostnames"
 import { withRequestId } from "./response"
@@ -584,16 +585,20 @@ async function route(
       slug,
       visibility: body.visibility,
     })
-    return durableResponse(
-      await tenant.stub.createPublication(
-        slug,
-        body.visibility,
-        principal.access,
-        idempotencyKey,
-        inputSha256
-      ),
-      201
+    const created = await tenant.stub.createPublication(
+      slug,
+      body.visibility,
+      principal.access,
+      idempotencyKey,
+      inputSha256
     )
+    const hostname = siteHostname(tenant.publicSiteId, slug, env)
+    if (created.ok && hostname)
+      return json(
+        { ...created.value, siteUrl: "https://" + hostname + "/" },
+        201
+      )
+    return durableResponse(created, 201)
   }
 
   const publicationAccessMatch = /^\/api\/publications\/([^/]+)\/access$/.exec(
@@ -1030,6 +1035,11 @@ async function tenantSummary(
       : null
   return {
     customDomains: domains,
+    siteHostTemplate: siteHostname(
+      tenant.publicSiteId,
+      "sites/sitename",
+      env
+    )?.replace("-sitename", "-{name}"),
     publicSiteId: tenant.publicSiteId,
     canonicalHost:
       custom?.hostname ??

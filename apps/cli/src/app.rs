@@ -330,6 +330,40 @@ fn publish_file(mut args: PublishArgs, show_progress: bool) -> Result<CommandOut
         );
     }
     let progress = crate::publish::PublishProgress::new(show_progress, args.progress_json);
+    if args.file.is_dir() {
+        if args.plugin.is_some()
+            || args.form_view.is_some()
+            || args.password
+            || args.visibility.as_str() != "public"
+        {
+            return Err(AppError::invalid_request(
+                "Static sites support public directory publication",
+            ));
+        }
+        let name = args.slug.strip_prefix("sites/").unwrap_or(&args.slug);
+        if name.len() > 29
+            || name.is_empty()
+            || name.starts_with('-')
+            || name.ends_with('-')
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err(AppError::invalid_request(
+                "Site names use 1–29 lowercase letters, numbers or internal hyphens",
+            ));
+        }
+        args.slug = format!("sites/{name}");
+        let (files, index) =
+            crate::publish::collect_site(&args.file, args.attachment_root.as_deref())?;
+        return Ok(CommandOutput::success(crate::publish::run(
+            args,
+            crate::publish::PublishSourceKind::Site,
+            files,
+            Some(index),
+            progress,
+        )?));
+    }
     let attachment_root = publish_attachment_root(&args.file, args.attachment_root.as_deref());
     let extension = args
         .file

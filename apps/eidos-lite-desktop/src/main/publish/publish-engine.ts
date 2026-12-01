@@ -258,6 +258,16 @@ export function requiredPublishRequest(value: unknown): EidosPublishRequest {
     pluginView = { hash: p.hash, viewId: p.viewId }
   }
   const password = request.password
+  if (
+    request.site !== undefined &&
+    (request.site !== true ||
+      request.relativePath.split("/").at(-1) !== "dist" ||
+      !/^sites\/[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(request.slug) ||
+      request.pluginView ||
+      request.formView ||
+      !["public", "unchanged"].includes(String(request.accessMode)))
+  )
+    throw new Error("Invalid static site request")
   if (request.accessMode === "password") {
     const passwordCharacters =
       typeof password === "string" ? Array.from(password).length : 0
@@ -277,6 +287,7 @@ export function requiredPublishRequest(value: unknown): EidosPublishRequest {
   }
   return {
     ...(pluginView ? { pluginView } : {}),
+    ...(request.site === true ? { site: true } : {}),
     requestId: request.requestId,
     relativePath: request.relativePath,
     slug: request.slug,
@@ -697,6 +708,8 @@ export class EidosPublishEngine {
       const summary = await boundedResponseJson(usage, MAX_RESULT_BYTES)
       if (typeof summary !== "object" || summary === null) return status
       const record = summary as Record<string, unknown>
+      if (typeof record.siteHostTemplate === "string")
+        status.siteHostTemplate = record.siteHostTemplate
       const storage = record.storage as Record<string, unknown> | undefined
       if (
         typeof storage?.usedBytes === "string" &&
@@ -732,6 +745,25 @@ export class EidosPublishEngine {
       const registry = this.registry(session)
       const scope = this.scope(session, accountId)
       const sourcePath = session.resolveUserPath(request.relativePath)
+      if (request.site) {
+        if (
+          (await fs.realpath(sourcePath)) !== sourcePath ||
+          !(await fs.lstat(sourcePath)).isDirectory()
+        )
+          throw new Error("Choose a dist directory inside the Space")
+        const response = await this.runCli(
+          await publishEnginePath(),
+          sourcePath,
+          session.canonical.root,
+          accessToken,
+          request,
+          undefined,
+          onProgress
+        )
+        if (response.ok)
+          registry.upsertPublished(scope, request, response.result, null)
+        return response
+      }
       onProgress({
         requestId: request.requestId,
         kind: "stage",

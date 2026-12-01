@@ -1293,6 +1293,7 @@ function WorkspaceApp({
           requestId,
           relativePath: entry.relativePath,
           slug: options.slug,
+          ...(entry.kind === "directory" ? { site: true } : {}),
           accessMode: options.accessMode,
           branding: options.branding,
           ...(options.pluginView ? { pluginView: options.pluginView } : {}),
@@ -6159,13 +6160,23 @@ function WorkspaceApp({
                     ? t(publishMenu.label)
                     : publishTask?.status === "running"
                       ? t("View Publish progress")
-                      : publicationBindings.some(
-                            (binding) =>
-                              binding.relativePath ===
-                              contextMenu.entry.relativePath
+                      : contextMenu.entry.kind === "directory"
+                        ? t(
+                            publicationBindings.some(
+                              (binding) =>
+                                binding.relativePath ===
+                                contextMenu.entry.relativePath
+                            )
+                              ? "Update site…"
+                              : "Publish as site…"
                           )
-                        ? t("Manage Publish…")
-                        : t("Publish…")}
+                        : publicationBindings.some(
+                              (binding) =>
+                                binding.relativePath ===
+                                contextMenu.entry.relativePath
+                            )
+                          ? t("Manage Publish…")
+                          : t("Publish…")}
                 </button>
               ) : undefined
             }

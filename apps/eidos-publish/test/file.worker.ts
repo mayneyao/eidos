@@ -205,7 +205,8 @@ async function upload(
   plugin?: Uint8Array,
   token = "standard-file-" + crypto.randomUUID(),
   slug = "file-" + crypto.randomUUID(),
-  sourcePath = "files/ride.gpx"
+  sourcePath = "files/ride.gpx",
+  siteFiles?: string[]
 ) {
   const tenantResponse = await fetchApi("/api/tenant", token)
   expect(tenantResponse.status).toBe(200)
@@ -224,6 +225,12 @@ async function upload(
     ).status
   ).toBe(201)
   const manifest = await bundle(plugin, sourcePath)
+  if (siteFiles) {
+    manifest.presentation = { kind: "site" }
+    manifest.files[0]!.mediaType = "text/html"
+    for (const path of siteFiles)
+      manifest.files.push({ ...manifest.files[0]!, path, role: "attachment" })
+  }
   manifest.files.sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0
   )
@@ -311,6 +318,39 @@ async function activate(data: Awaited<ReturnType<typeof upload>>) {
   expect(response.status, await response.clone().text()).toBe(200)
 }
 describe("File publications", () => {
+  it("switches the complete site on its own hostname and enforces current access", async () => {
+    const token = "pro-token"
+    const slug = "sites/mayne-blog"
+    const data = await upload(undefined, token, slug, "index.html", [
+      "posts/index.html",
+      "assets/图.png",
+    ])
+    const { siteHostname } = await import("../src/hostnames")
+    const origin =
+      "https://" + siteHostname(data.tenant.publicSiteId, slug, env)
+    expect((await SELF.fetch(origin)).status).toBe(404)
+    await activate(data)
+    for (const path of ["/", "/posts/", "/assets/图.png"]) {
+      const result = await SELF.fetch(origin + path)
+      expect(result.status).toBe(200)
+      expect(await result.text()).toBe(new TextDecoder().decode(source))
+    }
+    const updated = await upload(undefined, token, slug, "index.html", [
+      "new.html",
+    ])
+    expect((await SELF.fetch(origin + "/new.html")).status).toBe(404)
+    await activate(updated)
+    expect((await SELF.fetch(origin + "/posts/")).status).toBe(404)
+    expect((await SELF.fetch(origin + "/new.html")).status).toBe(200)
+    expect((await SELF.fetch(origin + "/blog.eidos")).status).toBe(404)
+    const change = await fetchApi(
+      "/api/publications/" + encodeURIComponent(slug) + "/access",
+      token,
+      mutation({ mode: "private" }, "PUT")
+    )
+    expect(change.ok).toBe(true)
+    expect((await SELF.fetch(origin + "/new.html")).status).toBe(404)
+  })
   it("serves the active index.html at the root with the same access policy", async () => {
     const data = await upload(pkg(), "pro-token", "index.html")
     const root = "https://" + data.tenant.canonicalHost + "/"

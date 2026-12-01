@@ -67,6 +67,7 @@ enum LocalAttachmentReference {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PublishSourceKind {
+    Site,
     File,
     Html,
     Eidos,
@@ -77,7 +78,7 @@ pub enum PublishSourceKind {
 impl PublishSourceKind {
     fn driver_id(self) -> &'static str {
         match self {
-            Self::File | Self::Html => FILE_DRIVER_ID,
+            Self::Site | Self::File | Self::Html => FILE_DRIVER_ID,
             Self::Eidos => EIDOS_DRIVER_ID,
             Self::Markdown => MARKDOWN_DRIVER_ID,
             Self::Form => FORM_DRIVER_ID,
@@ -86,7 +87,7 @@ impl PublishSourceKind {
 
     fn media_type(self) -> &'static str {
         match self {
-            Self::File | Self::Html => FILE_MEDIA_TYPE,
+            Self::Site | Self::File | Self::Html => FILE_MEDIA_TYPE,
             Self::Eidos => EIDOS_MEDIA_TYPE,
             Self::Markdown => MARKDOWN_MEDIA_TYPE,
             Self::Form => FORM_MEDIA_TYPE,
@@ -95,6 +96,7 @@ impl PublishSourceKind {
 
     fn entrypoint(self) -> &'static str {
         match self {
+            Self::Site => "index.html",
             Self::File | Self::Html => "file",
             Self::Eidos => EIDOS_ENTRYPOINT,
             Self::Markdown => MARKDOWN_ENTRYPOINT,
@@ -664,6 +666,92 @@ pub fn discover_markdown_attachments(
         if attachments.len() == 1 { "" } else { "s" }
     ));
     Ok(attachments)
+}
+
+pub fn collect_site(
+    root: &Path,
+    boundary: Option<&Path>,
+) -> Result<(Vec<LocalAttachment>, Vec<u8>)> {
+    use cap_fs_ext::DirExt;
+    let parent = root
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let boundary = boundary.unwrap_or(parent);
+    let components = if boundary == Path::new(".") && root.is_relative() {
+        root
+    } else {
+        root.strip_prefix(boundary)
+            .map_err(|_| AppError::invalid_request("Site directory is outside the selected root"))?
+    };
+    let mut directory = cap_std::fs::Dir::open_ambient_dir(boundary, cap_std::ambient_authority())?;
+    for part in components.components() {
+        match part {
+            Component::CurDir => continue,
+            Component::Normal(name) => directory = directory.open_dir_nofollow(name)?,
+            _ => return Err(AppError::invalid_request("Invalid site directory")),
+        }
+    }
+    let directory = Arc::new(directory);
+    let index = open_html_attachment(&directory, "index.html")?;
+    let mut entry = Vec::new();
+    index.take(MAX_MARKDOWN_BYTES + 1).read_to_end(&mut entry)?;
+    if entry.len() as u64 > MAX_MARKDOWN_BYTES || std::str::from_utf8(&entry).is_err() {
+        return Err(AppError::invalid_request(
+            "Site index.html must be UTF-8 and at most 16 MiB",
+        ));
+    }
+    let mut files = Vec::new();
+    let mut pending = vec![(String::new(), directory.try_clone()?)];
+    while let Some((prefix, dir)) = pending.pop() {
+        for item in dir.entries()? {
+            let item = item?;
+            let name = item
+                .file_name()
+                .into_string()
+                .map_err(|_| AppError::invalid_request("Site filenames must be UTF-8"))?;
+            if name.starts_with('.')
+                || [".eidos", ".eidos-wal", ".eidos-shm", ".eidos-journal"]
+                    .iter()
+                    .any(|suffix| name.to_ascii_lowercase().ends_with(suffix))
+            {
+                continue;
+            }
+            let path = format!("{prefix}{name}");
+            if path.len() > 1024
+                || name.contains(['\\', ':', '?', '#'])
+                || name.chars().any(char::is_control)
+            {
+                return Err(AppError::invalid_request("Unsupported site path"));
+            }
+            let kind = item.file_type()?;
+            if kind.is_dir() {
+                pending.push((format!("{path}/"), dir.open_dir_nofollow(&name)?));
+            } else if !kind.is_file() {
+                return Err(AppError::invalid_request(format!(
+                    "Site contains a link or special file: {path}"
+                )));
+            } else if path != "index.html" {
+                let bytes = open_html_attachment(&directory, &path)?.metadata()?.len();
+                if files.len() >= 9999 || bytes > MAX_OBJECT_BYTES {
+                    return Err(AppError::invalid_request("Site exceeds file bundle limits"));
+                }
+                files.push(LocalAttachment {
+                    reference: LocalAttachmentReference::HtmlResource(directory.clone()),
+                    uri: path.clone(),
+                    local_path: root.join(&path),
+                    name,
+                    media_type: mime_guess::from_path(&path)
+                        .first_or_octet_stream()
+                        .essence_str()
+                        .to_owned(),
+                    bytes,
+                    path,
+                });
+            }
+        }
+    }
+    Ok((files, entry))
 }
 
 pub fn discover_html_attachments(source: &Path, root: &Path) -> Result<Vec<LocalAttachment>> {
@@ -1243,13 +1331,13 @@ pub fn run(
             let source_bytes = u64::try_from(bytes.len())
                 .map_err(|error| AppError::publish_failed(error.to_string()))?;
             progress.stage(format!(
-                "hashing Form definition ({})",
+                "hashing entrypoint ({})",
                 human_bytes(source_bytes)
             ));
             let source_sha256 = format!("{:x}", Sha256::digest(&bytes));
             let mut last_percent = None;
             progress.update_bytes(
-                "hashing Form definition",
+                "hashing entrypoint",
                 source_bytes,
                 source_bytes,
                 &mut last_percent,
@@ -1308,6 +1396,8 @@ pub fn run(
                 .first_or_octet_stream()
                 .essence_str()
                 .to_string()
+        } else if source_kind == PublishSourceKind::Site {
+            "text/html".to_string()
         } else {
             source_kind.media_type().to_string()
         },
@@ -1436,6 +1526,11 @@ pub fn run(
             .json(&json!({ "visibility": initial_visibility })),
     )?;
 
+    let site_url = if source_kind == PublishSourceKind::Site {
+        Some(string_member(&publication, "siteUrl")?.to_string())
+    } else {
+        None
+    };
     if let Some(observer) = progress.observer {
         observer(json!({"kind": "publication", "publication": publication}));
     }
@@ -1592,6 +1687,9 @@ pub fn run(
     } else if source_kind == PublishSourceKind::Html {
         manifest["presentation"] = json!({ "kind": "html" });
     }
+    if source_kind == PublishSourceKind::Site {
+        manifest["presentation"] = json!({"kind":"site"});
+    }
     let manifest_sha256 = source_manifest_sha256(&manifest)?;
     let attachment_paths = unique_attachments.keys().cloned().collect::<Vec<_>>();
     let publish_result = |version_id: &str, ready: &Value, version_created: bool| {
@@ -1620,7 +1718,7 @@ pub fn run(
             "bundleBytes": logical_bytes.to_string(),
             "deduplicatedBytes": (logical_bytes - upload_bytes).to_string(),
             "servingTargetSha256": ready.get("servingTargetSha256"),
-            "url": format!("https://{canonical_host}/{}", args.slug.split('/').map(encode_publication_segment).collect::<Vec<_>>().join("/")),
+            "url": site_url.clone().unwrap_or_else(||format!("https://{canonical_host}/{}", args.slug.split('/').map(encode_publication_segment).collect::<Vec<_>>().join("/"))),
         })
     };
     if !args.no_activate
@@ -2588,7 +2686,9 @@ fn source_limit(tenant: &Value, source_kind: PublishSourceKind) -> Result<u64> {
             Ok(limit)
         }
         PublishSourceKind::File => Ok(MAX_OBJECT_BYTES),
-        PublishSourceKind::Markdown | PublishSourceKind::Html => Ok(MAX_MARKDOWN_BYTES),
+        PublishSourceKind::Site | PublishSourceKind::Markdown | PublishSourceKind::Html => {
+            Ok(MAX_MARKDOWN_BYTES)
+        }
         PublishSourceKind::Form => Ok(MAX_FORM_BYTES),
     }
 }
@@ -2600,6 +2700,7 @@ fn source_limit_error(
 ) -> AppError {
     let source_name = match source_kind {
         PublishSourceKind::File => "File",
+        PublishSourceKind::Site => "Site",
         PublishSourceKind::Html => "HTML document",
         PublishSourceKind::Eidos => "Eidos File",
         PublishSourceKind::Markdown => "Markdown document",
@@ -2673,6 +2774,25 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn site_collects_only_public_build_output() {
+        let root = tempfile::tempdir().unwrap();
+        let dist = root.path().join("dist");
+        fs::create_dir_all(dist.join("posts")).unwrap();
+        for name in ["index.html", "posts/中文.html", ".env", "private.eidos"] {
+            fs::write(dist.join(name), name).unwrap();
+        }
+        let (files, home) = collect_site(&dist, Some(root.path())).unwrap();
+        assert_eq!(home, b"index.html");
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "posts/中文.html");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.path(), dist.join("linked")).unwrap();
+            assert!(collect_site(&dist, Some(root.path())).is_err());
+        }
+    }
 
     #[test]
     fn html_collects_only_referenced_contained_resources() {

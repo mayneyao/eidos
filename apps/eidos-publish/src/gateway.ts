@@ -14,7 +14,12 @@ function requestAudience(request: Request): string {
   const binding = request.headers.get(BINDING_HEADER)
   return new URL(request.url).hostname + (binding ? `#${binding}` : "")
 }
-import { publicationHostLabel, publicationHostname } from "./hostnames"
+import {
+  publicationHostLabel,
+  publicationHostname,
+  siteAddress,
+} from "./hostnames"
+import { contentObjectKey } from "./bundle"
 import {
   brandedDocumentHeaders,
   brandPublishedDocument,
@@ -161,6 +166,63 @@ export async function routePublicRequest(
   const headers = new Headers(request.headers)
   headers.delete(BINDING_HEADER)
   const officialLabel = publicationHostLabel(url.hostname, env)
+  const site = officialLabel && siteAddress(officialLabel)
+  if (site) {
+    if (request.method !== "GET" && request.method !== "HEAD")
+      return publicNotFound()
+    const tenant = env.PUBLISH_TENANTS.getByName(site.tenantId)
+    let resolved = await tenant.resolvePublication(site.slug)
+    if (!resolved.ok) return publicNotFound()
+    if (
+      await refreshKnownTenantEntitlementsIfStale(env, site.tenantId, tenant, {
+        ownerUserId: resolved.value.ownerUserId,
+        checkedAt: resolved.value.accessCheckedAt,
+      })
+    )
+      resolved = await tenant.resolvePublication(site.slug)
+    if (
+      !resolved.ok ||
+      resolved.value.publication.accessMode !== "public" ||
+      resolved.value.version.driverId !== "org.eidos.driver.file"
+    )
+      return publicNotFound()
+    const bundle = await loadFileBundle(env, resolved.value.version)
+    if (bundle.manifest.presentation?.kind !== "site") return publicNotFound()
+    let requested: string
+    try {
+      requested = decodeURIComponent(url.pathname.slice(1))
+    } catch {
+      return publicNotFound()
+    }
+    if (url.pathname.endsWith("/")) requested += "index.html"
+    const file = bundle.manifest.files.find((file) => file.path === requested)
+    if (!file) return publicNotFound()
+    const key = contentObjectKey(site.tenantId, file.sha256)
+    const object =
+      request.method === "HEAD"
+        ? await env.PUBLISH_OBJECTS.head(key)
+        : await env.PUBLISH_OBJECTS.get(key)
+    if (
+      !object ||
+      object.customMetadata?.contentSha256 !== file.sha256 ||
+      String(object.size) !== file.bytes
+    )
+      return publicNotFound()
+    return new Response(
+      "body" in object ? (object as R2ObjectBody).body : null,
+      {
+        headers: {
+          "Content-Type": file.mediaType,
+          "Content-Length": file.bytes,
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+          "Content-Security-Policy":
+            "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
+        },
+      }
+    )
+  }
   const custom =
     officialLabel === null ? await resolveCustomDomain(env, url.hostname) : null
   if (officialLabel === null && custom === null) return publicNotFound()
