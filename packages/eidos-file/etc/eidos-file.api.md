@@ -1073,7 +1073,7 @@ export const EIDOS_FILE_FORMULA_FIELD_FUNCTION_NAMES: readonly [];
 export const EIDOS_FILE_FORMULA_FIELDS_TABLE: "eidos__formula_fields";
 
 // @public (undocumented)
-export const EIDOS_FILE_FORMULA_FUNCTION_NAMES: readonly ["abs", "ceil", "ceiling", "char", "coalesce", "concat", "concat_ws", "date", "datetime", "floor", "format", "glob", "hex", "ifnull", "iif", "instr", "julianday", "length", "like", "lower", "ltrim", "max", "min", "nullif", "octet_length", "printf", "quote", "replace", "round", "rtrim", "sign", "strftime", "substr", "substring", "time", "timediff", "trim", "typeof", "unicode", "unixepoch", "upper"];
+export const EIDOS_FILE_FORMULA_FUNCTION_NAMES: readonly ["acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cos", "cosh", "degrees", "exp", "json_array", "json_error_position", "json_object", "json_quote", "json_valid", "ln", "log", "log10", "log2", "mod", "pi", "pow", "power", "radians", "sin", "sinh", "sqrt", "tan", "tanh", "trunc", "abs", "ceil", "ceiling", "char", "coalesce", "concat", "concat_ws", "date", "datetime", "floor", "format", "glob", "hex", "ifnull", "iif", "instr", "julianday", "length", "like", "lower", "ltrim", "max", "min", "nullif", "octet_length", "printf", "quote", "replace", "round", "rtrim", "sign", "strftime", "substr", "substring", "time", "timediff", "trim", "typeof", "unicode", "unixepoch", "upper"];
 
 // @public (undocumented)
 export const EIDOS_FILE_FORMULA_PROFILE: "sqlite-3.45";
@@ -2326,6 +2326,8 @@ export class EidosFileRuntime {
     // (undocumented)
     duplicateView(viewId: string, name?: string): EidosFileViewInfo;
     // @internal
+    findView(viewId: string): EidosFileViewInfo | undefined;
+    // @internal
     getLogicalRowsByIds(tableId: string, rowIds: string[], options?: {
         fields?: string[];
         resolveRelations?: boolean;
@@ -2407,7 +2409,7 @@ export class EidosFileRuntime {
     // (undocumented)
     reorderViews(tableId: string, viewIds: string[]): EidosFileViewInfo[];
     // (undocumented)
-    revertRowMutation(undoToken: string): {
+    revertRowMutation(undoToken: string, expectedRevision?: number | bigint): {
         revision: number | bigint;
         affected: Array<{
             tableId: string;

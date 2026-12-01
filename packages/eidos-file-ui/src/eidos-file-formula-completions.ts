@@ -43,6 +43,55 @@ const FUNCTION_DETAILS: Partial<
     { info: string; example: string }
   >
 > = {
+  acos: { info: "SQLite ACOS math function.", example: "ACOS(1)" },
+  acosh: { info: "SQLite ACOSH math function.", example: "ACOSH(1)" },
+  asin: { info: "SQLite ASIN math function.", example: "ASIN(1)" },
+  asinh: { info: "SQLite ASINH math function.", example: "ASINH(1)" },
+  atan: { info: "SQLite ATAN math function.", example: "ATAN(1)" },
+  atan2: { info: "SQLite ATAN2 math function.", example: "ATAN2(1, 1)" },
+  atanh: { info: "SQLite ATANH math function.", example: "ATANH(1)" },
+  cos: { info: "SQLite COS math function.", example: "COS(1)" },
+  cosh: { info: "SQLite COSH math function.", example: "COSH(1)" },
+  degrees: { info: "SQLite DEGREES math function.", example: "DEGREES(1)" },
+  exp: { info: "SQLite EXP math function.", example: "EXP(1)" },
+  json_array: {
+    info: "Builds a JSON array from up to sixteen scalar values.",
+    example: "JSON_ARRAY(1, 'text')",
+  },
+  json_error_position: {
+    info: "Returns the first JSON syntax error position, or zero for JSON or JSON5.",
+    example: "JSON_ERROR_POSITION('[]')",
+  },
+  json_object: {
+    info: "Builds JSON text from unique, nonempty literal keys and scalar values.",
+    example: "JSON_OBJECT('count', 1)",
+  },
+  json_quote: {
+    info: "Encodes a scalar as JSON text.",
+    example: "JSON_QUOTE('text')",
+  },
+  json_valid: {
+    info: "Checks whether text is strict JSON.",
+    example: "JSON_VALID('[]')",
+  },
+  ln: { info: "SQLite LN math function.", example: "LN(1)" },
+  log: {
+    info: "Base-ten logarithm of x, or logarithm of x in base b with LOG(b, x).",
+    example: "LOG(2, 8)",
+  },
+  log10: { info: "SQLite LOG10 math function.", example: "LOG10(1)" },
+  log2: { info: "SQLite LOG2 math function.", example: "LOG2(1)" },
+  mod: { info: "SQLite MOD math function.", example: "MOD(5, 2)" },
+  pi: { info: "SQLite PI math function.", example: "PI()" },
+  pow: { info: "SQLite POW math function.", example: "POW(2, 3)" },
+  power: { info: "SQLite POWER math function.", example: "POWER(2, 3)" },
+  radians: { info: "SQLite RADIANS math function.", example: "RADIANS(1)" },
+  sin: { info: "SQLite SIN math function.", example: "SIN(1)" },
+  sinh: { info: "SQLite SINH math function.", example: "SINH(1)" },
+  sqrt: { info: "SQLite SQRT math function.", example: "SQRT(1)" },
+  tan: { info: "SQLite TAN math function.", example: "TAN(1)" },
+  tanh: { info: "SQLite TANH math function.", example: "TANH(1)" },
+  trunc: { info: "SQLite TRUNC math function.", example: "TRUNC(1)" },
   abs: {
     info: "SQLite absolute value for an Integer or Number.",
     example: 'ABS("Balance")',

@@ -120,7 +120,7 @@ You can combine this Runtime function with the SQLite built-ins above.
 
 Formula excludes full SQL statements, subqueries, and window functions.
 It excludes table-valued functions, randomness, and connection-state functions.
-It excludes extension loading, custom SQLite functions, and JSON functions.
+Use `SQRT("Area")` for a square root or `LOG(2, 8)` for a base-two logarithm. Domain errors and infinite results return an empty value. Check JSON text with `JSON_VALID` or `JSON_ERROR_POSITION`. Construct JSON text with `JSON_ARRAY`, `JSON_QUOTE`, or `JSON_OBJECT`. Object keys must be distinct, nonempty text literals.
 Names like `IF`, `IS_NULL`, and `DATE_ADD_DAYS` are not aliases.
 Use standard SQLite function names:
 

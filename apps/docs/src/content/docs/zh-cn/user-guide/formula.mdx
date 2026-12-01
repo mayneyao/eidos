@@ -114,7 +114,7 @@ IIF(
 
 Formula 不支持完整 SQL 语句、子查询与窗口函数。
 它不支持表值函数、随机数生成与连接状态函数。
-它不支持扩展加载、自定义 SQLite 函数与 JSON 函数。
+用 `SQRT("面积")` 计算平方根，用 `LOG(2, 8)` 计算以 2 为底的对数。定义域错误和无穷大返回空值。可用 `JSON_VALID` 或 `JSON_ERROR_POSITION` 检查 JSON 文本，用 `JSON_ARRAY`、`JSON_QUOTE`、`JSON_OBJECT` 构造 JSON 文本。对象键必须是唯一、非空的文本字面量。
 旧版自定义函数名（如 `IF`、`IS_NULL`、`DATE_ADD_DAYS`）已废弃，请使用标准 SQLite 函数：
 
 | 旧版拼写                             | 标准 SQLite 拼写                                            |

@@ -245,7 +245,7 @@ fn canonical_query(
     all_fields: &[FieldMeta],
     query: &SavedViewQuery,
 ) -> Result<String> {
-    let fields: Vec<FieldMeta> = all_fields
+    let mut fields: Vec<FieldMeta> = all_fields
         .iter()
         .filter(|field| field.table_id == table.id)
         .cloned()
@@ -253,6 +253,15 @@ fn canonical_query(
     let value =
         serde_json::to_value(query).map_err(|error| EidosError::Internal(error.to_string()))?;
     validate_stable_field_ids(&value, &fields)?;
+    // Saved query validation only checks operand types. Runtime binds the
+    // actual derived expression when the View is read.
+    for formula in crate::model::load_formula_fields(tx)? {
+        if let Some(field) = fields.iter_mut().find(|f| f.id == formula.field_id) {
+            field.field_type =
+                crate::model::FieldType::from_spec_str(formula.result_type.as_str())?;
+            field.physical_name = Some(field.id.clone());
+        }
+    }
     let mut filter = query.filter.clone();
     if let Some(node) = &mut filter {
         validate_calendar_leaves(node, &fields)?;

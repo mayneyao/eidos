@@ -30,6 +30,28 @@ pub(crate) fn initialize_functions(conn: &rusqlite::Connection) -> RuntimeResult
     )
     .map_err(|error| RuntimeErrorPayload::new("unsupported-feature", error.to_string()))?;
     conn.create_scalar_function(
+        "eidos_formula_json_string_size",
+        1,
+        FunctionFlags::SQLITE_UTF8
+            | FunctionFlags::SQLITE_DETERMINISTIC
+            | FunctionFlags::SQLITE_INNOCUOUS,
+        |ctx| {
+            let mut size = 2i64;
+            for byte in ctx.get_raw(0).as_bytes()? {
+                size += match byte {
+                    34 | 92 | 8 | 9 | 10 | 12 | 13 => 2,
+                    0..=31 => 6,
+                    _ => 1,
+                };
+                if size > 1048576 {
+                    break;
+                }
+            }
+            Ok(size)
+        },
+    )
+    .map_err(|error| RuntimeErrorPayload::new("adapter-error", error.to_string()))?;
+    conn.create_scalar_function(
         "eidos_formula_arithmetic",
         3,
         FunctionFlags::SQLITE_UTF8
@@ -78,6 +100,37 @@ pub(crate) fn initialize_functions(conn: &rusqlite::Connection) -> RuntimeResult
 }
 
 const ALLOWED_FUNCTIONS: &[&str] = &[
+    "acos",
+    "acosh",
+    "asin",
+    "asinh",
+    "atan",
+    "atan2",
+    "atanh",
+    "cos",
+    "cosh",
+    "degrees",
+    "exp",
+    "json_array",
+    "json_error_position",
+    "json_object",
+    "json_quote",
+    "json_valid",
+    "ln",
+    "log",
+    "log10",
+    "log2",
+    "mod",
+    "pi",
+    "pow",
+    "power",
+    "radians",
+    "sin",
+    "sinh",
+    "sqrt",
+    "tan",
+    "tanh",
+    "trunc",
     "abs",
     "ceil",
     "ceiling",
