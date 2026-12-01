@@ -22,7 +22,7 @@ File Driver 为 `org.eidos.driver.file@1.0`，bundle 媒体类型为
 现有 Eidos、Markdown、Form Driver 保持原有语义。
 
 `eidos.publish/source-bundle@1` 保留既有必填字段。File bundle 只能包含一个
-入口，不含附件或附件引用。原始下载没有 presentation 字段；插件视图增加：
+入口，assetReferences 为空数组。原始下载和插件视图不含附件。原始下载没有 presentation 字段；插件视图增加：
 
 ```json
 "presentation": {
@@ -38,6 +38,11 @@ presentation。完整规范化 manifest 决定版本指纹，包括视图标识�
 公开目录条目。相同 bundle 复用当前版本。
 
 ## 访问与展示
+
+`{"kind":"html"}` 展示模式接受最大 16 MiB 的 UTF-8 HTML 入口（.html 或 .htm）。
+本地图片 src 和链接 href 均相对于文档目录解析，每个引用必须有对应附件，每个附件必须有引用。
+客户端拒绝越界路径和符号链接。页面保留静态标记和内联样式，资源使用绑定到版本的 URL，
+沿用发布的访问权限。脚本、表单和嵌入浏览上下文禁用。
 
 未指定 presentation 时，固定网址的 GET/HEAD 返回原始文件，以附件方式下载并
 保留原始文件名。Range 沿用 Gateway 语义。固定网址不得使用 immutable 缓存；

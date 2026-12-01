@@ -94,7 +94,9 @@ export interface SourceBundleManifest {
   entrypoint: string
   files: SourceBundleFile[]
   assetReferences: SourceBundleAssetReference[]
-  presentation?: { kind: "plugin-view"; pluginPath: string; viewId: string }
+  presentation?:
+    | { kind: "plugin-view"; pluginPath: string; viewId: string }
+    | { kind: "html" }
 }
 
 export interface EidosDriverDescriptor {

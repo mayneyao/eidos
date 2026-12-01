@@ -358,6 +358,7 @@ export interface EidosPublishAccountStatus {
 }
 
 export interface EidosPublishResult {
+  htmlPage?: boolean
   pluginView?: EidosPublishPluginView
   published: boolean
   ready: boolean
@@ -442,6 +443,7 @@ export interface EidosPublicationCollectorState {
 }
 
 export interface EidosPublicationBinding {
+  htmlPage?: boolean
   pluginView?: EidosPublishPluginView
   bindingId: string
   serviceOrigin: string

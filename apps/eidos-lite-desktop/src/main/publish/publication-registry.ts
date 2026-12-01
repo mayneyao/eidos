@@ -136,6 +136,7 @@ function bindingRecord(row: PublicationBindingRow): StoredPublicationBinding {
   const lastResult = parsedJson<EidosPublishResult>(row.last_result_json)
   return {
     ...(lastResult?.pluginView ? { pluginView: lastResult.pluginView } : {}),
+    ...(lastResult?.htmlPage ? { htmlPage: true } : {}),
     bindingId: row.binding_id,
     serviceOrigin: row.service_origin,
     accountId: row.account_id,

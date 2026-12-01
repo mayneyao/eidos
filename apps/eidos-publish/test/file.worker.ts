@@ -12,6 +12,30 @@ import {
 } from "../src/file"
 import { probeStaticTarget } from "../src/static"
 import type { SourceBundleManifest } from "../src/contracts"
+import { renderPublishedHtml } from "../src/html"
+
+it("rewrites HTML resources and retains only static document content", () => {
+  const file = {
+    role: "attachment" as const,
+    path: "图 片.png",
+    mediaType: "image/png",
+    bytes: "1",
+    sha256: "a".repeat(64),
+  }
+  const render = (source: string) =>
+    renderPublishedHtml(source, [file], () => "/version/image")
+  const document = render(
+    '<style>img{width:50%}</style><picture><img src="图 片.png" onload="ignored"></picture><a href="./%E5%9B%BE%20%E7%89%87.png?v=1#photo">Original</a><form><button>Submit</button></form><script>ignored</script>'
+  )
+  expect(document).toContain('<img src="/version/image">')
+  expect(document).toContain('href="/version/image?v=1#photo"')
+  expect(document).toContain("img{width:50%}")
+  expect(document).not.toMatch(/ignored|<form|Submit/)
+  expect(() => render('<img src="different.png">')).toThrow(
+    "undeclared local file"
+  )
+  expect(() => render("<h1>Title</h1>")).toThrow("unused attachments")
+})
 
 const encoder = new TextEncoder()
 const source = encoder.encode("<gpx>staging fixture</gpx>")

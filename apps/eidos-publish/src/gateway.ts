@@ -505,8 +505,10 @@ async function servePublicationDocument(
       formSuccess
     )
   }
+  let htmlDocument = false
   if (resolved.value.version.driverId === "org.eidos.driver.file") {
     const bundle = await loadFileBundle(env, resolved.value.version)
+    htmlDocument = bundle.manifest.presentation?.kind === "html"
     if (customHostname(request, env))
       await validateFilePublicationOrigin(
         env,
@@ -538,7 +540,8 @@ async function servePublicationDocument(
       resolved.value.version,
       resolved.value.publication.accessMode !== "public",
       resolved.value.publication.showBranding,
-      resolved.value.noIndex
+      resolved.value.noIndex,
+      htmlDocument
     )
     return resolved.value.version.driverId === "org.eidos.driver.form" &&
       !formSuccess
@@ -907,7 +910,7 @@ async function servePublishedFile(
         asset.value.bytes,
         protectedAsset,
         resolved.value.noIndex,
-        resolved.value.version.driverId === "org.eidos.driver.file"
+        path === resolved.value.version.entrypoint.path
       ),
     })
   }
@@ -928,7 +931,7 @@ async function servePublishedFile(
     asset.value.bytes,
     protectedAsset,
     resolved.value.noIndex,
-    resolved.value.version.driverId === "org.eidos.driver.file"
+    path === resolved.value.version.entrypoint.path
   )
   const normalizedRange =
     requestedRange === null ? null : normalizedObjectRange(object.range)
@@ -952,7 +955,8 @@ async function serveStaticDocument(
   version: PublicationVersionRecord,
   protectedDocument: boolean,
   showBranding: boolean,
-  noIndex: boolean
+  noIndex: boolean,
+  htmlDocument: boolean
 ): Promise<Response> {
   const target = version.servingTarget
   if (
@@ -975,8 +979,9 @@ async function serveStaticDocument(
       ? "private, no-store"
       : "public, max-age=60",
     "Content-Length": artifact.bytes,
-    "Content-Security-Policy":
-      version.driverId === "org.eidos.driver.form"
+    "Content-Security-Policy": htmlDocument
+      ? "sandbox allow-same-origin allow-downloads; default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      : version.driverId === "org.eidos.driver.form"
         ? formDocumentCsp()
         : version.driverId === "org.eidos.driver.file"
           ? FILE_VIEW_CSP

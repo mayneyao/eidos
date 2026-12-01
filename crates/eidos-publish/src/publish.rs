@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -46,7 +47,7 @@ const MULTIPART_PART_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SQLITE_DELTA_BYTES: u64 = 32 * 1024 * 1024;
 const SQLITE_DELTA_HEADER_BYTES: usize = 104;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct LocalAttachment {
     reference: LocalAttachmentReference,
     uri: String,
@@ -57,15 +58,17 @@ pub struct LocalAttachment {
     bytes: u64,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 enum LocalAttachmentReference {
     EidosFileEntry(String),
     MarkdownLink,
+    HtmlResource(Arc<cap_std::fs::Dir>),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PublishSourceKind {
     File,
+    Html,
     Eidos,
     Markdown,
     Form,
@@ -74,7 +77,7 @@ pub enum PublishSourceKind {
 impl PublishSourceKind {
     fn driver_id(self) -> &'static str {
         match self {
-            Self::File => FILE_DRIVER_ID,
+            Self::File | Self::Html => FILE_DRIVER_ID,
             Self::Eidos => EIDOS_DRIVER_ID,
             Self::Markdown => MARKDOWN_DRIVER_ID,
             Self::Form => FORM_DRIVER_ID,
@@ -83,7 +86,7 @@ impl PublishSourceKind {
 
     fn media_type(self) -> &'static str {
         match self {
-            Self::File => FILE_MEDIA_TYPE,
+            Self::File | Self::Html => FILE_MEDIA_TYPE,
             Self::Eidos => EIDOS_MEDIA_TYPE,
             Self::Markdown => MARKDOWN_MEDIA_TYPE,
             Self::Form => FORM_MEDIA_TYPE,
@@ -92,7 +95,7 @@ impl PublishSourceKind {
 
     fn entrypoint(self) -> &'static str {
         match self {
-            Self::File => "file",
+            Self::File | Self::Html => "file",
             Self::Eidos => EIDOS_ENTRYPOINT,
             Self::Markdown => MARKDOWN_ENTRYPOINT,
             Self::Form => FORM_ENTRYPOINT,
@@ -131,6 +134,10 @@ struct SqlitePageDelta {
 #[derive(Clone, Debug)]
 enum SourceObjectSource {
     File(PathBuf),
+    HtmlAttachment {
+        root: Arc<cap_std::fs::Dir>,
+        path: String,
+    },
     Memory(Vec<u8>),
 }
 
@@ -151,20 +158,16 @@ impl Read for SourceObjectReader {
 impl SourceObjectSource {
     fn open(&self) -> Result<SourceObjectReader> {
         match self {
-            Self::File(path) => File::open(path)
-                .map(SourceObjectReader::File)
-                .map_err(|error| {
-                    AppError::publish_failed(format!(
-                        "cannot reopen source object {}: {error}",
-                        path.display()
-                    ))
-                }),
+            Self::File(_) | Self::HtmlAttachment { .. } => {
+                self.file().map(SourceObjectReader::File)
+            }
             Self::Memory(bytes) => Ok(SourceObjectReader::Memory(Cursor::new(bytes.clone()))),
         }
     }
 
     fn file(&self) -> Result<File> {
         match self {
+            Self::HtmlAttachment { root, path } => open_html_attachment(root, path),
             Self::File(path) => File::open(path).map_err(|error| {
                 AppError::publish_failed(format!(
                     "cannot reopen source object {}: {error}",
@@ -179,6 +182,7 @@ impl SourceObjectSource {
 
     fn current_bytes(&self) -> Result<u64> {
         match self {
+            Self::HtmlAttachment { .. } => Ok(self.file()?.metadata()?.len()),
             Self::File(path) => path
                 .metadata()
                 .map(|metadata| metadata.len())
@@ -187,6 +191,39 @@ impl SourceObjectSource {
                 .map_err(|error| AppError::publish_failed(error.to_string())),
         }
     }
+}
+
+// Recheck every component whenever hashing or uploading opens the object.
+fn open_html_attachment(root: &cap_std::fs::Dir, path: &str) -> Result<File> {
+    use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
+    let mut parent = root.try_clone()?;
+    let mut parts = path.split('/').peekable();
+    while let Some(part) = parts.next() {
+        if part.is_empty()
+            || part == "."
+            || part == ".."
+            || part.contains(['\\', ':'])
+            || part.eq_ignore_ascii_case(".graft")
+            || part.eq_ignore_ascii_case(".eidos")
+        {
+            return Err(AppError::invalid_request(
+                "Invalid or protected HTML resource path",
+            ));
+        }
+        if parts.peek().is_some() {
+            parent = parent.open_dir_nofollow(part)?;
+        } else {
+            let mut options = cap_std::fs::OpenOptions::new();
+            options.read(true).follow(FollowSymlinks::No).nonblock(true);
+            let file = parent.open_with(part, &options)?.into_std();
+            if file.metadata()?.is_file() {
+                return Ok(file);
+            }
+        }
+    }
+    Err(AppError::invalid_request(
+        "HTML resource must be a regular file",
+    ))
 }
 
 enum PublicationAccessChange {
@@ -504,7 +541,10 @@ pub fn discover_eidos_attachments(
                             bytes: actual_bytes,
                         };
                         if let Some(previous) = by_entry_id.get(&entry.id)
-                            && previous != &attachment
+                            && (previous.path != attachment.path
+                                || previous.name != attachment.name
+                                || previous.media_type != attachment.media_type
+                                || previous.bytes != attachment.bytes)
                         {
                             return Err(AppError::publish_failed(format!(
                                 "File entry {} is reused with conflicting attachment metadata",
@@ -624,6 +664,120 @@ pub fn discover_markdown_attachments(
         if attachments.len() == 1 { "" } else { "s" }
     ));
     Ok(attachments)
+}
+
+pub fn discover_html_attachments(source: &Path, root: &Path) -> Result<Vec<LocalAttachment>> {
+    use html5ever::tendril::TendrilSink;
+    use markup5ever_rcdom::{NodeData, RcDom};
+
+    let metadata = fs::symlink_metadata(source)?;
+    if !metadata.is_file() || metadata.len() > MAX_MARKDOWN_BYTES {
+        return Err(AppError::invalid_request(
+            "HTML requires a regular UTF-8 document no larger than 16 MiB",
+        ));
+    }
+    let document = html5ever::parse_document(RcDom::default(), Default::default())
+        .one(fs::read_to_string(source)?);
+    let root = canonical_attachment_root(root)?;
+    let directory = Arc::new(cap_std::fs::Dir::open_ambient_dir(
+        &root,
+        cap_std::ambient_authority(),
+    )?);
+    let mut files = BTreeMap::new();
+    // RcDom clears its descendants when the root is dropped.
+    let mut pending = vec![document.document.clone()];
+    while let Some(node) = pending.pop() {
+        if let NodeData::Element { name, .. } = &node.data
+            && (name.ns.as_ref() != "http://www.w3.org/1999/xhtml"
+                || matches!(
+                    name.local.as_ref(),
+                    "script"
+                        | "iframe"
+                        | "object"
+                        | "embed"
+                        | "form"
+                        | "template"
+                        | "noscript"
+                        | "base"
+                        | "link"
+                ))
+        {
+            continue;
+        }
+        pending.extend(node.children.borrow().iter().cloned());
+        let NodeData::Element { name, attrs, .. } = &node.data else {
+            continue;
+        };
+        let attr = match name.local.as_ref() {
+            "a" => "href",
+            "img" => "src",
+            _ => continue,
+        };
+        let attrs = attrs.borrow();
+        let Some(value) = attrs
+            .iter()
+            .find(|a| a.name.local.as_ref() == attr && a.name.ns.is_empty())
+        else {
+            continue;
+        };
+        let url = value.value.trim();
+        if url.is_empty()
+            || url.starts_with('#')
+            || Url::parse(url).is_ok()
+            || url.starts_with("//")
+        {
+            continue;
+        }
+        let path_part = url.split(['?', '#']).next().unwrap_or_default();
+        if path_part.is_empty() {
+            continue;
+        }
+        // HTML permits literal spaces and Unicode as well as percent-encoded paths.
+        let mut encoded = String::new();
+        for &byte in path_part.as_bytes() {
+            if byte == b' ' || !byte.is_ascii() {
+                use std::fmt::Write;
+                write!(&mut encoded, "%{byte:02X}").unwrap();
+            } else {
+                encoded.push(char::from(byte));
+            }
+        }
+        let (uri, path) = normalize_relative_file_uri(&encoded).ok_or_else(|| {
+            AppError::invalid_request(format!(
+                "HTML resource must be inside its attachment directory: {url:?}"
+            ))
+        })?;
+        if files.contains_key(&path) {
+            continue;
+        }
+        let local_path = root.join(&path);
+        let bytes = open_html_attachment(&directory, &path)?.metadata()?.len();
+        if bytes > MAX_OBJECT_BYTES || files.len() >= 9_999 {
+            return Err(AppError::invalid_request(
+                "HTML resources exceed the File bundle limits",
+            ));
+        }
+        files.insert(
+            path.clone(),
+            LocalAttachment {
+                reference: LocalAttachmentReference::HtmlResource(directory.clone()),
+                uri,
+                name: local_path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                media_type: mime_guess::from_path(&path)
+                    .first_or_octet_stream()
+                    .essence_str()
+                    .to_string(),
+                local_path,
+                bytes,
+                path,
+            },
+        );
+    }
+    Ok(files.into_values().collect())
 }
 
 fn markdown_local_uri(value: &str) -> Result<Option<(String, String)>> {
@@ -1121,7 +1275,10 @@ pub fn run(
             )
         }
     };
-    let entrypoint = if source_kind == PublishSourceKind::File {
+    let entrypoint = if matches!(
+        source_kind,
+        PublishSourceKind::File | PublishSourceKind::Html
+    ) {
         let name = args
             .file
             .file_name()
@@ -1143,7 +1300,10 @@ pub fn run(
     let mut objects = vec![SourceObject {
         path: entrypoint.clone(),
         role: "entrypoint",
-        media_type: if source_kind == PublishSourceKind::File {
+        media_type: if matches!(
+            source_kind,
+            PublishSourceKind::File | PublishSourceKind::Html
+        ) {
             mime_guess::from_path(&args.file)
                 .first_or_octet_stream()
                 .essence_str()
@@ -1167,8 +1327,14 @@ pub fn run(
             path,
             human_bytes(attachment.bytes)
         ));
-        let mut file =
-            File::open(&attachment.local_path).map_err(|error| attachment_io_error(path, error))?;
+        let source = match &attachment.reference {
+            LocalAttachmentReference::HtmlResource(root) => SourceObjectSource::HtmlAttachment {
+                root: root.clone(),
+                path: path.clone(),
+            },
+            _ => SourceObjectSource::File(attachment.local_path.clone()),
+        };
+        let mut file = source.file()?;
         let sha256 = file_sha256(
             &mut file,
             attachment.bytes,
@@ -1185,7 +1351,7 @@ pub fn run(
             media_type: attachment.media_type.clone(),
             bytes: attachment.bytes,
             sha256,
-            source: SourceObjectSource::File(attachment.local_path.clone()),
+            source,
         });
     }
     if let Some(plugin_path) = &args.plugin {
@@ -1390,24 +1556,28 @@ pub fn run(
         .collect::<Vec<_>>();
     let asset_references = attachments
         .iter()
-        .map(|attachment| {
-            let object = objects
-                .iter()
-                .find(|object| object.path == attachment.path)
-                .expect("attachment object was prepared");
-            match &attachment.reference {
+        .filter_map(|attachment| {
+            let digest = || {
+                &objects
+                    .iter()
+                    .find(|object| object.path == attachment.path)
+                    .expect("attachment object was prepared")
+                    .sha256
+            };
+            Some(match &attachment.reference {
                 LocalAttachmentReference::EidosFileEntry(entry_id) => json!({
                     "kind": "eidos-file-entry",
                     "entryId": entry_id,
                     "uri": attachment.uri,
-                    "fileSha256": object.sha256,
+                    "fileSha256": digest(),
                 }),
                 LocalAttachmentReference::MarkdownLink => json!({
                     "kind": "markdown-link",
                     "uri": attachment.uri,
-                    "fileSha256": object.sha256,
+                    "fileSha256": digest(),
                 }),
-            }
+                LocalAttachmentReference::HtmlResource(_) => return None,
+            })
         })
         .collect::<Vec<_>>();
     let mut manifest = json!({
@@ -1419,6 +1589,8 @@ pub fn run(
     });
     if let Some(view_id) = &args.plugin_view {
         manifest["presentation"] = json!({ "kind": "plugin-view", "pluginPath": "plugins/view.eidos-plugin", "viewId": view_id });
+    } else if source_kind == PublishSourceKind::Html {
+        manifest["presentation"] = json!({ "kind": "html" });
     }
     let manifest_sha256 = source_manifest_sha256(&manifest)?;
     let attachment_paths = unique_attachments.keys().cloned().collect::<Vec<_>>();
@@ -1441,6 +1613,7 @@ pub fn run(
             "mediaType": source_kind.media_type(),
             "driverId": source_kind.driver_id(),
             "attachmentFiles": unique_attachments.len(),
+            "htmlPage": source_kind == PublishSourceKind::Html,
             "attachmentReferences": attachments.len(),
             "attachmentPaths": attachment_paths,
             "attachmentBytes": (logical_bytes - source_bytes).to_string(),
@@ -2415,7 +2588,7 @@ fn source_limit(tenant: &Value, source_kind: PublishSourceKind) -> Result<u64> {
             Ok(limit)
         }
         PublishSourceKind::File => Ok(MAX_OBJECT_BYTES),
-        PublishSourceKind::Markdown => Ok(MAX_MARKDOWN_BYTES),
+        PublishSourceKind::Markdown | PublishSourceKind::Html => Ok(MAX_MARKDOWN_BYTES),
         PublishSourceKind::Form => Ok(MAX_FORM_BYTES),
     }
 }
@@ -2427,6 +2600,7 @@ fn source_limit_error(
 ) -> AppError {
     let source_name = match source_kind {
         PublishSourceKind::File => "File",
+        PublishSourceKind::Html => "HTML document",
         PublishSourceKind::Eidos => "Eidos File",
         PublishSourceKind::Markdown => "Markdown document",
         PublishSourceKind::Form => "Form definition",
@@ -2499,6 +2673,58 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn html_collects_only_referenced_contained_resources() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("index.html");
+        fs::write(root.path().join("图 片.png"), b"image").unwrap();
+        fs::write(
+            &source,
+            r##"<section><picture><img src="图 片.png"></picture>
+            <a href="./%E5%9B%BE%20%E7%89%87.png?rev=1#image">image</a>
+            <a href="https://example.org/">web</a><a href="#top">top</a>
+            <form><img src="discarded.png"></form></section>"##,
+        )
+        .unwrap();
+        let files = discover_html_attachments(&source, root.path()).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "图 片.png");
+        for path in [
+            "../outside",
+            "%2e%2e/outside",
+            "dir%2Ffile",
+            "/absolute",
+            ".eidos/state",
+            ".graft/config",
+            "missing.png",
+        ] {
+            fs::write(&source, format!(r#"<img src="{path}">"#)).unwrap();
+            assert!(
+                discover_html_attachments(&source, root.path()).is_err(),
+                "{path}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn html_rechecks_symlinks_when_reopening_an_attachment() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("page.htm");
+        let assets = root.path().join("assets");
+        fs::create_dir(&assets).unwrap();
+        fs::write(assets.join("photo.png"), b"original").unwrap();
+        fs::write(&source, r#"<img src="assets/photo.png">"#).unwrap();
+        let files = discover_html_attachments(&source, root.path()).unwrap();
+        let LocalAttachmentReference::HtmlResource(directory) = &files[0].reference else {
+            panic!()
+        };
+        fs::rename(&assets, root.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink(root.path().join("moved"), &assets).unwrap();
+        assert!(open_html_attachment(directory, &files[0].path).is_err());
+        assert!(discover_html_attachments(&source, root.path()).is_err());
+    }
 
     const FILE_ENTRY_ID: &str = "0198c72d-82b5-7000-8000-000000000010";
 
@@ -3062,9 +3288,8 @@ mod tests {
             discover_eidos_attachments(&conn, directory.path(), PublishProgress::new(false, false))
                 .expect("discover attachments");
         assert_eq!(attachments.len(), 1);
-        assert_eq!(
-            attachments[0].reference,
-            LocalAttachmentReference::EidosFileEntry(FILE_ENTRY_ID.to_string())
+        assert!(
+            matches!(&attachments[0].reference, LocalAttachmentReference::EidosFileEntry(id) if id == FILE_ENTRY_ID)
         );
         assert_eq!(attachments[0].uri, "assets/report.txt");
         assert_eq!(attachments[0].path, "assets/report.txt");
@@ -3097,11 +3322,10 @@ mod tests {
         assert_eq!(attachments[0].media_type, "image/png");
         assert_eq!(attachments[1].uri, "downloads/report.pdf");
         assert_eq!(attachments[1].media_type, "application/pdf");
-        assert!(
-            attachments
-                .iter()
-                .all(|attachment| attachment.reference == LocalAttachmentReference::MarkdownLink)
-        );
+        assert!(attachments.iter().all(|attachment| matches!(
+            attachment.reference,
+            LocalAttachmentReference::MarkdownLink
+        )));
     }
 
     #[test]

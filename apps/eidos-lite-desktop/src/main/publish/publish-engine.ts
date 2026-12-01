@@ -751,6 +751,8 @@ export class EidosPublishEngine {
         request.formView === undefined &&
         request.pluginView === undefined &&
         existing?.pluginView === undefined &&
+        (!/\.html?$/i.test(request.relativePath) ||
+          existing?.htmlPage === true) &&
         existing?.localObservation &&
         existing.publishFingerprint &&
         hasReusableCachedResult(existing)

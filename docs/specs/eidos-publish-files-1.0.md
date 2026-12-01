@@ -27,8 +27,9 @@ The File Driver is `org.eidos.driver.file@1.0`; its bundle media type is
 original bytes. Existing Eidos, Markdown and Form Drivers are unchanged.
 
 The `eidos.publish/source-bundle@1` manifest retains its existing required
-fields. File bundles MUST contain one entrypoint and no attachments or asset
-references. Raw files have no presentation field. A plugin View adds:
+fields. File bundles MUST contain one entrypoint and an empty assetReferences
+array. Raw and plugin View bundles have no attachments. Raw files have no
+presentation field. A plugin View adds:
 
 ```json
 "presentation": {
@@ -52,7 +53,15 @@ original file with attachment disposition and its original basename. Range
 requests MUST retain existing Gateway behavior. The stable URL MUST NOT use
 immutable caching. Unknown, HTML and script file types MUST NOT execute.
 
-With presentation, the stable URL serves the selected interactive View.
+With `{"kind":"html"}` presentation, the File Driver accepts a UTF-8
+`.html` or `.htm` entrypoint up to 16 MiB. Each local image source or anchor
+destination MUST resolve to a declared attachment relative to the document
+directory. Clients MUST reject escaping paths and symlink traversal. The
+prepared page retains static document markup and inline styles. Local links
+use version-bound file URLs with the same access policy. Scripts, forms and
+embedded browsing contexts are disabled. Every attachment MUST be referenced.
+
+With plugin-view presentation, the stable URL serves the selected interactive View.
 The server MUST verify a bounded format-2 package, a plugin API requirement of exactly
 3.0.0, and a selected read-only ordinary-file View. This initial profile does
 not support document/Eidos capabilities, local workspace access, connections,

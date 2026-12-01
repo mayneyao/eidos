@@ -1,14 +1,14 @@
 ---
 title: Publish a file
-description: Publish an Eidos File or Markdown document with attachments to a stable, read-only URL.
+description: Publish Eidos Files, Markdown documents, HTML pages and ordinary files to stable URLs.
 sidebar:
   order: 30
 ---
 
 import { Aside } from "@astrojs/starlight/components"
 
-Eidos Publish turns a local `.eidos`, `.md`, or `.markdown` file into a stable
-hosted URL. Content changes create and activate an immutable Version for one
+Eidos Publish gives an Eidos File, Markdown document, static HTML page or
+ordinary file a stable hosted URL. Content changes create and activate an immutable Version for one
 resource slug. An unchanged Source Bundle reuses the active Version.
 Eidos Files use the read-only Eidos Runtime.
 The service renders Markdown once into a script-free static page.
@@ -28,7 +28,12 @@ Your local file remains the source of truth and the CLI can exit after publishin
 Unicode names and spaces. For an ordinary file copied to a temporary snapshot,
 use `--source-path "Tracks/2026/ride.gpx"` to retain its original Space-relative
 path in the plugin binding. The source path and public slug are independent.
-The command publishes only the selected file, not other files in its directory.
+An ordinary file download contains only the selected file.
+
+Publish a static HTML page with `eidos cloud publish index.html --slug results`.
+Keep linked images and files in the page's directory or its subdirectories.
+Visitors see the page layout, inline styles, images and links. Use relative
+`img src` and `a href` paths for bundled files. HTML publishing requires Pro.
 
 Publish also supports ordinary files. Their stable URL downloads the
 original bytes. To show a file as an interactive page, publish it with a

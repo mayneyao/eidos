@@ -531,6 +531,9 @@ importers:
       mdast-util-from-markdown:
         specifier: 2.0.3
         version: 2.0.3(supports-color@10.2.2)
+      parse5:
+        specifier: 7.3.0
+        version: 7.3.0
       postcss:
         specifier: 8.5.28
         version: 8.5.28

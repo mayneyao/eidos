@@ -295,6 +295,7 @@ export function PublishPanel({
   }, [onClose])
 
   const passwordCharacters = Array.from(password).length
+  const htmlPage = entry.kind === "file" && /\.html?$/i.test(entry.name)
   const passwordBytes = new TextEncoder().encode(password).byteLength
 
   const validation =
@@ -441,7 +442,9 @@ export function PublishPanel({
                       : binding.sourceKind === "file"
                         ? binding.pluginView
                           ? t("Plugin View")
-                          : t("Download file")
+                          : binding.htmlPage
+                            ? "HTML"
+                            : t("Download file")
                         : binding.sourceKind === "markdown"
                           ? t("Markdown")
                           : t("Interactive Eidos File")}
@@ -564,7 +567,9 @@ export function PublishPanel({
               <option value="">
                 {/\.(md|markdown)$/i.test(entry.name)
                   ? t("Markdown")
-                  : t("Download file")}
+                  : htmlPage
+                    ? "HTML"
+                    : t("Download file")}
               </option>
               {pluginView &&
               !pluginViews.some(
@@ -588,29 +593,35 @@ export function PublishPanel({
                 ? t(
                     "Share this file as an interactive webpage. The file and plugin are saved with this publication."
                   )
-                : t("Share a fixed URL for this file.")}
+                : htmlPage
+                  ? t(
+                      "Publish this HTML page with its linked images and files."
+                    )
+                  : t("Share a fixed URL for this file.")}
             </small>
-            <small>
-              {entry.size > 16 * 1024 * 1024
-                ? t(
-                    "Plugin Views require a file no larger than 16 MiB. Publish it as a download instead."
-                  )
-                : pluginListing === "loading"
-                  ? t("Checking compatible plugin Views…")
-                  : pluginListing === "failed"
-                    ? t(
-                        "Could not load plugin Views. Reopen Publish to try again, or publish the file as a download."
-                      )
-                    : pluginViews.length === 0
+            {!htmlPage && (
+              <small>
+                {entry.size > 16 * 1024 * 1024
+                  ? t(
+                      "Plugin Views require a file no larger than 16 MiB. Publish it as a download instead."
+                    )
+                  : pluginListing === "loading"
+                    ? t("Checking compatible plugin Views…")
+                    : pluginListing === "failed"
                       ? t(
-                          /\.(md|markdown)$/i.test(entry.name)
-                            ? "No compatible read-only plugin View. You can publish this file as Markdown."
-                            : "No compatible read-only plugin View. Publish as a download, or install and enable a compatible plugin."
+                          "Could not load plugin Views. Reopen Publish to try again, or publish the file as a download."
                         )
-                      : t(
-                          "Plugin Views can read only this published file. The file and plugin package must each fit within 16 MiB."
-                        )}
-            </small>
+                      : pluginViews.length === 0
+                        ? t(
+                            /\.(md|markdown)$/i.test(entry.name)
+                              ? "No compatible read-only plugin View. You can publish this file as Markdown."
+                              : "No compatible read-only plugin View. Publish as a download, or install and enable a compatible plugin."
+                          )
+                        : t(
+                            "Plugin Views can read only this published file. The file and plugin package must each fit within 16 MiB."
+                          )}
+              </small>
+            )}
           </label>
         ) : null}
         {formViews.length > 0 ? (

@@ -368,6 +368,12 @@ fn publish_file(mut args: PublishArgs, show_progress: bool) -> Result<CommandOut
                 (crate::publish::PublishSourceKind::Eidos, attachments, None)
             }
         }
+        "html" | "htm" if args.form_view.is_none() => {
+            progress.stage("collecting HTML resources");
+            let attachments =
+                crate::publish::discover_html_attachments(&args.file, &attachment_root)?;
+            (crate::publish::PublishSourceKind::Html, attachments, None)
+        }
         "md" | "markdown" => {
             if args.form_view.is_some() {
                 return Err(AppError::invalid_request(

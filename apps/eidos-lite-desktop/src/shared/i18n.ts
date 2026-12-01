@@ -1907,6 +1907,8 @@ const zh: Record<string, string> = {
     "发布会在后台继续，你可以正常使用工作区。",
   "Publish as": "发布为",
   "Download file": "下载文件",
+  "Publish this HTML page with its linked images and files.":
+    "发布此 HTML 页面及其引用的图片和文件。",
   "Checking compatible plugin Views…": "正在检查兼容的插件视图…",
   "Could not load plugin Views. Reopen Publish to try again, or publish the file as a download.":
     "无法加载插件视图。请重新打开发布重试，或发布为可下载文件。",
