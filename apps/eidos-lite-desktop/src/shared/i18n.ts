@@ -1912,6 +1912,15 @@ const zh: Record<string, string> = {
   Copy: "复制",
   Open: "打开",
   "Publish…": "发布…",
+  "Update publication": "更新发布",
+  "Update publication…": "更新发布…",
+  "Publish this folder": "发布此目录",
+  "Choose a folder with index.html at its root.":
+    "请选择根部包含 index.html 的目录。",
+  "Choose a file or a site folder from this Space.":
+    "从当前 Space 选择文件或站点目录。",
+  "The whole folder is published together at its own address.":
+    "整个目录会一起发布到独立网址。",
   "Publish as site…": "发布为站点…",
   "Update site…": "更新站点…",
   "Site name": "站点名称",
