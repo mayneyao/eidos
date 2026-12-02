@@ -204,6 +204,7 @@ const zh: Record<string, string> = {
   "Uploaded {size}": "已上传 {size}",
   "Downloaded {size}": "已下载 {size}",
   Status: "状态",
+  "Published date": "发布日期",
   "Start a download or sync from your phone or tablet. Keep this computer running on the same local network.":
     "在手机或平板发起下载或同步，并保持这台电脑在同一局域网运行。",
   "Stop sharing this Space": "停止共享此 Space",

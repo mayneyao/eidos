@@ -377,10 +377,19 @@ export function PublishManagement({
           key="trigger"
           data-action-trigger=""
           disabled={busy || (!pending && disabled)}
-          title={pending ? undefined : title}
+          title={pending ? undefined : (title ?? label)}
           onClick={() => setConfirm(pending ? null : action)}
         >
-          {pending ? t("Cancel") : label}
+          {!pending && action.command.action === "unpublish" ? (
+            <>
+              <Trash2 size={14} aria-hidden="true" />
+              <span className="sr-only">{label}</span>
+            </>
+          ) : pending ? (
+            t("Cancel")
+          ) : (
+            label
+          )}
         </button>
       </span>
     )
@@ -860,6 +869,14 @@ export function PublishManagement({
               </section>
             ) : tab === "publications" ? (
               <>
+                {visiblePublications.length > 0 && (
+                  <div className="publish-column-guide">
+                    <span>{t("Name")}</span>
+                    <span>{t("Type")}</span>
+                    <span>{t("Status")}</span>
+                    <span>{t("Published date")}</span>
+                  </div>
+                )}
                 {!visiblePublications.length && (
                   <p>
                     {t(
@@ -984,35 +1001,6 @@ export function PublishManagement({
                           ))}
                       </div>
                       <aside>
-                        {collectionBinding &&
-                          confirm?.id !== pub.publicationId && (
-                            <button
-                              disabled={
-                                busy ||
-                                collecting !== null ||
-                                data.plan === "free"
-                              }
-                              onClick={() => void collect(collectionBinding)}
-                            >
-                              {collecting === pub.publicationId
-                                ? t("Collecting…")
-                                : t("Collect now")}
-                            </button>
-                          )}
-                        {binding && confirm?.id !== pub.publicationId && (
-                          <button
-                            disabled={busy}
-                            onClick={(e) =>
-                              onUpdate(
-                                binding,
-                                pub.kind === "site",
-                                e.currentTarget.getBoundingClientRect()
-                              )
-                            }
-                          >
-                            {t("Update")}
-                          </button>
-                        )}
                         {(isSite || binding) &&
                           confirm?.id !== pub.publicationId &&
                           (binding || pub.online) && (
@@ -1031,6 +1019,44 @@ export function PublishManagement({
                                 className="publish-overflow"
                                 onClick={(e) => e.currentTarget.hidePopover?.()}
                               >
+                                {collectionBinding &&
+                                  confirm?.id !== pub.publicationId && (
+                                    <button
+                                      disabled={
+                                        busy ||
+                                        collecting !== null ||
+                                        data.plan === "free"
+                                      }
+                                      onClick={() =>
+                                        void collect(collectionBinding)
+                                      }
+                                    >
+                                      {collecting === pub.publicationId
+                                        ? t("Collecting…")
+                                        : t("Collect now")}
+                                    </button>
+                                  )}
+                                {binding &&
+                                  confirm?.id !== pub.publicationId && (
+                                    <button
+                                      disabled={busy}
+                                      onClick={(e) =>
+                                        onUpdate(
+                                          binding,
+                                          pub.kind === "site",
+                                          (
+                                            e.currentTarget
+                                              .closest("article")
+                                              ?.querySelector(
+                                                ".publish-overflow-trigger"
+                                              ) ?? e.currentTarget
+                                          ).getBoundingClientRect()
+                                        )
+                                      }
+                                    >
+                                      {t("Update")}
+                                    </button>
+                                  )}
                                 {binding && (
                                   <button
                                     onClick={() =>
