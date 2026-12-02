@@ -5320,6 +5320,18 @@ function WorkspaceApp({
             {workspaceTool === "plugins" && pluginManager}
             {workspaceTool === "publish" && (
               <PublishManagement
+                sitePicker={{
+                  root: space.entries,
+                  disabled: publishMenu.disabled || pathMutationBusy,
+                  choose: (entry, rect) => {
+                    if (publishTask?.status === "running") {
+                      setPublishTaskExpanded(true)
+                      return
+                    }
+                    setPublishTask(null)
+                    setPublishPanel({ entry, x: rect.left, y: rect.bottom })
+                  },
+                }}
                 siteId={publishSiteId}
                 setSiteId={(siteId) => {
                   setPublishSiteId(siteId)
@@ -6400,6 +6412,14 @@ function WorkspaceApp({
       ) : null}
       {publishTask ? (
         <PublishTaskDock
+          onManageSite={(siteId) => {
+            setPublishSiteId(siteId)
+            setWorkspaceTool("publish")
+            setPluginPage(null)
+            recordNavigationLocation({ type: "publish", siteId })
+            setPublishTask(null)
+            setPublishTaskExpanded(false)
+          }}
           task={publishTask}
           expanded={publishTaskExpanded}
           onExpandedChange={setPublishTaskExpanded}

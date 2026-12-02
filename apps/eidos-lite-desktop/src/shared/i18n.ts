@@ -2111,6 +2111,17 @@ const zh: Record<string, string> = {
   "Last collected {time} · {count} imported here":
     "最近收集于 {time} · 已导入此处 {count} 条",
   "Copy link": "复制链接",
+  "Manage site": "管理站点",
+  "Open site": "打开站点",
+  "Publish site…": "发布站点…",
+  "Choose a site folder": "选择站点目录",
+  "No folders here.": "此处没有子目录。",
+  "Folder not found": "找不到目录",
+  "This dist folder needs an index.html file.":
+    "此 dist 目录根部需要有 index.html 文件。",
+  "Choose a dist folder in this Space to publish your first site.":
+    "选择当前 Space 中的 dist 目录，发布你的第一个站点。",
+  "How to prepare a site folder": "如何准备站点目录",
   "Copy block link": "复制块链接",
   "Create linked note?": "创建被引用的笔记？",
   "Note path": "笔记路径",
