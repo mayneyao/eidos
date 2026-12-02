@@ -3,7 +3,6 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { beforeEach, afterEach, expect, it, vi } from "vitest"
 import { PublishPanel } from "./publish-panel"
-import { PublishSourceChooser } from "./publish-site-empty"
 import { usePublishAccount } from "./publish-account"
 
 vi.mock("./publish-account", () => ({ usePublishAccount: vi.fn() }))
@@ -29,63 +28,11 @@ afterEach(() => {
   container.remove()
   vi.unstubAllGlobals()
 })
-it("keeps a dist folder without an index out of the publish panel", async () => {
-  const dist = {
-    name: "dist",
-    relativePath: "dist",
-    kind: "directory" as const,
-    size: 0,
-    modifiedAtMs: 0,
-  }
-  const choose = vi.fn()
-  const loadSpaceDirectory = vi
-    .fn()
-    .mockResolvedValue({ entries: [{ ...dist, children: [] }] })
-  vi.stubGlobal("eidosLite", { loadSpaceDirectory })
-  await act(() =>
-    root.render(
-      <PublishSourceChooser
-        picker={{ root: [dist], choose, disabled: false }}
-      />
-    )
-  )
-  const click = (name: string) =>
-    act(async () => {
-      Array.from(container.querySelectorAll("button"))
-        .find((el) => el.textContent === name)!
-        .click()
-    })
-  await click("Publish…")
-  await click("dist/")
-  expect(container.textContent).not.toContain("Publish this folder")
-  expect(choose).not.toHaveBeenCalled()
-  await click("← dist")
-  loadSpaceDirectory.mockResolvedValue({
-    entries: [
-      {
-        ...dist,
-        children: [
-          { name: "index.html", relativePath: "dist/index.html", kind: "file" },
-        ],
-      },
-    ],
-  })
-  await click("dist/")
-  await click("index.html")
-  expect(choose).toHaveBeenCalledWith(
-    expect.objectContaining({ relativePath: "dist/index.html" }),
-    expect.anything()
-  )
-  await click("Publish this folder")
-  expect(choose).toHaveBeenCalledWith(
-    expect.objectContaining({ relativePath: "dist" }),
-    expect.anything()
-  )
-})
 function render(
   limit: number,
   plan: "free" | "pro" = "pro",
-  initialSiteName?: string
+  initialSiteName?: string,
+  hasIndex = true
 ) {
   const slots = ["blog", "other"].map((name) => ({
     name,
@@ -121,15 +68,17 @@ function render(
           name: "dist",
           relativePath: "project/dist",
           childrenLoaded: true,
-          children: [
-            {
-              name: "index.html",
-              relativePath: "project/dist/index.html",
-              kind: "file",
-              size: 10,
-              modifiedAtMs: 0,
-            },
-          ],
+          children: hasIndex
+            ? [
+                {
+                  name: "index.html",
+                  relativePath: "project/dist/index.html",
+                  kind: "file",
+                  size: 10,
+                  modifiedAtMs: 0,
+                },
+              ]
+            : [],
           size: 0,
           modifiedAtMs: 0,
         }}
@@ -144,6 +93,10 @@ function render(
 }
 const submit = () =>
   container.querySelector<HTMLButtonElement>("button[type=submit]")!
+it("disables directory publication when the root index is missing", () => {
+  render(0, "free", undefined, false)
+  expect(submit().disabled).toBe(true)
+})
 it("assigns a stable automatic address before first publication on Free", () => {
   render(0, "free")
   expect(submit().disabled).toBe(false)
