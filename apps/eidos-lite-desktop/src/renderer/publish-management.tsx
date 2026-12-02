@@ -397,42 +397,94 @@ export function PublishManagement({
   return (
     <section className="publish-management" aria-label={t("Publish")}>
       <div className="publish-management-inner">
-        <header>
-          <Upload size={16} aria-hidden="true" />
-          <h1>{t("Publish")}</h1>
-          {data && (
-            <button
-              className="publish-usage-trigger"
-              {...{ popoverTarget: usageId }}
-              aria-label={t("Plan usage")}
-              title={t("Plan usage")}
-            >
-              {data.storage && (
-                <span
-                  aria-hidden="true"
-                  className="publish-ring"
-                  style={usageRingStyle(
-                    Number(data.storage.usedBytes),
-                    Number(data.storage.maxBytes)
+        <header className="publish-toolbar">
+          <div className="publish-identity">
+            <Upload size={16} aria-hidden="true" />
+            <h1>{t("Publish")}</h1>
+            {data && (
+              <button
+                className="publish-usage-trigger"
+                {...{ popoverTarget: usageId }}
+                aria-label={t("Plan usage")}
+                title={t("Plan usage")}
+              >
+                {data.storage && (
+                  <span
+                    aria-hidden="true"
+                    className="publish-ring"
+                    style={usageRingStyle(
+                      Number(data.storage.usedBytes),
+                      Number(data.storage.maxBytes)
+                    )}
+                  />
+                )}
+                {data.plan
+                  ? data.plan === "pro"
+                    ? "Pro"
+                    : "Free"
+                  : t("Plan usage")}
+                <ChevronDown size={12} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {!siteId && (
+            <nav aria-label={t("Publish")}>
+              <button
+                aria-pressed={tab === "publications"}
+                onClick={() => {
+                  setTab("publications")
+                  setConfirm(null)
+                }}
+              >
+                <Files size={14} aria-hidden="true" />
+                {t("Publications")}
+              </button>
+              {trash && (
+                <button
+                  aria-pressed={tab === "trash"}
+                  onClick={() => {
+                    setTab("trash")
+                    setConfirm(null)
+                  }}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  {t("Trash")}
+                  {trash.items.length > 0 && (
+                    <span className="publish-trash-count">
+                      {trash.items.length}
+                    </span>
                   )}
-                />
+                </button>
               )}
-              {data.plan
-                ? data.plan === "pro"
-                  ? "Pro"
-                  : "Free"
-                : t("Plan usage")}
-              <ChevronDown size={12} aria-hidden="true" />
-            </button>
+            </nav>
           )}
-          <button
-            aria-label={t("Refresh")}
-            title={t("Refresh")}
-            disabled={busy || refreshing || !cacheKey}
-            onClick={() => void refresh()}
-          >
-            <RefreshCw size={16} />
-          </button>
+          <div className="publish-tools">
+            {!siteId && (
+              <label className="publish-search">
+                <Search size={14} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label={searchLabel}
+                  placeholder={t("Search")}
+                  value={queries[tab]}
+                  onChange={(event) => {
+                    setQueries({ ...queries, [tab]: event.target.value })
+                    setConfirm(null)
+                    offsets.current[tab] = 0
+                    if (list.current) list.current.scrollTop = 0
+                  }}
+                />
+              </label>
+            )}
+            <button
+              aria-label={t("Refresh")}
+              title={t("Refresh")}
+              disabled={busy || refreshing || !cacheKey}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw size={16} />
+            </button>
+          </div>
         </header>
         {data && (
           <section
@@ -518,49 +570,6 @@ export function PublishManagement({
               })}
             </small>
           </section>
-        )}
-        {!siteId && (
-          <div className="publish-toolbar">
-            <nav aria-label={t("Publish")}>
-              <button
-                aria-pressed={tab === "publications"}
-                onClick={() => {
-                  setTab("publications")
-                  setConfirm(null)
-                }}
-              >
-                <Files size={14} aria-hidden="true" />
-                {t("Publications")}
-              </button>
-              {trash && (
-                <button
-                  aria-pressed={tab === "trash"}
-                  onClick={() => {
-                    setTab("trash")
-                    setConfirm(null)
-                  }}
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                  {t("Trash")} · {trash.items.length}
-                </button>
-              )}
-            </nav>
-            <label className="publish-search">
-              <Search size={14} aria-hidden="true" />
-              <input
-                type="search"
-                aria-label={searchLabel}
-                placeholder={searchLabel}
-                value={queries[tab]}
-                onChange={(event) => {
-                  setQueries({ ...queries, [tab]: event.target.value })
-                  setConfirm(null)
-                  offsets.current[tab] = 0
-                  if (list.current) list.current.scrollTop = 0
-                }}
-              />
-            </label>
-          </div>
         )}
         {data && !siteId && tab === "publications" && (
           <div className="publish-list-controls">
