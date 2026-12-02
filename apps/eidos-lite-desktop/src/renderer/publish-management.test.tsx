@@ -117,6 +117,27 @@ it("reopens fresh local data without another list request", async () => {
   expect(container.textContent).toContain("cached-page")
   expect(manage).not.toHaveBeenCalled()
 })
+it("opens and copies the file's exact public URL", async () => {
+  const openExternalUrl = vi.fn().mockResolvedValue(undefined)
+  const writeClipboardText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal("eidosLite", {
+    managePublish: manage,
+    openExternalUrl,
+    writeClipboardText,
+  })
+  storePublishCache(publishCacheKey(origin, "alice"), { at: Date.now(), data })
+  await render("alice")
+  await act(() =>
+    container.querySelector<HTMLButtonElement>(".publish-open button")!.click()
+  )
+  await act(() => button("article button", "Copy link").click())
+  expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(
+    data.publications[0]!.url
+  )
+  expect(writeClipboardText).toHaveBeenCalledExactlyOnceWith(
+    data.publications[0]!.url
+  )
+})
 it("confirms within the selected publication and keeps focus when dismissed", async () => {
   storePublishCache(publishCacheKey(origin, "alice"), { at: Date.now(), data })
   manage.mockResolvedValue(data)

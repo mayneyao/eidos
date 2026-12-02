@@ -612,10 +612,10 @@ export function PublishManagement({
                         kind === "all"
                           ? "All"
                           : kind === "site"
-                            ? "Site"
+                            ? "Sites"
                             : kind === "form"
-                              ? "Form"
-                              : "File"
+                              ? "Forms"
+                              : "Files"
                       )}
                       {kind === "all" && data && (
                         <small>{publications.length}</small>
@@ -972,23 +972,40 @@ export function PublishManagement({
                         aria-hidden="true"
                       />
                       <div>
-                        <strong>
-                          {isSite ? (
-                            <button
-                              className="publish-site-title"
-                              onClick={() => {
-                                setSiteId(pub.publicationId)
-                                setName("")
-                                setConfirm(null)
-                                setClaimFor(null)
-                              }}
-                            >
-                              {siteTitle(pub, binding)}
-                            </button>
-                          ) : (
-                            (binding?.relativePath ?? pub.slug)
+                        <div className="publish-record-name">
+                          <strong>
+                            {isSite ? (
+                              <button
+                                className="publish-site-title"
+                                onClick={() => {
+                                  setSiteId(pub.publicationId)
+                                  setName("")
+                                  setConfirm(null)
+                                  setClaimFor(null)
+                                }}
+                              >
+                                {siteTitle(pub, binding)}
+                              </button>
+                            ) : (
+                              (binding?.relativePath ?? pub.slug)
+                            )}
+                          </strong>
+                          {!isSite && pub.online && (
+                            <span className="publish-open">
+                              <button
+                                aria-label={t("Open {url}", { url: pub.url })}
+                                onClick={() =>
+                                  void window.eidosLite
+                                    .openExternalUrl(pub.url)
+                                    .catch((e) => setError(String(e)))
+                                }
+                              >
+                                <ExternalLink size={13} aria-hidden="true" />
+                              </button>
+                              <span aria-hidden="true">{pub.url}</span>
+                            </span>
                           )}
-                        </strong>
+                        </div>
                         <small className="publish-record-meta">
                           <span>
                             {t(
@@ -1011,9 +1028,10 @@ export function PublishManagement({
                             </time>
                           )}
                         </small>
-                        {pub.online && (
+                        {isSite && pub.online && (
                           <button
                             className="publish-management-url"
+                            title={pub.url}
                             onClick={() =>
                               void window.eidosLite
                                 .openExternalUrl(pub.url)
@@ -1026,25 +1044,22 @@ export function PublishManagement({
                             <ExternalLink size={12} />
                           </button>
                         )}
-                        {isForm && (
-                          <small>
-                            {collectionBinding
-                              ? collector?.lastSucceededAt
-                                ? t(
-                                    "Last collected {time} · {count} imported here",
-                                    {
-                                      time: new Date(
-                                        collector.lastSucceededAt
-                                      ).toLocaleString(locale),
-                                      count: collector.importedSubmissions,
-                                    }
-                                  )
-                                : t("No collection recorded in this Space")
-                              : t(
-                                  "Open the Space linked to this form to collect responses."
-                                )}
-                          </small>
-                        )}
+                        {isForm &&
+                          collector?.lastSucceededAt &&
+                          !collector.lastErrorMessage &&
+                          feedback?.id !== pub.publicationId && (
+                            <small>
+                              {t("Last collected {date}", {
+                                date: new Date(
+                                  collector.lastSucceededAt
+                                ).toLocaleDateString(locale, {
+                                  month: "short",
+                                  day: "numeric",
+                                  year: "numeric",
+                                }),
+                              })}
+                            </small>
+                          )}
                         {isForm &&
                           (feedback?.id === pub.publicationId ? (
                             <small role={feedback.failed ? "alert" : "status"}>
@@ -1059,7 +1074,7 @@ export function PublishManagement({
                           ))}
                       </div>
                       <aside>
-                        {(binding || (pub.online && pub.version)) && (
+                        {(binding || pub.online) && (
                           <>
                             <button
                               className="publish-overflow-trigger"
@@ -1075,6 +1090,39 @@ export function PublishManagement({
                               className="publish-overflow"
                               onClick={(e) => e.currentTarget.hidePopover?.()}
                             >
+                              {pub.online && (
+                                <button
+                                  onClick={() =>
+                                    void window.eidosLite
+                                      .writeClipboardText(pub.url)
+                                      .catch((e) => setError(String(e)))
+                                  }
+                                >
+                                  {t("Copy link")}
+                                </button>
+                              )}
+                              {isForm && (
+                                <small className="publish-collection-detail">
+                                  {collectionBinding
+                                    ? collector?.lastSucceededAt
+                                      ? t(
+                                          "Last collected {time} · {count} imported here",
+                                          {
+                                            time: new Date(
+                                              collector.lastSucceededAt
+                                            ).toLocaleString(locale),
+                                            count:
+                                              collector.importedSubmissions,
+                                          }
+                                        )
+                                      : t(
+                                          "No collection recorded in this Space"
+                                        )
+                                    : t(
+                                        "Open the Space linked to this form to collect responses."
+                                      )}
+                                </small>
+                              )}
                               {collectionBinding &&
                                 confirm?.id !== pub.publicationId && (
                                   <button
