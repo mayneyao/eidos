@@ -3,6 +3,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { beforeEach, afterEach, expect, it, vi } from "vitest"
 import { PublishPanel } from "./publish-panel"
+import { PublishSiteEmpty } from "./publish-site-empty"
 import { usePublishAccount } from "./publish-account"
 
 vi.mock("./publish-account", () => ({ usePublishAccount: vi.fn() }))
@@ -27,6 +28,45 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
+})
+it("keeps a dist folder without an index out of the publish panel", async () => {
+  const dist = {
+    name: "dist",
+    relativePath: "dist",
+    kind: "directory" as const,
+    size: 0,
+    modifiedAtMs: 0,
+  }
+  const choose = vi.fn()
+  const loadSpaceDirectory = vi
+    .fn()
+    .mockResolvedValue({ entries: [{ ...dist, children: [] }] })
+  vi.stubGlobal("eidosLite", { loadSpaceDirectory })
+  await act(() =>
+    root.render(
+      <PublishSiteEmpty picker={{ root: [dist], choose, disabled: false }} />
+    )
+  )
+  const click = (name: string) =>
+    act(async () => {
+      Array.from(container.querySelectorAll("button"))
+        .find((el) => el.textContent === name)!
+        .click()
+    })
+  await click("Publish site…")
+  await click("dist/")
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "index.html"
+  )
+  expect(choose).not.toHaveBeenCalled()
+  loadSpaceDirectory.mockResolvedValue({
+    entries: [{ ...dist, children: [{ name: "index.html", kind: "file" }] }],
+  })
+  await click("dist/")
+  expect(choose).toHaveBeenCalledWith(
+    expect.objectContaining({ relativePath: "dist" }),
+    expect.anything()
+  )
 })
 function render(
   limit: number,
