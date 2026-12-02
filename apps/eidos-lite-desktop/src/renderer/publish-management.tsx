@@ -17,6 +17,11 @@ import {
 import {
   ChevronDown,
   ExternalLink,
+  Files,
+  FileText,
+  ListChecks,
+  Trash2,
+  Upload,
   Globe,
   Ellipsis,
   RefreshCw,
@@ -384,6 +389,7 @@ export function PublishManagement({
     <section className="publish-management" aria-label={t("Publish")}>
       <div className="publish-management-inner">
         <header>
+          <Upload size={16} aria-hidden="true" />
           <h1>{t("Publish")}</h1>
           {data && (
             <button
@@ -514,6 +520,7 @@ export function PublishManagement({
                   setConfirm(null)
                 }}
               >
+                <Files size={14} aria-hidden="true" />
                 {t("Publications")}
               </button>
               {trash && (
@@ -524,6 +531,7 @@ export function PublishManagement({
                     setConfirm(null)
                   }}
                 >
+                  <Trash2 size={14} aria-hidden="true" />
                   {t("Trash")} · {trash.items.length}
                 </button>
               )}
@@ -875,9 +883,19 @@ export function PublishManagement({
                       : undefined
                   const collector = collectionBinding?.collector
                   const isSite = pub.kind === "site"
+                  const KindIcon = isSite
+                    ? Globe
+                    : isForm
+                      ? ListChecks
+                      : FileText
                   const menuId = usageId + "-actions-" + pub.publicationId
                   return (
-                    <article key={pub.publicationId}>
+                    <article className="publish-record" key={pub.publicationId}>
+                      <KindIcon
+                        className="publish-record-icon"
+                        size={16}
+                        aria-hidden="true"
+                      />
                       <div>
                         <strong>
                           {isSite ? (
@@ -896,18 +914,27 @@ export function PublishManagement({
                             (binding?.relativePath ?? pub.slug)
                           )}
                         </strong>
-                        <small>
-                          {t(
-                            pub.kind === "site"
-                              ? "Site"
-                              : formatLabels[publicationFormat(pub, binding)]
-                          )}{" "}
-                          · {t(pub.online ? "Online" : "Offline")}
-                          {pub.publishedAt &&
-                            " · " +
-                              new Date(pub.publishedAt).toLocaleDateString(
+                        <small className="publish-record-meta">
+                          <span>
+                            {t(
+                              isSite
+                                ? "Site"
+                                : formatLabels[publicationFormat(pub, binding)]
+                            )}
+                          </span>
+                          <span
+                            className="publish-record-status"
+                            data-online={pub.online}
+                          >
+                            {t(pub.online ? "Online" : "Offline")}
+                          </span>
+                          {pub.publishedAt && (
+                            <time dateTime={pub.publishedAt}>
+                              {new Date(pub.publishedAt).toLocaleDateString(
                                 locale
                               )}
+                            </time>
+                          )}
                         </small>
                         {pub.online && (
                           <button
@@ -918,11 +945,9 @@ export function PublishManagement({
                                 .catch((e) => setError(String(e)))
                             }
                           >
-                            {isSite
-                              ? pub.url
-                                  .replace(/^https:\/\//, "")
-                                  .replace(/\/$/, "")
-                              : pub.url}
+                            {pub.url
+                              .replace(/^https?:\/\//, "")
+                              .replace(/\/$/, "")}
                             <ExternalLink size={12} />
                           </button>
                         )}
@@ -974,23 +999,6 @@ export function PublishManagement({
                                 : t("Collect now")}
                             </button>
                           )}
-                        {!isSite &&
-                          binding &&
-                          confirm?.id !== pub.publicationId && (
-                            <button
-                              onClick={() => {
-                                if (collectionBinding?.formViewId)
-                                  return onOpenResponses(collectionBinding)
-                                void window.eidosLite
-                                  .revealPath(binding.relativePath)
-                                  .catch((e) => setError(String(e)))
-                              }}
-                            >
-                              {collectionBinding?.formViewId
-                                ? t("Open response table")
-                                : t("Show source")}
-                            </button>
-                          )}
                         {binding && confirm?.id !== pub.publicationId && (
                           <button
                             disabled={busy}
@@ -1005,7 +1013,7 @@ export function PublishManagement({
                             {t("Update")}
                           </button>
                         )}
-                        {isSite &&
+                        {(isSite || binding) &&
                           confirm?.id !== pub.publicationId &&
                           (binding || pub.online) && (
                             <>
@@ -1026,12 +1034,16 @@ export function PublishManagement({
                                 {binding && (
                                   <button
                                     onClick={() =>
-                                      void window.eidosLite
-                                        .revealPath(binding.relativePath)
-                                        .catch((e) => setError(String(e)))
+                                      collectionBinding?.formViewId
+                                        ? onOpenResponses(collectionBinding)
+                                        : void window.eidosLite
+                                            .revealPath(binding.relativePath)
+                                            .catch((e) => setError(String(e)))
                                     }
                                   >
-                                    {t("Show source")}
+                                    {collectionBinding?.formViewId
+                                      ? t("Open response table")
+                                      : t("Show source")}
                                   </button>
                                 )}
                                 {pub.online && pub.version && (
@@ -1065,7 +1077,8 @@ export function PublishManagement({
                               </div>
                             </>
                           )}
-                        {(!isSite || confirm?.id === pub.publicationId) &&
+                        {((!isSite && !binding) ||
+                          confirm?.id === pub.publicationId) &&
                           pub.online &&
                           pub.version &&
                           actionButton(
@@ -1116,6 +1129,11 @@ export function PublishManagement({
                 )}
                 {visibleTrash.map((item) => (
                   <article key={item.eventId}>
+                    <Trash2
+                      className="publish-record-icon"
+                      size={16}
+                      aria-hidden="true"
+                    />
                     <div>
                       <strong>{item.slug}</strong>
                       <small>

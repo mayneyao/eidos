@@ -7,15 +7,16 @@
   background: var(--canvas);
 }
 .publish-management-inner {
-  max-width: 940px;
+  width: 100%;
   height: 100%;
   min-height: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   container-type: inline-size;
-  margin: 0 auto;
-  padding: clamp(12px, 3vw, 32px) clamp(12px, 4vw, 40px) 0;
+  --publish-inset: clamp(16px, 3cqi, 36px);
+  font-size: 13px;
+  line-height: 1.45;
 }
 .publish-usage {
   position: fixed;
@@ -107,7 +108,7 @@
   overflow: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
-  padding-bottom: 16px;
+  padding: 0 var(--publish-inset) 16px;
   overflow-anchor: none;
 }
 .publish-search {
@@ -155,15 +156,19 @@
   gap: 12px;
 }
 .publish-management header {
-  gap: 6px;
+  min-height: 48px;
+  flex: none;
+  padding: 0 var(--publish-inset);
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
 }
 .publish-management header > button:last-child {
   margin-inline-start: auto;
 }
 .publish-management h1 {
   margin: 0;
-  font-size: 27px;
-  letter-spacing: -0.035em;
+  font-size: 15px;
+  letter-spacing: -0.01em;
   font-weight: 600;
 }
 .publish-management h2 {
@@ -209,7 +214,7 @@
   font-weight: 560;
 }
 .publish-management article {
-  padding: 16px 0;
+  padding: 10px 0;
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
@@ -320,10 +325,15 @@
 }
 .publish-list-controls {
   flex: none;
-  padding-bottom: 6px;
+  padding: 0 var(--publish-inset);
+  background: color-mix(in srgb, var(--ink) 3%, var(--canvas));
+  border-bottom: 1px solid var(--line);
 }
 .publish-list-controls .publish-management-heading {
   flex-wrap: wrap;
+  min-height: 40px;
+  gap: 8px;
+  margin: 0;
 }
 .publish-management form.publish-claim-form {
   margin: 0;
@@ -440,4 +450,137 @@
 .publish-detail-claim > small {
   display: block;
   margin-bottom: 8px;
+}
+
+.publish-toolbar {
+  min-height: 44px;
+  padding: 4px var(--publish-inset);
+  box-sizing: border-box;
+}
+.publish-management nav { gap: 4px; }
+.publish-management nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 5px;
+}
+.publish-management nav button[aria-pressed="true"] {
+  background: var(--surface-hover);
+}
+.publish-management header > svg,
+.publish-record-icon { color: var(--ink-muted); flex: none; }
+.publish-management header > button:last-child {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  border-color: transparent;
+  color: var(--ink-muted);
+}
+.publish-list-controls h2,
+.publish-detail-heading h3 { font-size: 13px; margin: 0; }
+.publish-list-controls .publish-kind-filter {
+  border: none;
+  background: transparent;
+}
+.publish-kind-filter button { background: transparent; }
+.publish-management .publish-kind-filter button[aria-pressed="true"] {
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.publish-format-filter { padding-bottom: 8px; }
+.publish-management article.publish-record {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+.publish-record:hover { background: color-mix(in srgb, var(--ink) 2%, var(--canvas)); }
+.publish-record > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+}
+.publish-record strong,
+.publish-record .publish-site-title {
+  font-weight: 560;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.publish-management .publish-record-meta {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  gap: 12px;
+  align-items: center;
+  margin: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.publish-record-status { display: inline-flex; align-items: center; gap: 5px; }
+.publish-record-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+}
+.publish-record-status[data-online="true"]::before { background: var(--success); }
+.publish-record .publish-management-url,
+.publish-record > div > small:not(.publish-record-meta) { grid-column: 1; }
+.publish-management .publish-record .publish-management-url {
+  justify-self: start;
+  font-size: 12px;
+  padding: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.publish-record .publish-management-url svg { display: inline; margin-inline-start: 4px; vertical-align: middle; }
+.publish-management article aside { gap: 4px; flex-wrap: wrap; }
+.publish-management article aside > button,
+.publish-record .publish-row-action button:not(.publish-action-accept) {
+  font-size: 12px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-muted);
+}
+.publish-management article aside button:hover { background: var(--surface-hover); color: var(--ink); }
+.publish-management button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.publish-site-detail { max-width: 840px; margin-inline: auto; padding-top: 20px; }
+.publish-detail-heading:has(h2) { padding: 20px 0 24px; }
+.publish-detail-heading:has(h3) { padding: 8px 0; }
+.publish-detail-heading h2 { font-size: 20px; letter-spacing: -0.02em; }
+.publish-results > p { color: var(--ink-muted); padding: 16px 0; }
+@container (min-width: 761px) {
+  .publish-management article.publish-record {
+    grid-template-columns: 16px minmax(0, 1fr) 128px;
+  }
+  .publish-record > div { grid-template-columns: minmax(0, 1fr) 234px; }
+  .publish-management .publish-record-meta {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 54px 62px;
+    gap: 8px;
+  }
+  .publish-record-meta time { text-align: end; }
+  .publish-record > aside { justify-content: flex-end; }
+}
+@media (hover: hover) {
+  .publish-record:not(:hover):not(:focus-within):not(:has(.publish-action-prompt, :popover-open)) > aside {
+    opacity: 0;
+  }
+}
+@container (max-width: 760px) {
+  .publish-record > div { display: block; }
+  .publish-management .publish-record-meta { margin: 2px 0; }
+}
+@container (max-width: 490px) {
+  .publish-toolbar { padding-block: 6px; gap: 4px; }
+  .publish-management article.publish-record { grid-template-columns: 16px minmax(0, 1fr); }
+  .publish-record > aside { grid-column: 2; }
+  .publish-detail-heading { flex-wrap: wrap; }
 }
