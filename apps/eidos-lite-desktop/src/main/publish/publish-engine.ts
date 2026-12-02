@@ -263,7 +263,9 @@ export function requiredPublishRequest(value: unknown): EidosPublishRequest {
   if (
     request.site !== undefined &&
     (request.site !== true ||
-      request.relativePath.split("/").at(-1) !== "dist" ||
+      request.relativePath
+        .split("/")
+        .some((segment) => segment.startsWith(".")) ||
       !/^sites\/[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(request.slug) ||
       request.pluginView ||
       request.formView ||
@@ -802,6 +804,8 @@ export class EidosPublishEngine {
       const summary = await boundedResponseJson(usage, MAX_RESULT_BYTES)
       if (typeof summary !== "object" || summary === null) return status
       const record = summary as Record<string, unknown>
+      if (typeof record.canonicalHost === "string")
+        status.fileHost = record.canonicalHost
       if (typeof record.siteHostTemplate === "string")
         status.siteHostTemplate = record.siteHostTemplate
       if (
@@ -857,7 +861,7 @@ export class EidosPublishEngine {
           (await fs.realpath(sourcePath)) !== sourcePath ||
           !(await fs.lstat(sourcePath)).isDirectory()
         )
-          throw new Error("Choose a dist directory inside the Space")
+          throw new Error("Choose a site folder inside the Space")
         const response = await this.runCli(
           await publishEnginePath(),
           sourcePath,

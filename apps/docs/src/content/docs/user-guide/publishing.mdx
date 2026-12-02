@@ -9,16 +9,18 @@ Publish creates a hosted page from selected content in your Space.
 Your computer can go offline after publication.
 Local edits reach the hosted page only when you republish.
 
+Choose **Publish…** in Lite and select the source. A file lives at a path on your account’s default publishing address. You can publish files from different folders independently. Selecting a folder with an `index.html` publishes its contents together at a dedicated address. Selecting the HTML file itself publishes just the page and its supported linked resources. Review the address before publishing.
+
 ## Publish a static site
 
 <a id="publish-site"></a>
 
-Build your site locally and place its `dist` folder in the open Space. The folder needs a UTF-8 `index.html` at its root. Include the CSS, images and other files your pages reference. Keep private source files and any `.eidos` data used during the build outside `dist`. Only put files intended for public access in the published folder.
+Build your site locally and place its output folder (for example, `dist` or `public`) in the open Space. The folder needs a UTF-8 `index.html` at its root. Include the CSS, images and other files your pages reference. Keep private source files and any `.eidos` data used during the build outside the published folder. Only put files intended for public access in the published folder.
 
-1. In **Publish → Sites**, choose **Publish site…**, then browse to your site's `dist` folder. You can also right-click `dist` in the file tree and choose **Publish as site…**.
-2. Review the automatic public address and choose **Publish site**. Free and Pro both include static sites. The automatic address stays with the site and uses no named-subdomain slot.
+1. Open **Publish → Publish…**, browse into the output folder and choose **Publish this folder**. You can also right-click the folder in the file tree and choose **Publish…**.
+2. Review the automatic public address and choose **Publish**. Free and Pro both include static sites. The automatic address stays with the site and uses no named-subdomain slot.
 3. When publishing succeeds, choose **Open site**. Check the homepage, a link to another page and an image. **Manage site** opens this site's details in Lite.
-4. To update the site, rebuild into the same `dist` folder and choose **Update site…** from its context menu. The public address stays the same.
+4. To update the site, rebuild into the same folder and choose **Update publication…** from its context menu. The public address stays the same.
 
 Pro accounts can claim up to five named `eidos.ink` subdomains across their sites. Use **Manage site → Site addresses** to claim a name or change the primary address. The automatic address continues to work.
 

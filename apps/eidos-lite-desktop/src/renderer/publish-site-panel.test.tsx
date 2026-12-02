@@ -3,7 +3,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { beforeEach, afterEach, expect, it, vi } from "vitest"
 import { PublishPanel } from "./publish-panel"
-import { PublishSiteEmpty } from "./publish-site-empty"
+import { PublishSourceChooser } from "./publish-site-empty"
 import { usePublishAccount } from "./publish-account"
 
 vi.mock("./publish-account", () => ({ usePublishAccount: vi.fn() }))
@@ -44,7 +44,9 @@ it("keeps a dist folder without an index out of the publish panel", async () => 
   vi.stubGlobal("eidosLite", { loadSpaceDirectory })
   await act(() =>
     root.render(
-      <PublishSiteEmpty picker={{ root: [dist], choose, disabled: false }} />
+      <PublishSourceChooser
+        picker={{ root: [dist], choose, disabled: false }}
+      />
     )
   )
   const click = (name: string) =>
@@ -53,16 +55,28 @@ it("keeps a dist folder without an index out of the publish panel", async () => 
         .find((el) => el.textContent === name)!
         .click()
     })
-  await click("Publish site…")
+  await click("Publish…")
   await click("dist/")
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "index.html"
-  )
+  expect(container.textContent).not.toContain("Publish this folder")
   expect(choose).not.toHaveBeenCalled()
+  await click("← dist")
   loadSpaceDirectory.mockResolvedValue({
-    entries: [{ ...dist, children: [{ name: "index.html", kind: "file" }] }],
+    entries: [
+      {
+        ...dist,
+        children: [
+          { name: "index.html", relativePath: "dist/index.html", kind: "file" },
+        ],
+      },
+    ],
   })
   await click("dist/")
+  await click("index.html")
+  expect(choose).toHaveBeenCalledWith(
+    expect.objectContaining({ relativePath: "dist/index.html" }),
+    expect.anything()
+  )
+  await click("Publish this folder")
   expect(choose).toHaveBeenCalledWith(
     expect.objectContaining({ relativePath: "dist" }),
     expect.anything()
@@ -106,6 +120,16 @@ function render(
           kind: "directory",
           name: "dist",
           relativePath: "project/dist",
+          childrenLoaded: true,
+          children: [
+            {
+              name: "index.html",
+              relativePath: "project/dist/index.html",
+              kind: "file",
+              size: 10,
+              modifiedAtMs: 0,
+            },
+          ],
           size: 0,
           modifiedAtMs: 0,
         }}

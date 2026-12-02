@@ -416,6 +416,7 @@ export type EidosPublishProgress =
     }
 
 export interface EidosPublishAccountStatus {
+  fileHost?: string
   siteAddresses?: PublishManagementData["addresses"]
   siteLimit?: number
   siteHostTemplate?: string

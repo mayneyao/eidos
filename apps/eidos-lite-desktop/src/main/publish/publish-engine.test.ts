@@ -19,6 +19,30 @@ import {
 } from "./publish-engine"
 
 describe("Eidos Publish engine boundary", () => {
+  it("accepts named site folders under the Space and rejects hidden or escaping paths", () => {
+    const request = {
+      requestId: "019abcde-1234-7abc-8abc-123456789abc",
+      relativePath: "blog/public",
+      site: true,
+      slug: "sites/blog",
+      accessMode: "unchanged",
+      branding: "unchanged",
+    }
+    expect(requiredPublishRequest(request)).toMatchObject({
+      site: true,
+      relativePath: "blog/public",
+    })
+    for (const relativePath of [
+      "../public",
+      ".private/public",
+      "blog/.hidden",
+      "/public",
+    ]) {
+      expect(() =>
+        requiredPublishRequest({ ...request, relativePath })
+      ).toThrow()
+    }
+  })
   it("keeps existing Markdown file names outside preview source-path restrictions", () => {
     const args = publishCliArguments(
       {
@@ -113,6 +137,7 @@ describe("Eidos Publish engine boundary", () => {
       if (String(url).endsWith("/api/publish/userinfo"))
         return Response.json(identity)
       return Response.json({
+        canonicalHost: "example-staging.eidos.ink",
         storage: { usedBytes: "123" },
         publications: [
           { slug: "report", currentVersionId: "v1" },
@@ -129,6 +154,7 @@ describe("Eidos Publish engine boundary", () => {
       }
     )
     expect(await engine.getAccountStatus()).toMatchObject({
+      fileHost: "example-staging.eidos.ink",
       activeSlugs: ["report"],
       usedStorageBytes: "123",
     })

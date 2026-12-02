@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import type { SpaceTreeEntry } from "../shared/contracts"
+import { hasSiteIndex, isPublishableEntry } from "./publish-panel"
 import { findSpaceEntry } from "./space-entry-resolution"
 import { useEidosLiteI18n } from "./i18n"
 
@@ -9,9 +10,25 @@ export interface SiteFolderPicker {
   choose(entry: SpaceTreeEntry, anchor: DOMRect): void
 }
 
-export function PublishSiteEmpty({ picker }: { picker: SiteFolderPicker }) {
+export function PublishSourceChooser({
+  picker,
+  empty = false,
+}: {
+  picker: SiteFolderPicker
+  empty?: boolean
+}) {
   const { t, locale } = useEidosLiteI18n()
-  const [path, setPath] = useState<string | null>(null)
+  const [path, setPath] = useState("")
+  const [folder, setFolder] = useState<SpaceTreeEntry | null>(null)
+  const menuId = useId()
+  const menu = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  function choose(entry: SpaceTreeEntry) {
+    if (!trigger.current || picker.disabled) return
+    const rect = trigger.current.getBoundingClientRect()
+    menu.current?.hidePopover?.()
+    picker.choose(entry, rect)
+  }
   const [entries, setEntries] = useState<SpaceTreeEntry[]>([])
   const [error, setError] = useState("")
   const sequence = useRef(0)
@@ -21,11 +38,12 @@ export function PublishSiteEmpty({ picker }: { picker: SiteFolderPicker }) {
     },
     []
   )
-  async function browse(directory: string, anchor: DOMRect) {
+  async function browse(directory: string) {
     const request = ++sequence.current
     setError("")
     if (!directory) {
       setPath("")
+      setFolder(null)
       setEntries(picker.root)
       return
     }
@@ -34,95 +52,83 @@ export function PublishSiteEmpty({ picker }: { picker: SiteFolderPicker }) {
       if (request !== sequence.current) return
       const folder = findSpaceEntry(snapshot.entries, directory)
       if (!folder) throw Error(t("Folder not found"))
-      if (folder.name === "dist") {
-        if (
-          !folder.children?.some(
-            (child) => child.name === "index.html" && child.kind === "file"
-          )
-        )
-          throw Error(t("This dist folder needs an index.html file."))
-        picker.choose(folder, anchor)
-        setPath(null)
-      } else {
-        setEntries(folder.children ?? [])
-        setPath(directory)
-      }
+      setFolder(folder)
+      setEntries(folder.children ?? [])
+      setPath(directory)
     } catch (cause) {
       if (request === sequence.current)
         setError(cause instanceof Error ? cause.message : String(cause))
     }
   }
-  const folders = entries.filter((entry) => entry.kind === "directory")
   return (
-    <div className="publish-empty">
-      <p>
-        {t("Choose a dist folder in this Space to publish your first site.")}
-      </p>
-      {path === null ? (
-        <button
-          disabled={picker.disabled}
-          onClick={(e) =>
-            void browse("", e.currentTarget.getBoundingClientRect())
-          }
-        >
-          {t("Publish site…")}
-        </button>
-      ) : (
-        <div
-          className="publish-folder-options"
-          role="group"
-          aria-label={t("Choose a site folder")}
-        >
-          {path && (
+    <div className={empty ? "publish-empty" : undefined}>
+      {empty && <p>{t("Choose a file or a site folder from this Space.")}</p>}
+      <button
+        type="button"
+        ref={trigger}
+        disabled={picker.disabled}
+        {...{ popovertarget: menuId }}
+        onClick={() => void browse("")}
+      >
+        {t("Publish…")}
+      </button>
+      <div
+        ref={menu}
+        id={menuId}
+        {...{ popover: "auto" }}
+        className="publish-source-menu publish-folder-options"
+      >
+        <strong>{t("Choose a file or a site folder from this Space.")}</strong>
+        {path && (
+          <button
+            onClick={() => void browse(path.split("/").slice(0, -1).join("/"))}
+          >
+            ← {path}
+          </button>
+        )}
+        {folder && hasSiteIndex(folder) && (
+          <button onClick={() => choose(folder)}>
+            {t("Publish this folder")}
+          </button>
+        )}
+        {entries
+          .filter((entry) =>
+            entry.kind === "directory"
+              ? !entry.name.startsWith(".")
+              : isPublishableEntry(entry)
+          )
+          .map((entry) => (
             <button
-              onClick={(e) =>
-                void browse(
-                  path.split("/").slice(0, -1).join("/"),
-                  e.currentTarget.getBoundingClientRect()
-                )
+              key={entry.relativePath}
+              onClick={() =>
+                entry.kind === "directory"
+                  ? void browse(entry.relativePath)
+                  : choose(entry)
               }
             >
-              ← {path}
-            </button>
-          )}
-          {folders.map((folder) => (
-            <button
-              key={folder.relativePath}
-              disabled={picker.disabled}
-              onClick={(e) =>
-                void browse(
-                  folder.relativePath,
-                  e.currentTarget.getBoundingClientRect()
-                )
-              }
-            >
-              {folder.name}/
+              {entry.name}
+              {entry.kind === "directory" ? "/" : ""}
             </button>
           ))}
-          {!folders.length && <p>{t("No folders here.")}</p>}
-          <button
-            onClick={() => {
-              sequence.current++
-              setPath(null)
-              setError("")
-            }}
-          >
-            {t("Cancel")}
-          </button>
-        </div>
+        {error && <p role="alert">{error}</p>}
+        <button onClick={() => menu.current?.hidePopover?.()}>
+          {t("Cancel")}
+        </button>
+      </div>
+      {empty && (
+        <button
+          onClick={() =>
+            void window.eidosLite
+              .openExternalUrl(
+                `https://docs.eidos.space${locale.startsWith("zh") ? "/zh-cn" : ""}/user-guide/publishing/#publish-site`
+              )
+              .catch((cause) => setError(String(cause)))
+          }
+        >
+          {t("How to prepare a site folder")}
+        </button>
       )}
-      {error && <p role="alert">{error}</p>}
-      <button
-        onClick={() =>
-          void window.eidosLite
-            .openExternalUrl(
-              `https://docs.eidos.space${locale.startsWith("zh") ? "/zh-cn" : ""}/user-guide/publishing/#publish-site`
-            )
-            .catch((cause) => setError(String(cause)))
-        }
-      >
-        {t("How to prepare a site folder")}
-      </button>
+      {error && empty && <p role="alert">{error}</p>}
     </div>
   )
 }

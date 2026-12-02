@@ -1208,6 +1208,7 @@ function WorkspaceApp({
   const [publishPanel, setPublishPanel] = useState<{
     entry: SpaceTreeEntry
     siteName?: string
+    binding?: EidosPublicationBinding
     x: number
     y: number
   } | null>(null)
@@ -5383,6 +5384,7 @@ function WorkspaceApp({
                     entry,
                     x: rect.left,
                     y: rect.bottom,
+                    binding,
                     siteName: site
                       ? binding.slug.slice("sites/".length)
                       : undefined,
@@ -6299,23 +6301,13 @@ function WorkspaceApp({
                     ? t(publishMenu.label)
                     : publishTask?.status === "running"
                       ? t("View Publish progress")
-                      : contextMenu.entry.kind === "directory"
-                        ? t(
-                            publicationBindings.some(
-                              (binding) =>
-                                binding.relativePath ===
-                                contextMenu.entry.relativePath
-                            )
-                              ? "Update site…"
-                              : "Publish as site…"
+                      : publicationBindings.some(
+                            (binding) =>
+                              binding.relativePath ===
+                              contextMenu.entry.relativePath
                           )
-                        : publicationBindings.some(
-                              (binding) =>
-                                binding.relativePath ===
-                                contextMenu.entry.relativePath
-                            )
-                          ? t("Manage Publish…")
-                          : t("Publish…")}
+                        ? t("Update publication…")
+                        : t("Publish…")}
                 </button>
               ) : undefined
             }
@@ -6378,6 +6370,7 @@ function WorkspaceApp({
           preview={appInfo?.services.name === "staging"}
           key={publishPanel.entry.relativePath}
           initialSiteName={publishPanel.siteName}
+          initialBinding={publishPanel.binding}
           entry={publishPanel.entry}
           formViews={
             activeFile?.relativePath === publishPanel.entry.relativePath

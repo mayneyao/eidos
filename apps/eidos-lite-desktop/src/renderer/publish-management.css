@@ -166,6 +166,20 @@
   text-align: start;
 }
 .publish-folder-options button { text-align: start; }
+.publish-source-menu {
+  position: fixed;
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-inline, flip-block;
+  inset: auto;
+  margin: 4px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--canvas);
+}
+.publish-source-menu:not(:popover-open) { display: none; }
+.publish-source-menu strong { padding: 4px; font-size: 12px; }
 
 .publish-management button,
 .publish-management input {

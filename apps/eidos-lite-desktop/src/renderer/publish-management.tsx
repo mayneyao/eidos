@@ -33,7 +33,10 @@ import type {
 } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
 import "./publish-management.css"
-import { PublishSiteEmpty, type SiteFolderPicker } from "./publish-site-empty"
+import {
+  PublishSourceChooser,
+  type SiteFolderPicker,
+} from "./publish-site-empty"
 
 type PendingAction = {
   id: string
@@ -328,6 +331,11 @@ export function PublishManagement({
       matches(pub.slug, pub.url, binding?.relativePath)
     )
   })
+  const showSourceEmpty =
+    !query &&
+    !visiblePublications.length &&
+    (publicationKind === "site" ||
+      (publicationKind === "all" && !publications.length))
   const siteAddresses = site
     ? data!.addresses.filter((a) => a.slug === site.slug)
     : []
@@ -461,6 +469,11 @@ export function PublishManagement({
             )}
           </div>
           <div className="publish-tools">
+            {sitePicker &&
+              data &&
+              !siteId &&
+              tab === "publications" &&
+              !showSourceEmpty && <PublishSourceChooser picker={sitePicker} />}
             {!siteId && tab === "publications" && trash && (
               <button
                 className="publish-trash-link"
@@ -939,11 +952,8 @@ export function PublishManagement({
                   </div>
                 )}
                 {!visiblePublications.length &&
-                  (sitePicker &&
-                  !query &&
-                  (publicationKind === "site" ||
-                    (publicationKind === "all" && !publications.length)) ? (
-                    <PublishSiteEmpty picker={sitePicker} />
+                  (sitePicker && showSourceEmpty ? (
+                    <PublishSourceChooser picker={sitePicker} empty />
                   ) : (
                     <p>
                       {t(
