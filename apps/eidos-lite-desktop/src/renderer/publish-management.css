@@ -257,12 +257,13 @@
 .publish-management .publish-kind-filter button {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 6px 0; border: 0; border-radius: 0;
-  border-bottom: 2px solid transparent;
+  border-bottom: 1px solid transparent;
   color: var(--ink-muted); background: transparent;
 }
 .publish-management .publish-kind-filter button[aria-pressed="true"] {
   color: var(--ink); border-bottom-color: currentColor; font-weight: 600;
 }
+.publish-kind-filter small { font-weight: 400; font-variant-numeric: tabular-nums; }
 .publish-format-filter {
   display: flex;
   align-items: center;
@@ -512,7 +513,52 @@
   align-self: start;
   margin-top: 2px;
 }
-.publish-record strong { grid-area: 1 / 2; line-height: 20px; }
+.publish-record-name {
+  grid-area: 1 / 2;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  position: relative;
+}
+.publish-record-name strong { min-width: 0; line-height: 20px; }
+.publish-open { display: flex; flex: none; }
+.publish-management .publish-open button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--ink-muted);
+  border: 0;
+  background: transparent;
+}
+.publish-open button:hover { color: var(--ink); }
+.publish-open > span {
+  display: none;
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 100%;
+  z-index: 2;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.publish-open:hover > span, .publish-open:has(:focus-visible) > span { display: block; }
+.publish-management .publish-record { row-gap: 2px; }
+.publish-management .publish-record > div > small { margin-top: 0; }
+.publish-management .publish-overflow .publish-collection-detail {
+  display: block;
+  max-width: 26ch;
+  margin: 0;
+  padding: 4px 10px;
+}
+.publish-record [role="alert"] { color: var(--danger); }
 .publish-management .publish-record-meta > * {
   grid-row: 1;
   font-size: 12px;
