@@ -1527,6 +1527,7 @@ const zh: Record<string, string> = {
   "Move to Trash?": "移入回收站？",
   "Publication type": "发布类型",
   "All types": "全部类型",
+  All: "全部",
   "Published as": "发布方式",
   "All formats": "全部发布方式",
   "Unknown format": "发布方式未知",

@@ -33,6 +33,11 @@ const data: PublishManagementData = {
 const manage = vi.fn()
 let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
+const button = (query: string, label: string) =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>(query)).find(
+    (el) => el.textContent === label
+  )!
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   container = document.createElement("div")
@@ -95,6 +100,9 @@ it("renders local usage and publications before the request settles and keeps th
   await act(async () => reject(new Error("Network offline")))
   expect(container.textContent).toContain("cached-page")
   expect(container.textContent).toContain("Network offline")
+  manage.mockResolvedValueOnce(data)
+  await act(async () => button(".publish-tools button", "Retry").click())
+  expect(container.textContent).not.toContain("Network offline")
 })
 it("isolates account and environment snapshots", async () => {
   manage.mockReturnValue(new Promise(() => {}))
@@ -114,9 +122,10 @@ it("confirms within the selected publication and keeps focus when dismissed", as
   manage.mockResolvedValue(data)
   await render("alice")
   const row = container.querySelector("article")!
+  const openConfirm = () =>
+    row.querySelector<HTMLButtonElement>(".publish-unpublish-option")!.click()
+  await act(openConfirm)
   const trigger = row.querySelector<HTMLButtonElement>("[data-action-trigger]")!
-  trigger.focus()
-  await act(() => trigger.click())
   expect(row.querySelector(".publish-action-prompt")?.textContent).toBe(
     "Move to Trash?"
   )
@@ -126,10 +135,12 @@ it("confirms within the selected publication and keeps focus when dismissed", as
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
     )
   })
-  expect(document.activeElement).toBe(trigger)
+  expect(document.activeElement).toBe(
+    row.querySelector(".publish-overflow-trigger")
+  )
   expect(row.querySelector(".publish-action-accept")).toBeNull()
   expect(manage).not.toHaveBeenCalled()
-  await act(() => trigger.click())
+  await act(openConfirm)
   await act(async () =>
     row.querySelector<HTMLButtonElement>(".publish-action-accept")!.click()
   )
@@ -157,12 +168,11 @@ it("filters cached rows and preserves a separate query for each tab", async () =
   expect(container.querySelectorAll("article")).toHaveLength(1)
   await type("missing")
   expect(container.textContent).toContain("No matches")
-  const tabs = container.querySelectorAll<HTMLButtonElement>("nav button")
-  await act(() => tabs[1]!.click())
+  await act(() => button(".publish-tools button", "Trash").click())
   expect(input.value).toBe("")
   await type("FILES.EXAMPLE")
   expect(container.textContent).toContain("No matches")
-  await act(() => tabs[0]!.click())
+  await act(() => button("h1 button", "Publish").click())
   expect(input.value).toBe("missing")
   expect(manage).not.toHaveBeenCalled()
 })
@@ -313,13 +323,9 @@ it("offers claims on a published site and scopes address management to that site
   })
   manage.mockResolvedValue(snapshot)
   await render("alice")
-  const button = (query: string, label: string) =>
-    Array.from(container.querySelectorAll<HTMLButtonElement>(query)).find(
-      (el) => el.textContent === label
-    )!
-  expect(container.querySelector("nav")?.textContent).not.toContain(
-    "Site addresses"
-  )
+  expect(
+    container.querySelector(".publish-toolbar")?.textContent
+  ).not.toContain("Site addresses")
   await act(() => button("article button", "demo").click())
   await act(() =>
     button(".publish-site-detail button", "Claim subdomain").click()
