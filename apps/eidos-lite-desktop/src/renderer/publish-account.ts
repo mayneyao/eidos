@@ -128,7 +128,12 @@ export function usePublishAccount(
     async ({ force = false } = {}) => {
       if (!enabled) return
       const cached = readPublishAccountSnapshot()
-      if (!force && cached && !publishAccountIsStale(cached)) {
+      if (
+        !force &&
+        cached &&
+        (cached.status.state !== "active" || !!cached.status.fileHost) &&
+        !publishAccountIsStale(cached)
+      ) {
         setAccount(cached.status)
         setFailed(false)
         return
