@@ -29,6 +29,16 @@ function buildEnvironmentManifest(
   return {
     name: "eidos-lite-build-environment-manifest",
     generateBundle() {
+      const sitePreload = path.join(
+        appRoot,
+        "src/preload/site-link-preload.cjs"
+      )
+      this.addWatchFile(sitePreload)
+      this.emitFile({
+        type: "asset",
+        fileName: "site-link-preload.cjs",
+        source: readFileSync(sitePreload),
+      })
       this.emitFile({
         type: "asset",
         fileName: "spark-key-build-policy.json",

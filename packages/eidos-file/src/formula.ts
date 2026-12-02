@@ -26,6 +26,37 @@ export const EIDOS_FILE_FORMULA_FIELD_FUNCTION_NAMES = [] as const
 export const EIDOS_FILE_FORMULA_PROFILE = "sqlite-3.45" as const
 
 export const EIDOS_FILE_FORMULA_FUNCTION_NAMES = [
+  "acos",
+  "acosh",
+  "asin",
+  "asinh",
+  "atan",
+  "atan2",
+  "atanh",
+  "cos",
+  "cosh",
+  "degrees",
+  "exp",
+  "json_array",
+  "json_error_position",
+  "json_object",
+  "json_quote",
+  "json_valid",
+  "ln",
+  "log",
+  "log10",
+  "log2",
+  "mod",
+  "pi",
+  "pow",
+  "power",
+  "radians",
+  "sin",
+  "sinh",
+  "sqrt",
+  "tan",
+  "tanh",
+  "trunc",
   "abs",
   "ceil",
   "ceiling",
@@ -103,6 +134,12 @@ const ALLOWED_KEYWORDS = new Set([
   "true",
   "when",
 ])
+const extendedMath = new Set(
+  "acos acosh asin asinh atan atanh cos cosh degrees exp ln log10 log2 radians sin sinh sqrt tan tanh atan2 mod pow power pi log".split(
+    " "
+  )
+)
+const constructors = new Set(["json_array", "json_quote", "json_object"])
 const MAX_FORMULA_BYTES = 4_096
 const MAX_FORMULA_NODES = 10_000
 const MAX_FORMULA_DEPTH = 256
@@ -932,7 +969,7 @@ function exactFormulaType(
       }
       return setFormulaType(node, pair.left)
     }
-    if (["abs", "ceil", "ceiling", "floor"].includes(name)) {
+    if (["abs", "ceil", "ceiling", "floor", "trunc"].includes(name)) {
       arity(1)
       const type = infer(args[0]!, expected)
       if (!isNumericFormulaType(type))
@@ -941,6 +978,52 @@ function exactFormulaType(
           `${name.toUpperCase()} requires numeric input`
         )
       return setFormulaType(node, type)
+    }
+    if (extendedMath.has(name)) {
+      const binary = ["atan2", "mod", "pow", "power"].includes(name)
+      arity(
+        name === "pi" ? 0 : binary ? 2 : 1,
+        name === "pi" ? 0 : binary || name === "log" ? 2 : 1
+      )
+      for (const arg of args)
+        if (!isNumericFormulaType(infer(arg, "number")))
+          throw new EidosFileError(
+            "invalid-schema",
+            name + " requires numeric input"
+          )
+      return setFormulaType(node, "number")
+    }
+    if (name === "json_valid" || name === "json_error_position") {
+      arity(1)
+      requireFormulaType(infer(args[0]!, "text"), "text", name)
+      return setFormulaType(
+        node,
+        name === "json_valid" ? "checkbox" : "integer"
+      )
+    }
+    if (constructors.has(name)) {
+      if (name === "json_quote") arity(1)
+      else arity(0, 16)
+      if (name === "json_object") {
+        const keys = new Set<string>()
+        if (args.length % 2)
+          throw new EidosFileError(
+            "invalid-schema",
+            "JSON_OBJECT requires key/value pairs"
+          )
+        for (let i = 0; i < args.length; i += 2) {
+          const arg = args[i]!
+          const key = String(arg.value)
+          if (arg.type !== "string" || !key || keys.has(key))
+            throw new EidosFileError(
+              "invalid-schema",
+              "JSON_OBJECT requires unique nonempty literal keys"
+            )
+          keys.add(key)
+        }
+      }
+      for (const arg of args) infer(arg, "any")
+      return setFormulaType(node, "text")
     }
     if (name === "round") {
       arity(1, 2)
@@ -1316,7 +1399,47 @@ function compileExactFormulaNode(
       return '(SELECT "today" FROM "__eidos_formula_calendar")'
     }
     const args = (node.args ?? []).map(compile)
-    return `${name}(${args.join(", ")})`
+    const call = `${name}(${args.join(", ")})`
+    if (extendedMath.has(name)) return `nullif(nullif(${call},1e999),-1e999)`
+    if (constructors.has(name) && args.length) {
+      const sizes: string[] = []
+      const values = args.map((_, i) => {
+        const child = node.args![i]!
+        const nested =
+          child.type === "call" &&
+          constructors.has(String(child.function?.name).toLowerCase())
+        const value = nested
+          ? `coalesce(v${i},'null')`
+          : `CASE WHEN typeof(v${i})='real' THEN printf('%!.15g',v${i}) ELSE json_quote(v${i}) END`
+        sizes.push(
+          nested
+            ? `octet_length(${value})`
+            : `CASE WHEN typeof(v${i})='text' THEN eidos_formula_json_string_size(v${i}) ELSE octet_length(${value}) END`
+        )
+        return value
+      })
+      const columns = args.map((sql, i) => `${sql} AS v${i}`)
+      const obj = name === "json_object"
+      const quote = name === "json_quote"
+      const overhead = quote ? 0 : args.length + 1
+      const size = sizes.join("+")
+      const pieces = values
+        .map(
+          (value, i) =>
+            value +
+            (i === args.length - 1
+              ? ""
+              : obj && i % 2 === 0
+                ? "||':'||"
+                : "||','||")
+        )
+        .join("")
+      const result = quote
+        ? pieces
+        : `'${obj ? "{" : "["}'||${pieces}||'${obj ? "}" : "]"}'`
+      return `(SELECT CASE WHEN ${overhead}+${size}<=1048576 THEN ${result} END FROM (SELECT ${columns.join(",")} LIMIT 1 OFFSET 0))`
+    }
+    return call
   }
   throw new EidosFileError(
     "invalid-schema",

@@ -3,6 +3,7 @@ import os from "node:os"
 import path from "node:path"
 
 import {
+  canNavigatePreview,
   isHtmlFile,
   isMarkdownFile,
   issueHtmlPreviewUrl,
@@ -10,6 +11,39 @@ import {
 } from "./document-file-preview"
 
 describe("document file preview", () => {
+  it("mounts a dist site at its own origin, with confined page and asset reads", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-site-"))
+    try {
+      const dist = path.join(root, "blog/dist")
+      await fs.mkdir(path.join(dist, "文章"), { recursive: true })
+      await fs.writeFile(path.join(dist, "index.html"), "home")
+      await fs.writeFile(path.join(dist, "文章/index.html"), "post")
+      await fs.writeFile(path.join(root, "private.html"), "private")
+      await fs.symlink(root, path.join(dist, "linked"))
+      const home = issueHtmlPreviewUrl(root, "blog/dist/index.html")
+      const article = new URL("/文章/", home).href
+      expect(canNavigatePreview(home, article)).toBe(true)
+      const response = await serveDocumentPreview(article)
+      expect(response.headers.get("content-security-policy")).toContain(
+        "frame-src 'none'"
+      )
+      expect(await response.text()).toBe("post")
+      for (const ref of [
+        "../../private.html",
+        "/linked/private.html",
+        "/blog.eidos",
+      ])
+        expect(
+          (await serveDocumentPreview(new URL(ref, home).href)).status
+        ).toBe(404)
+      expect(
+        canNavigatePreview(home, issueHtmlPreviewUrl(root, "private.html"))
+      ).toBe(false)
+      expect(canNavigatePreview(home, "https://example.org")).toBe(false)
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
   it("serves only the ticketed HTML file with an isolated document policy", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-lite-html-"))
     const html =

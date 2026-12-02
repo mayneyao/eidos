@@ -1490,11 +1490,12 @@ it.each(["root", "folder", "restore", "recent"])(
           "Copy Relative Path",
           "Copy Path",
           "Manage files",
+          "Publish…",
           "Move to Trash",
         ])
         expect(
           host.querySelectorAll('.space-context-menu > [role="separator"]')
-        ).toHaveLength(4)
+        ).toHaveLength(5)
         await act(async () => item.click())
       }
     }

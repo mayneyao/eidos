@@ -30,6 +30,7 @@ import type {
   SyncAccountStatus,
 } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
+import { findSpaceEntry } from "./space-entry-resolution"
 import { usePublishAccount } from "./publish-account"
 
 export function defaultPublishSlug(
@@ -51,8 +52,31 @@ export function defaultPublishSlug(
   )
 }
 
+export function availablePublishSlug(
+  base: string,
+  activeSlugs: string[]
+): string {
+  const used = new Set(activeSlugs)
+  let candidate = base
+  for (let suffix = 2; used.has(candidate); suffix++)
+    candidate = base + "-" + suffix
+  return candidate
+}
+
 export function isPublishableEntry(entry: SpaceTreeEntry): boolean {
-  return entry.kind === "eidos" || entry.kind === "file"
+  return (
+    entry.kind === "eidos" ||
+    entry.kind === "file" ||
+    (entry.kind === "directory" &&
+      !entry.relativePath.split("/").some((part) => part.startsWith(".")) &&
+      (!entry.childrenLoaded || hasSiteIndex(entry)))
+  )
+}
+
+export function hasSiteIndex(entry: SpaceTreeEntry) {
+  return !!entry.children?.some(
+    (child) => child.kind === "file" && child.name === "index.html"
+  )
 }
 
 export type PublishAccountState =
@@ -118,6 +142,8 @@ export function publishedFormRespondentLabel(
 }
 
 interface PublishPanelProps {
+  initialBinding?: EidosPublicationBinding
+  initialSiteName?: string
   preview?: boolean
   entry: SpaceTreeEntry
   formViews?: Array<{ id: string; name: string; tableName: string }>
@@ -133,13 +159,13 @@ interface PublishPanelProps {
 
 export function publishPlanRestriction(
   account: EidosPublishAccountStatus,
-  sourceKind: "eidos-file" | "markdown" | "form" | "file",
+  sourceKind: "eidos-file" | "markdown" | "form" | "file" | "site",
   slug: string
 ): string | null {
   if (account.state !== "active")
     return "Open your account to verify your email or restore Publish access."
   if (account.plan !== "free") return null
-  if (sourceKind !== "markdown")
+  if (sourceKind !== "markdown" && sourceKind !== "site")
     return "Files, plugin Views and Forms require Publish Pro. You can publish a Markdown document with Free."
   if (
     account.activeSlugs !== null &&
@@ -162,6 +188,8 @@ export interface PublishPanelSubmission {
 }
 
 export function PublishPanel({
+  initialBinding,
+  initialSiteName,
   preview = false,
   entry,
   formViews = [],
@@ -175,18 +203,32 @@ export function PublishPanel({
   const { t } = useEidosLiteI18n()
   // The cached plan only guides the form. Publish itself stays optimistic and
   // lets the service enforce entitlements, so the panel never blocks on a check.
-  const { account } = usePublishAccount()
-  const [slug, setSlug] = useState(() =>
-    defaultPublishSlug(entry.relativePath, preview)
+  const { account, failed, refreshing, refresh } = usePublishAccount({
+    freshOnOpen: entry.kind === "directory",
+  })
+  const [automaticName] = useState(() =>
+    crypto.randomUUID().replaceAll("-", "").slice(0, 24)
   )
+  const boundFile =
+    initialBinding ?? (bindings.length === 1 ? bindings[0] : undefined)
+  const [chosenSlug, setSlug] = useState<string | null>(
+    () => boundFile?.slug ?? null
+  )
+  const baseSlug = defaultPublishSlug(entry.relativePath, preview)
+  const slug =
+    chosenSlug ?? availablePublishSlug(baseSlug, account?.activeSlugs ?? [])
   const [accessMode, setAccessMode] =
     useState<EidosPublishAccessSelection>("unchanged")
   const [branding, setBranding] =
     useState<EidosPublishBrandingSelection>("unchanged")
   const [password, setPassword] = useState("")
   const [confirmation, setConfirmation] = useState("")
-  const [formView, setFormView] = useState("")
-  const [pluginView, setPluginView] = useState("")
+  const [formView, setFormView] = useState(boundFile?.formViewId ?? "")
+  const [pluginView, setPluginView] = useState(
+    boundFile?.pluginView
+      ? boundFile.pluginView.hash + ":" + boundFile.pluginView.viewId
+      : ""
+  )
   const [pluginViews, setPluginViews] = useState<
     Array<{ hash: string; viewId: string; label: string }>
   >([])
@@ -240,9 +282,12 @@ export function PublishPanel({
       )
     : null
   const [formRespondentAccess, setFormRespondentAccess] =
-    useState<EidosPublishFormRespondentAccess>("anyone")
-  const [formAllowMultipleResponses, setFormAllowMultipleResponses] =
-    useState(true)
+    useState<EidosPublishFormRespondentAccess>(
+      boundFile?.formPolicy?.respondentAccess ?? "anyone"
+    )
+  const [formAllowMultipleResponses, setFormAllowMultipleResponses] = useState(
+    boundFile?.formPolicy?.allowMultipleResponses ?? true
+  )
   const [copiedBindingId, setCopiedBindingId] = useState<string | null>(null)
   const [collection, setCollection] = useState<{
     publicationId: string
@@ -294,7 +339,27 @@ export function PublishPanel({
     }
   }, [onClose])
 
+  const [directoryReady, setDirectoryReady] = useState<boolean | null>(() =>
+    entry.childrenLoaded ? hasSiteIndex(entry) : null
+  )
+  useEffect(() => {
+    if (entry.kind !== "directory" || entry.childrenLoaded) return
+    let active = true
+    void window.eidosLite
+      .loadSpaceDirectory(entry.relativePath)
+      .then((snapshot) => {
+        const folder = findSpaceEntry(snapshot.entries, entry.relativePath)
+        if (active) setDirectoryReady(!!folder && hasSiteIndex(folder))
+      })
+      .catch(() => {
+        if (active) setDirectoryReady(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [entry.kind, entry.relativePath, entry.childrenLoaded])
   const passwordCharacters = Array.from(password).length
+  const htmlPage = entry.kind === "file" && /\.html?$/i.test(entry.name)
   const passwordBytes = new TextEncoder().encode(password).byteLength
 
   const validation =
@@ -375,6 +440,113 @@ export function PublishPanel({
     )
   }
 
+  if (entry.kind === "directory") {
+    const boundSite =
+      initialSiteName ??
+      bindings.find((item) => item.slug.startsWith("sites/"))?.slug.slice(6)
+    const name = boundSite || automaticName
+    const siteSlug = "sites/" + name
+    const hostname =
+      account?.siteAddresses?.find(
+        (item) => item.slug === siteSlug && item.primary
+      )?.hostname ?? account?.siteHostTemplate?.replace("{name}", name)
+    const restriction = account
+      ? publishPlanRestriction(account, "site", siteSlug)
+      : null
+    const blocked =
+      directoryReady !== true ||
+      !hostname ||
+      refreshing ||
+      failed ||
+      restriction
+    const action = t(boundSite ? "Update publication" : "Publish")
+    return (
+      <div
+        ref={panel}
+        className="publish-panel publish-site-panel"
+        role="dialog"
+        aria-labelledby="publish-site-title"
+        style={position}
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        <header>
+          <span className="publish-panel-heading">
+            <Upload aria-hidden="true" />
+            <span>
+              <strong id="publish-site-title">{action}</strong>
+              <small title={entry.relativePath}>{entry.relativePath}/</small>
+            </span>
+          </span>
+          <button
+            type="button"
+            className="publish-icon-button"
+            onClick={onClose}
+            aria-label={t("Close Publish")}
+          >
+            <X />
+          </button>
+        </header>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (blocked) return
+            onPublish({
+              slug: "sites/" + name,
+              accessMode: "unchanged",
+              branding: "unchanged",
+            })
+          }}
+        >
+          <div className="publish-site-fields">
+            <span>{t("Public address")}</span>
+            {hostname && (
+              <output className="publish-site-preview">
+                https://{hostname}/
+              </output>
+            )}
+            <small>
+              {t("The whole folder is published together at its own address.")}
+            </small>
+            {directoryReady === false && (
+              <small role="alert">
+                {t("Choose a folder with index.html at its root.")}
+              </small>
+            )}
+            {(failed || (!refreshing && !hostname)) && (
+              <small role="alert">{t("Could not load site addresses.")}</small>
+            )}
+            {(failed || (!refreshing && !hostname)) && (
+              <button
+                type="button"
+                onClick={() => void refresh({ force: true })}
+              >
+                {t("Retry")}
+              </button>
+            )}
+          </div>
+          {restriction && (
+            <p className="publish-plan-note" role="status">
+              {t(restriction)}
+            </p>
+          )}
+          <footer>
+            <button type="button" onClick={onClose}>
+              {t("Cancel")}
+            </button>
+            <button
+              type="submit"
+              className="primary-action"
+              disabled={Boolean(blocked)}
+              title={action}
+            >
+              <Upload aria-hidden="true" />
+              <span>{action}</span>
+            </button>
+          </footer>
+        </form>
+      </div>
+    )
+  }
   return (
     <div
       ref={panel}
@@ -388,8 +560,14 @@ export function PublishPanel({
         <span className="publish-panel-heading">
           <Upload />
           <span>
-            <strong id="publish-panel-title">{t("Publish")}</strong>
-            <small title={entry.relativePath}>{entry.name}</small>
+            <strong id="publish-panel-title">
+              {t(
+                bindings.some((binding) => binding.slug === slug)
+                  ? "Update publication"
+                  : "Publish"
+              )}
+            </strong>
+            <small title={entry.relativePath}>{entry.relativePath}</small>
           </span>
         </span>
         <button
@@ -441,7 +619,9 @@ export function PublishPanel({
                       : binding.sourceKind === "file"
                         ? binding.pluginView
                           ? t("Plugin View")
-                          : t("Download file")
+                          : binding.htmlPage
+                            ? "HTML"
+                            : t("Download file")
                         : binding.sourceKind === "markdown"
                           ? t("Markdown")
                           : t("Interactive Eidos File")}
@@ -564,7 +744,9 @@ export function PublishPanel({
               <option value="">
                 {/\.(md|markdown)$/i.test(entry.name)
                   ? t("Markdown")
-                  : t("Download file")}
+                  : htmlPage
+                    ? "HTML"
+                    : t("Download file")}
               </option>
               {pluginView &&
               !pluginViews.some(
@@ -588,29 +770,35 @@ export function PublishPanel({
                 ? t(
                     "Share this file as an interactive webpage. The file and plugin are saved with this publication."
                   )
-                : t("Share a fixed URL for this file.")}
+                : htmlPage
+                  ? t(
+                      "Publish this HTML page with its linked images and files."
+                    )
+                  : t("Share a fixed URL for this file.")}
             </small>
-            <small>
-              {entry.size > 16 * 1024 * 1024
-                ? t(
-                    "Plugin Views require a file no larger than 16 MiB. Publish it as a download instead."
-                  )
-                : pluginListing === "loading"
-                  ? t("Checking compatible plugin Views…")
-                  : pluginListing === "failed"
-                    ? t(
-                        "Could not load plugin Views. Reopen Publish to try again, or publish the file as a download."
-                      )
-                    : pluginViews.length === 0
+            {!htmlPage && (
+              <small>
+                {entry.size > 16 * 1024 * 1024
+                  ? t(
+                      "Plugin Views require a file no larger than 16 MiB. Publish it as a download instead."
+                    )
+                  : pluginListing === "loading"
+                    ? t("Checking compatible plugin Views…")
+                    : pluginListing === "failed"
                       ? t(
-                          /\.(md|markdown)$/i.test(entry.name)
-                            ? "No compatible read-only plugin View. You can publish this file as Markdown."
-                            : "No compatible read-only plugin View. Publish as a download, or install and enable a compatible plugin."
+                          "Could not load plugin Views. Reopen Publish to try again, or publish the file as a download."
                         )
-                      : t(
-                          "Plugin Views can read only this published file. The file and plugin package must each fit within 16 MiB."
-                        )}
-            </small>
+                      : pluginViews.length === 0
+                        ? t(
+                            /\.(md|markdown)$/i.test(entry.name)
+                              ? "No compatible read-only plugin View. You can publish this file as Markdown."
+                              : "No compatible read-only plugin View. Publish as a download, or install and enable a compatible plugin."
+                          )
+                        : t(
+                            "Plugin Views can read only this published file. The file and plugin package must each fit within 16 MiB."
+                          )}
+              </small>
+            )}
           </label>
         ) : null}
         {formViews.length > 0 ? (
@@ -684,7 +872,7 @@ export function PublishPanel({
         ) : null}
 
         <label>
-          <span>{t("Resource slug")}</span>
+          <span>{t("Public address")}</span>
           <input
             autoFocus
             value={slug}
@@ -692,11 +880,12 @@ export function PublishPanel({
             onChange={(event) => setSlug(event.target.value)}
           />
           <small>
-            {t(
-              preview
-                ? "Defaults to the file's Space path. You can customize it."
-                : "This becomes the path after your Publish domain."
-            )}
+            {account?.fileHost && validPublicationPath(slug)
+              ? "https://" +
+                account.fileHost +
+                "/" +
+                slug.split("/").map(encodeURIComponent).join("/")
+              : t("This becomes the path after your Publish domain.")}
           </small>
         </label>
 
@@ -792,7 +981,11 @@ export function PublishPanel({
             disabled={validation !== null}
           >
             <Upload />
-            {t("Publish")}
+            {t(
+              bindings.some((binding) => binding.slug === slug)
+                ? "Update publication"
+                : "Publish"
+            )}
           </button>
         </footer>
       </form>

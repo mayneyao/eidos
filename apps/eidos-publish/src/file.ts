@@ -4,6 +4,7 @@ import { sha256 } from "@noble/hashes/sha2.js"
 import { parseManifest } from "../../../packages/plugin-runtime/src/manifest"
 import { sandboxCsp } from "../../../packages/plugin-runtime/src/browser-bootstrap"
 import { fileViewScript } from "./file-view-script"
+import { renderPublishedHtml } from "./html"
 import { FILE_DRIVER, contentObjectKey, validateSourceBundle } from "./bundle"
 import type {
   PublicationVersionRecord,
@@ -43,7 +44,7 @@ async function loadPlugin(
   bundle: ValidatedSourceBundle
 ) {
   const presentation = bundle.manifest.presentation
-  if (!presentation) return null
+  if (presentation?.kind !== "plugin-view") return null
   const descriptor = bundle.manifest.files.find(
     (file) => file.path === presentation.pluginPath
   )!
@@ -184,7 +185,24 @@ export async function prepareFileVersion(
     '">Download ' +
     escapeHtml(name) +
     "</a></body></html>"
-  if (plugin) {
+  if (bundle.manifest.presentation?.kind === "html") {
+    const object = await env.PUBLISH_OBJECTS.get(version.entrypointObjectKey)
+    if (
+      !object ||
+      object.size > MAX_VIEW_BYTES ||
+      String(object.size) !== bundle.entrypoint.bytes
+    )
+      throw invalid("HTML source is unavailable")
+    const bytes = new Uint8Array(await object.arrayBuffer())
+    if (hex(sha256(bytes)) !== bundle.entrypoint.sha256)
+      throw invalid("HTML source digest mismatch")
+    document = renderPublishedHtml(
+      decoder.decode(bytes),
+      bundle.manifest.files,
+      (file) =>
+        publishedFileUrl(slug, version.versionId, file.sha256, file.path)
+    )
+  } else if (plugin) {
     const extension = name.includes(".")
       ? name.slice(name.lastIndexOf(".")).toLowerCase()
       : ""

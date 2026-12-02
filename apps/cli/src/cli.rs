@@ -238,7 +238,7 @@ pub enum CloudCommand {
     Whoami(AccountArgs),
     /// Remove the stored Eidos CLI session from this device.
     Logout(AccountArgs),
-    /// Publish an immutable Eidos File or Markdown document.
+    /// Publish an Eidos File, Markdown or HTML page, or ordinary file.
     Publish(PublishArgs),
     /// Import committed responses from a published Form into its Eidos File.
     Collect(CollectArgs),

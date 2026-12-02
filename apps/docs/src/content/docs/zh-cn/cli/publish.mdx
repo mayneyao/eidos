@@ -7,6 +7,16 @@ sidebar:
 
 import { Aside } from "@astrojs/starlight/components"
 
+## 发布构建好的站点
+
+在 Lite 中右键构建输出目录，选择「发布…」。目录根部需包含 UTF-8 编码的 `index.html`。Free 和 Pro 均可发布；Lite 会在首次发布时分配一个长期绑定的自动地址。使用 CLI 时可运行 `eidos cloud publish ./dist --slug my-blog`，更新时沿用该 slug。
+
+在「Publish → 站点」中点站点名称进入详情，点公开网址访问站点。Pro 用户可在详情页的「站点地址」区域认领子域名、切换主域名或释放命名地址。新认领的地址自动成为主域名。每个账户最多认领五个，自动地址单独保留。释放主域名后恢复使用自动地址。
+
+每个站点使用独立的公开子域名。以斜杠结尾的目录地址会显示对应的 `index.html`。重新构建后使用相同名称发布，整个站点会切换到新版本。构建目录中的隐藏文件和 `.eidos` 文件会跳过，遇到符号链接或特殊文件时发布会停止。
+
+`about.html` 的地址是 `/about`。目录首页 `posts/index.html` 的地址是 `/posts/`，页面内的相对链接会从 `posts` 目录解析。Publish 会将其他写法跳转到对应地址，并保留查询参数。如果同时存在 `about.html` 和 `about/index.html`，`/about` 和 `/about/` 分别打开对应页面。
+
 Eidos Publish 可以把本地 `.eidos`、`.md` 或 `.markdown` 文件变成稳定的托管地址。
 内容变化时会创建不可变 Version，并将它激活到一个资源 slug。完整 Source Bundle 未变化时
 继续使用当前 Version。Eidos File 通过
@@ -15,8 +25,7 @@ Eidos Publish 可以把本地 `.eidos`、`.md` 或 `.markdown` 文件变成稳�
 
 <Aside type="note" title="托管服务">
   Publish CLI 密钥需要付费 Publish 方案。已验证邮箱的账户可通过 Eidos Lite
-  登录使用 Publish Free：10 个活跃公开 Markdown 页面共享 100 MiB，保留 Eidos
-  品牌并禁止搜索收录。 Free 不包含 Eidos Runtime 或 Form。CLI 默认使用生产
+  登录使用 Publish Free：公开 Markdown 页面和静态站点合计最多 10 个活跃发布，共享 100 MiB，并禁止搜索收录。Free 不包含 Eidos Runtime 或 Form。CLI 默认使用生产
   Publish 服务地址。
 </Aside>
 

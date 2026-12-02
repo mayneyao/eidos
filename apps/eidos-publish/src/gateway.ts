@@ -14,7 +14,12 @@ function requestAudience(request: Request): string {
   const binding = request.headers.get(BINDING_HEADER)
   return new URL(request.url).hostname + (binding ? `#${binding}` : "")
 }
-import { publicationHostLabel, publicationHostname } from "./hostnames"
+import {
+  publicationHostLabel,
+  publicationHostname,
+  siteAddress,
+} from "./hostnames"
+import { contentObjectKey } from "./bundle"
 import {
   brandedDocumentHeaders,
   brandPublishedDocument,
@@ -161,6 +166,117 @@ export async function routePublicRequest(
   const headers = new Headers(request.headers)
   headers.delete(BINDING_HEADER)
   const officialLabel = publicationHostLabel(url.hostname, env)
+  let site = officialLabel && siteAddress(officialLabel)
+  let shortClaim: string | null = null
+  if (!site && officialLabel && validHandle(officialLabel)) {
+    shortClaim =
+      await env.PUBLISH_HANDLES.getByName(officialLabel).resolveSiteClaim()
+    if (shortClaim)
+      site = {
+        tenantId: shortClaim.split(":")[1]!,
+        slug: "sites/" + officialLabel,
+      }
+  }
+  if (site) {
+    if (request.method !== "GET" && request.method !== "HEAD")
+      return publicNotFound()
+    const tenant = env.PUBLISH_TENANTS.getByName(site.tenantId)
+    const addressName = site.slug.slice("sites/".length)
+    const targetSlug = await tenant.resolveSiteHost(addressName, shortClaim)
+    if (!targetSlug) return publicNotFound()
+    site = { ...site, slug: targetSlug }
+    let resolved = await tenant.resolvePublication(site.slug)
+    if (!resolved.ok) return publicNotFound()
+    if (
+      await refreshKnownTenantEntitlementsIfStale(env, site.tenantId, tenant, {
+        ownerUserId: resolved.value.ownerUserId,
+        checkedAt: resolved.value.accessCheckedAt,
+      })
+    ) {
+      if (
+        shortClaim &&
+        (await tenant.resolveSiteHost(addressName, shortClaim)) !== targetSlug
+      )
+        return publicNotFound()
+      resolved = await tenant.resolvePublication(site.slug)
+    }
+    if (
+      !resolved.ok ||
+      resolved.value.publication.accessMode !== "public" ||
+      resolved.value.version.driverId !== "org.eidos.driver.file"
+    )
+      return publicNotFound()
+    const bundle = await loadFileBundle(env, resolved.value.version)
+    if (bundle.manifest.presentation?.kind !== "site") return publicNotFound()
+    let requested: string
+    try {
+      requested = decodeURIComponent(url.pathname.slice(1))
+    } catch {
+      return publicNotFound()
+    }
+    const files = bundle.manifest.files
+    const lookup = (name: string) =>
+      files.find((candidate) => candidate.path === name)
+    const directory = requested === "" || requested.endsWith("/")
+    const stem = directory ? requested.slice(0, -1) : requested
+    const flatPage = (name: string) => {
+      const leaf = name.split("/").at(-1)
+      if (!leaf || leaf.includes(".") || leaf === "index") return undefined
+      const page = lookup(name + ".html")
+      return page?.mediaType === "text/html" ? page : undefined
+    }
+    let file = lookup(directory ? requested + "index.html" : requested)
+    let canonical: string | undefined
+    if (directory) {
+      if (!file && flatPage(stem) && !lookup(stem)) canonical = stem
+    } else if (file) {
+      if (requested === "index.html" || requested.endsWith("/index.html")) {
+        canonical = requested.slice(0, requested.lastIndexOf("/") + 1)
+      } else if (requested.endsWith(".html")) {
+        const name = requested.slice(0, -5)
+        if (flatPage(name) && !lookup(name)) canonical = name
+      }
+    } else {
+      file = flatPage(requested)
+      if (!file && lookup(requested + "/index.html"))
+        canonical = requested + "/"
+    }
+    if (canonical !== undefined) {
+      url.pathname =
+        "/" + canonical.split("/").map(encodeURIComponent).join("/")
+      return new Response(null, {
+        status: 308,
+        headers: { Location: url.href, "Cache-Control": "private, no-store" },
+      })
+    }
+    if (!file) return publicNotFound()
+    const key = contentObjectKey(site.tenantId, file.sha256)
+    const object =
+      request.method === "HEAD"
+        ? await env.PUBLISH_OBJECTS.head(key)
+        : await env.PUBLISH_OBJECTS.get(key)
+    if (
+      !object ||
+      object.customMetadata?.contentSha256 !== file.sha256 ||
+      String(object.size) !== file.bytes
+    )
+      return publicNotFound()
+    return new Response(
+      "body" in object ? (object as R2ObjectBody).body : null,
+      {
+        headers: {
+          "Content-Type": file.mediaType,
+          "Content-Length": file.bytes,
+          ...(resolved.value.noIndex ? { "X-Robots-Tag": "noindex" } : {}),
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+          "Content-Security-Policy":
+            "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
+        },
+      }
+    )
+  }
   const custom =
     officialLabel === null ? await resolveCustomDomain(env, url.hostname) : null
   if (officialLabel === null && custom === null) return publicNotFound()
@@ -224,7 +340,7 @@ export async function routePublicRequest(
         true
       )
     }
-    const slug = shellSlug(url.pathname)
+    const slug = url.pathname === "/" ? "index.html" : shellSlug(url.pathname)
     if (slug !== null) {
       const response = await servePublicationDocument(
         request,
@@ -505,8 +621,10 @@ async function servePublicationDocument(
       formSuccess
     )
   }
+  let htmlDocument = false
   if (resolved.value.version.driverId === "org.eidos.driver.file") {
     const bundle = await loadFileBundle(env, resolved.value.version)
+    htmlDocument = bundle.manifest.presentation?.kind === "html"
     if (customHostname(request, env))
       await validateFilePublicationOrigin(
         env,
@@ -538,7 +656,8 @@ async function servePublicationDocument(
       resolved.value.version,
       resolved.value.publication.accessMode !== "public",
       resolved.value.publication.showBranding,
-      resolved.value.noIndex
+      resolved.value.noIndex,
+      htmlDocument
     )
     return resolved.value.version.driverId === "org.eidos.driver.form" &&
       !formSuccess
@@ -907,7 +1026,7 @@ async function servePublishedFile(
         asset.value.bytes,
         protectedAsset,
         resolved.value.noIndex,
-        resolved.value.version.driverId === "org.eidos.driver.file"
+        path === resolved.value.version.entrypoint.path
       ),
     })
   }
@@ -928,7 +1047,7 @@ async function servePublishedFile(
     asset.value.bytes,
     protectedAsset,
     resolved.value.noIndex,
-    resolved.value.version.driverId === "org.eidos.driver.file"
+    path === resolved.value.version.entrypoint.path
   )
   const normalizedRange =
     requestedRange === null ? null : normalizedObjectRange(object.range)
@@ -952,7 +1071,8 @@ async function serveStaticDocument(
   version: PublicationVersionRecord,
   protectedDocument: boolean,
   showBranding: boolean,
-  noIndex: boolean
+  noIndex: boolean,
+  htmlDocument: boolean
 ): Promise<Response> {
   const target = version.servingTarget
   if (
@@ -975,8 +1095,9 @@ async function serveStaticDocument(
       ? "private, no-store"
       : "public, max-age=60",
     "Content-Length": artifact.bytes,
-    "Content-Security-Policy":
-      version.driverId === "org.eidos.driver.form"
+    "Content-Security-Policy": htmlDocument
+      ? "sandbox allow-same-origin allow-downloads; default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      : version.driverId === "org.eidos.driver.form"
         ? formDocumentCsp()
         : version.driverId === "org.eidos.driver.file"
           ? FILE_VIEW_CSP
@@ -1825,7 +1946,8 @@ function publicationLocation(
   const parameters = new URLSearchParams()
   appendPublicationNavigation(parameters, navigation)
   const search = parameters.toString()
-  return `/${publicationUrlPath(slug)}${search.length === 0 ? "" : `?${search}`}`
+  const path = slug === "index.html" ? "/" : `/${publicationUrlPath(slug)}`
+  return path + (search.length === 0 ? "" : `?${search}`)
 }
 
 function navigationHiddenInput(name: string, value: string | null): string {

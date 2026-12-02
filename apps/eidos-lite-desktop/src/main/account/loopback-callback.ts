@@ -1,4 +1,5 @@
 import http from "node:http"
+import { callbackPage } from "./callback-page"
 
 const CALLBACK_PATH = "/oauth/callback"
 const CALLBACK_TIMEOUT_MS = 10 * 60_000
@@ -50,8 +51,8 @@ export class OAuthLoopbackCallback {
       const oauthError = url.searchParams.get("error")
       if (oauthError) {
         response
-          .writeHead(400, { "Content-Type": "text/plain; charset=utf-8" })
-          .end("Eidos Lite sign-in was not completed. You can close this tab.")
+          .writeHead(400, { "Content-Type": "text/html; charset=utf-8" })
+          .end(callbackPage("failed"))
         rejectCode(new Error(`Eidos account sign-in failed: ${oauthError}`))
         return
       }
@@ -62,9 +63,7 @@ export class OAuthLoopbackCallback {
       }
       response
         .writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
-        .end(
-          "<!doctype html><meta charset=utf-8><title>Eidos Lite</title><p>Signed in to Eidos Lite. You can close this tab.</p>"
-        )
+        .end(callbackPage("received"))
       resolveCode(code)
     })
     await new Promise<void>((resolve, reject) => {

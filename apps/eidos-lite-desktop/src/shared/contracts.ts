@@ -286,6 +286,7 @@ export const IPC_CHANNELS = {
   publishCollectRun: "eidos-lite:publish-collect-run",
   publishBindingsList: "eidos-lite:publish-bindings-list",
   publishAccountStatus: "eidos-lite:publish-account-status",
+  publishManagement: "eidos-lite:publish-management",
   revealPath: "eidos-lite:path-reveal",
   openPath: "eidos-lite:path-open",
   copyPathText: "eidos-lite:path-copy-text",
@@ -318,6 +319,7 @@ export interface EidosPublishPluginView {
 }
 
 export interface EidosPublishRequest {
+  site?: true
   pluginView?: EidosPublishPluginView
   requestId: string
   relativePath: string
@@ -328,6 +330,74 @@ export interface EidosPublishRequest {
   formRespondentAccess?: EidosPublishFormRespondentAccess
   formAllowMultipleResponses?: boolean
   password?: string
+}
+
+export type PublishManagementCommand =
+  | { action: "purge"; events: string[] }
+  | { action: "list" }
+  | { action: "claim"; name: string; slug: string }
+  | {
+      action: "primary"
+      name: string
+      slug: string
+      generation: string
+      generated: boolean
+    }
+  | { action: "release"; name: string; generation: string }
+  | { action: "unpublish"; slug: string; version: string }
+export interface PublishManagementData {
+  accountId?: string
+  plan?: "free" | "pro"
+  activePublicationLimit?: number | null
+  storage?: { usedBytes: string; maxBytes: string }
+  runtime?: {
+    seconds: number
+    secondsLimit: number
+    starts: number
+    startsLimit: number
+    period: string
+  }
+  trash?: {
+    totalBytes: number
+    items: Array<{
+      publicationId: string
+      slug: string
+      eventId: string
+      unpublishedAt: string
+      cleanupAfter: string
+      deleting: boolean
+      bytes: number
+    }>
+  }
+  skipped?: number
+  limit: number
+  fileHost: string
+  addresses: Array<{
+    name: string
+    generated?: boolean
+    primary?: boolean
+    slug?: string | null
+    hostname: string
+    generation: string
+    releasing: boolean
+  }>
+  publications: Array<{
+    publicationId: string
+    slug: string
+    kind: "file" | "site"
+    format?:
+      | "eidos"
+      | "form"
+      | "markdown"
+      | "html"
+      | "plugin-view"
+      | "download"
+      | "site"
+    url: string
+    online: boolean
+    version: string | null
+    publishedAt: string | null
+  }>
 }
 
 export type EidosPublishProgress =
@@ -346,6 +416,10 @@ export type EidosPublishProgress =
     }
 
 export interface EidosPublishAccountStatus {
+  fileHost?: string
+  siteAddresses?: PublishManagementData["addresses"]
+  siteLimit?: number
+  siteHostTemplate?: string
   state: "active" | "blocked"
   plan: "free" | "pro"
   privatePublications: boolean
@@ -358,6 +432,7 @@ export interface EidosPublishAccountStatus {
 }
 
 export interface EidosPublishResult {
+  htmlPage?: boolean
   pluginView?: EidosPublishPluginView
   published: boolean
   ready: boolean
@@ -442,6 +517,7 @@ export interface EidosPublicationCollectorState {
 }
 
 export interface EidosPublicationBinding {
+  htmlPage?: boolean
   pluginView?: EidosPublishPluginView
   bindingId: string
   serviceOrigin: string
@@ -2505,6 +2581,9 @@ export interface EidosLiteApi extends PluginApi {
   openSyncHelp(destination: EidosSyncHelpDestination): Promise<void>
   publishFile(request: EidosPublishRequest): Promise<EidosPublishResponse>
   getPublishAccountStatus(): Promise<EidosPublishAccountStatus>
+  managePublish(
+    command: PublishManagementCommand
+  ): Promise<PublishManagementData>
   collectPublishedForm(
     request: EidosPublishCollectRequest
   ): Promise<EidosPublishCollectResponse>

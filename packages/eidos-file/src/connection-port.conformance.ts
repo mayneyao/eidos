@@ -1,3 +1,6 @@
+import { ConnectionPortEidosFileConnection } from "./connection-port"
+import { registerEidosFormulaFunctions } from "./formula-functions"
+import { compileEidosFileFormulaSource } from "./formula"
 import { expect } from "vitest"
 
 import type { ConnectionPort, SqlValue } from "./adapter-contract"
@@ -24,6 +27,51 @@ export async function expectConnectionPortConformance(
     snapshot: true,
   })
 
+  const engine = new ConnectionPortEidosFileConnection(connection)
+  registerEidosFormulaFunctions(engine)
+  const evaluate = (source: string, resultType: string) => {
+    const compiled = compileEidosFileFormulaSource(
+      source,
+      [],
+      () => {
+        throw new Error("unexpected field")
+      },
+      resultType
+    )
+    return connection.get(`SELECT ${compiled.expression}`, []).row?.[0]
+  }
+  for (const source of ["ATANH(1)", "EXP(1000)", "SQRT(-1)", "LOG(0.5,2)"])
+    expect(evaluate(source, "number")).toEqual({ tag: "null" })
+  for (const [source, expected] of [
+    ["PI()", Math.PI],
+    ["ATAN2(1,-1)", (3 * Math.PI) / 4],
+    ["LOG(2,8)", 3],
+    ["TAN(1.5707963267948966)", Math.tan(Math.PI / 2)],
+  ] as const) {
+    const actual = evaluate(source, "number")
+    expect(actual?.tag).toBe("real")
+    if (actual?.tag === "real")
+      expect(Math.abs(actual.value - expected)).toBeLessThanOrEqual(
+        Math.abs(expected) * 1e-14
+      )
+  }
+  expect(evaluate("TRUNC(9223372036854775807)", "integer")).toEqual({
+    tag: "integer",
+    value: "9223372036854775807",
+  })
+  expect(
+    evaluate(
+      "JSON_ARRAY('[1]',JSON_ARRAY(TRUE),9223372036854775807,NULL)",
+      "text"
+    )
+  ).toEqual({ tag: "text", value: '["[1]",[1],9223372036854775807,null]' })
+  expect(evaluate("JSON_ARRAY(0.84551240822557006,1.0)", "text")).toEqual({
+    tag: "text",
+    value: "[0.84551240822557,1.0]",
+  })
+  expect(evaluate("JSON_ARRAY(PRINTF('%01048576d',1))", "text")).toEqual({
+    tag: "null",
+  })
   const tagged = connection.get(
     "SELECT ?1 AS minimum, ?2 AS maximum, ?3 AS real_value, " +
       "?4 AS text_value, ?5 AS blob_value, NULL AS null_value",

@@ -29,7 +29,7 @@ export const FILE_DRIVER: FileDriverDescriptor = {
     maxObjectBytes: "1073741824",
     maxEntrypointBytes: "1073741824",
     maxManifestBytes: "1048576",
-    maxManifestFiles: 2,
+    maxManifestFiles: 10_000,
     maxPathBytes: 1024,
   },
   conformance: ["EP-File-1.0"],
@@ -317,15 +317,54 @@ function parseManifest(value: unknown): SourceBundleManifest {
   const plugins = files.filter((file) => file.role === "plugin")
   let presentation: SourceBundleManifest["presentation"]
   if (driver.id === FILE_DRIVER.id) {
+    const html =
+      isExactRecord(value.presentation, ["kind"]) &&
+      value.presentation.kind === "html"
+    const site =
+      isExactRecord(value.presentation, ["kind"]) &&
+      value.presentation.kind === "site"
     if (
       assetReferences.length ||
-      files.some((file) => file.role === "attachment")
+      (!site && !html && files.some((file) => file.role === "attachment"))
     )
       throw invalid(
         "invalid_file_bundle",
         "File bundles cannot contain attachments"
       )
-    if (value.presentation !== undefined) {
+    if (site) {
+      if (
+        plugins.length ||
+        entrypoint.path !== "index.html" ||
+        entrypoint.mediaType !== "text/html" ||
+        files.some((file) =>
+          file.path
+            .split("/")
+            .some(
+              (part) =>
+                part.startsWith(".") ||
+                /\.eidos(?:-wal|-shm|-journal)?$/i.test(part)
+            )
+        )
+      )
+        throw invalid(
+          "invalid_site_bundle",
+          "Sites require index.html and public build output"
+        )
+      presentation = { kind: "site" }
+    } else if (html) {
+      if (
+        plugins.length ||
+        entrypoint.mediaType !== "text/html" ||
+        !/\.html?$/i.test(entrypoint.path) ||
+        BigInt(entrypoint.bytes) > 16777216n
+      ) {
+        throw invalid(
+          "invalid_html_presentation",
+          "HTML requires one UTF-8 HTML entrypoint no larger than 16 MiB"
+        )
+      }
+      presentation = { kind: "html" }
+    } else if (value.presentation !== undefined) {
       const p = value.presentation
       if (
         !isExactRecord(p, ["kind", "pluginPath", "viewId"]) ||
@@ -372,7 +411,11 @@ function parseManifest(value: unknown): SourceBundleManifest {
     }
     referencedPaths.add(path)
   }
-  if (attachmentFiles.some((file) => !referencedPaths.has(file.path))) {
+  if (
+    presentation?.kind !== "html" &&
+    presentation?.kind !== "site" &&
+    attachmentFiles.some((file) => !referencedPaths.has(file.path))
+  ) {
     throw invalid(
       "unreferenced_asset_object",
       "Source Bundle contains an unreferenced attachment"

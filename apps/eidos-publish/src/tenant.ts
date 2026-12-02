@@ -308,6 +308,24 @@ export class PublicSiteClaimDurableObject extends DurableObject<Env> {
 }
 
 export class PublishHandleDurableObject extends DurableObject<Env> {
+  async resolveSiteClaim(): Promise<string | null> {
+    await this.ready
+    return (
+      this.ctx.storage.sql
+        .exec<{ owner: string }>(
+          "SELECT owner_public_site_id AS owner FROM handle_claim WHERE singleton=1 AND status='active' AND owner_public_site_id LIKE 'site:%'"
+        )
+        .toArray()[0]?.owner ?? null
+    )
+  }
+  async releaseSiteClaim(owner: string) {
+    await this.ready
+    if (owner.startsWith("site:"))
+      this.ctx.storage.sql.exec(
+        "DELETE FROM handle_claim WHERE singleton=1 AND owner_public_site_id=?",
+        owner
+      )
+  }
   private readonly ready: Promise<void>
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -418,6 +436,7 @@ export class PublishHandleDurableObject extends DurableObject<Env> {
       )
       .toArray()[0]
     if (existing?.status !== "active") return null
+    if (existing.owner_public_site_id.startsWith("site:")) return null
     const tenant = this.env.PUBLISH_TENANTS.getByName(
       existing.owner_public_site_id
     )
@@ -737,6 +756,20 @@ export class PublishTenant extends DurableObject<Env> {
         CREATE INDEX IF NOT EXISTS idx_publication_version_publication_created
           ON publication_version (publication_id, created_at DESC, version_id DESC);
       `)
+      if (
+        !this.ctx.storage.sql
+          .exec(
+            "SELECT version FROM publish_schema_migrations WHERE version=15"
+          )
+          .toArray().length
+      ) {
+        this.ctx.storage.transactionSync(() =>
+          this.ctx.storage.sql.exec(`
+          ALTER TABLE publication_version ADD COLUMN file_presentation TEXT;
+          INSERT INTO publish_schema_migrations VALUES(15,datetime('now'));
+        `)
+        )
+      }
       this.ctx.storage.sql.exec(
         `INSERT OR IGNORE INTO publish_schema_migrations (version, applied_at)
          VALUES (10, datetime('now'))`
@@ -778,9 +811,335 @@ export class PublishTenant extends DurableObject<Env> {
           `)
         })
       }
+      if (
+        !this.ctx.storage.sql
+          .exec(
+            "SELECT version FROM publish_schema_migrations WHERE version=14"
+          )
+          .toArray().length
+      ) {
+        this.ctx.storage.transactionSync(() =>
+          this.ctx.storage.sql.exec(`
+          CREATE TABLE trash_snapshot(publication_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, watermark INTEGER NOT NULL);
+          INSERT INTO trash_snapshot
+          SELECT p.publication_id,e.event_id,coalesce((SELECT max(v.rowid) FROM publication_version v WHERE v.publication_id=p.publication_id AND v.created_at<=e.unpublished_at),0)
+          FROM publication p JOIN publication_unpublish_event e ON e.rowid=(SELECT max(u.rowid) FROM publication_unpublish_event u WHERE u.publication_id=p.publication_id)
+          WHERE p.current_version_id IS NULL;
+          CREATE VIEW trash_versions AS SELECT v.version_id,p.publication_id,p.slug,s.event_id,e.unpublished_at,v.state FROM trash_snapshot s
+          JOIN publication p USING(publication_id) JOIN publication_unpublish_event e ON e.event_id=s.event_id
+          JOIN publication_version v ON v.publication_id=p.publication_id AND v.rowid<=s.watermark
+          WHERE p.current_version_id IS NULL AND v.state!='deleted' AND NOT EXISTS
+          (SELECT 1 FROM publication_version n WHERE n.publication_id=p.publication_id AND n.rowid>s.watermark AND n.state!='deleted');
+          INSERT INTO publish_schema_migrations VALUES(14,datetime('now'));
+        `)
+        )
+      }
+      if (
+        !this.ctx.storage.sql
+          .exec(
+            "SELECT version FROM publish_schema_migrations WHERE version=13"
+          )
+          .toArray().length
+      ) {
+        const candidates = this.ctx.storage.sql
+          .exec<{
+            name: string
+            id: string
+            publication: string
+            manifest: string
+          }>(
+            `SELECT substr(p.slug,7) AS name,v.version_id AS id,p.publication_id AS publication,v.source_manifest_key AS manifest FROM publication_version v JOIN publication p ON p.publication_id=v.publication_id WHERE p.slug LIKE 'sites/%' AND v.driver_id='org.eidos.driver.file' AND v.state NOT IN ('deleting','deleted') AND json_extract(v.entrypoint_json,'$.path')='index.html'`
+          )
+          .toArray()
+        const sites: typeof candidates = []
+        for (const candidate of candidates) {
+          if (!/^[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(candidate.name))
+            continue
+          const object = await this.env.PUBLISH_OBJECTS.get(candidate.manifest)
+          if (
+            object &&
+            (await object.json<{ presentation?: { kind: string } }>())
+              .presentation?.kind === "site"
+          )
+            sites.push(candidate)
+        }
+        this.ctx.storage.transactionSync(() => {
+          this.ctx.storage.sql.exec(`
+          CREATE TABLE site_address(name TEXT PRIMARY KEY,kind TEXT NOT NULL,generation TEXT NOT NULL,releasing INTEGER NOT NULL);
+          CREATE TABLE site_version(version_id TEXT PRIMARY KEY,publication_id TEXT NOT NULL,generation TEXT NOT NULL);
+          CREATE INDEX site_version_publication ON site_version(publication_id);
+          INSERT INTO publish_schema_migrations (version,applied_at) VALUES(13,datetime('now'));
+        `)
+          for (const site of sites) {
+            this.ctx.storage.sql.exec(
+              "INSERT OR IGNORE INTO site_address VALUES(?,'generated',?,0)",
+              site.name,
+              crypto.randomUUID()
+            )
+            this.ctx.storage.sql.exec(
+              "INSERT INTO site_version SELECT ?,?,generation FROM site_address WHERE name=?",
+              site.id,
+              site.publication,
+              site.name
+            )
+          }
+        })
+      }
+      if (
+        !this.ctx.storage.sql
+          .exec(
+            "SELECT version FROM publish_schema_migrations WHERE version=16"
+          )
+          .toArray().length
+      ) {
+        this.ctx.storage.transactionSync(() =>
+          this.ctx.storage.sql.exec(`
+          CREATE TABLE site_alias(name TEXT PRIMARY KEY, kind TEXT NOT NULL, generation TEXT NOT NULL, releasing INTEGER NOT NULL, slug TEXT, is_primary INTEGER NOT NULL DEFAULT 0);
+          CREATE UNIQUE INDEX primary_site_alias ON site_alias(slug) WHERE is_primary=1;
+          INSERT INTO site_alias(name,kind,generation,releasing,slug,is_primary)
+          SELECT a.name,a.kind,a.generation,a.releasing,p.slug,CASE WHEN p.slug IS NOT NULL AND a.kind='short' AND a.releasing=0 THEN 1 ELSE 0 END
+          FROM site_address a LEFT JOIN publication p ON p.slug='sites/'||a.name AND EXISTS(SELECT 1 FROM site_version v WHERE v.publication_id=p.publication_id AND v.generation=a.generation)
+          WHERE a.kind!='generated';
+          DELETE FROM site_address WHERE kind!='generated' AND name IN (SELECT name FROM site_alias WHERE slug IS NULL);
+          UPDATE site_address SET kind='generated',releasing=0;
+          INSERT INTO publish_schema_migrations VALUES(16,datetime('now'));
+        `)
+        )
+      }
     })
   }
 
+  private siteSlots() {
+    return this.ctx.storage.sql
+      .exec<{
+        name: string
+        kind: string
+        generation: string
+        releasing: number
+        slug: string | null
+        primaryAddress: number
+      }>(
+        `SELECT name,kind,generation,releasing,'sites/'||name AS slug,
+        NOT EXISTS(SELECT 1 FROM site_alias a WHERE a.slug='sites/'||g.name AND a.is_primary=1 AND a.releasing=0) AS primaryAddress
+        FROM site_address g UNION ALL SELECT name,kind,generation,releasing,slug,is_primary FROM site_alias ORDER BY name`
+      )
+      .toArray()
+  }
+  async siteAddresses() {
+    await this.ready
+    return {
+      limit: this.tenant() && this.currentAccess().plan === "pro" ? 5 : 0,
+      slots: this.siteSlots(),
+    }
+  }
+  async resolveSiteHost(name: string, claim: string | null) {
+    await this.ready
+    const sql = this.ctx.storage.sql
+    if (!claim)
+      return (
+        sql
+          .exec<{ slug: string }>(
+            "SELECT 'sites/'||name AS slug FROM site_address WHERE name=? AND releasing=0",
+            name
+          )
+          .toArray()[0]?.slug ?? null
+      )
+    const tenant = this.tenant()
+    if (tenant?.plan !== "pro" || tenant.status !== "active") return null
+    return (
+      sql
+        .exec<{ slug: string | null }>(
+          "SELECT slug FROM site_alias WHERE name=? AND kind='short' AND releasing=0 AND ?='site:'||?||':'||generation",
+          name,
+          claim,
+          tenant.public_site_id
+        )
+        .toArray()[0]?.slug ?? null
+    )
+  }
+  async lastPublicationTimes() {
+    await this.ready
+    return Object.fromEntries(
+      this.ctx.storage.sql
+        .exec<{ id: string; at: string }>(
+          "SELECT publication_id AS id,MAX(activated_at) AS at FROM activation_event GROUP BY publication_id"
+        )
+        .toArray()
+        .map((row) => [row.id, row.at])
+    )
+  }
+  async sitePublicationIds() {
+    await this.ready
+    return this.ctx.storage.sql
+      .exec<{ publication_id: string }>(
+        "SELECT DISTINCT publication_id FROM site_version"
+      )
+      .toArray()
+      .map((row) => row.publication_id)
+  }
+  private reserveSite(name: string) {
+    const sql = this.ctx.storage.sql
+    sql.exec(
+      "INSERT OR IGNORE INTO site_address VALUES(?,'generated',?,0)",
+      name,
+      crypto.randomUUID()
+    )
+    return sql
+      .exec<{ generation: string }>(
+        "SELECT generation FROM site_address WHERE name=?",
+        name
+      )
+      .one().generation
+  }
+  private onlineSite(slug: string) {
+    return !!this.ctx.storage.sql
+      .exec(
+        "SELECT 1 FROM publication p JOIN site_version v ON p.current_version_id=v.version_id WHERE p.slug=?",
+        slug
+      )
+      .toArray().length
+  }
+  async claimSiteSlot(name: string, slug: string) {
+    await this.ready
+    const grant = this.currentAccess()
+    if (grant.plan !== "pro" || grant.state !== "active")
+      return failure<string>(
+        403,
+        "publish_pro_required",
+        "Named subdomains require Pro"
+      )
+    if (!this.onlineSite(slug))
+      return failure<string>(
+        409,
+        "site_required",
+        "Publish this site before claiming an address"
+      )
+    const sql = this.ctx.storage.sql
+    const existing = sql
+      .exec<{ slug: string | null; generation: string; releasing: number }>(
+        "SELECT slug,generation,releasing FROM site_alias WHERE name=?",
+        name
+      )
+      .toArray()[0]
+    if (existing) {
+      if (existing.releasing || (existing.slug && existing.slug !== slug))
+        return failure<string>(
+          409,
+          "address_unavailable",
+          "Address is bound to another site"
+        )
+      if (!existing.slug)
+        sql.exec(
+          "UPDATE site_alias SET slug=?,kind='pending' WHERE name=?",
+          slug,
+          name
+        )
+      return ok(existing.generation)
+    }
+    if (
+      sql.exec<CountRow>("SELECT count(*) AS count FROM site_alias").one()
+        .count >= 5
+    )
+      return failure<string>(
+        409,
+        "site_address_limit",
+        "All five named subdomains are in use"
+      )
+    const generation = crypto.randomUUID()
+    sql.exec(
+      "INSERT INTO site_alias(name,kind,generation,releasing,slug) VALUES(?,'pending',?,0,?)",
+      name,
+      generation,
+      slug
+    )
+    return ok(generation)
+  }
+  async beginSiteRelease(name: string, generation: string) {
+    await this.ready
+    const row = this.ctx.storage.sql
+      .exec(
+        "UPDATE site_alias SET releasing=1,is_primary=0 WHERE name=? AND generation=? RETURNING name",
+        name,
+        generation
+      )
+      .toArray()[0]
+    return row
+      ? ok("short")
+      : failure<string>(409, "address_changed", "Refresh the address list")
+  }
+  async confirmSiteSlot(name: string, generation: string, slug: string) {
+    await this.ready
+    if (!this.onlineSite(slug) || this.currentAccess().plan !== "pro")
+      return false
+    const sql = this.ctx.storage.sql
+    return this.ctx.storage.transactionSync(() => {
+      const row = sql
+        .exec<{ kind: string }>(
+          "SELECT kind FROM site_alias WHERE name=? AND generation=? AND slug=? AND releasing=0",
+          name,
+          generation,
+          slug
+        )
+        .toArray()[0]
+      if (!row) return false
+      if (row.kind === "pending") {
+        sql.exec("UPDATE site_alias SET is_primary=0 WHERE slug=?", slug)
+        sql.exec(
+          "UPDATE site_alias SET kind='short',is_primary=1 WHERE name=?",
+          name
+        )
+      }
+      return true
+    })
+  }
+  async setSitePrimary(
+    slug: string,
+    name: string,
+    generation: string,
+    generated: boolean
+  ) {
+    await this.ready
+    if (this.currentAccess().plan !== "pro" || !this.onlineSite(slug))
+      return failure<string>(
+        403,
+        "site_required",
+        "An online Pro site is required"
+      )
+    const sql = this.ctx.storage.sql
+    return this.ctx.storage.transactionSync(() => {
+      const match = generated
+        ? sql.exec(
+            "SELECT 1 FROM site_address WHERE name=? AND generation=? AND 'sites/'||name=?",
+            name,
+            generation,
+            slug
+          )
+        : sql.exec(
+            "SELECT 1 FROM site_alias WHERE slug=? AND name=? AND generation=? AND kind='short' AND releasing=0",
+            slug,
+            name,
+            generation
+          )
+      if (!match.toArray().length)
+        return failure<string>(
+          409,
+          "address_changed",
+          "Refresh the address list"
+        )
+      sql.exec("UPDATE site_alias SET is_primary=0 WHERE slug=?", slug)
+      if (!generated)
+        sql.exec("UPDATE site_alias SET is_primary=1 WHERE name=?", name)
+      return ok(name)
+    })
+  }
+  async forgetSiteSlot(name: string, generation: string) {
+    await this.ready
+    this.ctx.storage.sql.exec(
+      "DELETE FROM site_alias WHERE name=? AND generation=? AND releasing=1",
+      name,
+      generation
+    )
+  }
   async initialize(
     userId: string,
     publicSiteId: string,
@@ -1888,13 +2247,24 @@ export class PublishTenant extends DurableObject<Env> {
           )
         }
         const jobId = crypto.randomUUID()
+        if (bundle.manifest.presentation?.kind === "site") {
+          if (!/^sites\/[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(slug))
+            return failure(400, "invalid_site_name", "Invalid site name")
+          const generation = this.reserveSite(slug.slice(6))
+          this.ctx.storage.sql.exec(
+            "INSERT INTO site_version VALUES(?,?,?)",
+            versionId,
+            publication.publication_id,
+            generation
+          )
+        }
         const createdAt = new Date().toISOString()
         this.ctx.storage.sql.exec(
           `INSERT INTO publication_version (
            version_id, publication_id, state, job_id, activate_on_ready, source_manifest_key,
            source_manifest_sha256, source_bytes, entrypoint_json,
-           entrypoint_object_key, driver_id, driver_version, client_metadata_json, created_at
-         ) VALUES (?, ?, 'uploading', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           entrypoint_object_key, driver_id, driver_version, client_metadata_json, created_at, file_presentation
+         ) VALUES (?, ?, 'uploading', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           versionId,
           publication.publication_id,
           jobId,
@@ -1907,7 +2277,8 @@ export class PublishTenant extends DurableObject<Env> {
           bundle.driver.id,
           bundle.driver.version,
           clientMetadata ? JSON.stringify(clientMetadata) : null,
-          createdAt
+          createdAt,
+          bundle.manifest.presentation?.kind ?? "download"
         )
         for (const file of uniqueFiles.values()) {
           const existing = this.contentObject(file.sha256)
@@ -2843,6 +3214,27 @@ export class PublishTenant extends DurableObject<Env> {
             "activation_canceled",
             "Automatic publication was canceled"
           )
+        const siteVersion = this.ctx.storage.sql
+          .exec<{ generation: string }>(
+            "SELECT generation FROM site_version WHERE version_id=?",
+            versionId
+          )
+          .toArray()[0]
+        if (
+          siteVersion &&
+          !this.ctx.storage.sql
+            .exec(
+              "SELECT 1 FROM site_address WHERE name=? AND generation=? AND releasing=0",
+              slug.slice(6),
+              siteVersion.generation
+            )
+            .toArray().length
+        )
+          return failure(
+            409,
+            "address_changed",
+            "Publish again to the current site address"
+          )
         const effectiveAccess = this.currentAccess()
         if (effectiveAccess.state !== "active")
           return failure(
@@ -2914,13 +3306,32 @@ export class PublishTenant extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    await this.ready
+    const queued = this.ctx.storage.sql
+      .exec<{
+        id: string
+      }>(`SELECT v.version_id AS id FROM publication_version v
+      WHERE v.state='deleting' AND EXISTS (SELECT 1 FROM version_lifecycle_event e WHERE e.version_id=v.version_id AND e.event_type='deletion_started' AND e.reason='user') LIMIT 8`)
+      .toArray()
+    if (queued.length) {
+      for (const { id } of queued) {
+        const event = this.deletionContext(id)
+        if (event)
+          await this.executeVersionDeletion(id, event.actor, event.request_id)
+      }
+      await this.ctx.storage.setAlarm(
+        Date.now() + (queued.length === 8 ? 1000 : 10 * 60000)
+      )
+      return
+    }
     await this.runRetention(new Date().toISOString())
   }
 
   async unpublishPublication(
     slug: string,
     idempotencyKey: string,
-    inputSha256: string
+    inputSha256: string,
+    expectedVersion?: string | null
   ): Promise<DurableResult<PublicationRecord>> {
     await this.ready
     const result = this.idempotent<PublicationRecord>(
@@ -2931,14 +3342,31 @@ export class PublishTenant extends DurableObject<Env> {
         const publication = this.publication(slug)
         if (publication === null)
           return failure(404, "publication_not_found", "Publication not found")
-        if (publication.current_version_id !== null)
+        if (
+          expectedVersion &&
+          expectedVersion !== publication.current_version_id
+        )
+          return failure(
+            409,
+            "publication_changed",
+            "The online version changed. Refresh before taking it offline."
+          )
+        if (publication.current_version_id !== null) {
+          const eventId = crypto.randomUUID()
           this.ctx.storage.sql.exec(
             "INSERT INTO publication_unpublish_event (event_id, publication_id, version_id, unpublished_at) VALUES (?, ?, ?, ?)",
-            crypto.randomUUID(),
+            eventId,
             publication.publication_id,
             publication.current_version_id,
             new Date().toISOString()
           )
+          this.ctx.storage.sql.exec(
+            "INSERT OR REPLACE INTO trash_snapshot SELECT ?,?,coalesce(max(rowid),0) FROM publication_version WHERE publication_id=?",
+            publication.publication_id,
+            eventId,
+            publication.publication_id
+          )
+        }
         this.ctx.storage.sql.exec(
           "UPDATE publication_version SET activate_on_ready = 0 WHERE publication_id = ?",
           publication.publication_id
@@ -2954,6 +3382,148 @@ export class PublishTenant extends DurableObject<Env> {
     return result
   }
 
+  async managementOverview() {
+    const [
+      trash,
+      storage,
+      usage,
+      publications,
+      lastPublished,
+      siteIds,
+      formats,
+    ] = await Promise.all([
+      this.trashSummary(),
+      this.getStorageUsage(),
+      this.getCurrentUsage(),
+      this.listPublications(),
+      this.lastPublicationTimes(),
+      this.sitePublicationIds(),
+      this.currentPublicationFormats(),
+    ])
+    return {
+      trash,
+      storage,
+      usage,
+      publications,
+      lastPublished,
+      siteIds,
+      formats,
+    }
+  }
+  private async currentPublicationFormats() {
+    await this.ready
+    const sql = this.ctx.storage.sql
+    const rows = sql
+      .exec<{
+        id: string
+        driver: string
+        presentation: string | null
+        manifest: string
+      }>(`
+      SELECT v.version_id AS id, v.driver_id AS driver, v.file_presentation AS presentation,
+             v.source_manifest_key AS manifest
+      FROM publication p JOIN publication_version v ON v.version_id=p.current_version_id
+    `)
+      .toArray()
+    const formats: Record<string, string> = {}
+    for (const row of rows) {
+      if (row.driver !== "org.eidos.driver.file") {
+        formats[row.id] = row.driver.replace(/^org\.eidos\.driver\./, "")
+      } else if (row.presentation) {
+        formats[row.id] = row.presentation
+      } else {
+        // Older file versions stored their presentation only in the immutable manifest.
+        const object = await this.env.PUBLISH_OBJECTS.get(row.manifest)
+        if (!object) continue
+        const manifest = await object.json<{
+          presentation?: { kind: string }
+        }>()
+        const format = manifest.presentation?.kind ?? "download"
+        sql.exec(
+          "UPDATE publication_version SET file_presentation=? WHERE version_id=?",
+          format,
+          row.id
+        )
+        formats[row.id] = format
+      }
+    }
+    return formats
+  }
+  private async trashSummary() {
+    await this.ready
+    const sql = this.ctx.storage.sql
+    const items = sql
+      .exec<{
+        publicationId: string
+        slug: string
+        eventId: string
+        unpublishedAt: string
+        deleting: number
+      }>(
+        "SELECT publication_id AS publicationId,slug,event_id AS eventId,unpublished_at AS unpublishedAt,min(state='deleting') AS deleting FROM trash_versions GROUP BY publication_id ORDER BY unpublished_at DESC"
+      )
+      .toArray()
+    const bytes = new Map<string, number>()
+    let total = 0
+    // A digest shared by several trashed publications is reclaimed only by the batch.
+    for (const row of sql.exec<{ owner: string | null; bytes: number }>(`
+      SELECT owner,sum(bytes) AS bytes FROM (
+        SELECT CASE WHEN count(DISTINCT t.publication_id)=1 THEN min(t.publication_id) END AS owner,CAST(o.bytes AS INTEGER) AS bytes
+        FROM trash_versions t JOIN version_file f USING(version_id) JOIN content_object o USING(sha256)
+        GROUP BY o.sha256 HAVING count(DISTINCT t.version_id)=o.reference_count
+        UNION ALL SELECT t.publication_id,CAST(a.bytes AS INTEGER) FROM trash_versions t JOIN version_artifact a USING(version_id)
+      ) GROUP BY owner`)) {
+      total += row.bytes
+      if (row.owner) bytes.set(row.owner, row.bytes)
+    }
+    const retention = Math.max(
+      600000,
+      this.currentAccess().retentionDays * 86400000
+    )
+    return {
+      totalBytes: total,
+      items: items.map((item) => ({
+        ...item,
+        deleting: Boolean(item.deleting),
+        bytes: bytes.get(item.publicationId) ?? 0,
+        cleanupAfter: new Date(
+          Date.parse(item.unpublishedAt) + retention
+        ).toISOString(),
+      })),
+    }
+  }
+  async purgeTrash(events: string[], actor: string, requestId: string) {
+    await this.ready
+    // Arm the alarm before committing the intent so interruption cannot strand it.
+    await this.ctx.storage.setAlarm(Date.now() + 1000)
+    return this.ctx.storage.transactionSync(() => {
+      let accepted = 0
+      for (const event of events) {
+        const versions = this.ctx.storage.sql
+          .exec<{ version_id: string }>(
+            "SELECT version_id FROM trash_versions WHERE event_id=?",
+            event
+          )
+          .toArray()
+        if (!versions.length) continue
+        for (const v of versions) {
+          this.ctx.storage.sql.exec(
+            "UPDATE publication_version SET state='deleting',activate_on_ready=0 WHERE version_id=?",
+            v.version_id
+          )
+          this.recordLifecycleEvent(
+            v.version_id,
+            "deletion_started",
+            actor,
+            requestId,
+            "user"
+          )
+        }
+        accepted++
+      }
+      return { accepted, skipped: events.length - accepted }
+    })
+  }
   private activePublicationCount(): number {
     return this.ctx.storage.sql
       .exec<CountRow>(
@@ -2965,7 +3535,7 @@ export class PublishTenant extends DurableObject<Env> {
   private freeVersionError(version: VersionRow): string | null {
     const files = this.ctx.storage.sql
       .exec<VersionFileRow>(
-        "SELECT * FROM version_file WHERE version_id = ? ORDER BY path LIMIT ?",
+        "SELECT * FROM version_file WHERE version_id = ? ORDER BY CAST(bytes AS INTEGER) DESC LIMIT ?",
         version.version_id,
         FREE_LIMITS.attachments + 2
       )
@@ -2975,6 +3545,14 @@ export class PublishTenant extends DurableObject<Env> {
       entrypoint: parseJson<SourceBundleFile>(version.entrypoint_json),
       sourceBytes: version.source_bytes,
       manifest: {
+        presentation: this.ctx.storage.sql
+          .exec(
+            "SELECT 1 FROM site_version WHERE version_id=?",
+            version.version_id
+          )
+          .toArray().length
+          ? { kind: "site" }
+          : undefined,
         files: files.map((file) => ({
           path: file.path,
           role: file.role,
@@ -3001,6 +3579,7 @@ export class PublishTenant extends DurableObject<Env> {
     const abandonedCutoff = new Date(
       now.getTime() - 24 * 60 * 60_000
     ).toISOString()
+    let deletedVersions = 0
     for (const publication of this.ctx.storage.sql
       .exec<PublicationRow>(
         `SELECT publication_id, slug, visibility, current_version_id, created_at
@@ -3078,6 +3657,10 @@ export class PublishTenant extends DurableObject<Env> {
           deletionContext?.request_id ?? `retention:${version.version_id}`,
           deletionContext?.reason ?? "retention"
         )
+        if (++deletedVersions >= 8) {
+          await this.ctx.storage.setAlarm(Date.now() + 1000)
+          return
+        }
       }
     }
     const remaining = this.ctx.storage.sql
@@ -3090,7 +3673,14 @@ export class PublishTenant extends DurableObject<Env> {
       )
       .one().count
     if (remaining > 0) {
-      await this.ctx.storage.setAlarm(Date.now() + 24 * 60 * 60_000)
+      const deleting = this.ctx.storage.sql
+        .exec(
+          "SELECT 1 FROM publication_version WHERE state='deleting' LIMIT 1"
+        )
+        .toArray().length
+      await this.ctx.storage.setAlarm(
+        Date.now() + (deleting ? 1000 : 24 * 60 * 60_000)
+      )
     }
   }
 
@@ -3237,7 +3827,7 @@ export class PublishTenant extends DurableObject<Env> {
     )
       return failure(404, "publication_not_found", "Publication not found")
     // A downgrade may leave more than ten paid pointers. Keep their source and
-    // pointers recoverable, but serve only the ten newest public Markdown pages.
+    // pointers recoverable, but serve only the ten newest public Markdown pages and sites.
     if (
       tenant.plan === "free" &&
       !this.ctx.storage.sql
@@ -3245,7 +3835,7 @@ export class PublishTenant extends DurableObject<Env> {
           `SELECT publication.* FROM publication
          JOIN publication_version AS version ON version.version_id = publication.current_version_id
          JOIN publication_access AS access ON access.publication_id = publication.publication_id
-        WHERE version.driver_id = 'org.eidos.driver.markdown' AND access.mode = 'public'
+        WHERE (version.driver_id = 'org.eidos.driver.markdown' OR EXISTS(SELECT 1 FROM site_version s WHERE s.version_id=version.version_id)) AND access.mode = 'public'
         ORDER BY publication.created_at DESC, publication.publication_id DESC LIMIT ?`,
           FREE_LIMITS.activePublications
         )
@@ -3396,6 +3986,29 @@ export class PublishTenant extends DurableObject<Env> {
     requestId: string,
     reason: "user" | "retention"
   ): Promise<void> {
+    // Serialize the last-reference check, R2 delete and SQL accounting with uploads.
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const fresh = this.versionById(version.version_id)
+      if (
+        !fresh ||
+        fresh.state === "deleted" ||
+        this.ctx.storage.sql
+          .exec(
+            "SELECT 1 FROM publication WHERE current_version_id=?",
+            version.version_id
+          )
+          .toArray().length
+      )
+        return
+      await this.removeVersionResources(fresh, actor, requestId, reason)
+    })
+  }
+  private async removeVersionResources(
+    version: VersionRow,
+    actor: string,
+    requestId: string,
+    reason: "user" | "retention"
+  ) {
     this.recordLifecycleEvent(
       version.version_id,
       "deletion_started",
@@ -3431,14 +4044,18 @@ export class PublishTenant extends DurableObject<Env> {
       )
       .toArray()
     const artifacts = this.versionArtifacts(version.version_id)
-    await this.bindings.PUBLISH_OBJECTS.delete([
+    const keys = [
       version.source_manifest_key,
       ...objects
         .filter((object) => object.reference_count === 1)
         .map((object) => object.object_key),
       ...artifacts.map((artifact) => artifact.object_key),
       ...this.staticTargetObjectKeys(version),
-    ])
+    ]
+    for (let offset = 0; offset < keys.length; offset += 1000)
+      await this.bindings.PUBLISH_OBJECTS.delete(
+        keys.slice(offset, offset + 1000)
+      )
     const orchestrationMode: string = this.bindings.ORCHESTRATION_MODE
     if (orchestrationMode !== "control-only-test") {
       const target = nullableJson<ServingTarget>(version.serving_target_json)

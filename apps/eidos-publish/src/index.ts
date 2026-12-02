@@ -1,4 +1,5 @@
 import { decodePublicationPath } from "./publication-path"
+import { FREE_LIMITS } from "./free"
 import {
   domainCommand,
   domainSummary,
@@ -29,6 +30,7 @@ import { activateFormRevision, parsePublishedFormDefinition } from "./form"
 import {
   isRelayPublicHostname,
   publicationHostname,
+  siteHostname,
   reservedPublishHandle,
 } from "./hostnames"
 import { withRequestId } from "./response"
@@ -365,6 +367,164 @@ async function route(
     )
   }
   const tenant = await tenantForPrincipal(env, principal)
+  if (url.pathname === "/api/site-addresses" && request.method === "GET") {
+    const [overview, { siteAddresses: addresses, siteLimit: limit }, custom] =
+      await Promise.all([
+        tenant.stub.managementOverview(),
+        siteAddressSummary(env, tenant),
+        principal.access.plan === "pro"
+          ? activeCustomDomain(env, tenant.publicSiteId)
+          : null,
+      ])
+    const { trash, storage, usage, publications, lastPublished } = overview
+    const siteIds = new Set(overview.siteIds)
+    const primaryBySlug = new Map(
+      addresses
+        .filter((address) => address.primary && address.slug)
+        .map((address) => [address.slug, address])
+    )
+    const canonical =
+      custom?.hostname ??
+      canonicalHost(env, tenant.preferredHandle, tenant.publicSiteId)
+    return json({
+      limit,
+      addresses,
+      fileHost: canonical,
+      trash,
+      accountId: principal.userId,
+      plan: principal.access.plan,
+      activePublicationLimit:
+        principal.access.plan === "free"
+          ? FREE_LIMITS.activePublications
+          : null,
+      storage,
+      runtime: {
+        seconds: Number(usage.runtimeActiveSeconds),
+        secondsLimit: Number(principal.access.runtimeSecondsPerPeriod),
+        starts: usage.runtimeStarts,
+        startsLimit: principal.access.runtimeStartsPerPeriod,
+        period: usage.period,
+      },
+      publications: publications.map((pub) => {
+        const address = primaryBySlug.get(pub.slug)
+        return {
+          slug: pub.slug,
+          publicationId: pub.publicationId,
+          publishedAt: lastPublished[pub.publicationId] ?? null,
+          online: !!pub.currentVersionId,
+          version: pub.currentVersionId,
+          format: pub.currentVersionId
+            ? overview.formats[pub.currentVersionId]
+            : undefined,
+          kind: siteIds.has(pub.publicationId) ? "site" : "file",
+          url: address
+            ? "https://" + address.hostname + "/"
+            : "https://" +
+              canonical +
+              "/" +
+              pub.slug.split("/").map(encodeURIComponent).join("/"),
+        }
+      }),
+    })
+  }
+  if (
+    url.pathname === "/api/publish-trash/purge" &&
+    request.method === "POST"
+  ) {
+    const body = (await boundedJson(request, 8192)) as { events?: unknown }
+    if (
+      !Array.isArray(body?.events) ||
+      body.events.length < 1 ||
+      body.events.length > 100 ||
+      !body.events.every((e) => typeof e === "string" && VERSION_ID.test(e))
+    )
+      return problem(
+        400,
+        "invalid_trash_selection",
+        "Select up to 100 trash entries"
+      )
+    return json(
+      await tenant.stub.purgeTrash(
+        [...new Set<string>(body.events)],
+        principal.userId,
+        requestId
+      ),
+      202
+    )
+  }
+  const addressMatch = /^\/api\/site-addresses\/([a-z0-9-]+)$/.exec(
+    url.pathname
+  )
+  if (
+    addressMatch &&
+    (request.method === "PUT" ||
+      request.method === "PATCH" ||
+      request.method === "DELETE")
+  ) {
+    const name = addressMatch[1]!
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(name))
+      return problem(400, "invalid_site_name", "Invalid site name")
+    const handle = env.PUBLISH_HANDLES.getByName(name)
+    if (request.method === "PATCH" || request.method === "PUT") {
+      if (principal.access.plan !== "pro")
+        return problem(
+          403,
+          "publish_pro_required",
+          "Named subdomains require Pro"
+        )
+    }
+    const slug = url.searchParams.get("site") ?? ""
+    if (request.method === "PATCH")
+      return durableResponse(
+        await tenant.stub.setSitePrimary(
+          slug,
+          name,
+          url.searchParams.get("generation") ?? "",
+          url.searchParams.get("default") === "1"
+        )
+      )
+    if (request.method === "PUT") {
+      if (!validHandle(name))
+        return problem(
+          400,
+          "invalid_handle",
+          "Choose an available name of 3–29 lowercase letters, numbers or hyphens, starting with a letter"
+        )
+      const reserved = await tenant.stub.claimSiteSlot(name, slug)
+      if (!reserved.ok) return durableResponse(reserved)
+      const owner = "site:" + tenant.publicSiteId + ":" + reserved.value
+      const claim = await handle.beginClaim(name, owner)
+      if (!claim) {
+        const released = await tenant.stub.beginSiteRelease(
+          name,
+          reserved.value
+        )
+        if (released.ok) await tenant.stub.forgetSiteSlot(name, reserved.value)
+        return problem(409, "address_taken", "This address is already claimed")
+      }
+      if (!(await handle.activate(owner, claim.claimId)))
+        return problem(409, "claim_expired", "Retry the address claim")
+      if (!(await tenant.stub.confirmSiteSlot(name, reserved.value, slug))) {
+        await handle.releaseSiteClaim(owner)
+        const released = await tenant.stub.beginSiteRelease(
+          name,
+          reserved.value
+        )
+        if (released.ok) await tenant.stub.forgetSiteSlot(name, reserved.value)
+        return problem(409, "address_changed", "Refresh the address list")
+      }
+      return json({ hostname: publicationHostname(name, env) })
+    }
+    const generation = url.searchParams.get("generation") ?? ""
+    const released = await tenant.stub.beginSiteRelease(name, generation)
+    if (!released.ok) return durableResponse(released)
+    if (released.value === "short")
+      await handle.releaseSiteClaim(
+        "site:" + tenant.publicSiteId + ":" + generation
+      )
+    await tenant.stub.forgetSiteSlot(name, generation)
+    return json({ released: true })
+  }
 
   if (url.pathname === "/api/domains" && request.method === "GET")
     return await domainCommand(env, tenant.publicSiteId, "list")
@@ -572,7 +732,15 @@ async function route(
       await tenant.stub.unpublishPublication(
         slug,
         requiredIdempotencyKey(request),
-        await canonicalSha256({ slug })
+        await canonicalSha256(
+          url.searchParams.has("version")
+            ? {
+                slug,
+                version: versionIdentifier(url.searchParams.get("version")!),
+              }
+            : { slug }
+        ),
+        url.searchParams.get("version")
       )
     )
   }
@@ -580,20 +748,35 @@ async function route(
     const slug = publicationSlug(publicationMatch[1])
     const idempotencyKey = requiredIdempotencyKey(request)
     const body = await optionalPublicationBody(request)
+    if (url.searchParams.get("site") === "1") {
+      if (!siteHostname(tenant.publicSiteId, slug, env))
+        return problem(400, "invalid_site_name", "Invalid site name")
+    }
     const inputSha256 = await canonicalSha256({
       slug,
       visibility: body.visibility,
     })
-    return durableResponse(
-      await tenant.stub.createPublication(
-        slug,
-        body.visibility,
-        principal.access,
-        idempotencyKey,
-        inputSha256
-      ),
-      201
+    const created = await tenant.stub.createPublication(
+      slug,
+      body.visibility,
+      principal.access,
+      idempotencyKey,
+      inputSha256
     )
+    let hostname = siteHostname(tenant.publicSiteId, slug, env)
+    if (created.ok && hostname) {
+      const slot = (await tenant.stub.siteAddresses()).slots.find(
+        (s) => s.slug === slug && s.primaryAddress && !s.releasing
+      )
+      if (principal.access.plan === "pro" && slot?.kind === "short")
+        hostname = publicationHostname(slot.name, env)
+    }
+    if (created.ok && hostname)
+      return json(
+        { ...created.value, siteUrl: "https://" + hostname + "/" },
+        201
+      )
+    return durableResponse(created, 201)
   }
 
   const publicationAccessMatch = /^\/api\/publications\/([^/]+)\/access$/.exec(
@@ -1013,6 +1196,28 @@ async function internalPublicationBranding(
   )
 }
 
+async function siteAddressSummary(
+  env: Env,
+  tenant: Awaited<ReturnType<typeof tenantForPrincipal>>
+) {
+  const { slots, limit } = await tenant.stub.siteAddresses()
+  return {
+    siteLimit: limit,
+    siteAddresses: slots.map((slot) => ({
+      name: slot.name,
+      slug: slot.slug,
+      generated: slot.kind === "generated",
+      primary:
+        limit === 0 ? slot.kind === "generated" : Boolean(slot.primaryAddress),
+      generation: slot.generation,
+      hostname:
+        slot.kind === "generated"
+          ? siteHostname(tenant.publicSiteId, "sites/" + slot.name, env)!
+          : publicationHostname(slot.name, env),
+      releasing: Boolean(slot.releasing),
+    })),
+  }
+}
 async function tenantSummary(
   env: Env,
   principal: PublishPrincipal,
@@ -1030,6 +1235,12 @@ async function tenantSummary(
       : null
   return {
     customDomains: domains,
+    ...(await siteAddressSummary(env, tenant)),
+    siteHostTemplate: siteHostname(
+      tenant.publicSiteId,
+      "sites/sitename",
+      env
+    )?.replace("-sitename", "-{name}"),
     publicSiteId: tenant.publicSiteId,
     canonicalHost:
       custom?.hostname ??

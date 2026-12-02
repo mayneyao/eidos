@@ -187,6 +187,36 @@ fn binary_type(op: &str, a: Type, b: Type) -> Result<Type> {
     }
 }
 
+fn extended_math(name: &str) -> bool {
+    matches!(
+        name,
+        "ACOS"
+            | "ACOSH"
+            | "ASIN"
+            | "ASINH"
+            | "ATAN"
+            | "ATANH"
+            | "COS"
+            | "COSH"
+            | "DEGREES"
+            | "EXP"
+            | "LN"
+            | "LOG10"
+            | "LOG2"
+            | "RADIANS"
+            | "SIN"
+            | "SINH"
+            | "SQRT"
+            | "TAN"
+            | "TANH"
+            | "ATAN2"
+            | "MOD"
+            | "POW"
+            | "POWER"
+            | "PI"
+            | "LOG"
+    )
+}
 fn call_type(name: &str, args: &[Expression]) -> Result<Type> {
     use Kind::*;
     let n = args.len();
@@ -219,7 +249,41 @@ fn call_type(name: &str, args: &[Expression]) -> Result<Type> {
             binary_type("=", args[0].kind, args[1].kind)?;
             Ok(args[0].kind.or(args[1].kind))
         }
-        "ABS" | "CEIL" | "CEILING" | "FLOOR" | "SIGN" | "ROUND" => {
+        "JSON_VALID" => fixed(&[Text], 1, Checkbox),
+        "JSON_ERROR_POSITION" => fixed(&[Text], 1, Integer),
+        "JSON_QUOTE" => {
+            arity(1, 1)?;
+            Ok(Some(Text))
+        }
+        "JSON_ARRAY" | "JSON_OBJECT" => {
+            arity(0, 16)?;
+            if name == "JSON_OBJECT" {
+                let mut keys = std::collections::HashSet::new();
+                if !n.is_multiple_of(2)
+                    || args
+                        .iter()
+                        .step_by(2)
+                        .any(|a| !a.string_literal || a.sql == "''" || !keys.insert(&a.sql))
+                {
+                    return Err(mismatch());
+                }
+            }
+            Ok(Some(Text))
+        }
+        n if extended_math(n) => {
+            let (min, max) = match n {
+                "PI" => (0, 0),
+                "LOG" => (1, 2),
+                "ATAN2" | "MOD" | "POWER" | "POW" => (2, 2),
+                _ => (1, 1),
+            };
+            arity(min, max)?;
+            if args.iter().any(|a| !numeric(a.kind)) {
+                return Err(mismatch());
+            }
+            Ok(Some(Number))
+        }
+        "TRUNC" | "ABS" | "CEIL" | "CEILING" | "FLOOR" | "SIGN" | "ROUND" => {
             arity(1, if name == "ROUND" { 2 } else { 1 })?;
             if !numeric(args[0].kind) {
                 return Err(mismatch());
@@ -305,6 +369,7 @@ fn call_type(name: &str, args: &[Expression]) -> Result<Type> {
 struct Expression {
     kind: Type,
     string_literal: bool,
+    json_constructor: bool,
     sql: String,
     precedence: u8,
     unary: bool,
@@ -317,6 +382,7 @@ impl Expression {
         Self {
             kind: None,
             string_literal: false,
+            json_constructor: false,
             sql,
             precedence,
             unary: false,
@@ -478,7 +544,48 @@ impl Parser<'_> {
                         } else {
                             None
                         };
-                        Expression::new(
+                        let constructor =
+                            matches!(name.as_str(), "JSON_ARRAY" | "JSON_OBJECT" | "JSON_QUOTE");
+                        let fragments = if constructor
+                            && self.bindings.is_some()
+                            && !args.is_empty()
+                        {
+                            let mut columns = Vec::new();
+                            let mut pieces = String::new();
+                            let mut sizes = Vec::new();
+                            for (i, arg) in args.iter().enumerate() {
+                                let encode = if arg.json_constructor {
+                                    format!("coalesce(v{i},'null')")
+                                } else {
+                                    format!(
+                                        "CASE WHEN typeof(v{i})='real' THEN printf('%!.15g',v{i}) ELSE json_quote(v{i}) END"
+                                    )
+                                };
+                                columns.push(format!("{} AS v{i}", arg.sql));
+                                sizes.push(if arg.json_constructor {format!("octet_length({encode})")}else{format!("CASE WHEN typeof(v{i})='text' THEN eidos_formula_json_string_size(v{i}) ELSE octet_length({encode}) END")});
+                                if i > 0 {
+                                    pieces.push_str(if name == "JSON_OBJECT" && i % 2 == 1 {
+                                        "||':'||"
+                                    } else {
+                                        "||','||"
+                                    });
+                                }
+                                pieces.push_str(&encode);
+                            }
+                            let (result, overhead) = match name.as_str() {
+                                "JSON_OBJECT" => (format!("'{{'||{pieces}||'}}'"), args.len() + 1),
+                                "JSON_ARRAY" => (format!("'['||{pieces}||']'"), args.len() + 1),
+                                _ => (pieces, 0),
+                            };
+                            Some(format!(
+                                "(SELECT CASE WHEN {overhead}+{}<=1048576 THEN {result} END FROM (SELECT {} LIMIT 1 OFFSET 0))",
+                                sizes.join("+"),
+                                columns.join(",")
+                            ))
+                        } else {
+                            None
+                        };
+                        let mut result = Expression::new(
                             format!(
                                 "{}({})",
                                 name,
@@ -489,7 +596,16 @@ impl Parser<'_> {
                             ),
                             9,
                         )
-                        .typed(kind)
+                        .typed(kind);
+                        if self.bindings.is_some() {
+                            if let Some(sql) = fragments {
+                                result.sql = sql;
+                            } else if extended_math(&name) {
+                                result.sql = format!("nullif(nullif({},1e999),-1e999)", result.sql);
+                            }
+                        }
+                        result.json_constructor = constructor;
+                        result
                     }
                 }
             }

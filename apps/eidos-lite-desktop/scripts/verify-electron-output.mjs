@@ -15,6 +15,7 @@ const fixedFiles = new Set([
   "graft-worker.js",
   "main.js",
   "preload.js",
+  "site-link-preload.cjs",
   "runtime-worker.js",
 ])
 const chunkNames = [

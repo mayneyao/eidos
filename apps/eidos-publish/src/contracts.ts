@@ -94,7 +94,10 @@ export interface SourceBundleManifest {
   entrypoint: string
   files: SourceBundleFile[]
   assetReferences: SourceBundleAssetReference[]
-  presentation?: { kind: "plugin-view"; pluginPath: string; viewId: string }
+  presentation?:
+    | { kind: "plugin-view"; pluginPath: string; viewId: string }
+    | { kind: "html" }
+    | { kind: "site" }
 }
 
 export interface EidosDriverDescriptor {
@@ -445,6 +448,14 @@ export interface MultipartPartRecord {
 }
 
 export interface TenantSummary {
+  siteLimit?: number
+  siteAddresses?: Array<{
+    name: string
+    hostname: string
+    generation: string
+    releasing: boolean
+  }>
+  siteHostTemplate?: string
   customDomains: DomainSummary
   publicSiteId: string
   canonicalHost: string

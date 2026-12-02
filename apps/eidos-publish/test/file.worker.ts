@@ -1,4 +1,9 @@
-import { env, SELF } from "cloudflare:test"
+import {
+  env,
+  SELF,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test"
 import { describe, expect, it, vi } from "vitest"
 import { gzipSync } from "node:zlib"
 import { validateSourceBundle, FILE_DRIVER } from "../src/bundle"
@@ -12,6 +17,31 @@ import {
 } from "../src/file"
 import { probeStaticTarget } from "../src/static"
 import type { SourceBundleManifest } from "../src/contracts"
+import { renderPublishedHtml } from "../src/html"
+import { PublishTenant } from "../src/tenant"
+
+it("rewrites HTML resources and retains only static document content", () => {
+  const file = {
+    role: "attachment" as const,
+    path: "图 片.png",
+    mediaType: "image/png",
+    bytes: "1",
+    sha256: "a".repeat(64),
+  }
+  const render = (source: string) =>
+    renderPublishedHtml(source, [file], () => "/version/image")
+  const document = render(
+    '<style>img{width:50%}</style><picture><img src="图 片.png" onload="ignored"></picture><a href="./%E5%9B%BE%20%E7%89%87.png?v=1#photo">Original</a><form><button>Submit</button></form><script>ignored</script>'
+  )
+  expect(document).toContain('<img src="/version/image">')
+  expect(document).toContain('href="/version/image?v=1#photo"')
+  expect(document).toContain("img{width:50%}")
+  expect(document).not.toMatch(/ignored|<form|Submit/)
+  expect(() => render('<img src="different.png">')).toThrow(
+    "undeclared local file"
+  )
+  expect(() => render("<h1>Title</h1>")).toThrow("unused attachments")
+})
 
 const encoder = new TextEncoder()
 const source = encoder.encode("<gpx>staging fixture</gpx>")
@@ -181,7 +211,8 @@ async function upload(
   plugin?: Uint8Array,
   token = "standard-file-" + crypto.randomUUID(),
   slug = "file-" + crypto.randomUUID(),
-  sourcePath = "files/ride.gpx"
+  sourcePath = "files/ride.gpx",
+  siteFiles?: string[]
 ) {
   const tenantResponse = await fetchApi("/api/tenant", token)
   expect(tenantResponse.status).toBe(200)
@@ -200,6 +231,12 @@ async function upload(
     ).status
   ).toBe(201)
   const manifest = await bundle(plugin, sourcePath)
+  if (siteFiles) {
+    manifest.presentation = { kind: "site" }
+    manifest.files[0]!.mediaType = "text/html"
+    for (const path of siteFiles)
+      manifest.files.push({ ...manifest.files[0]!, path, role: "attachment" })
+  }
   manifest.files.sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0
   )
@@ -287,6 +324,190 @@ async function activate(data: Awaited<ReturnType<typeof upload>>) {
   expect(response.status, await response.clone().text()).toBe(200)
 }
 describe("File publications", () => {
+  it("empties only the confirmed trash generations and accounts for shared file bytes", async () => {
+    const token = "standard-trash-" + crypto.randomUUID()
+    const first = await upload(undefined, token, "first")
+    const second = await upload(undefined, token, "second")
+    await activate(first)
+    await activate(second)
+    const unpublish = (slug: string) =>
+      fetchApi(
+        "/api/publications/" + slug,
+        token,
+        mutation(undefined, "DELETE")
+      )
+    const list = async () =>
+      (await fetchApi("/api/site-addresses", token)).json<{
+        storage: { usedBytes: string }
+        trash: {
+          totalBytes: number
+          items: Array<{
+            slug: string
+            eventId: string
+            bytes: number
+            deleting: boolean
+          }>
+        }
+      }>()
+    const purge = (events: string[], owner = token) =>
+      fetchApi("/api/publish-trash/purge", owner, mutation({ events }))
+    const summary = await (
+      await fetchApi("/api/site-addresses", token)
+    ).json<{ publications: Array<{ format: string }> }>()
+    expect(summary.publications.map((pub) => pub.format)).toEqual([
+      "download",
+      "download",
+    ])
+    expect((await unpublish("first")).ok).toBe(true)
+    const initial = (await list()).trash.items[0]!
+    expect(
+      (
+        await (
+          await purge([initial.eventId], "standard-trash-other")
+        ).json<{ skipped: number }>()
+      ).skipped
+    ).toBe(1)
+    expect(
+      (
+        await fetchApi(
+          "/api/publications/first/versions/" +
+            first.version.versionId +
+            "/activate",
+          token,
+          mutation()
+        )
+      ).ok
+    ).toBe(true)
+    expect(
+      (await (await purge([initial.eventId])).json<{ skipped: number }>())
+        .skipped
+    ).toBe(1)
+    expect((await unpublish("first")).ok).toBe(true)
+    expect((await unpublish("second")).ok).toBe(true)
+    const both = await list()
+    expect(both.trash.items).toHaveLength(2)
+    expect(both.trash.totalBytes).toBe(Number(both.storage.usedBytes))
+    expect(
+      both.trash.totalBytes -
+        both.trash.items.reduce((sum, i) => sum + i.bytes, 0)
+    ).toBe(source.byteLength)
+    const firstEvent = both.trash.items.find((i) => i.slug === "first")!.eventId
+    expect((await purge([firstEvent])).status).toBe(202)
+    await runDurableObjectAlarm(first.stub)
+    const left = await list()
+    expect(left.trash.items.map((i) => i.slug)).toEqual(["second"])
+    expect(Number(left.storage.usedBytes)).toBeGreaterThanOrEqual(
+      source.byteLength
+    )
+    const lastEvent = left.trash.items[0]!.eventId
+    expect((await purge([firstEvent, lastEvent])).status).toBe(202)
+    await runDurableObjectAlarm(first.stub)
+    const empty = await list()
+    expect(empty.trash.items).toHaveLength(0)
+    expect(empty.storage.usedBytes).toBe("0")
+  })
+  it("switches the complete site on its own hostname and enforces current access", async () => {
+    const token = "pro-token"
+    const slug = "sites/mayne-blog"
+    const data = await upload(undefined, token, slug, "index.html", [
+      "posts/index.html",
+      "about.html",
+      "both.html",
+      "both/index.html",
+      "中文/index.html",
+      "assets/图.png",
+    ])
+    const { siteHostname } = await import("../src/hostnames")
+    const origin =
+      "https://" + siteHostname(data.tenant.publicSiteId, slug, env)
+    expect((await SELF.fetch(origin)).status).toBe(404)
+    await activate(data)
+    for (const [from, to] of [
+      ["/index.html", "/"],
+      ["/posts", "/posts/"],
+      ["/posts/index.html", "/posts/"],
+      ["/中文/index.html", "/中文/"],
+      ["/about.html", "/about"],
+      ["/about/", "/about"],
+      ["/both.html", "/both"],
+      ["/both/index.html", "/both/"],
+    ]) {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await SELF.fetch(origin + from + "?q=1", {
+          method,
+          redirect: "manual",
+        })
+        expect(response.status).toBe(308)
+        expect(response.headers.get("location")).toBe(
+          new URL(to + "?q=1", origin).href
+        )
+      }
+    }
+    for (const path of [
+      "/",
+      "/posts/",
+      "/assets/图.png",
+      "/about",
+      "/both",
+      "/both/",
+    ]) {
+      const result = await SELF.fetch(origin + path, { redirect: "manual" })
+      expect(result.status).toBe(200)
+      expect(await result.text()).toBe(new TextDecoder().decode(source))
+    }
+    const updated = await upload(undefined, token, slug, "index.html", [
+      "new.html",
+    ])
+    expect((await SELF.fetch(origin + "/new.html")).status).toBe(404)
+    await activate(updated)
+    expect((await SELF.fetch(origin + "/posts/")).status).toBe(404)
+    expect(
+      (await SELF.fetch(origin + "/posts/index.html", { redirect: "manual" }))
+        .status
+    ).toBe(404)
+    expect(
+      (await SELF.fetch(origin + "/posts", { redirect: "manual" })).status
+    ).toBe(404)
+    expect((await SELF.fetch(origin + "/new.html")).status).toBe(200)
+    expect((await SELF.fetch(origin + "/blog.eidos")).status).toBe(404)
+    const change = await fetchApi(
+      "/api/publications/" + encodeURIComponent(slug) + "/access",
+      token,
+      mutation({ mode: "private" }, "PUT")
+    )
+    expect(change.ok).toBe(true)
+    expect((await SELF.fetch(origin + "/new.html")).status).toBe(404)
+  })
+  it("serves the active index.html at the root with the same access policy", async () => {
+    const data = await upload(pkg(), "pro-token", "index.html")
+    const root = "https://" + data.tenant.canonicalHost + "/"
+    expect((await SELF.fetch(root)).status).toBe(404)
+    await activate(data)
+    const page = await SELF.fetch(root, { redirect: "manual" })
+    expect(page.status).toBe(200)
+    expect(page.headers.get("location")).toBeNull()
+    expect(await page.text()).toBe(
+      await (await SELF.fetch(root + "index.html")).text()
+    )
+    expect((await SELF.fetch(root, { method: "HEAD" })).status).toBe(200)
+    expect((await SELF.fetch(root + "missing/")).status).toBe(404)
+    const update = await fetchApi(
+      "/api/publications/index.html/access",
+      data.token,
+      mutation({ mode: "password", password: "test-password-1234" }, "PUT")
+    )
+    expect(update.status).toBe(200)
+    expect((await SELF.fetch(root)).status).toBe(401)
+    const unlock = await SELF.fetch(root + "_eidos/password", {
+      method: "POST",
+      redirect: "manual",
+      body: new URLSearchParams({
+        slug: "index.html",
+        password: "test-password-1234",
+      }),
+    })
+    expect(unlock.headers.get("location")).toBe("/")
+  })
   it("publishes nested Unicode paths independently from the bound source and protects them with passwords", async () => {
     const slug = "运动/2026/今日 骑行(1).gpx"
     const data = await upload(pkg(), "pro-token", slug, "轨迹/原始.gpx")
@@ -326,6 +547,168 @@ describe("File publications", () => {
     expect((await SELF.fetch(url, { headers: { cookie } })).status).toBe(200)
     expect((await SELF.fetch(direct, { headers: { cookie } })).status).toBe(200)
   })
+  it("binds named subdomains to an online site, switches primary and preserves its default address", async () => {
+    const token = "standard-alias-" + crypto.randomUUID()
+    const slug = "sites/stable"
+    const api = (name: string, method = "PUT", extra = "") =>
+      fetchApi(
+        "/api/site-addresses/" +
+          name +
+          "?site=" +
+          encodeURIComponent(slug) +
+          extra,
+        token,
+        { method }
+      )
+    const list = async () =>
+      (await fetchApi("/api/site-addresses", token)).json<{
+        addresses: Array<{
+          hostname: string
+          generated: boolean
+          name: string
+          generation: string
+          primary: boolean
+        }>
+        publications: Array<{ url: string }>
+      }>()
+    expect((await api("short-name")).status).toBe(409)
+    const data = await upload(undefined, token, slug, "index.html", [
+      "about.html",
+    ])
+    expect((await api("short-name")).status).toBe(409)
+    await activate(data)
+    const original = (await list()).addresses[0]!
+    expect(original.generated).toBe(true)
+    expect((await api("short-name")).status).toBe(200)
+    const other = await upload(
+      undefined,
+      "standard-other-" + crypto.randomUUID(),
+      slug,
+      "index.html",
+      []
+    )
+    await activate(other)
+    expect(
+      (
+        await fetchApi(
+          "/api/site-addresses/short-name?site=" + encodeURIComponent(slug),
+          other.token,
+          { method: "PUT" }
+        )
+      ).status
+    ).toBe(409)
+    expect((await api("second-name")).status).toBe(200)
+    const state = await list()
+    const alias = state.addresses.find((a) => a.name === "second-name")!
+    expect(state.publications[0]?.url).toBe("https://" + alias.hostname + "/")
+    for (const address of state.addresses)
+      expect(
+        (await SELF.fetch("https://" + address.hostname + "/about.html")).status
+      ).toBe(200)
+    expect(
+      (
+        await api(
+          original.name,
+          "PATCH",
+          "&default=1&generation=" + original.generation
+        )
+      ).status
+    ).toBe(200)
+    expect((await list()).publications[0]?.url).toBe(
+      "https://" + original.hostname + "/"
+    )
+    expect(
+      (await api(alias.name, "PATCH", "&generation=" + alias.generation)).status
+    ).toBe(200)
+    expect(
+      (await api(alias.name, "DELETE", "&generation=" + alias.generation))
+        .status
+    ).toBe(200)
+    expect((await list()).publications[0]?.url).toBe(
+      "https://" + original.hostname + "/"
+    )
+    expect((await SELF.fetch("https://" + alias.hostname + "/")).status).toBe(
+      404
+    )
+    expect(
+      (await api(original.name, "DELETE", "&generation=" + original.generation))
+        .status
+    ).toBe(409)
+    const attempts = await Promise.all(
+      [
+        "third-name",
+        "fourth-name",
+        "fifth-name",
+        "sixth-name",
+        "seventh-name",
+      ].map((n) => api(n))
+    )
+    expect(attempts.map((r) => r.status).sort()).toEqual([
+      200, 200, 200, 200, 409,
+    ])
+  })
+  it("preserves a legacy short site's identity and gives it a permanent default", async () => {
+    const data = await upload(
+      undefined,
+      "standard-legacy-" + crypto.randomUUID(),
+      "sites/legacy",
+      "index.html",
+      []
+    )
+    await activate(data)
+    const migrated = await runInDurableObject(
+      data.stub,
+      async (_instance, state) => {
+        state.storage.sql.exec(
+          "DROP TABLE site_alias; DELETE FROM publish_schema_migrations WHERE version=16; UPDATE site_address SET kind='short' WHERE name='legacy';"
+        )
+        return (await new PublishTenant(state, env).siteAddresses()).slots
+      }
+    )
+    expect(migrated.filter((s) => s.slug === "sites/legacy")).toHaveLength(2)
+    expect(migrated.find((s) => s.primaryAddress)?.kind).toBe("short")
+    expect(migrated.find((s) => s.kind === "generated")?.generation).toBe(
+      migrated.find((s) => s.kind === "short")?.generation
+    )
+  })
+  it("serves a Free site at its permanent address and rejects named subdomains", async () => {
+    const token = "free-site-" + crypto.randomUUID()
+    const data = await upload(
+      undefined,
+      token,
+      "sites/free-site",
+      "index.html",
+      ["about.html"]
+    )
+    await activate(data)
+    const state = await (
+      await fetchApi("/api/site-addresses", token)
+    ).json<{ limit: number; addresses: Array<{ hostname: string }> }>()
+    expect(state.limit).toBe(0)
+    const home = "https://" + state.addresses[0]!.hostname + "/"
+    expect((await SELF.fetch(home)).status).toBe(200)
+    expect(
+      (
+        await fetchApi(
+          "/api/site-addresses/free-name?site=sites/free-site",
+          token,
+          { method: "PUT" }
+        )
+      ).status
+    ).toBe(403)
+    await fetchApi(
+      "/api/publications/sites%2Ffree-site",
+      token,
+      mutation(undefined, "DELETE")
+    )
+    expect((await SELF.fetch(home)).status).toBe(404)
+    await activate(
+      await upload(undefined, token, "sites/free-site", "index.html", [
+        "new.html",
+      ])
+    )
+    expect((await SELF.fetch(home + "new.html")).status).toBe(200)
+  })
 
   it("streams the original file from its stable URL, supports ranges and HEAD", async () => {
     const data = await upload()
@@ -346,6 +729,18 @@ describe("File publications", () => {
   it("binds the plugin to the version without a public package download", async () => {
     const data = await upload(pkg())
     await activate(data)
+    await runInDurableObject(data.stub, (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE publication_version SET file_presentation=NULL WHERE version_id=?",
+        data.version.versionId
+      )
+    })
+    const summary = await (
+      await fetchApi("/api/site-addresses", data.token)
+    ).json<{ publications: Array<{ slug: string; format: string }> }>()
+    expect(
+      summary.publications.find((pub) => pub.slug === data.slug)?.format
+    ).toBe("plugin-view")
     const response = await SELF.fetch(
       "https://" + data.tenant.canonicalHost + "/" + data.slug
     )

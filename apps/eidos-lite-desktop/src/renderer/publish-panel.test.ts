@@ -6,6 +6,7 @@ import {
   clampPublishPanelPosition,
   defaultPublishSlug,
   isPublishableEntry,
+  availablePublishSlug,
   publishMenuAvailability,
   publishedFormRespondentLabel,
   publishFormViewLabel,
@@ -90,7 +91,24 @@ describe("Publish panel", () => {
     }
     expect(isPublishableEntry(ordinary)).toBe(true)
     expect(isPublishableEntry({ ...ordinary, name: "ride.GPX" })).toBe(true)
-    expect(isPublishableEntry({ ...ordinary, kind: "directory" })).toBe(false)
+    expect(
+      isPublishableEntry({
+        ...ordinary,
+        kind: "directory",
+        childrenLoaded: true,
+        children: [],
+      })
+    ).toBe(false)
+    expect(
+      isPublishableEntry({
+        ...ordinary,
+        name: "public",
+        relativePath: "project/public",
+        kind: "directory",
+        childrenLoaded: true,
+        children: [{ ...ordinary, name: "index.html" }],
+      })
+    ).toBe(true)
     expect(
       isPublishableEntry({
         name: "guide.md",
@@ -100,6 +118,10 @@ describe("Publish panel", () => {
         modifiedAtMs: 1,
       })
     ).toBe(true)
+  })
+
+  it("chooses a separate default address when source names collide", () => {
+    expect(availablePublishSlug("notes", ["notes", "notes-2"])).toBe("notes-3")
   })
 
   it("keeps Publish visible but unavailable until an account is signed in", () => {

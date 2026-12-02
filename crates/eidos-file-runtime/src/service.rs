@@ -567,7 +567,7 @@ impl RustRuntimeService {
             .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
         ddl::configure_connection(&conn).map_err(RuntimeErrorPayload::from_core)?;
         crate::calendar::register_external_instants(&conn)?;
-        crate::formula::register_arithmetic(&conn)?;
+        crate::formula::initialize_functions(&conn)?;
         crate::lookup::register_lookup_aggregate(&conn)?;
         if read_only {
             conn.execute_batch("PRAGMA query_only = ON; PRAGMA temp_store = MEMORY;")
@@ -612,7 +612,7 @@ impl RustRuntimeService {
         drop(src);
         ddl::configure_connection(&dst).map_err(RuntimeErrorPayload::from_core)?;
         crate::calendar::register_external_instants(&dst)?;
-        crate::formula::register_arithmetic(&dst)?;
+        crate::formula::initialize_functions(&dst)?;
         crate::lookup::register_lookup_aggregate(&dst)?;
         let _ = load_file_meta(&dst).map_err(RuntimeErrorPayload::from_core)?;
 

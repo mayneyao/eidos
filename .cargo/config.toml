@@ -1,0 +1,3 @@
+[env]
+# Eidos Runtime §9.4 requires SQLite's native CEIL, CEILING and FLOOR.
+LIBSQLITE3_FLAGS = "-DSQLITE_ENABLE_MATH_FUNCTIONS"

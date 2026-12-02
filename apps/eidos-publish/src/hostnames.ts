@@ -12,6 +12,26 @@ export function publicationHostname(
   return `${label}${env.PUBLISH_HOST_LABEL_SUFFIX}.${env.PUBLISH_ROOT}`
 }
 
+// Both components are stable across versions and account handle changes.
+const SITE_HOST =
+  /^u-site-([a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?)-([0123456789abcdefghjkmnpqrstvwxyz]{16})$/u
+export function siteAddress(label: string) {
+  const match = SITE_HOST.exec(label)
+  return match ? { tenantId: "u-" + match[2], slug: "sites/" + match[1] } : null
+}
+
+export function siteHostname(
+  tenantId: string,
+  slug: string,
+  env: PublishHostnameEnv
+) {
+  if (!slug.startsWith("sites/")) return null
+  const label = "u-site-" + slug.slice(6) + "-" + tenantId.slice(2)
+  return siteAddress(label)?.tenantId === tenantId
+    ? publicationHostname(label, env)
+    : null
+}
+
 export function publicationHostLabel(
   hostname: string,
   env: PublishHostnameEnv

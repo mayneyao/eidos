@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events"
 import type { WebContents, WebPreferences } from "electron"
 import { describe, expect, it, vi } from "vitest"
 vi.mock("electron", () => ({
+  shell: { openExternal: vi.fn().mockResolvedValue(undefined) },
   session: {
     fromPartition: () => ({
       protocol: { isProtocolHandled: () => true },
@@ -13,9 +14,14 @@ vi.mock("electron", () => ({
   },
 }))
 vi.mock("./space/document-file-preview", () => ({
+  isSitePreview: (url: string) => url.includes("://site/"),
+  canNavigatePreview: (entry: string, url: string) => entry === url,
   htmlPreviewPartition: () => "html-test",
   isHtmlPreviewUrlForRoot: (url: string) =>
-    url === "eidos-space-document://test/index.html",
+    [
+      "eidos-space-document://test/index.html",
+      "eidos-space-document://site/index.html",
+    ].includes(url),
   serveDocumentPreview: vi.fn(),
 }))
 import {
@@ -23,6 +29,36 @@ import {
   installHtmlPreviewGuestGuard,
 } from "./html-preview-view"
 describe("HTML webview boundary", () => {
+  it("uses only the site's main frame to open HTTP links in the system browser", async () => {
+    const { shell } = await import("electron")
+    const entry = "eidos-space-document://site/index.html"
+    const owner = Object.assign(new EventEmitter(), {
+      id: 44,
+    }) as unknown as WebContents
+    const guest = Object.assign(new EventEmitter(), {
+      ipc: new EventEmitter(),
+      mainFrame: {},
+      getURL: () => entry,
+      setWindowOpenHandler: vi.fn(),
+      isDestroyed: () => false,
+      close: vi.fn(),
+    })
+    const manager = new HtmlPreviewViewManager(vi.fn())
+    installHtmlPreviewGuestGuard(owner)
+    await manager.open(owner, "/space", { previewId: "site", url: entry })
+    owner.emit("did-attach-webview", {}, guest)
+    const send = (frame: object, url: string) =>
+      guest.ipc.emit("eidos-site:external-link", { senderFrame: frame }, url)
+    send({}, "https://example.org/")
+    send(guest.mainFrame, "file:///private.txt")
+    send(guest.mainFrame, "https://user:password@example.org/")
+    expect(shell.openExternal).not.toHaveBeenCalled()
+    send(guest.mainFrame, "https://example.org/")
+    expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith(
+      "https://example.org/"
+    )
+    manager.closeAll()
+  })
   it("forwards guest clicks only to its host without consuming them", async () => {
     const owner = Object.assign(new EventEmitter(), {
       id: 43,

@@ -6,8 +6,12 @@ publish = false
 
 [dependencies]
 base64 = "0.22"
+cap-std = "4.0.2"
+cap-fs-ext = "4.0.2"
 clap = { version = "4.5", features = ["derive", "env"] }
 flate2 = "1.0"
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
 mime_guess = "2"
 pulldown-cmark = "0.13"
 rand = "0.8"

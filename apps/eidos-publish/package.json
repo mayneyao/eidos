@@ -29,6 +29,7 @@
     "wrangler": "4.124.0"
   },
   "dependencies": {
+    "parse5": "7.3.0",
     "postcss": "8.5.28",
     "@eidos.space/markdown": "workspace:*",
     "@cloudflare/containers": "^0.3.7",

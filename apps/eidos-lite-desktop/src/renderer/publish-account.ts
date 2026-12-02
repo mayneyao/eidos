@@ -114,7 +114,7 @@ export interface PublishAccountHook {
 }
 
 export function usePublishAccount(
-  options: { enabled?: boolean } = {}
+  options: { enabled?: boolean; freshOnOpen?: boolean } = {}
 ): PublishAccountHook {
   const enabled = options.enabled ?? true
   const [account, setAccount] = useState<EidosPublishAccountStatus | null>(() =>
@@ -128,7 +128,12 @@ export function usePublishAccount(
     async ({ force = false } = {}) => {
       if (!enabled) return
       const cached = readPublishAccountSnapshot()
-      if (!force && cached && !publishAccountIsStale(cached)) {
+      if (
+        !force &&
+        cached &&
+        (cached.status.state !== "active" || !!cached.status.fileHost) &&
+        !publishAccountIsStale(cached)
+      ) {
         setAccount(cached.status)
         setFailed(false)
         return
@@ -156,7 +161,7 @@ export function usePublishAccount(
       setAccount(null)
       return
     }
-    void refresh()
+    void refresh({ force: options.freshOnOpen })
     const unsubscribe = window.eidosLite.onAccountChanged((status) => {
       if (status.state !== "signed-in") clearPublishAccountSnapshot()
       void refresh({ force: true })
@@ -165,7 +170,7 @@ export function usePublishAccount(
       mounted.current = false
       unsubscribe()
     }
-  }, [enabled, refresh])
+  }, [enabled, refresh, options.freshOnOpen])
 
   return { account, failed, refreshing, refresh }
 }

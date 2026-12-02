@@ -4438,6 +4438,10 @@ export function registerIpc(
     // window can read the cached plan without an open Space session.
     return publishEngine.getAccountStatus()
   })
+  ipcMain.handle(IPC_CHANNELS.publishManagement, async (event, command) => {
+    controller.requireSession(event.sender)
+    return publishEngine.manage(command)
+  })
   ipcMain.handle(
     IPC_CHANNELS.publishCollectRun,
     async (event, value: unknown) => {

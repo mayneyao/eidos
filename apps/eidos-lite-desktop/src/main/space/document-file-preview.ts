@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto"
-import { createReadStream } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Readable } from "node:stream"
@@ -8,6 +7,7 @@ import { EIDOS_SPACE_DOCUMENT_SCHEME } from "../../shared/contracts"
 import { normalizeRelativePath, resolveSpacePath } from "./space-paths"
 
 interface DocumentPreviewTicket {
+  sitePath: string | null
   root: string
   relativePath: string
   directoryPath: string
@@ -50,6 +50,8 @@ const PREVIEW_ASSET_EXTENSIONS = new Set([
 ])
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
+  ".pdf": "application/pdf",
+  ".xml": "application/xml; charset=utf-8",
   ".avif": "image/avif",
   ".bmp": "image/bmp",
   ".css": "text/css; charset=utf-8",
@@ -105,6 +107,12 @@ function encodePreviewPath(relativePath: string): string {
   return relativePath.split("/").map(encodeURIComponent).join("/")
 }
 
+function isSiteDocument(relativePath: string): boolean {
+  return [".html", ".htm", ".xml", ".pdf"].includes(
+    path.extname(relativePath).toLowerCase()
+  )
+}
+
 function ticketIdentity(root: string, relativePath: string): string {
   return `${root}\0${relativePath}`
 }
@@ -127,12 +135,21 @@ export function issueHtmlPreviewUrl(
   relativePath: string
 ): string {
   const normalizedPath = normalizeRelativePath(relativePath)
+  const parts = normalizedPath.split("/")
+  const dist = parts.slice(0, -1).lastIndexOf("dist")
+  const sitePath =
+    dist >= 0
+      ? parts.slice(0, dist + 1).join("/")
+      : path.basename(root) === "dist"
+        ? "."
+        : null
   const identity = ticketIdentity(root, normalizedPath)
   let token = documentPreviewTokensByIdentity.get(identity)
   if (!token || !documentPreviewTickets.has(token)) {
     token = randomUUID()
     const directoryPath = path.posix.dirname(normalizedPath)
     documentPreviewTickets.set(token, {
+      sitePath,
       root,
       relativePath: normalizedPath,
       directoryPath: directoryPath === "." ? "" : directoryPath,
@@ -141,7 +158,10 @@ export function issueHtmlPreviewUrl(
     documentPreviewTokensByIdentity.set(identity, token)
     trimPreviewTickets()
   }
-  return `${EIDOS_SPACE_DOCUMENT_SCHEME}://${token}/${encodePreviewPath(normalizedPath)}`
+  const entry = sitePath
+    ? path.posix.relative(sitePath, normalizedPath)
+    : normalizedPath
+  return `${EIDOS_SPACE_DOCUMENT_SCHEME}://${token}/${encodePreviewPath(entry)}`
 }
 
 function parsePreviewUrl(url: string): { token: string; path: string } | null {
@@ -164,7 +184,12 @@ function parsePreviewUrl(url: string): { token: string; path: string } | null {
   } catch {
     return null
   }
-  if (!requestedPath) return null
+  if (
+    documentPreviewTickets.get(token)?.sitePath &&
+    parsed.pathname.endsWith("/")
+  )
+    requestedPath += "index.html"
+  if (!requestedPath || requestedPath.includes("\\")) return null
   try {
     return { token, path: normalizeRelativePath(requestedPath) }
   } catch {
@@ -179,13 +204,25 @@ function resolveDocumentPreviewRequest(
   if (!parsed) return null
   const ticket = documentPreviewTickets.get(parsed.token)
   if (!ticket) return null
-  const entryDocument = parsed.path === ticket.relativePath
+  const relativePath = ticket.sitePath
+    ? path.posix.join(ticket.sitePath, parsed.path)
+    : parsed.path
+  const entryDocument = relativePath === ticket.relativePath
+  if (
+    ticket.sitePath &&
+    parsed.path.split("/").some((part) => part.startsWith("."))
+  )
+    return null
   if (!entryDocument) {
     const extension = path.extname(parsed.path).toLowerCase()
-    if (!PREVIEW_ASSET_EXTENSIONS.has(extension)) return null
+    if (
+      !(ticket.sitePath && isSiteDocument(relativePath)) &&
+      !PREVIEW_ASSET_EXTENSIONS.has(extension)
+    )
+      return null
     const relativeToDirectory = path.posix.relative(
-      ticket.directoryPath,
-      parsed.path
+      ticket.sitePath ?? ticket.directoryPath,
+      relativePath
     )
     if (
       relativeToDirectory === ".." ||
@@ -195,7 +232,25 @@ function resolveDocumentPreviewRequest(
       return null
     }
   }
-  return { ticket, relativePath: parsed.path, entryDocument }
+  return { ticket, relativePath, entryDocument }
+}
+
+export function isSitePreview(url: string): boolean {
+  return Boolean(resolveDocumentPreviewRequest(url)?.ticket.sitePath)
+}
+
+export function canNavigatePreview(
+  entry: string,
+  destination: string
+): boolean {
+  if (entry === destination) return true
+  const source = resolveDocumentPreviewRequest(entry)
+  const target = resolveDocumentPreviewRequest(destination)
+  return Boolean(
+    source?.ticket.sitePath &&
+    target?.ticket === source.ticket &&
+    isSiteDocument(target.relativePath)
+  )
 }
 
 export function htmlPreviewPartition(url: string): string | null {
@@ -214,9 +269,7 @@ export function isHtmlPreviewUrlForRoot(url: string, root: string): boolean {
   )
 }
 
-async function resolveServicableDocument(
-  request: DocumentPreviewRequest
-): Promise<string | null> {
+async function resolveServicableDocument(request: DocumentPreviewRequest) {
   if (request.entryDocument && !isHtmlFile(request.relativePath)) return null
   const canonicalRoot = await fs.realpath(request.ticket.root).catch(() => null)
   if (!canonicalRoot) return null
@@ -224,7 +277,20 @@ async function resolveServicableDocument(
   const stats = await fs.lstat(candidate).catch(() => null)
   if (!stats?.isFile() || stats.isSymbolicLink()) return null
   const resolved = await fs.realpath(candidate).catch(() => null)
-  return resolved === path.resolve(candidate) ? candidate : null
+  if (resolved !== path.resolve(candidate)) return null
+  const handle = await fs.open(candidate, "r").catch(() => null)
+  if (!handle) return null
+  const opened = await handle.stat().catch(() => null)
+  if (
+    !opened?.isFile() ||
+    opened.dev !== stats.dev ||
+    opened.ino !== stats.ino ||
+    (await fs.realpath(candidate).catch(() => null)) !== resolved
+  ) {
+    await handle.close()
+    return null
+  }
+  return { handle, size: opened.size }
 }
 
 function responseHeaders(
@@ -252,16 +318,15 @@ export async function serveDocumentPreview(url: string): Promise<Response> {
   if (!candidate) {
     return new Response("Document is unavailable", { status: 404 })
   }
-  const stats = await fs.stat(candidate)
   const body = Readable.toWeb(
-    createReadStream(candidate)
+    candidate.handle.createReadStream()
   ) as ReadableStream<Uint8Array>
   return new Response(body, {
     status: 200,
     headers: responseHeaders(
-      stats.size,
+      candidate.size,
       request.relativePath,
-      request.entryDocument
+      request.entryDocument || Boolean(request.ticket.sitePath)
     ),
   })
 }

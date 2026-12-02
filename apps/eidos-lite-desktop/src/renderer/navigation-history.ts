@@ -36,6 +36,7 @@ export type NavigationLocation =
   | VersionDiffNavigationLocation
   | RecordNavigationLocation
   | { type: "plugins"; pluginId?: string }
+  | { type: "publish"; siteId?: string }
   | { type: "plugin-page"; key: string }
   | { type: "file"; path: string; openWith: "source" | "wysiwyg" | "preview" }
   | { type: "mobile-guide" }
@@ -177,6 +178,11 @@ export function navigationHash(
   location: NavigationLocation
 ): string {
   const space = encodeURIComponent(spaceId)
+  if (typeof location === "object" && location?.type === "publish")
+    return (
+      `#/spaces/${space}/publish` +
+      (location.siteId ? "/sites/" + encodeURIComponent(location.siteId) : "")
+    )
   if (typeof location === "object" && location?.type === "plugins") {
     return location.pluginId
       ? `#/spaces/${space}/plugins/${encodeURIComponent(location.pluginId)}`
@@ -246,9 +252,18 @@ export function parseNavigationHash(
     if (match) {
       const spaceId = decodeURIComponent(match[1])
       if (!match[2]) return { spaceId, location: null }
+      if (match[2] === "publish")
+        return { spaceId, location: { type: "publish" } }
       if (match[2] === "mobile")
         return { spaceId, location: { type: "mobile-guide" } }
       const parts = match[2].split("/").map(decodeURIComponent)
+      if (
+        parts.length === 3 &&
+        parts[0] === "publish" &&
+        parts[1] === "sites" &&
+        parts[2]
+      )
+        return { spaceId, location: { type: "publish", siteId: parts[2] } }
       if (parts[0] === "plugins") {
         return {
           spaceId,

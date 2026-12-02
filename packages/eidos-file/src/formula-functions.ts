@@ -17,11 +17,52 @@ export function registerEidosFormulaFunctions(
     operation: (...values: EidosFileSqlPrimitive[]) => EidosFileSqlPrimitive
   ) => {
     try {
-      connection.get(`SELECT ${name}(1.5) AS value`)
+      connection.get(
+        `SELECT ${name}(${Array<string>(arity).fill("1.5").join(",")}) AS value`
+      )
     } catch {
       fixed(name, arity, operation)
     }
   }
+  const unary = {
+    acos: Math.acos,
+    acosh: Math.acosh,
+    asin: Math.asin,
+    asinh: Math.asinh,
+    atan: Math.atan,
+    atanh: Math.atanh,
+    cos: Math.cos,
+    cosh: Math.cosh,
+    exp: Math.exp,
+    log10: Math.log10,
+    log2: Math.log2,
+    sin: Math.sin,
+    sinh: Math.sinh,
+    sqrt: Math.sqrt,
+    tan: Math.tan,
+    tanh: Math.tanh,
+    ln: Math.log,
+    log: Math.log10,
+    degrees: (x: number) => x * (180 / Math.PI),
+    radians: (x: number) => x * (Math.PI / 180),
+  }
+  for (const [name, op] of Object.entries(unary))
+    fixedWhenMissing(name, 1, (value) =>
+      value === null ? null : finiteNumber(op(asNumber(value)))
+    )
+  const binary = {
+    atan2: Math.atan2,
+    mod: (x: number, y: number) => x % y,
+    pow: Math.pow,
+    power: Math.pow,
+    log: (b: number, x: number) => (b > 1 ? Math.log(x) / Math.log(b) : NaN),
+  }
+  for (const [name, op] of Object.entries(binary))
+    fixedWhenMissing(name, 2, (a, b) => numberBinary(a, b, op))
+  fixedWhenMissing("pi", 0, () => Math.PI)
+  fixedWhenMissing("trunc", 1, (value) =>
+    sqliteIntegralBoundary(value, Math.trunc)
+  )
   fixedWhenMissing("floor", 1, (value) =>
     sqliteIntegralBoundary(value, Math.floor)
   )
@@ -32,6 +73,27 @@ export function registerEidosFormulaFunctions(
     sqliteIntegralBoundary(value, Math.ceil)
   )
   fixedWhenMissing("sign", 1, sqliteSign)
+  fixed("eidos_formula_json_string_size", 1, (value) => {
+    if (typeof value !== "string") return null
+    let size = 2
+    for (const ch of value) {
+      const cp = ch.codePointAt(0)!
+      if (
+        cp === 34 ||
+        cp === 92 ||
+        cp === 8 ||
+        cp === 9 ||
+        cp === 10 ||
+        cp === 12 ||
+        cp === 13
+      )
+        size += 2
+      else if (cp < 32) size += 6
+      else size += cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4
+      if (size > 1048576) break
+    }
+    return BigInt(size)
+  })
   fixed("eidos_formula_int_add", 2, (a, b) => intBinary(a, b, (x, y) => x + y))
   fixed("eidos_formula_int_sub", 2, (a, b) => intBinary(a, b, (x, y) => x - y))
   fixed("eidos_formula_int_mul", 2, (a, b) => intBinary(a, b, (x, y) => x * y))

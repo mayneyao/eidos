@@ -13,6 +13,8 @@ import { app } from "electron"
 import type {
   EidosPublicationBinding,
   EidosPublishAccountStatus,
+  PublishManagementData,
+  PublishManagementCommand,
   EidosPublicationBindingsRequest,
   EidosPublishProgress,
   EidosPublishCollectRequest,
@@ -258,6 +260,18 @@ export function requiredPublishRequest(value: unknown): EidosPublishRequest {
     pluginView = { hash: p.hash, viewId: p.viewId }
   }
   const password = request.password
+  if (
+    request.site !== undefined &&
+    (request.site !== true ||
+      request.relativePath
+        .split("/")
+        .some((segment) => segment.startsWith(".")) ||
+      !/^sites\/[a-z0-9](?:[a-z0-9-]{0,27}[a-z0-9])?$/.test(request.slug) ||
+      request.pluginView ||
+      request.formView ||
+      !["public", "unchanged"].includes(String(request.accessMode)))
+  )
+    throw new Error("Invalid static site request")
   if (request.accessMode === "password") {
     const passwordCharacters =
       typeof password === "string" ? Array.from(password).length : 0
@@ -277,6 +291,7 @@ export function requiredPublishRequest(value: unknown): EidosPublishRequest {
   }
   return {
     ...(pluginView ? { pluginView } : {}),
+    ...(request.site === true ? { site: true } : {}),
     requestId: request.requestId,
     relativePath: request.relativePath,
     slug: request.slug,
@@ -659,6 +674,98 @@ export class EidosPublishEngine {
     >
   ) {}
 
+  async manage(
+    command: PublishManagementCommand
+  ): Promise<PublishManagementData> {
+    const token = await this.account.accountAccessToken()
+    const request = async (path: string, method = "GET", payload?: unknown) => {
+      const res = await fetch(new URL(path, this.services.publishOrigin), {
+        method,
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+        redirect: "error",
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          Authorization: "Bearer " + token,
+          Accept: "application/json",
+          ...(payload === undefined
+            ? {}
+            : { "Content-Type": "application/json" }),
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+      })
+      const body = await boundedResponseJson(res, MAX_RESULT_BYTES)
+      if (!res.ok)
+        throw new Error(
+          (body as { error?: { message?: string } })?.error?.message ??
+            "Publish request failed (" + res.status + ")"
+        )
+      return body
+    }
+    let skipped = 0
+    if (command?.action === "purge") {
+      if (
+        !Array.isArray(command.events) ||
+        !command.events.length ||
+        !command.events.every(
+          (e) => typeof e === "string" && PUBLICATION_ID.test(e)
+        )
+      )
+        throw new Error("Invalid trash selection")
+      const events = [...new Set(command.events)]
+      for (let i = 0; i < events.length; i += 100) {
+        const result = (await request("/api/publish-trash/purge", "POST", {
+          events: events.slice(i, i + 100),
+        })) as { skipped: number }
+        skipped += result.skipped
+      }
+    } else if (
+      command?.action === "claim" ||
+      command?.action === "release" ||
+      command?.action === "primary"
+    ) {
+      if (!/^[a-z0-9-]{1,29}$/.test(command.name))
+        throw new Error("Invalid site name")
+      const params = new URLSearchParams()
+      if (command.action !== "release") {
+        if (!/^sites\/[a-z0-9-]{1,29}$/.test(command.slug))
+          throw new Error("Invalid site")
+        params.set("site", command.slug)
+      }
+      if (command.action !== "claim") {
+        if (!/^[a-f0-9-]{32,36}$/.test(command.generation))
+          throw new Error("Invalid address")
+        params.set("generation", command.generation)
+      }
+      if (command.action === "primary" && command.generated)
+        params.set("default", "1")
+      await request(
+        "/api/site-addresses/" + command.name + "?" + params,
+        command.action === "claim"
+          ? "PUT"
+          : command.action === "primary"
+            ? "PATCH"
+            : "DELETE"
+      )
+    } else if (command?.action === "unpublish") {
+      if (
+        !validPublicationPath(command.slug) ||
+        !/^[a-f0-9-]{36}$/.test(command.version)
+      )
+        throw new Error("Invalid publication")
+      await request(
+        "/api/publications/" +
+          encodeURIComponent(command.slug) +
+          "?version=" +
+          command.version,
+        "DELETE"
+      )
+    } else if (command?.action !== "list")
+      throw new Error("Invalid Publish action")
+    return {
+      ...((await request("/api/site-addresses")) as PublishManagementData),
+      skipped,
+    }
+  }
   async getAccountStatus(): Promise<EidosPublishAccountStatus> {
     const token = await this.account.accountAccessToken()
     const headers = {
@@ -697,6 +804,23 @@ export class EidosPublishEngine {
       const summary = await boundedResponseJson(usage, MAX_RESULT_BYTES)
       if (typeof summary !== "object" || summary === null) return status
       const record = summary as Record<string, unknown>
+      if (typeof record.canonicalHost === "string")
+        status.fileHost = record.canonicalHost
+      if (typeof record.siteHostTemplate === "string")
+        status.siteHostTemplate = record.siteHostTemplate
+      if (
+        typeof record.siteLimit === "number" &&
+        Array.isArray(record.siteAddresses)
+      ) {
+        status.siteLimit = record.siteLimit
+        status.siteAddresses = record.siteAddresses.filter(
+          (item) =>
+            item &&
+            typeof item.name === "string" &&
+            typeof item.hostname === "string" &&
+            typeof item.generation === "string"
+        )
+      }
       const storage = record.storage as Record<string, unknown> | undefined
       if (
         typeof storage?.usedBytes === "string" &&
@@ -732,6 +856,25 @@ export class EidosPublishEngine {
       const registry = this.registry(session)
       const scope = this.scope(session, accountId)
       const sourcePath = session.resolveUserPath(request.relativePath)
+      if (request.site) {
+        if (
+          (await fs.realpath(sourcePath)) !== sourcePath ||
+          !(await fs.lstat(sourcePath)).isDirectory()
+        )
+          throw new Error("Choose a site folder inside the Space")
+        const response = await this.runCli(
+          await publishEnginePath(),
+          sourcePath,
+          session.canonical.root,
+          accessToken,
+          request,
+          undefined,
+          onProgress
+        )
+        if (response.ok)
+          registry.upsertPublished(scope, request, response.result, null)
+        return response
+      }
       onProgress({
         requestId: request.requestId,
         kind: "stage",
@@ -751,6 +894,8 @@ export class EidosPublishEngine {
         request.formView === undefined &&
         request.pluginView === undefined &&
         existing?.pluginView === undefined &&
+        (!/\.html?$/i.test(request.relativePath) ||
+          existing?.htmlPage === true) &&
         existing?.localObservation &&
         existing.publishFingerprint &&
         hasReusableCachedResult(existing)

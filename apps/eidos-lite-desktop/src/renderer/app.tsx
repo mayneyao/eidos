@@ -78,6 +78,8 @@ import { PluginEditor } from "./plugin-editor"
 import { fileViewRequest } from "./plugin-file-request"
 import { PluginWorkspace, PluginPage } from "./plugin-workspace"
 import { PluginManager } from "./plugin-manager"
+import { PublishManagement } from "./publish-management"
+import { invalidatePublishCache } from "./publish-management-cache"
 import { TerminalPluginDetails } from "./terminal-plugin-details"
 import type { PluginOpenResult, PluginInstallIntent } from "../shared/plugins"
 import {
@@ -911,7 +913,15 @@ function WorkspaceApp({
     | (NonNullable<PluginOpenResult["instance"]> & { relativePath: string })
     | null
   >(null)
-  const [pluginsVisible, setPluginsVisible] = useState(false)
+  const [publishSiteId, setPublishSiteId] = useState<string | null>(null)
+  const [workspaceTool, setWorkspaceTool] = useState<
+    "plugins" | "publish" | null
+  >(null)
+  const pluginsVisible = workspaceTool !== null
+  const setPluginsVisible = useCallback(
+    (visible: boolean) => setWorkspaceTool(visible ? "plugins" : null),
+    []
+  )
   const [pluginInstallRequest, setPluginInstallRequest] =
     useState<PluginInstallIntent | null>(null)
   const pluginInstallSequence = useRef(0)
@@ -1197,6 +1207,8 @@ function WorkspaceApp({
   }, [space?.id, explorerDirectory])
   const [publishPanel, setPublishPanel] = useState<{
     entry: SpaceTreeEntry
+    siteName?: string
+    binding?: EidosPublicationBinding
     x: number
     y: number
   } | null>(null)
@@ -1207,6 +1219,7 @@ function WorkspaceApp({
   >([])
   const [publishAccountState, setPublishAccountState] =
     useState<PublishAccountState>("checking")
+  const [publishAccountId, setPublishAccountId] = useState<string | null>(null)
   const [pathDialog, setPathDialog] = useState<PathDialogState | null>(null)
   const [pathMutationBusy, setPathMutationBusy] = useState(false)
   const [treeRenameRequest, setTreeRenameRequest] = useState<{
@@ -1235,15 +1248,22 @@ function WorkspaceApp({
   const refreshPublishAccountState = useCallback(async () => {
     try {
       const status = await window.eidosLite.getAccountStatus()
+      setPublishAccountId(
+        status.state === "signed-in" ? (status.user?.id ?? null) : null
+      )
       setPublishAccountState(status.state)
     } catch {
       setPublishAccountState("unavailable")
+      setPublishAccountId(null)
     }
   }, [])
 
   useEffect(() => {
     void refreshPublishAccountState()
     return window.eidosLite.onAccountChanged((status) => {
+      setPublishAccountId(
+        status.state === "signed-in" ? (status.user?.id ?? null) : null
+      )
       setPublishAccountState(status.state)
     })
   }, [refreshPublishAccountState])
@@ -1293,6 +1313,7 @@ function WorkspaceApp({
           requestId,
           relativePath: entry.relativePath,
           slug: options.slug,
+          ...(entry.kind === "directory" ? { site: true } : {}),
           accessMode: options.accessMode,
           branding: options.branding,
           ...(options.pluginView ? { pluginView: options.pluginView } : {}),
@@ -1308,7 +1329,14 @@ function WorkspaceApp({
           ...(options.password ? { password: options.password } : {}),
         })
         .then((response) => {
-          if (response.ok) void refreshPublicationBindings()
+          if (response.ok) {
+            void refreshPublicationBindings()
+            if (appInfo?.services.publishOrigin && publishAccountId)
+              invalidatePublishCache(
+                appInfo.services.publishOrigin,
+                publishAccountId
+              )
+          }
           setPublishTask((current) => {
             if (!current || current.requestId !== requestId) return current
             return response.ok
@@ -1343,7 +1371,11 @@ function WorkspaceApp({
           )
         })
     },
-    [refreshPublicationBindings]
+    [
+      refreshPublicationBindings,
+      appInfo?.services.publishOrigin,
+      publishAccountId,
+    ]
   )
 
   useEffect(() => {
@@ -2516,6 +2548,7 @@ function WorkspaceApp({
         recordHistory?: boolean
         tableId?: string
         fileOpenMode?: EidosLiteMarkdownEditingMode | "preview"
+        formViewId?: string
         pluginEditor?: string
         metadataDirectory?: string
         preview?: TextFilePreviewResult
@@ -2696,8 +2729,20 @@ function WorkspaceApp({
             })
           }),
         ])
+        const formTable = options.formViewId
+          ? opened.snapshot.tables.find((table) =>
+              table.views.some(
+                (view) => view.type === "form" && view.id === options.formViewId
+              )
+            )
+          : undefined
+        if (options.formViewId && !formTable)
+          throw new Error(t("The form view is no longer in this file."))
         const tableId =
-          options.tableId ?? opened.snapshot.tables[0]?.table.id ?? ""
+          formTable?.table.id ??
+          options.tableId ??
+          opened.snapshot.tables[0]?.table.id ??
+          ""
         if (
           options.tableId &&
           !opened.snapshot.tables.some((table) => table.table.id === tableId)
@@ -3139,6 +3184,12 @@ function WorkspaceApp({
 
             let currentSpace = launchSpace.current
             if (!currentSpace) continue
+            if (typeof target === "object" && target?.type === "publish") {
+              setPublishSiteId(target.siteId ?? null)
+              setWorkspaceTool("publish")
+              setPluginPage(null)
+              continue
+            }
             if (
               typeof target === "object" &&
               target !== null &&
@@ -4638,11 +4689,27 @@ function WorkspaceApp({
               data-sidebar-action="plugins"
               aria-label={t("Plugins")}
               disabled={pathMutationBusy || localInteractionBlocked}
-              aria-current={pluginsVisible ? "page" : undefined}
+              aria-current={workspaceTool === "plugins" ? "page" : undefined}
               onClick={goToPluginsList}
               title={t("Plugins")}
             >
               <Blocks aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="sidebar-settings-button"
+              aria-label={t("Publish")}
+              title={t("Publish")}
+              aria-current={workspaceTool === "publish" ? "page" : undefined}
+              disabled={!space || pathMutationBusy || localInteractionBlocked}
+              onClick={() => {
+                setPublishSiteId(null)
+                setWorkspaceTool("publish")
+                setPluginPage(null)
+                recordNavigationLocation({ type: "publish" })
+              }}
+            >
+              <Upload aria-hidden="true" />
             </button>
             <div className="sidebar-pages-target" ref={setSidebarPagesTarget} />
             <SidebarHelp
@@ -4709,6 +4776,8 @@ function WorkspaceApp({
             <div>
               {mobileGuideOpen ? (
                 <strong>{t("Open on your phone")}</strong>
+              ) : workspaceTool === "publish" ? (
+                <strong>{t("Publish")}</strong>
               ) : pluginsVisible ? (
                 <div className="file-titlebar-breadcrumbs">
                   {pluginDetailId ? (
@@ -5249,7 +5318,68 @@ function WorkspaceApp({
                 void openEntry(entry)
               }}
             />
-            {pluginsVisible && pluginManager}
+            {workspaceTool === "plugins" && pluginManager}
+            {workspaceTool === "publish" && (
+              <PublishManagement
+                siteId={publishSiteId}
+                setSiteId={(siteId) => {
+                  setPublishSiteId(siteId)
+                  recordNavigationLocation(
+                    siteId ? { type: "publish", siteId } : { type: "publish" }
+                  )
+                }}
+                key={JSON.stringify([
+                  appInfo?.services.publishOrigin,
+                  publishAccountId,
+                  space.id,
+                ])}
+                accountId={publishAccountId}
+                origin={appInfo?.services.publishOrigin}
+                bindings={publicationBindings.filter(
+                  (binding) => binding.spaceId === space.id
+                )}
+                onCollect={collectPublicationBinding}
+                onOpenResponses={(binding) => {
+                  const entry = findSpaceEntry(
+                    space.entries,
+                    binding.relativePath
+                  ) ?? {
+                    name: binding.relativePath.split("/").at(-1)!,
+                    relativePath: binding.relativePath,
+                    kind: "eidos" as const,
+                    size: 0,
+                    modifiedAtMs: 0,
+                  }
+                  void openEntry(entry, {
+                    formViewId: binding.formViewId ?? undefined,
+                    pluginEditor: "builtin",
+                  })
+                }}
+                onUpdate={(binding, site, rect) => {
+                  const path = binding.relativePath
+                  const entry = findSpaceEntry(space.entries, path) ?? {
+                    name: path.split("/").at(-1)!,
+                    relativePath: path,
+                    kind: site
+                      ? "directory"
+                      : path.endsWith(".eidos")
+                        ? "eidos"
+                        : "file",
+                    size: 0,
+                    modifiedAtMs: 0,
+                  }
+                  setPublishPanel({
+                    entry,
+                    x: rect.left,
+                    y: rect.bottom,
+                    binding,
+                    siteName: site
+                      ? binding.slug.slice("sites/".length)
+                      : undefined,
+                  })
+                }}
+              />
+            )}
             <div
               className="editor-work-content"
               hidden={pluginsVisible}
@@ -6164,7 +6294,7 @@ function WorkspaceApp({
                               binding.relativePath ===
                               contextMenu.entry.relativePath
                           )
-                        ? t("Manage Publish…")
+                        ? t("Update publication…")
                         : t("Publish…")}
                 </button>
               ) : undefined
@@ -6227,6 +6357,8 @@ function WorkspaceApp({
         <PublishPanel
           preview={appInfo?.services.name === "staging"}
           key={publishPanel.entry.relativePath}
+          initialSiteName={publishPanel.siteName}
+          initialBinding={publishPanel.binding}
           entry={publishPanel.entry}
           formViews={
             activeFile?.relativePath === publishPanel.entry.relativePath
@@ -6261,6 +6393,14 @@ function WorkspaceApp({
       ) : null}
       {publishTask ? (
         <PublishTaskDock
+          onManageSite={(siteId) => {
+            setPublishSiteId(siteId)
+            setWorkspaceTool("publish")
+            setPluginPage(null)
+            recordNavigationLocation({ type: "publish", siteId })
+            setPublishTask(null)
+            setPublishTaskExpanded(false)
+          }}
           task={publishTask}
           expanded={publishTaskExpanded}
           onExpandedChange={setPublishTaskExpanded}

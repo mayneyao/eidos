@@ -11,8 +11,30 @@ describe("OAuthLoopbackCallback", () => {
       `${callback.redirectUri}?state=expected-state&code=trusted-code`
     )
     expect(accepted.status).toBe(200)
+    const html = await accepted.text()
+    expect(html).toContain("<h1>认证成功</h1>")
+    expect(html).not.toContain("trusted-code")
     await expect(callback.waitForCode()).resolves.toBe("trusted-code")
     await callback.close()
+  })
+
+  it("shows recovery guidance while rejecting the provider error", async () => {
+    const callback = await OAuthLoopbackCallback.listen("expected-state", 0)
+    const rejected = expect(callback.waitForCode()).rejects.toThrow(
+      "access_denied"
+    )
+    try {
+      const response = await fetch(
+        `${callback.redirectUri}?state=expected-state&error=access_denied`
+      )
+      expect(response.status).toBe(400)
+      const html = await response.text()
+      expect(html).toContain("<h1>认证失败</h1>")
+      expect(html).not.toContain("access_denied")
+      await rejected
+    } finally {
+      await callback.close()
+    }
   })
 
   it("cancels a pending callback and immediately reuses its port without accepting the previous state", async () => {

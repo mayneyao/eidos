@@ -55,6 +55,8 @@ automatic activation. This releases the slot immediately. Retained objects still
 count until history cleanup; the unpublished current version is retained for
 24 hours on Free. Local files are never changed.
 
+In Lite, **Publish → Trash** shows unpublished versions, their estimated cleanup date and the storage that can be reclaimed. Choose **Delete permanently** for one entry or **Empty trash** for the confirmed selection. The service skips changed entries and cleans eligible versions in the background. Shared objects count toward the bulk estimate when all remaining references are selected. Releasing a site address is a separate action. The Publish page also shows account usage and stores its last successful snapshot locally for the signed-in account and service environment.
+
 On paid-plan expiry, verified accounts fall back to Free. Existing Runtime,
 Form, and restricted publications become inaccessible without converting them
 to public pages. If there are more than ten public Markdown pointers, only the
@@ -137,6 +139,8 @@ https://{public-site-id-or-publish-handle}.eidos.ink/{publication-slug}
 ```
 
 ## Source and upload contract
+
+Eidos Lite’s **Publish** sidebar button opens account-wide publications and site addresses. A Pro account can hold five site addresses, shared between automatically allocated site hosts and claimed short names such as `my-site.eidos.ink`. Updating a site reuses its address. Taking it offline retains the address. Releasing an offline address returns the slot and makes a short name available to other accounts. The account’s file publishing host is separate from these five slots.
 
 The installed Driver accepts one `application/vnd.eidos+sqlite3` entrypoint and
 the relative File-field attachments it references. The manifest is canonical

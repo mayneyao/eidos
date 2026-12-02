@@ -1,6 +1,6 @@
 ---
 title: Share a published copy
-description: Publish a file or form, check access, and update the hosted copy.
+description: Publish static sites, files and forms from Lite, manage their addresses, and update hosted copies.
 sidebar:
   order: 85
 ---
@@ -8,6 +8,21 @@ sidebar:
 Publish creates a hosted page from selected content in your Space.
 Your computer can go offline after publication.
 Local edits reach the hosted page only when you republish.
+
+In the Lite file tree, right-click the file or folder you want to share and choose **Publish…**. A file lives at a path on your account’s default publishing address. You can publish files from different folders independently. Selecting a folder with an `index.html` publishes its contents together at a dedicated address. Selecting the HTML file itself publishes just the page and its supported linked resources. Review the address before publishing.
+
+## Publish a static site
+
+<a id="publish-site"></a>
+
+Build your site locally and place its output folder (for example, `dist` or `public`) in the open Space. The folder needs a UTF-8 `index.html` at its root. Include the CSS, images and other files your pages reference. Keep private source files and any `.eidos` data used during the build outside the published folder. Only put files intended for public access in the published folder.
+
+1. Right-click the build output folder in the file tree and choose **Publish…**.
+2. Review the automatic public address and choose **Publish**. Free and Pro both include static sites. The automatic address stays with the site and uses no named-subdomain slot.
+3. When publishing succeeds, choose **Open site**. Check the homepage, a link to another page and an image. **Manage site** opens this site's details in Lite.
+4. To update the site, rebuild into the same folder and choose **Update publication…** from its context menu. The public address stays the same.
+
+Pro accounts can claim up to five named `eidos.ink` subdomains across their sites. Use **Manage site → Site addresses** to claim a name or change the primary address. The automatic address continues to work.
 
 ## Publish a file
 

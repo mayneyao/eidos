@@ -537,6 +537,7 @@ function HtmlPreviewSurface({
 }) {
   const { t } = useEidosLiteI18n()
   const hostRef = useRef<HTMLDivElement>(null)
+  const [canGoBack, setCanGoBack] = useState(false)
   useFileContentFocusRequest(focusRequestToken, () =>
     hostRef.current?.querySelector<HTMLElement>("webview")?.focus()
   )
@@ -545,6 +546,7 @@ function HtmlPreviewSurface({
   useEffect(() => {
     let active = true
     let guest: Electron.WebviewTag | undefined
+    setCanGoBack(false)
     setState("loading")
     setError(null)
     void window.eidosLite
@@ -557,7 +559,13 @@ function HtmlPreviewSurface({
         guest.setAttribute("src", url)
         guest.setAttribute("aria-label", "HTML preview")
         guest.addEventListener("dom-ready", () => {
-          if (active) setState("ready")
+          if (active && guest) {
+            setState("ready")
+            setCanGoBack(guest.canGoBack())
+          }
+        })
+        guest.addEventListener("did-navigate-in-page", () => {
+          if (active && guest) setCanGoBack(guest.canGoBack())
         })
         guest.addEventListener("did-fail-load", (event) => {
           if (active && event.isMainFrame && event.errorCode !== -3) {
@@ -588,6 +596,21 @@ function HtmlPreviewSurface({
       className="html-preview-host"
       data-html-preview-state={state}
     >
+      {canGoBack && (
+        <button
+          className="html-preview-back"
+          aria-label={t("Go back")}
+          title={t("Go back")}
+          onClick={() => {
+            const guest = hostRef.current?.querySelector(
+              "webview"
+            ) as Electron.WebviewTag | null
+            if (guest?.canGoBack()) guest.goBack()
+          }}
+        >
+          ←
+        </button>
+      )}
       {state === "loading" ? (
         <div className="text-preview-loading" role="status">
           <LoaderCircle className="spin" aria-hidden="true" />
