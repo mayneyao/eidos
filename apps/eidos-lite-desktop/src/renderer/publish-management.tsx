@@ -33,6 +33,7 @@ import type {
 } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
 import "./publish-management.css"
+import { PublishSiteEmpty, type SiteFolderPicker } from "./publish-site-empty"
 
 type PendingAction = {
   id: string
@@ -123,6 +124,7 @@ function UsageMeter({
 }
 
 export function PublishManagement({
+  sitePicker,
   siteId,
   setSiteId,
   bindings,
@@ -132,6 +134,7 @@ export function PublishManagement({
   onOpenResponses,
   onUpdate,
 }: {
+  sitePicker?: SiteFolderPicker
   siteId: string | null
   setSiteId: (id: string | null) => void
   bindings: EidosPublicationBinding[]
@@ -935,15 +938,21 @@ export function PublishManagement({
                     <span>{t("Published date")}</span>
                   </div>
                 )}
-                {!visiblePublications.length && (
-                  <p>
-                    {t(
-                      query || publicationKind !== "all"
-                        ? "No matches"
-                        : "Published files and sites appear here."
-                    )}
-                  </p>
-                )}
+                {!visiblePublications.length &&
+                  (sitePicker &&
+                  !query &&
+                  (publicationKind === "site" ||
+                    (publicationKind === "all" && !publications.length)) ? (
+                    <PublishSiteEmpty picker={sitePicker} />
+                  ) : (
+                    <p>
+                      {t(
+                        query || publicationKind !== "all"
+                          ? "No matches"
+                          : "Published files and sites appear here."
+                      )}
+                    </p>
+                  ))}
                 {visiblePublications.map((pub) => {
                   const binding = sources.get(pub.publicationId)
                   const isForm =

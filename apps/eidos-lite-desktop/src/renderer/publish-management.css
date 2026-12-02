@@ -157,6 +157,15 @@
   font-size: 16px;
   font-weight: 600;
 }
+.publish-folder-options {
+  display: grid;
+  gap: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  min-width: min(240px, 100%);
+  text-align: start;
+}
+.publish-folder-options button { text-align: start; }
 
 .publish-management button,
 .publish-management input {

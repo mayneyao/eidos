@@ -55,6 +55,7 @@ function humanBytes(value: string): string {
 }
 
 interface PublishTaskDockProps {
+  onManageSite?(id: string): void
   task: PublishTaskState
   expanded: boolean
   onExpandedChange(expanded: boolean): void
@@ -63,6 +64,7 @@ interface PublishTaskDockProps {
 }
 
 export function PublishTaskDock({
+  onManageSite,
   task,
   expanded,
   onExpandedChange,
@@ -71,6 +73,28 @@ export function PublishTaskDock({
 }: PublishTaskDockProps) {
   const { t } = useEidosLiteI18n()
   const [copied, setCopied] = useState(false)
+  const siteResult =
+    task.status === "succeeded" && task.entry.kind === "directory"
+      ? task.result
+      : undefined
+  const siteActions = siteResult && (
+    <>
+      <button
+        type="button"
+        onClick={() => void window.eidosLite.openExternalUrl(siteResult.url)}
+      >
+        {t("Open site")}
+      </button>
+      {onManageSite && (
+        <button
+          type="button"
+          onClick={() => onManageSite(siteResult.publicationId)}
+        >
+          {t("Manage site")}
+        </button>
+      )}
+    </>
+  )
   const progressMessage =
     task.progress.kind === "bytes"
       ? `${t(task.progress.label)} · ${humanBytes(task.progress.currentBytes)} / ${humanBytes(task.progress.totalBytes)}`
@@ -122,14 +146,19 @@ export function PublishTaskDock({
           <ChevronUp aria-hidden="true" />
         </button>
         {task.status !== "running" ? (
-          <button
-            type="button"
-            className="publish-task-dismiss"
-            aria-label={t("Dismiss Publish")}
-            onClick={onDismiss}
-          >
-            <X />
-          </button>
+          <>
+            <button
+              type="button"
+              className="publish-task-dismiss"
+              aria-label={t("Dismiss Publish")}
+              onClick={onDismiss}
+            >
+              <X />
+            </button>
+            {siteResult && (
+              <div className="publish-result-actions">{siteActions}</div>
+            )}
+          </>
         ) : null}
         {task.status === "running" ? (
           <span className="publish-task-compact-progress" aria-hidden="true">
@@ -222,15 +251,19 @@ export function PublishTaskDock({
               {copied ? <Check /> : <Copy />}
               {copied ? t("Copied") : t("Copy link")}
             </button>
-            <button
-              type="button"
-              className="primary-action"
-              onClick={() =>
-                void window.eidosLite.openExternalUrl(task.result?.url ?? "")
-              }
-            >
-              <ExternalLink /> {t("Open")}
-            </button>
+            {siteResult ? (
+              siteActions
+            ) : (
+              <button
+                type="button"
+                className="primary-action"
+                onClick={() =>
+                  void window.eidosLite.openExternalUrl(task.result?.url ?? "")
+                }
+              >
+                <ExternalLink /> {t("Open")}
+              </button>
+            )}
           </div>
         </section>
       ) : (
