@@ -633,11 +633,12 @@
   .publish-column-guide { display: none; }
   .publish-record > aside { grid-area: 1 / 3; }
   .publish-management .publish-record-meta {
-    display: flex;
+    display: grid;
     grid-area: 2 / 2;
-    flex-wrap: wrap;
-    gap: 4px 12px;
+    grid-template-columns: minmax(0, 132px) 58px minmax(0, 80px);
+    gap: 8px;
   }
+  .publish-management .publish-record-meta > * { grid-column: auto; }
   .publish-record .publish-management-url,
   .publish-record > div > small:not(.publish-record-meta) { grid-column: 2; }
 }
