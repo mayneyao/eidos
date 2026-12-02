@@ -130,13 +130,18 @@ it("opens and copies the file's exact public URL", async () => {
   await act(() =>
     container.querySelector<HTMLButtonElement>(".publish-open button")!.click()
   )
-  await act(() => button("article button", "Copy link").click())
+  await act(async () => {
+    button("article button", "Copy link").click()
+  })
   expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(
     data.publications[0]!.url
   )
   expect(writeClipboardText).toHaveBeenCalledExactlyOnceWith(
     data.publications[0]!.url
   )
+  expect(
+    container.querySelector('.publish-banner[role="status"]')?.textContent
+  ).toBe("Copied to clipboard")
 })
 it("confirms within the selected publication and keeps focus when dismissed", async () => {
   storePublishCache(publishCacheKey(origin, "alice"), { at: Date.now(), data })
@@ -388,4 +393,34 @@ it("offers claims on a published site and scopes address management to that site
   expect(container.querySelector(".publish-site-title")?.textContent).toBe(
     "demo"
   )
+})
+it("clears search and active filters from the search field and empty state", async () => {
+  storePublishCache(publishCacheKey(origin, "alice"), { at: Date.now(), data })
+  await render("alice")
+  const input = container.querySelector<HTMLInputElement>(
+    'input[type="search"]'
+  )!
+  await act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )!.set!.call(input, "missing")
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  expect(container.textContent).toContain("No matches")
+  await act(() => button(".publish-empty button", "Clear filters").click())
+  expect(input.value).toBe("")
+  expect(container.querySelectorAll("article")).toHaveLength(1)
+  await act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )!.set!.call(input, "cached")
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await act(() =>
+    container.querySelector<HTMLButtonElement>(".publish-search-clear")!.click()
+  )
+  expect(input.value).toBe("")
+  expect(manage).not.toHaveBeenCalled()
 })

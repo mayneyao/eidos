@@ -15,15 +15,26 @@ import {
   PUBLISH_CHANGED,
 } from "./publish-management-cache"
 import {
+  AlertCircle,
+  ArrowLeft,
   ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  Ellipsis,
   ExternalLink,
   FileText,
+  FolderOpen,
+  Globe,
+  Info,
   ListChecks,
+  Plus,
+  RefreshCw,
+  Search,
+  Table2,
   Trash2,
   Upload,
-  Globe,
-  Ellipsis,
-  Search,
+  X,
 } from "lucide-react"
 import type {
   EidosPublicationBinding,
@@ -42,6 +53,10 @@ type PendingAction = {
   detail?: string
 }
 
+const popoverTarget = (id: string) =>
+  ({ popovertarget: id }) as Record<string, string>
+const popoverAuto = { popover: "auto" } as Record<string, string>
+
 const formatLabels = {
   eidos: "Interactive Eidos File",
   form: "Form",
@@ -52,6 +67,7 @@ const formatLabels = {
   unknown: "Unknown format",
 } as const
 type FileFormat = keyof typeof formatLabels
+
 function publicationFormat(
   pub: PublishManagementData["publications"][number],
   binding?: EidosPublicationBinding
@@ -76,9 +92,30 @@ function publicationFormat(
   return "unknown"
 }
 
+function usageRatio(value: number, limit: number): number {
+  if (!Number.isFinite(limit) || limit <= 0) return 0
+  return Math.min(1, Math.max(0, value / limit))
+}
+
+function usageTone(
+  value: number,
+  limit: number
+): "normal" | "warning" | "danger" {
+  const ratio = usageRatio(value, limit)
+  if (ratio >= 0.95) return "danger"
+  if (ratio >= 0.8) return "warning"
+  return "normal"
+}
+
 function usageRingStyle(value: number, limit: number): CSSProperties {
   return {
-    "--usage-angle": (limit > 0 ? Math.min(1, value / limit) * 360 : 0) + "deg",
+    "--usage-angle": `${usageRatio(value, limit) * 360}deg`,
+  } as CSSProperties
+}
+
+function usageBarStyle(value: number, limit: number): CSSProperties {
+  return {
+    "--usage-percent": `${usageRatio(value, limit) * 100}%`,
   } as CSSProperties
 }
 
@@ -92,6 +129,7 @@ function siteTitle(
     pub.slug.replace(/^sites\//, "")
   )
 }
+
 function UsageMeter({
   label,
   value,
@@ -103,21 +141,24 @@ function UsageMeter({
   limit: number
   display: string
 }) {
+  const tone = usageTone(value, limit)
   return (
-    <div className="publish-meter">
-      <span
-        className="publish-ring"
+    <div className="publish-meter" data-tone={tone}>
+      <div className="publish-meter-head">
+        <span>{label}</span>
+        <span>{display}</span>
+      </div>
+      <div
+        className="publish-meter-track"
         role="meter"
         aria-label={label}
         aria-valuetext={display}
         aria-valuemin={0}
         aria-valuemax={Math.max(limit, 1)}
         aria-valuenow={Math.min(value, Math.max(limit, 1))}
-        style={usageRingStyle(value, limit)}
-      />
-      <div>
-        <span>{label}</span>
-        <span>{display}</span>
+        style={usageBarStyle(value, limit)}
+      >
+        <span className="publish-meter-fill" aria-hidden="true" />
       </div>
     </div>
   )
@@ -169,6 +210,7 @@ export function PublishManagement({
     message: string
     failed: boolean
   } | null>(null)
+
   async function collect(binding: EidosPublicationBinding) {
     if (collectionLock.current) return
     collectionLock.current = true
@@ -196,6 +238,7 @@ export function PublishManagement({
       setCollecting(null)
     }
   }
+
   const [queries, setQueries] = useState({
     publications: "",
     trash: "",
@@ -208,15 +251,34 @@ export function PublishManagement({
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = site ? 0 : offsets.current[tab]
   }, [tab, site?.publicationId])
+
   const [refreshError, setRefreshError] = useState("")
   const [refreshing, setRefreshing] = useState(false)
   const [notice, setNotice] = useState("")
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const sequence = useRef(0)
   const mutating = useRef(false)
   const [error, setError] = useState("")
   const [name, setName] = useState("")
   const [claimFor, setClaimFor] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<PendingAction | null>(null)
+
+  const showTransientNotice = useCallback((message: string) => {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current)
+    setNotice(message)
+    noticeTimer.current = setTimeout(() => {
+      setNotice((current) => (current === message ? "" : current))
+      noticeTimer.current = null
+    }, 2400)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current)
+    },
+    []
+  )
+
   const accept = useCallback(
     (value: PublishManagementData) => {
       if (value.accountId && value.accountId !== accountId)
@@ -228,6 +290,7 @@ export function PublishManagement({
     },
     [cacheKey, accountId, t]
   )
+
   const refresh = useCallback(async () => {
     if (!cacheKey || mutating.current) return
     const request = ++sequence.current
@@ -247,6 +310,7 @@ export function PublishManagement({
       if (sequence.current === request) setRefreshing(false)
     }
   }, [cacheKey, accept])
+
   useEffect(() => {
     const revalidate = () => {
       const cached = readPublishCache(cacheKey, accountId)
@@ -265,12 +329,14 @@ export function PublishManagement({
       window.removeEventListener("online", revalidate)
     }
   }, [refresh, cacheKey, accountId])
+
   const pending = data?.trash?.items.some((item) => item.deleting)
   useEffect(() => {
     if (!pending || busy || refreshing) return
     const timer = setTimeout(() => void refresh(), 4000)
     return () => clearTimeout(timer)
   }, [pending, busy, refreshing, refresh])
+
   async function run(command: PublishManagementCommand) {
     if (mutating.current) return
     mutating.current = true
@@ -300,6 +366,7 @@ export function PublishManagement({
       if (request === sequence.current) setBusy(false)
     }
   }
+
   const publications =
     data?.publications.filter((p) => !data.trash || p.online) ?? []
   const trash = data?.trash
@@ -346,13 +413,24 @@ export function PublishManagement({
   const searchLabel = t(
     tab === "publications" ? "Search publications" : "Search trash"
   )
+  const hasActivePublicationFilter =
+    Boolean(query) || publicationKind !== "all" || fileFormat !== "all"
+
+  function exitSiteDetail() {
+    setSiteId(null)
+    setClaimFor(null)
+    setConfirm(null)
+    setError("")
+    setNotice("")
+  }
+
   function actionButton(
     action: PendingAction,
     label: string,
     disabled = false,
     title?: string
   ) {
-    const pending = confirm?.id === action.id ? confirm : null
+    const isPending = confirm?.id === action.id ? confirm : null
     const dismiss = (element: HTMLElement) => {
       setConfirm(null)
       const trigger =
@@ -366,62 +444,104 @@ export function PublishManagement({
     }
     return (
       <span
-        className="publish-row-action"
+        className={`publish-row-action${isPending ? " is-confirming" : ""}`}
         onKeyDown={(event) => {
-          if (pending && !busy && event.key === "Escape") {
+          if (isPending && !busy && event.key === "Escape") {
             event.stopPropagation()
             dismiss(event.currentTarget)
           }
         }}
       >
-        {pending && (
+        {isPending && (
           <>
             <span className="publish-action-prompt" role="status">
-              {pending.prompt}
-              {pending.detail && <small>{pending.detail}</small>}
+              <span>{isPending.prompt}</span>
+              {isPending.detail && <small>{isPending.detail}</small>}
             </span>
-            <button
-              className="publish-action-accept"
-              disabled={busy || disabled}
-              onClick={() => void run(pending.command)}
-            >
-              {label}
-            </button>
+            <span className="publish-action-buttons">
+              <button
+                type="button"
+                className="publish-action-accept"
+                disabled={busy || disabled}
+                onClick={() => void run(isPending.command)}
+              >
+                {label}
+              </button>
+              <button
+                type="button"
+                key="trigger"
+                data-action-trigger=""
+                className="publish-action-cancel"
+                disabled={busy}
+                onClick={(event) => dismiss(event.currentTarget)}
+              >
+                {t("Cancel")}
+              </button>
+            </span>
           </>
         )}
-        <button
-          key="trigger"
-          data-action-trigger=""
-          disabled={busy || (!pending && disabled)}
-          title={pending ? undefined : (title ?? label)}
-          onClick={(event) =>
-            pending ? dismiss(event.currentTarget) : setConfirm(action)
-          }
-        >
-          {!pending && action.command.action === "unpublish" ? (
-            <>
-              <Trash2 size={14} aria-hidden="true" />
-              <span className="sr-only">{label}</span>
-            </>
-          ) : pending ? (
-            t("Cancel")
-          ) : (
-            label
-          )}
-        </button>
+        {!isPending && (
+          <button
+            type="button"
+            key="trigger"
+            data-action-trigger=""
+            className={
+              action.id === "empty-trash"
+                ? "publish-secondary-danger"
+                : action.command.action === "purge" ||
+                    action.command.action === "release"
+                  ? "publish-ghost-danger"
+                  : undefined
+            }
+            disabled={busy || disabled}
+            title={title ?? label}
+            onClick={() => setConfirm(action)}
+          >
+            {action.command.action === "unpublish" ? (
+              <>
+                <Trash2 size={14} aria-hidden="true" />
+                <span className="sr-only">{label}</span>
+              </>
+            ) : (
+              label
+            )}
+          </button>
+        )}
       </span>
     )
   }
+
   return (
     <section className="publish-management" aria-label={t("Publish")}>
       <div className="publish-management-inner">
         <header className="publish-toolbar">
           <div className="publish-identity">
-            <Upload size={16} aria-hidden="true" />
+            <Upload
+              size={15}
+              className="publish-identity-icon"
+              aria-hidden="true"
+            />
             <h1>
-              {tab === "trash" && !siteId ? (
+              {site ? (
                 <>
                   <button
+                    type="button"
+                    className="publish-parent"
+                    onClick={exitSiteDetail}
+                  >
+                    {t("Publish")}
+                  </button>
+                  <span className="publish-breadcrumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                  <span className="publish-breadcrumb-current">
+                    {siteTitle(site, source)}
+                  </span>
+                </>
+              ) : tab === "trash" && !siteId ? (
+                <>
+                  <button
+                    type="button"
                     className="publish-parent"
                     onClick={() => {
                       setTab("publications")
@@ -430,8 +550,12 @@ export function PublishManagement({
                   >
                     {t("Publish")}
                   </button>
-                  <span aria-hidden="true"> / </span>
-                  {t("Trash")}
+                  <span className="publish-breadcrumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                  <span className="publish-breadcrumb-current">
+                    {t("Trash")}
+                  </span>
                 </>
               ) : (
                 t("Publish")
@@ -439,8 +563,9 @@ export function PublishManagement({
             </h1>
             {data && (
               <button
+                type="button"
                 className="publish-usage-trigger"
-                {...{ popoverTarget: usageId }}
+                {...popoverTarget(usageId)}
                 aria-label={t("Plan usage")}
                 title={t("Plan usage")}
               >
@@ -448,24 +573,41 @@ export function PublishManagement({
                   <span
                     aria-hidden="true"
                     className="publish-ring"
+                    data-tone={usageTone(
+                      Number(data.storage.usedBytes),
+                      Number(data.storage.maxBytes)
+                    )}
                     style={usageRingStyle(
                       Number(data.storage.usedBytes),
                       Number(data.storage.maxBytes)
                     )}
                   />
                 )}
-                {data.plan
-                  ? data.plan === "pro"
-                    ? "Pro"
-                    : "Free"
-                  : t("Plan usage")}
+                <span>
+                  {data.plan
+                    ? data.plan === "pro"
+                      ? "Pro"
+                      : "Free"
+                    : t("Plan usage")}
+                </span>
                 <ChevronDown size={12} aria-hidden="true" />
               </button>
             )}
           </div>
           <div className="publish-tools">
+            {refreshing && data && (
+              <span
+                className="publish-sync-indicator"
+                role="status"
+                aria-label={t("Refreshing…")}
+                title={t("Refreshing…")}
+              >
+                <RefreshCw size={13} className="spin" aria-hidden="true" />
+              </span>
+            )}
             {!siteId && tab === "publications" && trash && (
               <button
+                type="button"
                 className="publish-trash-link"
                 onClick={() => {
                   setTab("trash")
@@ -474,11 +616,17 @@ export function PublishManagement({
               >
                 <Trash2 size={14} aria-hidden="true" />
                 {t("Trash")}
-                {trash.items.length > 0 && <span>{trash.items.length}</span>}
+                {trash.items.length > 0 && (
+                  <span className="publish-count-pill">
+                    {trash.items.length}
+                  </span>
+                )}
               </button>
             )}
             {refreshError && (
               <button
+                type="button"
+                className="publish-retry-button"
                 disabled={refreshing || busy}
                 onClick={() => void refresh()}
               >
@@ -486,39 +634,44 @@ export function PublishManagement({
               </button>
             )}
             <button
+              type="button"
               className="publish-overflow-trigger"
               aria-label={t("More actions")}
-              {...{ popoverTarget: usageId + "-tools" }}
+              title={t("More actions")}
+              {...popoverTarget(usageId + "-tools")}
             >
-              <Ellipsis size={16} />
+              <Ellipsis size={16} aria-hidden="true" />
             </button>
             <div
               id={usageId + "-tools"}
-              {...{ popover: "auto" }}
+              {...popoverAuto}
               className="publish-overflow"
             >
               <button
+                type="button"
                 disabled={busy || refreshing || !cacheKey}
                 onClick={(e) => {
                   e.currentTarget.parentElement?.hidePopover?.()
                   void refresh()
                 }}
               >
+                <RefreshCw size={13} aria-hidden="true" />
                 {t("Refresh")}
               </button>
             </div>
           </div>
         </header>
+
         {data && (
           <section
             id={usageId}
-            {...{ popover: "auto" }}
+            {...popoverAuto}
             className="publish-usage"
             aria-label={t("Plan usage")}
           >
             <div className="publish-usage-title">
               <strong>{t("Plan usage")}</strong>
-              <span>
+              <span className="publish-usage-plan">
                 {[
                   data.plan && (data.plan === "pro" ? "Pro" : "Free"),
                   data.runtime?.period,
@@ -587,18 +740,18 @@ export function PublishManagement({
                 />
               )}
             </div>
-            <small>
+            <small className="publish-usage-footer">
               {t("Last updated {time}", {
                 time: new Date(snapshot!.at).toLocaleString(locale),
               })}
             </small>
           </section>
         )}
+
         {!siteId && (
           <div className="publish-list-controls">
             {tab === "publications" && (
-              <>
-                {" "}
+              <div className="publish-filter-cluster">
                 <div
                   className="publish-kind-filter"
                   role="group"
@@ -606,6 +759,7 @@ export function PublishManagement({
                 >
                   {(["all", "site", "file", "form"] as const).map((kind) => (
                     <button
+                      type="button"
                       key={kind}
                       aria-pressed={publicationKind === kind}
                       onClick={() => {
@@ -624,7 +778,9 @@ export function PublishManagement({
                               : "Files"
                       )}
                       {kind === "all" && data && (
-                        <small>{publications.length}</small>
+                        <small className="publish-count-pill">
+                          {publications.length}
+                        </small>
                       )}
                     </button>
                   ))}
@@ -651,32 +807,45 @@ export function PublishManagement({
                     </select>
                   </label>
                 )}
-              </>
+              </div>
             )}
 
-            {tab === "trash" &&
-              trash &&
-              !query &&
-              trash.items.length > 0 &&
-              actionButton(
-                {
-                  id: "empty-trash",
-                  command: {
-                    action: "purge",
-                    events: trash.items.map((item) => item.eventId),
-                  },
-                  prompt: t("Permanently delete all items?"),
-                  detail: t("{count} items · Estimated space to free {size}", {
-                    count: trash.items.length,
-                    size: formatBytes(trash.totalBytes, locale),
-                  }),
-                },
-                t("Empty trash"),
-                trash.items.every((item) => item.deleting)
-              )}
+            {tab === "trash" && trash && (
+              <div className="publish-trash-controls">
+                {trash.items.length > 0 && (
+                  <small className="publish-trash-summary">
+                    {t("{count} items · Estimated space to free {size}", {
+                      count: trash.items.length,
+                      size: formatBytes(trash.totalBytes, locale),
+                    })}
+                  </small>
+                )}
+                {!query &&
+                  trash.items.length > 0 &&
+                  actionButton(
+                    {
+                      id: "empty-trash",
+                      command: {
+                        action: "purge",
+                        events: trash.items.map((item) => item.eventId),
+                      },
+                      prompt: t("Permanently delete all items?"),
+                      detail: t(
+                        "{count} items · Estimated space to free {size}",
+                        {
+                          count: trash.items.length,
+                          size: formatBytes(trash.totalBytes, locale),
+                        }
+                      ),
+                    },
+                    t("Empty trash"),
+                    trash.items.every((item) => item.deleting)
+                  )}
+              </div>
+            )}
 
             <label className="publish-search">
-              <Search size={14} aria-hidden="true" />
+              <Search size={13} aria-hidden="true" />
               <input
                 type="search"
                 aria-label={searchLabel}
@@ -689,9 +858,26 @@ export function PublishManagement({
                   if (list.current) list.current.scrollTop = 0
                 }}
               />
+              {queries[tab] && (
+                <button
+                  type="button"
+                  className="publish-search-clear"
+                  aria-label={t("Clear search")}
+                  title={t("Clear search")}
+                  onClick={() => {
+                    setQueries({ ...queries, [tab]: "" })
+                    setConfirm(null)
+                    offsets.current[tab] = 0
+                    if (list.current) list.current.scrollTop = 0
+                  }}
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              )}
             </label>
           </div>
         )}
+
         <div
           className="publish-results"
           ref={list}
@@ -699,19 +885,69 @@ export function PublishManagement({
             if (!site) offsets.current[tab] = event.currentTarget.scrollTop
           }}
         >
-          {refreshError && <p role="alert">{refreshError}</p>}
-          {error && <p role="alert">{error}</p>}
-          {notice && <p role="status">{notice}</p>}
-          {!data && refreshing && <p role="status">{t("Loading…")}</p>}
-          {!accountId && <p>{t("Sign in to manage publications.")}</p>}
-          {siteId && data && !site && (
-            <div className="publish-site-detail">
-              <button className="publish-back" onClick={() => setSiteId(null)}>
-                ← {t("Publications")}
-              </button>
-              <p>{t("This site is no longer online.")}</p>
+          {refreshError && (
+            <div className="publish-banner is-error" role="alert">
+              <AlertCircle size={14} aria-hidden="true" />
+              <span>{refreshError}</span>
             </div>
           )}
+          {error && (
+            <div className="publish-banner is-error" role="alert">
+              <AlertCircle size={14} aria-hidden="true" />
+              <span>{error}</span>
+              <button
+                type="button"
+                className="publish-banner-dismiss"
+                aria-label={t("Dismiss error")}
+                onClick={() => setError("")}
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {notice && (
+            <div className="publish-banner is-info" role="status">
+              <Info size={14} aria-hidden="true" />
+              <span>{notice}</span>
+              <button
+                type="button"
+                className="publish-banner-dismiss"
+                aria-label={t("Dismiss")}
+                onClick={() => setNotice("")}
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {!data && refreshing && (
+            <div className="publish-empty" role="status">
+              <RefreshCw size={16} className="spin" aria-hidden="true" />
+              <p>{t("Loading…")}</p>
+            </div>
+          )}
+          {!accountId && (
+            <div className="publish-empty">
+              <Upload size={18} aria-hidden="true" />
+              <p>{t("Sign in to manage publications.")}</p>
+            </div>
+          )}
+          {siteId && data && !site && (
+            <div className="publish-site-detail">
+              <button
+                type="button"
+                className="publish-back"
+                onClick={() => setSiteId(null)}
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                {t("Publications")}
+              </button>
+              <div className="publish-empty">
+                <Globe size={18} aria-hidden="true" />
+                <p>{t("This site is no longer online.")}</p>
+              </div>
+            </div>
+          )}
+
           {data &&
             (!siteId || site) &&
             (site ? (
@@ -720,216 +956,285 @@ export function PublishManagement({
                 aria-label={t("Site details")}
               >
                 <button
+                  type="button"
                   className="publish-back"
-                  onClick={() => {
-                    setSiteId(null)
-                    setClaimFor(null)
-                    setConfirm(null)
-                    setError("")
-                    setNotice("")
-                  }}
+                  onClick={exitSiteDetail}
                 >
-                  ← {t("Publications")}
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  {t("Publications")}
                 </button>
-                <div className="publish-detail-heading">
-                  <div>
+                <div className="publish-detail-hero">
+                  <div className="publish-detail-title">
                     <h2>{siteTitle(site, source)}</h2>
-                    <small>
-                      {[t("Online"), source?.relativePath]
-                        .filter(Boolean)
-                        .join(" · ")}
+                    <small className="publish-detail-meta">
+                      <span
+                        className="publish-record-status"
+                        data-online="true"
+                      >
+                        {t("Online")}
+                      </span>
+                      {source?.relativePath && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="publish-detail-path">
+                            {source.relativePath}
+                          </span>
+                        </>
+                      )}
                     </small>
                   </div>
-                  {source && (
-                    <button
-                      disabled={busy}
-                      onClick={(e) =>
-                        onUpdate(
-                          source,
-                          true,
-                          e.currentTarget.getBoundingClientRect()
-                        )
-                      }
-                    >
-                      {t("Update site")}
-                    </button>
-                  )}
-                  <button
-                    aria-label={t("More actions")}
-                    {...{ popoverTarget: usageId + "-site-menu" }}
-                    className="publish-overflow-trigger"
-                  >
-                    <Ellipsis size={17} />
-                  </button>
-                  <div
-                    id={usageId + "-site-menu"}
-                    {...{ popover: "auto" }}
-                    className="publish-overflow"
-                    onClick={(e) => e.currentTarget.hidePopover?.()}
-                  >
+                  <div className="publish-detail-actions">
                     {source && (
                       <button
-                        onClick={() =>
-                          void window.eidosLite
-                            .revealPath(source.relativePath)
-                            .catch((e) => setError(String(e)))
+                        type="button"
+                        className="publish-primary-button"
+                        disabled={busy}
+                        onClick={(e) =>
+                          onUpdate(
+                            source,
+                            true,
+                            e.currentTarget.getBoundingClientRect()
+                          )
                         }
                       >
-                        {t("Show source")}
+                        <Upload size={13} aria-hidden="true" />
+                        {t("Update site")}
                       </button>
                     )}
-                    {site.version && (
-                      <button
-                        className="publish-unpublish-option"
-                        onClick={() =>
-                          setConfirm({
-                            id: site.publicationId,
-                            command: {
-                              action: "unpublish",
-                              slug: site.slug,
-                              version: site.version!,
-                            },
-                            prompt: t("Move to Trash?"),
-                          })
-                        }
-                      >
-                        {t("Unpublish")}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {confirm?.id === site.publicationId &&
-                  actionButton(confirm, t("Unpublish"))}
-                <div className="publish-detail-heading">
-                  <h3>{t("Site addresses")}</h3>
-                  {data.plan === "pro" && claimFor !== site.slug && (
                     <button
-                      disabled={busy || claimedCount >= data.limit}
-                      onClick={() => {
-                        setConfirm(null)
-                        setName("")
-                        setClaimFor(site.slug)
-                      }}
+                      type="button"
+                      aria-label={t("More actions")}
+                      title={t("More actions")}
+                      {...popoverTarget(usageId + "-site-menu")}
+                      className="publish-overflow-trigger"
                     >
-                      {t("Claim subdomain")}
+                      <Ellipsis size={16} aria-hidden="true" />
                     </button>
-                  )}
-                </div>
-                {claimFor === site.slug && data.plan === "pro" && (
-                  <div className="publish-detail-claim">
-                    <small>
-                      {t("Claimed subdomains")} · {claimedCount} / {data.limit}
-                    </small>
-                    <form
-                      className="publish-claim-form"
-                      onSubmit={(e) => {
-                        e.preventDefault()
-                        void run({
-                          action: "claim",
-                          name,
-                          slug: site.slug,
-                        })
-                      }}
+                    <div
+                      id={usageId + "-site-menu"}
+                      {...popoverAuto}
+                      className="publish-overflow"
+                      onClick={(e) => e.currentTarget.hidePopover?.()}
                     >
-                      <label htmlFor="publish-site-alias">
-                        {t("Claim subdomain")}
-                      </label>
-                      <div>
-                        <span className="publish-host-field">
-                          <input
-                            autoFocus
-                            id="publish-site-alias"
-                            placeholder="my-site"
-                            value={name}
-                            required
-                            pattern="[a-z][a-z0-9\-]{1,27}[a-z0-9]"
-                            maxLength={29}
-                            onChange={(e) => setName(e.target.value)}
-                          />
-                          {suffix && <span>{suffix}</span>}
-                        </span>
-                        <button disabled={busy}>
-                          {t("Claim and set as primary")}
-                        </button>
-                        <button type="button" onClick={() => setClaimFor(null)}>
-                          {t("Cancel")}
-                        </button>
-                      </div>
-                      <small>
-                        {t("Your current address will keep working.")}
-                      </small>
-                    </form>
-                  </div>
-                )}
-                {siteAddresses.map((a) => {
-                  return (
-                    <article key={a.hostname}>
-                      <Globe size={16} />
-                      <div>
+                      {source && (
                         <button
-                          className="publish-management-url"
+                          type="button"
                           onClick={() =>
                             void window.eidosLite
-                              .openExternalUrl("https://" + a.hostname + "/")
+                              .revealPath(source.relativePath)
                               .catch((e) => setError(String(e)))
                           }
                         >
-                          {a.hostname}
-                          <ExternalLink size={12} />
+                          <FolderOpen size={13} aria-hidden="true" />
+                          {t("Show source")}
                         </button>
-                        <small>
-                          {[
-                            a.generated
-                              ? t("Automatic address")
-                              : t("Claimed subdomain"),
-                            a.primary ? t("Primary") : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </small>
-                      </div>
-                      <aside>
-                        {data.plan === "pro" &&
-                          site?.online &&
-                          !a.primary &&
-                          !a.releasing &&
-                          a.generated !== undefined && (
-                            <button
-                              disabled={busy}
-                              onClick={() =>
-                                void run({
-                                  action: "primary",
-                                  name: a.name,
+                      )}
+                      {site.version && (
+                        <>
+                          {source && (
+                            <hr
+                              className="publish-overflow-sep"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            className="publish-unpublish-option"
+                            onClick={() =>
+                              setConfirm({
+                                id: site.publicationId,
+                                command: {
+                                  action: "unpublish",
                                   slug: site.slug,
-                                  generation: a.generation,
-                                  generated: !!a.generated,
-                                })
+                                  version: site.version!,
+                                },
+                                prompt: t("Move to Trash?"),
+                              })
+                            }
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                            {t("Unpublish")}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                {confirm?.id === site.publicationId && (
+                  <div className="publish-detail-confirm">
+                    {actionButton(confirm, t("Unpublish"))}
+                  </div>
+                )}
+
+                <div className="publish-detail-section">
+                  <div className="publish-detail-section-header">
+                    <div className="publish-detail-section-title">
+                      <h3>{t("Site addresses")}</h3>
+                      {data.plan === "pro" && data.limit > 0 && (
+                        <small className="publish-count-pill">
+                          {claimedCount} / {data.limit}
+                        </small>
+                      )}
+                    </div>
+                    {data.plan === "pro" && claimFor !== site.slug && (
+                      <button
+                        type="button"
+                        className="publish-secondary-button"
+                        disabled={busy || claimedCount >= data.limit}
+                        onClick={() => {
+                          setConfirm(null)
+                          setName("")
+                          setClaimFor(site.slug)
+                        }}
+                      >
+                        <Plus size={13} aria-hidden="true" />
+                        {t("Claim subdomain")}
+                      </button>
+                    )}
+                  </div>
+
+                  {claimFor === site.slug && data.plan === "pro" && (
+                    <div className="publish-detail-claim">
+                      <form
+                        className="publish-claim-form"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          void run({
+                            action: "claim",
+                            name,
+                            slug: site.slug,
+                          })
+                        }}
+                      >
+                        <div className="publish-claim-header">
+                          <label htmlFor="publish-site-alias">
+                            {t("Claim subdomain")}
+                          </label>
+                        </div>
+                        <div className="publish-claim-row">
+                          <span className="publish-host-field">
+                            <input
+                              autoFocus
+                              id="publish-site-alias"
+                              placeholder="my-site"
+                              value={name}
+                              required
+                              pattern="[a-z][a-z0-9\-]{1,27}[a-z0-9]"
+                              maxLength={29}
+                              onChange={(e) => setName(e.target.value)}
+                            />
+                            {suffix && (
+                              <span className="publish-host-suffix">
+                                {suffix}
+                              </span>
+                            )}
+                          </span>
+                          <button
+                            type="submit"
+                            className="publish-primary-button"
+                            disabled={busy}
+                          >
+                            {t("Claim and set as primary")}
+                          </button>
+                          <button
+                            type="button"
+                            className="publish-ghost-button"
+                            onClick={() => setClaimFor(null)}
+                          >
+                            {t("Cancel")}
+                          </button>
+                        </div>
+                        <small className="publish-claim-hint">
+                          {t("Your current address will keep working.")}
+                        </small>
+                      </form>
+                    </div>
+                  )}
+
+                  <div className="publish-address-list">
+                    {siteAddresses.map((a) => (
+                      <article className="publish-address-row" key={a.hostname}>
+                        <Globe
+                          size={15}
+                          className="publish-record-icon"
+                          aria-hidden="true"
+                        />
+                        <div className="publish-address-info">
+                          <div className="publish-address-line">
+                            <button
+                              type="button"
+                              className="publish-management-url is-address"
+                              onClick={() =>
+                                void window.eidosLite
+                                  .openExternalUrl(
+                                    "https://" + a.hostname + "/"
+                                  )
+                                  .catch((e) => setError(String(e)))
                               }
                             >
-                              {t("Set as primary")}
+                              <span>{a.hostname}</span>
+                              <ExternalLink size={12} aria-hidden="true" />
                             </button>
-                          )}
-                        {a.generated === false &&
-                          actionButton(
-                            {
-                              id: a.hostname,
-                              command: {
-                                action: "release",
-                                name: a.name,
-                                generation: a.generation,
+                            {a.primary && (
+                              <span className="publish-primary-badge">
+                                {t("Primary")}
+                              </span>
+                            )}
+                          </div>
+                          <small>
+                            {a.generated
+                              ? t("Automatic address")
+                              : t("Claimed subdomain")}
+                          </small>
+                        </div>
+                        <aside className="publish-address-actions">
+                          {data.plan === "pro" &&
+                            site?.online &&
+                            !a.primary &&
+                            !a.releasing &&
+                            a.generated !== undefined && (
+                              <button
+                                type="button"
+                                className="publish-secondary-button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void run({
+                                    action: "primary",
+                                    name: a.name,
+                                    slug: site.slug,
+                                    generation: a.generation,
+                                    generated: !!a.generated,
+                                  })
+                                }
+                              >
+                                {t("Set as primary")}
+                              </button>
+                            )}
+                          {a.generated === false &&
+                            actionButton(
+                              {
+                                id: a.hostname,
+                                command: {
+                                  action: "release",
+                                  name: a.name,
+                                  generation: a.generation,
+                                },
+                                prompt: t("Let others claim this address?"),
                               },
-                              prompt: t("Let others claim this address?"),
-                            },
-                            t("Release address"),
-                            a.releasing
-                          )}
-                      </aside>
-                    </article>
-                  )
-                })}
-                {data.plan === "free" && (
-                  <small>{t("Pro can claim a named subdomain.")}</small>
-                )}
+                              t("Release address"),
+                              a.releasing
+                            )}
+                        </aside>
+                      </article>
+                    ))}
+                  </div>
+                  {data.plan === "free" && (
+                    <p className="publish-detail-note">
+                      <Info size={13} aria-hidden="true" />
+                      <span>{t("Pro can claim a named subdomain.")}</span>
+                    </p>
+                  )}
+                </div>
               </section>
             ) : tab === "publications" ? (
               <>
@@ -938,21 +1243,42 @@ export function PublishManagement({
                     <span>{t("Name")}</span>
                     <span>{t("Type")}</span>
                     <span>{t("Status")}</span>
-                    <span>{t("Published date")}</span>
+                    <span className="publish-column-date">
+                      {t("Published date")}
+                    </span>
                   </div>
                 )}
-                {!visiblePublications.length &&
-                  (showSourceEmpty ? (
-                    <PublishEmptyGuide sites={publicationKind === "site"} />
-                  ) : (
-                    <p>
-                      {t(
-                        query || publicationKind !== "all"
-                          ? "No matches"
-                          : "Published files and sites appear here."
+                {showSourceEmpty ? (
+                  <PublishEmptyGuide sites={publicationKind === "site"} />
+                ) : (
+                  !visiblePublications.length && (
+                    <div className="publish-empty">
+                      {hasActivePublicationFilter ? (
+                        <>
+                          <Search size={18} aria-hidden="true" />
+                          <p>{t("No matches")}</p>
+                          <button
+                            type="button"
+                            className="publish-secondary-button"
+                            onClick={() => {
+                              setQueries({ ...queries, publications: "" })
+                              setPublicationKind("all")
+                              setFileFormat("all")
+                              setConfirm(null)
+                            }}
+                          >
+                            {t("Clear filters")}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <Upload size={18} aria-hidden="true" />
+                          <p>{t("Published files and sites appear here.")}</p>
+                        </>
                       )}
-                    </p>
-                  ))}
+                    </div>
+                  )
+                )}
                 {visiblePublications.map((pub) => {
                   const binding = sources.get(pub.publicationId)
                   const isForm =
@@ -973,11 +1299,18 @@ export function PublishManagement({
                       ? ListChecks
                       : FileText
                   const menuId = usageId + "-actions-" + pub.publicationId
+                  const confirmingRow =
+                    confirm?.id === pub.publicationId &&
+                    pub.online &&
+                    pub.version
                   return (
-                    <article className="publish-record" key={pub.publicationId}>
+                    <article
+                      className={`publish-record${confirmingRow ? " is-confirming" : ""}`}
+                      key={pub.publicationId}
+                    >
                       <KindIcon
                         className="publish-record-icon"
-                        size={16}
+                        size={15}
                         aria-hidden="true"
                       />
                       <div>
@@ -985,6 +1318,7 @@ export function PublishManagement({
                           <strong>
                             {isSite ? (
                               <button
+                                type="button"
                                 className="publish-site-title"
                                 onClick={() => {
                                   setSiteId(pub.publicationId)
@@ -994,6 +1328,11 @@ export function PublishManagement({
                                 }}
                               >
                                 {siteTitle(pub, binding)}
+                                <ChevronRight
+                                  size={13}
+                                  className="publish-site-chevron"
+                                  aria-hidden="true"
+                                />
                               </button>
                             ) : (
                               (binding?.relativePath ?? pub.slug)
@@ -1002,6 +1341,7 @@ export function PublishManagement({
                           {!isSite && pub.online && (
                             <span className="publish-open">
                               <button
+                                type="button"
                                 aria-label={t("Open {url}", { url: pub.url })}
                                 onClick={() =>
                                   void window.eidosLite
@@ -1009,14 +1349,20 @@ export function PublishManagement({
                                     .catch((e) => setError(String(e)))
                                 }
                               >
-                                <ExternalLink size={13} aria-hidden="true" />
+                                <ExternalLink size={12} aria-hidden="true" />
                               </button>
                               <span aria-hidden="true">{pub.url}</span>
                             </span>
                           )}
                         </div>
                         <small className="publish-record-meta">
-                          <span>
+                          <span
+                            title={t(
+                              isSite
+                                ? "Site"
+                                : formatLabels[publicationFormat(pub, binding)]
+                            )}
+                          >
                             {t(
                               isSite
                                 ? "Site"
@@ -1039,6 +1385,7 @@ export function PublishManagement({
                         </small>
                         {isSite && pub.online && (
                           <button
+                            type="button"
                             className="publish-management-url"
                             title={pub.url}
                             onClick={() =>
@@ -1047,17 +1394,19 @@ export function PublishManagement({
                                 .catch((e) => setError(String(e)))
                             }
                           >
-                            {pub.url
-                              .replace(/^https?:\/\//, "")
-                              .replace(/\/$/, "")}
-                            <ExternalLink size={12} />
+                            <span>
+                              {pub.url
+                                .replace(/^https?:\/\//, "")
+                                .replace(/\/$/, "")}
+                            </span>
+                            <ExternalLink size={11} aria-hidden="true" />
                           </button>
                         )}
                         {isForm &&
                           collector?.lastSucceededAt &&
                           !collector.lastErrorMessage &&
                           feedback?.id !== pub.publicationId && (
-                            <small>
+                            <small className="publish-record-sub">
                               {t("Last collected {date}", {
                                 date: new Date(
                                   collector.lastSucceededAt
@@ -1071,12 +1420,18 @@ export function PublishManagement({
                           )}
                         {isForm &&
                           (feedback?.id === pub.publicationId ? (
-                            <small role={feedback.failed ? "alert" : "status"}>
+                            <small
+                              className={`publish-record-sub${feedback.failed ? " is-error" : " is-status"}`}
+                              role={feedback.failed ? "alert" : "status"}
+                            >
                               {feedback.message}
                             </small>
                           ) : (
                             collector?.lastErrorMessage && (
-                              <small role="alert">
+                              <small
+                                className="publish-record-sub is-error"
+                                role="alert"
+                              >
                                 {collector.lastErrorMessage}
                               </small>
                             )
@@ -1086,27 +1441,35 @@ export function PublishManagement({
                         {(binding || pub.online) && (
                           <>
                             <button
+                              type="button"
                               className="publish-overflow-trigger"
-                              {...{ popoverTarget: menuId }}
+                              {...popoverTarget(menuId)}
                               aria-label={t("More actions")}
                               title={t("More actions")}
                             >
-                              <Ellipsis size={17} />
+                              <Ellipsis size={16} aria-hidden="true" />
                             </button>
                             <div
                               id={menuId}
-                              {...{ popover: "auto" }}
+                              {...popoverAuto}
                               className="publish-overflow"
                               onClick={(e) => e.currentTarget.hidePopover?.()}
                             >
                               {pub.online && (
                                 <button
+                                  type="button"
                                   onClick={() =>
                                     void window.eidosLite
                                       .writeClipboardText(pub.url)
+                                      .then(() =>
+                                        showTransientNotice(
+                                          t("Copied to clipboard")
+                                        )
+                                      )
                                       .catch((e) => setError(String(e)))
                                   }
                                 >
+                                  <Copy size={13} aria-hidden="true" />
                                   {t("Copy link")}
                                 </button>
                               )}
@@ -1135,6 +1498,7 @@ export function PublishManagement({
                               {collectionBinding &&
                                 confirm?.id !== pub.publicationId && (
                                   <button
+                                    type="button"
                                     disabled={
                                       busy ||
                                       collecting !== null ||
@@ -1144,6 +1508,7 @@ export function PublishManagement({
                                       void collect(collectionBinding)
                                     }
                                   >
+                                    <Download size={13} aria-hidden="true" />
                                     {collecting === pub.publicationId
                                       ? t("Collecting…")
                                       : t("Collect now")}
@@ -1151,6 +1516,7 @@ export function PublishManagement({
                                 )}
                               {binding && confirm?.id !== pub.publicationId && (
                                 <button
+                                  type="button"
                                   disabled={busy}
                                   onClick={(e) =>
                                     onUpdate(
@@ -1166,11 +1532,13 @@ export function PublishManagement({
                                     )
                                   }
                                 >
+                                  <Upload size={13} aria-hidden="true" />
                                   {t("Update")}
                                 </button>
                               )}
                               {binding && (
                                 <button
+                                  type="button"
                                   onClick={() =>
                                     collectionBinding?.formViewId
                                       ? onOpenResponses(collectionBinding)
@@ -1179,58 +1547,72 @@ export function PublishManagement({
                                           .catch((e) => setError(String(e)))
                                   }
                                 >
+                                  {collectionBinding?.formViewId ? (
+                                    <Table2 size={13} aria-hidden="true" />
+                                  ) : (
+                                    <FolderOpen size={13} aria-hidden="true" />
+                                  )}
                                   {collectionBinding?.formViewId
                                     ? t("Open response table")
                                     : t("Show source")}
                                 </button>
                               )}
                               {pub.online && pub.version && (
-                                <button
-                                  className="publish-unpublish-option"
-                                  onClick={(e) => {
-                                    const row =
-                                      e.currentTarget.closest("article")
-                                    setClaimFor(null)
-                                    setConfirm({
-                                      id: pub.publicationId,
-                                      command: {
-                                        action: "unpublish",
-                                        slug: pub.slug,
-                                        version: pub.version!,
-                                      },
-                                      prompt: t("Move to Trash?"),
-                                    })
-                                    requestAnimationFrame(() =>
-                                      row
-                                        ?.querySelector<HTMLButtonElement>(
-                                          "[data-action-trigger]"
-                                        )
-                                        ?.focus({ preventScroll: true })
-                                    )
-                                  }}
-                                >
-                                  {t("Unpublish")}
-                                </button>
+                                <>
+                                  <hr
+                                    className="publish-overflow-sep"
+                                    aria-hidden="true"
+                                  />
+                                  <button
+                                    type="button"
+                                    className="publish-unpublish-option"
+                                    onClick={(e) => {
+                                      const row =
+                                        e.currentTarget.closest("article")
+                                      setClaimFor(null)
+                                      setConfirm({
+                                        id: pub.publicationId,
+                                        command: {
+                                          action: "unpublish",
+                                          slug: pub.slug,
+                                          version: pub.version!,
+                                        },
+                                        prompt: t("Move to Trash?"),
+                                      })
+                                      requestAnimationFrame(() =>
+                                        row
+                                          ?.querySelector<HTMLButtonElement>(
+                                            "[data-action-trigger]"
+                                          )
+                                          ?.focus({ preventScroll: true })
+                                      )
+                                    }}
+                                  >
+                                    <Trash2 size={13} aria-hidden="true" />
+                                    {t("Unpublish")}
+                                  </button>
+                                </>
                               )}
                             </div>
                           </>
                         )}
-                        {confirm?.id === pub.publicationId &&
-                          pub.online &&
-                          pub.version &&
-                          actionButton(
+                      </aside>
+                      {confirmingRow && (
+                        <div className="publish-record-confirm">
+                          {actionButton(
                             {
                               id: pub.publicationId,
                               command: {
                                 action: "unpublish",
                                 slug: pub.slug,
-                                version: pub.version,
+                                version: pub.version!,
                               },
                               prompt: t("Move to Trash?"),
                             },
                             t("Unpublish")
                           )}
-                      </aside>
+                        </div>
+                      )}
                     </article>
                   )
                 })}
@@ -1238,16 +1620,38 @@ export function PublishManagement({
             ) : tab === "trash" && trash ? (
               <>
                 {!visibleTrash.length && (
-                  <p>{t(query ? "No matches" : "Trash is empty.")}</p>
+                  <div className="publish-empty">
+                    {query ? (
+                      <>
+                        <Search size={18} aria-hidden="true" />
+                        <p>{t("No matches")}</p>
+                        <button
+                          type="button"
+                          className="publish-secondary-button"
+                          onClick={() => {
+                            setQueries({ ...queries, trash: "" })
+                            setConfirm(null)
+                          }}
+                        >
+                          {t("Clear search")}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <Trash2 size={18} aria-hidden="true" />
+                        <p>{t("Trash is empty.")}</p>
+                      </>
+                    )}
+                  </div>
                 )}
                 {visibleTrash.map((item) => (
-                  <article key={item.eventId}>
+                  <article className="publish-trash-row" key={item.eventId}>
                     <Trash2
                       className="publish-record-icon"
-                      size={16}
+                      size={15}
                       aria-hidden="true"
                     />
-                    <div>
+                    <div className="publish-trash-info">
                       <strong>{item.slug}</strong>
                       <small>
                         {item.deleting
@@ -1260,7 +1664,7 @@ export function PublishManagement({
                         · {formatBytes(item.bytes, locale)}
                       </small>
                     </div>
-                    <aside>
+                    <aside className="publish-trash-actions">
                       {actionButton(
                         {
                           id: item.eventId,
