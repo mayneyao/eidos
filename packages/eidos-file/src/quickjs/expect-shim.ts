@@ -83,6 +83,7 @@ interface RejectExpectation {
 
 interface Expectation {
   toBe(expected: unknown): void
+  toBeLessThanOrEqual(expected: number): void
   toEqual(expected: unknown): void
   toMatchObject(expected: unknown): void
   toHaveLength(length: number): void
@@ -131,6 +132,13 @@ export function expect(actual: unknown): Expectation {
       if (Object.is(actual, expected) === negated) {
         throw new AssertionError(
           `Expected ${describe(actual)} ${negated ? "not " : ""}to be ${describe(expected)}`
+        )
+      }
+    },
+    toBeLessThanOrEqual(expected: number) {
+      if (typeof actual !== "number" || actual <= expected === negated) {
+        throw new AssertionError(
+          `Expected ${describe(actual)} ${negated ? "not " : ""}to be at most ${expected}`
         )
       }
     },

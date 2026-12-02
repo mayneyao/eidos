@@ -1,27 +1,20 @@
 ## What's new
 
-### Set up Eidos on your phone
+### Publish HTML pages and static sites
 
-Choose **Help → Open on your phone** in Lite. The guide has install links for iOS and Android and a pairing code for the current Space. On the same Wi-Fi network, scan the code in the mobile app. You can generate a fresh code from the same screen.
+Right-click an HTML file in the Space file tree and choose **Publish…** to share the page with its linked images and other supported resources. To share a whole site, choose its build folder instead. The folder needs an `index.html` at its root. Publish shows the public address before you confirm.
 
-### Connect to an existing synced Space
+Free and Pro accounts can publish static sites. Update a site from the same folder to keep its address. Pro subscribers can also claim up to five named `eidos.ink` subdomains across their sites and choose a primary address in the site details.
 
-When setting up sync for a local folder, choose **Remote Space → Use existing** and enter the sync password for the encrypted Space you select. The list shows when each Space last changed, so you can tell apart entries with the same name. If an update time is unavailable, Lite labels the creation time instead.
+### Use math and JSON in Formula fields
+
+Calculate square roots, powers, logarithms and trigonometric functions directly from your records. For example, `SQRT("Area")` recalculates when you edit the source field. Use `JSON_VALID` and `JSON_ERROR_POSITION` to check JSON text, or build JSON text with `JSON_ARRAY`, `JSON_OBJECT` and `JSON_QUOTE`.
 
 ## Improvements
 
-### Sync edits across computers
+- **Manage publications.** Search and filter your published files, sites and forms in Publish. Open a site’s details to manage its addresses, or open a form linked to the current Space to collect responses.
+- **Finish signing in.** The browser callback now shows a clear success or failure message and tells you when you can close the tab and return to Lite.
 
-When you edit the same `.eidos` database on two computers in turn, Lite can reuse database history already on the sync server. This cuts down on repeat uploads, especially when the database is large and each edit is small. Lite also makes fewer requests when several sync actions start together.
+## Bug fixes
 
-In our staging test, alternating edits between two copies of the same database cut the median encrypted sync round trip to about half its previous duration.
-
-### Browse a large Files catalog
-
-Files keeps a local index on each device. Once the index is built, you can filter, sort, and turn pages without rescanning the folder each time. To pick up changes made in Finder or another app, click the refresh button beside the folder name in Files.
-
-### Create the first local version
-
-Enabling version history now stages the whole Space in one pass. This reduces the time spent preparing the first checkpoint in folders with thousands of files. Your ignore rules still apply.
-
-In a local test with 10,000 Markdown files, Lite created the first version in about five seconds.
+- Restored `CEIL`, `CEILING` and `FLOOR` in the native Formula runtime.
