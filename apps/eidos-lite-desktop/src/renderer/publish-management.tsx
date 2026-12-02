@@ -17,14 +17,12 @@ import {
 import {
   ChevronDown,
   ExternalLink,
-  Files,
   FileText,
   ListChecks,
   Trash2,
   Upload,
   Globe,
   Ellipsis,
-  RefreshCw,
   Search,
 } from "lucide-react"
 import type {
@@ -209,6 +207,7 @@ export function PublishManagement({
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = site ? 0 : offsets.current[tab]
   }, [tab, site?.publicationId])
+  const [refreshError, setRefreshError] = useState("")
   const [refreshing, setRefreshing] = useState(false)
   const [notice, setNotice] = useState("")
   const sequence = useRef(0)
@@ -236,11 +235,13 @@ export function PublishManagement({
       const value = await window.eidosLite.managePublish({ action: "list" })
       if (sequence.current === request) {
         accept(value)
-        setError("")
+        setRefreshError("")
       }
     } catch (reason) {
       if (sequence.current === request)
-        setError(reason instanceof Error ? reason.message : String(reason))
+        setRefreshError(
+          reason instanceof Error ? reason.message : String(reason)
+        )
     } finally {
       if (sequence.current === request) setRefreshing(false)
     }
@@ -281,6 +282,7 @@ export function PublishManagement({
       const value = await window.eidosLite.managePublish(command)
       if (request !== sequence.current) return
       accept(value)
+      setRefreshError("")
       setConfirm(null)
       if (command.action === "unpublish") setSiteId(null)
       if (command.action === "claim") {
@@ -345,16 +347,24 @@ export function PublishManagement({
     title?: string
   ) {
     const pending = confirm?.id === action.id ? confirm : null
+    const dismiss = (element: HTMLElement) => {
+      setConfirm(null)
+      const trigger =
+        element
+          .closest(".publish-record")
+          ?.querySelector<HTMLButtonElement>(".publish-overflow-trigger") ??
+        element
+          .closest(".publish-row-action")
+          ?.querySelector<HTMLButtonElement>("[data-action-trigger]")
+      trigger?.focus({ preventScroll: true })
+    }
     return (
       <span
         className="publish-row-action"
         onKeyDown={(event) => {
           if (pending && !busy && event.key === "Escape") {
             event.stopPropagation()
-            event.currentTarget
-              .querySelector<HTMLButtonElement>("[data-action-trigger]")
-              ?.focus({ preventScroll: true })
-            setConfirm(null)
+            dismiss(event.currentTarget)
           }
         }}
       >
@@ -378,7 +388,9 @@ export function PublishManagement({
           data-action-trigger=""
           disabled={busy || (!pending && disabled)}
           title={pending ? undefined : (title ?? label)}
-          onClick={() => setConfirm(pending ? null : action)}
+          onClick={(event) =>
+            pending ? dismiss(event.currentTarget) : setConfirm(action)
+          }
         >
           {!pending && action.command.action === "unpublish" ? (
             <>
@@ -400,7 +412,25 @@ export function PublishManagement({
         <header className="publish-toolbar">
           <div className="publish-identity">
             <Upload size={16} aria-hidden="true" />
-            <h1>{t("Publish")}</h1>
+            <h1>
+              {tab === "trash" && !siteId ? (
+                <>
+                  <button
+                    className="publish-parent"
+                    onClick={() => {
+                      setTab("publications")
+                      setConfirm(null)
+                    }}
+                  >
+                    {t("Publish")}
+                  </button>
+                  <span aria-hidden="true"> / </span>
+                  {t("Trash")}
+                </>
+              ) : (
+                t("Publish")
+              )}
+            </h1>
             {data && (
               <button
                 className="publish-usage-trigger"
@@ -427,63 +457,50 @@ export function PublishManagement({
               </button>
             )}
           </div>
-          {!siteId && (
-            <nav aria-label={t("Publish")}>
+          <div className="publish-tools">
+            {!siteId && tab === "publications" && trash && (
               <button
-                aria-pressed={tab === "publications"}
+                className="publish-trash-link"
                 onClick={() => {
-                  setTab("publications")
+                  setTab("trash")
                   setConfirm(null)
                 }}
               >
-                <Files size={14} aria-hidden="true" />
-                {t("Publications")}
+                <Trash2 size={14} aria-hidden="true" />
+                {t("Trash")}
+                {trash.items.length > 0 && <span>{trash.items.length}</span>}
               </button>
-              {trash && (
-                <button
-                  aria-pressed={tab === "trash"}
-                  onClick={() => {
-                    setTab("trash")
-                    setConfirm(null)
-                  }}
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                  {t("Trash")}
-                  {trash.items.length > 0 && (
-                    <span className="publish-trash-count">
-                      {trash.items.length}
-                    </span>
-                  )}
-                </button>
-              )}
-            </nav>
-          )}
-          <div className="publish-tools">
-            {!siteId && (
-              <label className="publish-search">
-                <Search size={14} aria-hidden="true" />
-                <input
-                  type="search"
-                  aria-label={searchLabel}
-                  placeholder={t("Search")}
-                  value={queries[tab]}
-                  onChange={(event) => {
-                    setQueries({ ...queries, [tab]: event.target.value })
-                    setConfirm(null)
-                    offsets.current[tab] = 0
-                    if (list.current) list.current.scrollTop = 0
-                  }}
-                />
-              </label>
+            )}
+            {refreshError && (
+              <button
+                disabled={refreshing || busy}
+                onClick={() => void refresh()}
+              >
+                {t("Retry")}
+              </button>
             )}
             <button
-              aria-label={t("Refresh")}
-              title={t("Refresh")}
-              disabled={busy || refreshing || !cacheKey}
-              onClick={() => void refresh()}
+              className="publish-overflow-trigger"
+              aria-label={t("More actions")}
+              {...{ popoverTarget: usageId + "-tools" }}
             >
-              <RefreshCw size={16} />
+              <Ellipsis size={16} />
             </button>
+            <div
+              id={usageId + "-tools"}
+              {...{ popover: "auto" }}
+              className="publish-overflow"
+            >
+              <button
+                disabled={busy || refreshing || !cacheKey}
+                onClick={(e) => {
+                  e.currentTarget.parentElement?.hidePopover?.()
+                  void refresh()
+                }}
+              >
+                {t("Refresh")}
+              </button>
+            </div>
           </div>
         </header>
         {data && (
@@ -571,71 +588,102 @@ export function PublishManagement({
             </small>
           </section>
         )}
-        {data && !siteId && tab === "publications" && (
+        {!siteId && (
           <div className="publish-list-controls">
-            <div className="publish-management-heading">
-              <h2>
-                {t(
-                  publicationKind === "all"
-                    ? "Publications"
-                    : publicationKind === "site"
-                      ? "Site"
-                      : publicationKind === "file"
-                        ? "File"
-                        : "Form"
-                )}
-              </h2>
-              <small>{visiblePublications.length}</small>
-              <div
-                className="publish-kind-filter"
-                role="group"
-                aria-label={t("Publication type")}
-              >
-                {(["all", "site", "file", "form"] as const).map((kind) => (
-                  <button
-                    key={kind}
-                    aria-pressed={publicationKind === kind}
-                    onClick={() => {
-                      setPublicationKind(kind)
-                      setConfirm(null)
-                      if (list.current) list.current.scrollTop = 0
-                    }}
-                  >
-                    {t(
-                      kind === "all"
-                        ? "All types"
-                        : kind === "site"
-                          ? "Site"
-                          : kind === "form"
-                            ? "Form"
-                            : "File"
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {publicationKind === "file" && (
-              <label className="publish-format-filter">
-                {t("Published as")}
-                <select
-                  value={fileFormat}
-                  onChange={(event) => {
-                    setFileFormat(event.target.value as FileFormat | "all")
-                    setConfirm(null)
-                    if (list.current) list.current.scrollTop = 0
-                  }}
+            {tab === "publications" && (
+              <>
+                {" "}
+                <div
+                  className="publish-kind-filter"
+                  role="group"
+                  aria-label={t("Publication type")}
                 >
-                  <option value="all">{t("All formats")}</option>
-                  {(Object.keys(formatLabels) as FileFormat[])
-                    .filter((format) => format !== "form")
-                    .map((format) => (
-                      <option key={format} value={format}>
-                        {t(formatLabels[format])}
-                      </option>
-                    ))}
-                </select>
-              </label>
+                  {(["all", "site", "file", "form"] as const).map((kind) => (
+                    <button
+                      key={kind}
+                      aria-pressed={publicationKind === kind}
+                      onClick={() => {
+                        setPublicationKind(kind)
+                        setConfirm(null)
+                        if (list.current) list.current.scrollTop = 0
+                      }}
+                    >
+                      {t(
+                        kind === "all"
+                          ? "All"
+                          : kind === "site"
+                            ? "Site"
+                            : kind === "form"
+                              ? "Form"
+                              : "File"
+                      )}
+                      {kind === "all" && data && (
+                        <small>{publications.length}</small>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                {publicationKind === "file" && (
+                  <label className="publish-format-filter">
+                    <select
+                      aria-label={t("Published as")}
+                      value={fileFormat}
+                      onChange={(event) => {
+                        setFileFormat(event.target.value as FileFormat | "all")
+                        setConfirm(null)
+                        if (list.current) list.current.scrollTop = 0
+                      }}
+                    >
+                      <option value="all">{t("All formats")}</option>
+                      {(Object.keys(formatLabels) as FileFormat[])
+                        .filter((format) => format !== "form")
+                        .map((format) => (
+                          <option key={format} value={format}>
+                            {t(formatLabels[format])}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                )}
+              </>
             )}
+
+            {tab === "trash" &&
+              trash &&
+              !query &&
+              trash.items.length > 0 &&
+              actionButton(
+                {
+                  id: "empty-trash",
+                  command: {
+                    action: "purge",
+                    events: trash.items.map((item) => item.eventId),
+                  },
+                  prompt: t("Permanently delete all items?"),
+                  detail: t("{count} items · Estimated space to free {size}", {
+                    count: trash.items.length,
+                    size: formatBytes(trash.totalBytes, locale),
+                  }),
+                },
+                t("Empty trash"),
+                trash.items.every((item) => item.deleting)
+              )}
+
+            <label className="publish-search">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label={searchLabel}
+                placeholder={t("Search")}
+                value={queries[tab]}
+                onChange={(event) => {
+                  setQueries({ ...queries, [tab]: event.target.value })
+                  setConfirm(null)
+                  offsets.current[tab] = 0
+                  if (list.current) list.current.scrollTop = 0
+                }}
+              />
+            </label>
           </div>
         )}
         <div
@@ -645,6 +693,7 @@ export function PublishManagement({
             if (!site) offsets.current[tab] = event.currentTarget.scrollTop
           }}
         >
+          {refreshError && <p role="alert">{refreshError}</p>}
           {error && <p role="alert">{error}</p>}
           {notice && <p role="status">{notice}</p>}
           {!data && refreshing && <p role="status">{t("Loading…")}</p>}
@@ -1010,110 +1059,106 @@ export function PublishManagement({
                           ))}
                       </div>
                       <aside>
-                        {(isSite || binding) &&
-                          confirm?.id !== pub.publicationId &&
-                          (binding || pub.online) && (
-                            <>
-                              <button
-                                className="publish-overflow-trigger"
-                                {...{ popoverTarget: menuId }}
-                                aria-label={t("More actions")}
-                                title={t("More actions")}
-                              >
-                                <Ellipsis size={17} />
-                              </button>
-                              <div
-                                id={menuId}
-                                {...{ popover: "auto" }}
-                                className="publish-overflow"
-                                onClick={(e) => e.currentTarget.hidePopover?.()}
-                              >
-                                {collectionBinding &&
-                                  confirm?.id !== pub.publicationId && (
-                                    <button
-                                      disabled={
-                                        busy ||
-                                        collecting !== null ||
-                                        data.plan === "free"
-                                      }
-                                      onClick={() =>
-                                        void collect(collectionBinding)
-                                      }
-                                    >
-                                      {collecting === pub.publicationId
-                                        ? t("Collecting…")
-                                        : t("Collect now")}
-                                    </button>
-                                  )}
-                                {binding &&
-                                  confirm?.id !== pub.publicationId && (
-                                    <button
-                                      disabled={busy}
-                                      onClick={(e) =>
-                                        onUpdate(
-                                          binding,
-                                          pub.kind === "site",
-                                          (
-                                            e.currentTarget
-                                              .closest("article")
-                                              ?.querySelector(
-                                                ".publish-overflow-trigger"
-                                              ) ?? e.currentTarget
-                                          ).getBoundingClientRect()
-                                        )
-                                      }
-                                    >
-                                      {t("Update")}
-                                    </button>
-                                  )}
-                                {binding && (
+                        {(binding || (pub.online && pub.version)) && (
+                          <>
+                            <button
+                              className="publish-overflow-trigger"
+                              {...{ popoverTarget: menuId }}
+                              aria-label={t("More actions")}
+                              title={t("More actions")}
+                            >
+                              <Ellipsis size={17} />
+                            </button>
+                            <div
+                              id={menuId}
+                              {...{ popover: "auto" }}
+                              className="publish-overflow"
+                              onClick={(e) => e.currentTarget.hidePopover?.()}
+                            >
+                              {collectionBinding &&
+                                confirm?.id !== pub.publicationId && (
                                   <button
+                                    disabled={
+                                      busy ||
+                                      collecting !== null ||
+                                      data.plan === "free"
+                                    }
                                     onClick={() =>
-                                      collectionBinding?.formViewId
-                                        ? onOpenResponses(collectionBinding)
-                                        : void window.eidosLite
-                                            .revealPath(binding.relativePath)
-                                            .catch((e) => setError(String(e)))
+                                      void collect(collectionBinding)
                                     }
                                   >
-                                    {collectionBinding?.formViewId
-                                      ? t("Open response table")
-                                      : t("Show source")}
+                                    {collecting === pub.publicationId
+                                      ? t("Collecting…")
+                                      : t("Collect now")}
                                   </button>
                                 )}
-                                {pub.online && pub.version && (
-                                  <button
-                                    className="publish-unpublish-option"
-                                    onClick={(e) => {
-                                      const row =
-                                        e.currentTarget.closest("article")
-                                      setClaimFor(null)
-                                      setConfirm({
-                                        id: pub.publicationId,
-                                        command: {
-                                          action: "unpublish",
-                                          slug: pub.slug,
-                                          version: pub.version!,
-                                        },
-                                        prompt: t("Move to Trash?"),
-                                      })
-                                      requestAnimationFrame(() =>
-                                        row
-                                          ?.querySelector<HTMLButtonElement>(
-                                            "[data-action-trigger]"
-                                          )
-                                          ?.focus({ preventScroll: true })
-                                      )
-                                    }}
-                                  >
-                                    {t("Unpublish")}
-                                  </button>
-                                )}
-                              </div>
-                            </>
-                          )}
-                        {((!isSite && !binding) ||
-                          confirm?.id === pub.publicationId) &&
+                              {binding && confirm?.id !== pub.publicationId && (
+                                <button
+                                  disabled={busy}
+                                  onClick={(e) =>
+                                    onUpdate(
+                                      binding,
+                                      pub.kind === "site",
+                                      (
+                                        e.currentTarget
+                                          .closest("article")
+                                          ?.querySelector(
+                                            ".publish-overflow-trigger"
+                                          ) ?? e.currentTarget
+                                      ).getBoundingClientRect()
+                                    )
+                                  }
+                                >
+                                  {t("Update")}
+                                </button>
+                              )}
+                              {binding && (
+                                <button
+                                  onClick={() =>
+                                    collectionBinding?.formViewId
+                                      ? onOpenResponses(collectionBinding)
+                                      : void window.eidosLite
+                                          .revealPath(binding.relativePath)
+                                          .catch((e) => setError(String(e)))
+                                  }
+                                >
+                                  {collectionBinding?.formViewId
+                                    ? t("Open response table")
+                                    : t("Show source")}
+                                </button>
+                              )}
+                              {pub.online && pub.version && (
+                                <button
+                                  className="publish-unpublish-option"
+                                  onClick={(e) => {
+                                    const row =
+                                      e.currentTarget.closest("article")
+                                    setClaimFor(null)
+                                    setConfirm({
+                                      id: pub.publicationId,
+                                      command: {
+                                        action: "unpublish",
+                                        slug: pub.slug,
+                                        version: pub.version!,
+                                      },
+                                      prompt: t("Move to Trash?"),
+                                    })
+                                    requestAnimationFrame(() =>
+                                      row
+                                        ?.querySelector<HTMLButtonElement>(
+                                          "[data-action-trigger]"
+                                        )
+                                        ?.focus({ preventScroll: true })
+                                    )
+                                  }}
+                                >
+                                  {t("Unpublish")}
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
+                        {confirm?.id === pub.publicationId &&
                           pub.online &&
                           pub.version &&
                           actionButton(
@@ -1135,30 +1180,6 @@ export function PublishManagement({
               </>
             ) : tab === "trash" && trash ? (
               <>
-                <div className="publish-management-heading">
-                  <h2>{t("Trash")}</h2>
-                  {!query &&
-                    trash.items.length > 0 &&
-                    actionButton(
-                      {
-                        id: "empty-trash",
-                        command: {
-                          action: "purge",
-                          events: trash.items.map((item) => item.eventId),
-                        },
-                        prompt: t("Permanently delete all items?"),
-                        detail: t(
-                          "{count} items · Estimated space to free {size}",
-                          {
-                            count: trash.items.length,
-                            size: formatBytes(trash.totalBytes, locale),
-                          }
-                        ),
-                      },
-                      t("Empty trash"),
-                      trash.items.every((item) => item.deleting)
-                    )}
-                </div>
                 {!visibleTrash.length && (
                   <p>{t(query ? "No matches" : "Trash is empty.")}</p>
                 )}
