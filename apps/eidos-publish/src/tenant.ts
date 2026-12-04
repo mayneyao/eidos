@@ -906,6 +906,18 @@ export class PublishTenant extends DurableObject<Env> {
         `)
         )
       }
+      if (
+        !this.ctx.storage.sql
+          .exec("SELECT 1 FROM publish_schema_migrations WHERE version=17")
+          .toArray().length
+      ) {
+        this.ctx.storage.transactionSync(() =>
+          this.ctx.storage.sql.exec(`
+          ALTER TABLE tenant_custom_domain ADD COLUMN site_publication_id TEXT;
+          INSERT INTO publish_schema_migrations VALUES(17,datetime('now'));
+        `)
+        )
+      }
     })
   }
 
@@ -1285,43 +1297,81 @@ export class PublishTenant extends DurableObject<Env> {
     )
   }
 
+  async publishedDomainSites() {
+    await this.ready
+    return this.ctx.storage.sql
+      .exec<{ publicationId: string; slug: string }>(
+        `SELECT p.publication_id AS publicationId, p.slug FROM publication p
+       JOIN site_version v ON v.version_id=p.current_version_id
+       JOIN publication_access a ON a.publication_id=p.publication_id AND a.mode='public'
+       ORDER BY p.slug`
+      )
+      .toArray()
+  }
+
   async reserveCustomDomain(
-    hostname: string
-  ): Promise<{ hostname: string; bindingId: string } | null> {
+    hostname: string,
+    sitePublicationId: string | null = null
+  ): Promise<
+    { hostname: string; bindingId: string } | "invalid_domain_site" | null
+  > {
     await this.ready
     const tenant = this.tenant()
     if (tenant?.plan !== "pro" || tenant.status !== "active") return null
     return this.ctx.storage.transactionSync(() => {
       const existing = this.ctx.storage.sql
-        .exec<{ hostname: string; binding_id: string }>(
-          "SELECT hostname, binding_id FROM tenant_custom_domain WHERE singleton = 1"
+        .exec<{
+          hostname: string
+          binding_id: string
+          site_publication_id: string | null
+        }>(
+          "SELECT hostname, binding_id, site_publication_id FROM tenant_custom_domain WHERE singleton = 1"
         )
         .toArray()[0]
       if (existing)
-        return existing.hostname === hostname
+        return existing.hostname === hostname &&
+          existing.site_publication_id === sitePublicationId
           ? { hostname: existing.hostname, bindingId: existing.binding_id }
           : null
+      if (
+        sitePublicationId !== null &&
+        !this.ctx.storage.sql
+          .exec(
+            `SELECT 1 FROM publication p JOIN site_version v ON v.version_id=p.current_version_id
+         JOIN publication_access a ON a.publication_id=p.publication_id AND a.mode='public'
+         WHERE p.publication_id=?`,
+            sitePublicationId
+          )
+          .toArray().length
+      )
+        return "invalid_domain_site"
       const bindingId = crypto.randomUUID()
       this.ctx.storage.sql.exec(
-        "INSERT INTO tenant_custom_domain (singleton, hostname, binding_id) VALUES (1, ?, ?)",
+        "INSERT INTO tenant_custom_domain (singleton, hostname, binding_id, site_publication_id) VALUES (1, ?, ?, ?)",
         hostname,
-        bindingId
+        bindingId,
+        sitePublicationId
       )
       return { hostname, bindingId }
     })
   }
 
-  async getCustomDomain(): Promise<{
-    hostname: string
-    bindingId: string
-  } | null> {
+  async getCustomDomain() {
     await this.ready
-    const row = this.ctx.storage.sql
-      .exec<{ hostname: string; binding_id: string }>(
-        "SELECT hostname, binding_id FROM tenant_custom_domain WHERE singleton = 1"
-      )
-      .toArray()[0]
-    return row ? { hostname: row.hostname, bindingId: row.binding_id } : null
+    return (
+      this.ctx.storage.sql
+        .exec<{
+          hostname: string
+          bindingId: string
+          sitePublicationId: string | null
+          siteSlug: string | null
+        }>(
+          `SELECT d.hostname, d.binding_id AS bindingId, d.site_publication_id AS sitePublicationId, p.slug AS siteSlug
+       FROM tenant_custom_domain d LEFT JOIN publication p ON p.publication_id=d.site_publication_id
+       WHERE d.singleton=1`
+        )
+        .toArray()[0] ?? null
+    )
   }
 
   async clearCustomDomain(bindingId: string): Promise<void> {

@@ -5,10 +5,10 @@
 
 ## 绑定与路由
 
-有效 Publish Pro tenant 可将一个精确的客户 hostname 绑定到整个 Publish
-站点，保留全部 publication 路径。hostname 唯一映射到稳定 tenant ID 和新的
-binding ID，不依赖 handle。根域名和 www 是不同绑定。本配置不增加根路径目录、
-单 publication 根路径挂载或通配域名。
+有效 Publish Pro tenant 可将一个精确的客户 hostname 绑定到文件发布入口，或自己的一个已公开发布的 Site。
+省略目标时及已有绑定均使用文件发布入口，并保留现有文件路径。
+Site 绑定使用稳定的 publication ID，在根路径仅提供该 Site 当前的公开版本，页面和资源沿用官方 Site 地址的路由规则。目标不可用时必须返回未找到。
+hostname 唯一映射到 tenant 和新的 binding ID，不依赖 handle。根域名和 www 是不同主机名。
 
 服务将国际化域名转换为 ASCII，拒绝 URL、IP、非公共名称及 Eidos 控制和发布
 域名，并为验证记录预留 DNS 名称长度。域名认领和 tenant 名额必须串行处理。
@@ -50,7 +50,7 @@ HttpOnly 和 host-only，不向客户源分享账号凭据。本配置不增加�
 
 资源、附件下载、Form 和 Runtime 保持同源及版本/访问控制检查。自有域名 HTML
 不得共享缓存，受保护内容保持 private, no-store。官方地址继续作为别名；公开
-canonical 元数据和发布结果优先使用激活的自有域名，不统一重定向管理/API。
+canonical 元数据和发布结果仅对相应绑定目标优先使用激活的自有域名。
 已经下载或被浏览器缓存的公开内容无法撤回。
 
 发布插件 View 不得连接当前发布源或其他已注册的活跃发布源。该限制在现有

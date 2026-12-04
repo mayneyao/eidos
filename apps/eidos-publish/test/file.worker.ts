@@ -406,6 +406,71 @@ describe("File publications", () => {
     expect(empty.trash.items).toHaveLength(0)
     expect(empty.storage.usedBytes).toBe("0")
   })
+  it("mounts only the selected public Site on a verified custom hostname", async () => {
+    const site = await upload(
+      undefined,
+      "pro-token",
+      "sites/docs",
+      "index.html",
+      ["guide/index.html"]
+    )
+    const hostname = "docs.example.com"
+    const add = (sitePublicationId: string, token = site.token) =>
+      fetchApi(
+        "/api/domains",
+        token,
+        mutation({ action: "add", hostname, sitePublicationId })
+      )
+    const id = site.version.publicationId
+    expect((await add(id)).status).toBe(400)
+    await activate(site)
+    expect((await add(id, "standard-other-site-owner")).status).toBe(400)
+    const other = await upload(undefined, site.token, "other")
+    await activate(other)
+    expect((await add(other.version.publicationId)).status).toBe(400)
+    const added = await add(id)
+    expect(added.status).toBe(200)
+    const { domain, sites } = await added.json<{
+      domain: import("../src/domains").DomainRecord
+      sites: Array<{ publicationId: string; slug: string }>
+    }>()
+    expect(sites).toEqual([{ publicationId: id, slug: site.slug }])
+    expect((await SELF.fetch("https://" + hostname)).status).toBe(404)
+    await runInDurableObject(
+      env.PUBLISH_DOMAINS.getByName(hostname),
+      async (_instance, state) => {
+        await state.storage.put("domain", {
+          ...domain,
+          state: "active",
+          verifiedUntil: Date.now() + 86400000,
+        })
+      }
+    )
+    const origin = "https://" + hostname
+    expect((await SELF.fetch(origin)).status).toBe(200)
+    expect((await SELF.fetch(origin + "/guide/")).status).toBe(200)
+    expect((await SELF.fetch(origin + "/other")).status).toBe(404)
+    const listing = await (
+      await fetchApi("/api/site-addresses", site.token)
+    ).json<{
+      fileHost: string
+      publications: Array<{ slug: string; url: string }>
+    }>()
+    expect(listing.fileHost).toBe(site.tenant.canonicalHost)
+    expect(listing.publications.find((p) => p.slug === site.slug)?.url).toBe(
+      origin + "/"
+    )
+    expect(
+      (
+        await fetchApi(
+          "/api/publications/" + encodeURIComponent(site.slug) + "/access",
+          site.token,
+          mutation({ mode: "private" }, "PUT")
+        )
+      ).ok
+    ).toBe(true)
+    expect((await SELF.fetch(origin)).status).toBe(404)
+  })
   it("switches the complete site on its own hostname and enforces current access", async () => {
     const token = "pro-token"
     const slug = "sites/mayne-blog"

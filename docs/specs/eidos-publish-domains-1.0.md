@@ -6,10 +6,11 @@ Canonical language: English. This profile does not change Eidos File or Runtime 
 ## Binding and routing
 
 A currently active Publish Pro tenant MAY bind one exact customer hostname to
-its entire Publish site. Publication paths MUST remain unchanged. A hostname
-MUST map to one stable tenant ID and one fresh binding ID, independently of a
-Publish handle. Apex and `www` hostnames are separate bindings. This profile
-does not introduce a root index, single-publication root mount, or wildcard.
+its file publishing address or one of its currently published public Sites.
+Omitted targets and existing bindings MUST use the file publishing address and preserve file paths.
+A Site binding MUST identify the publication by its stable ID and serve only its current public Site version at the root, using the same path and asset handling as its official Site address. An unavailable target MUST return not found.
+A hostname MUST map to one tenant and one fresh binding ID independently of a handle.
+Apex and `www` are separate hostnames.
 
 The service MUST normalize IDNs to ASCII, reject URL syntax, IP literals,
 non-public names and Eidos control/publication zones, and reserve enough DNS
@@ -67,7 +68,7 @@ Assets, attachment downloads, Form endpoints and Runtime requests MUST remain
 same-origin and retain version/access checks. Custom-domain HTML MUST avoid
 shared caching; protected content MUST remain `private, no-store`. Existing
 official URLs remain usable aliases. Public canonical metadata and publishing
-receipts prefer an active custom domain without forcing management/API redirects.
+receipts prefer an active custom domain only for its binding target.
 Already downloaded or browser-cached public content cannot be recalled.
 
 Published plugin Views MUST NOT connect to the current publication origin or

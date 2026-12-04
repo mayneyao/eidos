@@ -27,10 +27,15 @@ export interface DomainRecord extends DomainSlot {
   verifiedUntil: number
   error: string | null
 }
+interface BoundDomain extends DomainRecord {
+  sitePublicationId: string | null
+  siteSlug: string | null
+}
 export interface DomainSummary {
+  sites: Array<{ publicationId: string; slug: string }>
   enabled: boolean
   cnameTarget: string
-  domain: DomainRecord | null
+  domain: BoundDomain | null
 }
 const DAY = 86_400_000
 const CHECK_INTERVAL = 6 * 60 * 60_000
@@ -118,7 +123,7 @@ export function domainStub(env: Env, hostname: string) {
 export async function activeCustomDomain(
   env: Env,
   tenantId: string
-): Promise<DomainRecord | null> {
+): Promise<BoundDomain | null> {
   if (!customDomainsEnabled(env)) return null
   const tenant = env.PUBLISH_TENANTS.getByName(tenantId)
   const [slot, access] = await Promise.all([
@@ -129,14 +134,14 @@ export async function activeCustomDomain(
   if (!slot) return null
   const record = await domainStub(env, slot.hostname).resolve()
   return record?.tenantId === tenantId && record.bindingId === slot.bindingId
-    ? record
+    ? { ...record, ...slot }
     : null
 }
 
 export async function resolveCustomDomain(
   env: Env,
   hostname: string
-): Promise<DomainRecord | null> {
+): Promise<BoundDomain | null> {
   if (
     !customDomainsEnabled(env) ||
     normalizeCustomHostname(hostname, env.PUBLISH_ROOT) !== hostname
@@ -158,7 +163,7 @@ export async function resolveCustomDomain(
     access.state === "active" &&
     slot?.hostname === hostname &&
     slot.bindingId === record.bindingId
-    ? record
+    ? { ...record, ...slot }
     : null
 }
 

@@ -7,7 +7,11 @@ import {
 } from "./domains"
 
 export async function domainSummary(env: Env, tenantId: string) {
-  const slot = await env.PUBLISH_TENANTS.getByName(tenantId).getCustomDomain()
+  const tenant = env.PUBLISH_TENANTS.getByName(tenantId)
+  const [slot, sites] = await Promise.all([
+    tenant.getCustomDomain(),
+    tenant.publishedDomainSites(),
+  ])
   let domain = slot
     ? await domainStub(env, slot.hostname).inspect(tenantId, slot.bindingId)
     : null
@@ -16,7 +20,8 @@ export async function domainSummary(env: Env, tenantId: string) {
   return {
     enabled: customDomainsEnabled(env),
     cnameTarget: env.CUSTOM_DOMAIN_CNAME_TARGET,
-    domain,
+    sites,
+    domain: domain && slot ? { ...domain, ...slot } : null,
   }
 }
 
@@ -24,7 +29,8 @@ export async function domainCommand(
   env: Env,
   tenantId: string,
   action: unknown,
-  hostname?: unknown
+  hostname?: unknown,
+  sitePublicationId: unknown = null
 ): Promise<Response> {
   const tenant = env.PUBLISH_TENANTS.getByName(tenantId)
   if (action === "list")
@@ -46,7 +52,10 @@ export async function domainCommand(
       `${normalized}.${env.CUSTOM_DOMAIN_DCV_DELEGATION_TARGET}`.length > 253
     )
       throw new DomainError("invalid_custom_hostname", 400)
-    const slot = await tenant.reserveCustomDomain(normalized)
+    if (sitePublicationId !== null && typeof sitePublicationId !== "string")
+      throw new DomainError("invalid_domain_site", 400)
+    const slot = await tenant.reserveCustomDomain(normalized, sitePublicationId)
+    if (slot === "invalid_domain_site") throw new DomainError(slot, 400)
     if (!slot) throw new DomainError("custom_domain_limit", 409)
     try {
       if (

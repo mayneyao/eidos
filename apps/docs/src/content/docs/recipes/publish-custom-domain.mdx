@@ -17,10 +17,12 @@ Domain registration is separate.
 - Choose one hostname, such as `notes.example.com` or `example.com`.
 - Publish a page and keep its existing `eidos.ink` URL for comparison.
 
-One hostname serves all publications in your Publish account at their existing paths.
-It does not create a homepage or a directory at `/`.
-For example, a page published at `/notes` still uses `/notes` after connecting the domain.
-The root domain and `www` are separate hostnames; `www` is not added automatically.
+Choose what the hostname opens:
+
+- **File publishing address** serves files at their existing paths, such as `notes.example.com/notes`. Existing bindings use this target.
+- **A published Site** serves that Site’s homepage at `docs.example.com/`, with its pages and assets at their usual paths. Publish the Site and make it public first. Taking it offline stops access through this domain.
+
+The root domain and `www` are separate hostnames.
 
 If the hostname already serves another website, changing its traffic record replaces
 that website's entry point. Save its current DNS configuration first.
@@ -32,7 +34,8 @@ interruption is possible during the switch.
 1. Open [Account → Publish](https://eidos.space/account?tab=publish).
 2. Select **Overview** and find **Your own domain**.
 3. Enter the hostname without `https://`, a path, or a port.
-4. Select **Add domain**.
+4. Under **Binding target**, choose **File publishing address** or select your Site.
+5. Select **Add domain**.
 
 The account page displays the DNS records for this binding.
 Copy the values from that page; verification values are specific to your domain.
@@ -77,15 +80,9 @@ Do not substitute a resolved Eidos IP address in an A or AAAA record.
 4. When the status is **Ready to activate**, select **Activate**.
 5. Wait for **Active**, then open a known publication path on your domain.
 
-**Check:** Open both `https://notes.example.com/notes` and the original
-`https://your-name.eidos.ink/notes`. Both should show the same publication.
-Check a password-protected page or form too, if you use one.
-When visiting the new domain, you may need to enter the page password or sign in again.
+For a file binding, open a known file path on both hostnames and check its access settings. For a Site binding, open the custom domain at `/`, follow a page link, and check an image or stylesheet. Only the selected Site is served on that hostname.
 
-After activation, the account page and new publishing results prefer the custom
-domain. Existing `eidos.ink` links remain usable. You do not need to republish
-existing content just to connect the domain.
-Files, attachments, Forms, and access settings retain their existing paths and behavior.
+Existing `eidos.ink` links continue to work. To change the target, remove the binding and add the domain again with the new target.
 
 ## Keep or remove the domain
 
@@ -107,8 +104,7 @@ duplicated zone suffix, a conflicting traffic record, or a proxied CNAME.
 validation records shown. Existing CAA restrictions or DNSSEC problems can prevent
 certificate issuance; check them with your DNS provider.
 
-**The root URL does not show a page:** Open the publication's full path, such as
-`/notes`. Connecting a hostname does not create a homepage at `/`.
+**The root URL does not show the expected page:** For a file binding, open a published file path. For a Site binding, check that the selected Site is public and online.
 
 **An old link inside a page still uses another domain:** Domain setup does not rewrite
 URLs you wrote into your content. Edit and republish that content if needed.

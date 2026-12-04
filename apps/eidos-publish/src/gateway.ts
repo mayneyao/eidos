@@ -166,7 +166,13 @@ export async function routePublicRequest(
   const headers = new Headers(request.headers)
   headers.delete(BINDING_HEADER)
   const officialLabel = publicationHostLabel(url.hostname, env)
-  let site = officialLabel && siteAddress(officialLabel)
+  const custom =
+    officialLabel === null ? await resolveCustomDomain(env, url.hostname) : null
+  if (officialLabel === null && !custom) return publicNotFound()
+  if (custom?.sitePublicationId && !custom.siteSlug) return publicNotFound()
+  let site = custom?.siteSlug
+    ? { tenantId: custom.tenantId, slug: custom.siteSlug }
+    : officialLabel && siteAddress(officialLabel)
   let shortClaim: string | null = null
   if (!site && officialLabel && validHandle(officialLabel)) {
     shortClaim =
@@ -182,7 +188,9 @@ export async function routePublicRequest(
       return publicNotFound()
     const tenant = env.PUBLISH_TENANTS.getByName(site.tenantId)
     const addressName = site.slug.slice("sites/".length)
-    const targetSlug = await tenant.resolveSiteHost(addressName, shortClaim)
+    const targetSlug =
+      custom?.siteSlug ??
+      (await tenant.resolveSiteHost(addressName, shortClaim))
     if (!targetSlug) return publicNotFound()
     site = { ...site, slug: targetSlug }
     let resolved = await tenant.resolvePublication(site.slug)
@@ -202,6 +210,9 @@ export async function routePublicRequest(
     }
     if (
       !resolved.ok ||
+      (custom &&
+        resolved.value.publication.publicationId !==
+          custom.sitePublicationId) ||
       resolved.value.publication.accessMode !== "public" ||
       resolved.value.version.driverId !== "org.eidos.driver.file"
     )
@@ -277,9 +288,6 @@ export async function routePublicRequest(
       }
     )
   }
-  const custom =
-    officialLabel === null ? await resolveCustomDomain(env, url.hostname) : null
-  if (officialLabel === null && custom === null) return publicNotFound()
   if (custom) headers.set(BINDING_HEADER, custom.bindingId)
   request = new Request(request, { headers })
   const label =
@@ -357,7 +365,8 @@ export async function routePublicRequest(
         return response
       const preferred = await activeCustomDomain(env, tenantId)
       const canonicalUrl = new URL(request.url)
-      if (preferred) canonicalUrl.hostname = preferred.hostname
+      if (preferred && !preferred.sitePublicationId)
+        canonicalUrl.hostname = preferred.hostname
       canonicalUrl.search = ""
       canonicalUrl.hash = ""
       const output = new Headers(response.headers)

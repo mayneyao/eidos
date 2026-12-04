@@ -287,6 +287,7 @@ async function route(
       principal?: unknown
       action?: unknown
       hostname?: unknown
+      sitePublicationId?: unknown
     }
     const principal = parsePrincipal(value?.principal)
     const tenant = await tenantForPrincipal(env, principal)
@@ -294,7 +295,8 @@ async function route(
       env,
       tenant.publicSiteId,
       value.action,
-      value.hostname
+      value.hostname,
+      value.sitePublicationId
     )
   }
   if (
@@ -312,6 +314,7 @@ async function route(
     const binding = await resolveCustomDomain(env, value.host)
     if (
       !binding ||
+      binding.sitePublicationId ||
       !(
         await env.PUBLISH_TENANTS.getByName(
           binding.tenantId
@@ -384,7 +387,7 @@ async function route(
         .map((address) => [address.slug, address])
     )
     const canonical =
-      custom?.hostname ??
+      (custom && !custom.sitePublicationId ? custom.hostname : null) ??
       canonicalHost(env, tenant.preferredHandle, tenant.publicSiteId)
     return json({
       limit,
@@ -417,12 +420,15 @@ async function route(
             ? overview.formats[pub.currentVersionId]
             : undefined,
           kind: siteIds.has(pub.publicationId) ? "site" : "file",
-          url: address
-            ? "https://" + address.hostname + "/"
-            : "https://" +
-              canonical +
-              "/" +
-              pub.slug.split("/").map(encodeURIComponent).join("/"),
+          url:
+            custom?.sitePublicationId === pub.publicationId
+              ? "https://" + custom.hostname + "/"
+              : address
+                ? "https://" + address.hostname + "/"
+                : "https://" +
+                  canonical +
+                  "/" +
+                  pub.slug.split("/").map(encodeURIComponent).join("/"),
         }
       }),
     })
@@ -532,12 +538,14 @@ async function route(
     const value = (await boundedJson(request, 2048)) as {
       action?: unknown
       hostname?: unknown
+      sitePublicationId?: unknown
     }
     return await domainCommand(
       env,
       tenant.publicSiteId,
       value?.action,
-      value?.hostname
+      value?.hostname,
+      value?.sitePublicationId
     )
   }
   if (request.method === "GET" && url.pathname === "/api/tenant") {
@@ -768,8 +776,13 @@ async function route(
       const slot = (await tenant.stub.siteAddresses()).slots.find(
         (s) => s.slug === slug && s.primaryAddress && !s.releasing
       )
-      if (principal.access.plan === "pro" && slot?.kind === "short")
-        hostname = publicationHostname(slot.name, env)
+      if (principal.access.plan === "pro") {
+        const domain = await activeCustomDomain(env, tenant.publicSiteId)
+        if (domain?.sitePublicationId === created.value.publicationId)
+          hostname = domain.hostname
+        else if (slot?.kind === "short")
+          hostname = publicationHostname(slot.name, env)
+      }
     }
     if (created.ok && hostname)
       return json(
@@ -1243,7 +1256,7 @@ async function tenantSummary(
     )?.replace("-sitename", "-{name}"),
     publicSiteId: tenant.publicSiteId,
     canonicalHost:
-      custom?.hostname ??
+      (custom && !custom.sitePublicationId ? custom.hostname : null) ??
       canonicalHost(env, tenant.preferredHandle, tenant.publicSiteId),
     preferredHandle: tenant.preferredHandle,
     access: principal.access,
