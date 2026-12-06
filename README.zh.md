@@ -17,7 +17,6 @@
     <a href="https://testflight.apple.com/join/3TtKPpVz"><img src="https://img.shields.io/badge/iOS-TestFlight-2563eb.svg?style=flat-square" alt="通过 TestFlight 加入 iOS 公开测试" /></a>
     <a href="https://docs.eidos.space/"><img src="https://img.shields.io/badge/文档-eidos.space-0ea5e9.svg?style=flat-square" alt="Eidos 文档" /></a>
     <a href="https://discord.gg/cGQqjeFpZq"><img src="https://img.shields.io/badge/交流-Discord-7289da.svg?style=flat-square" alt="在 Discord 交流" /></a>
-    <a href="https://news.ycombinator.com/item?id=40746773"><img src="https://hackergit.org/badge/mayneyao/eidos.svg" alt="Hacker News 积分，由 HackerGit 提供" height="20" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/协议-AGPL%20v3-blue.svg?style=flat-square" alt="AGPL v3 协议" /></a>
   </p>
   <p>

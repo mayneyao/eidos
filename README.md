@@ -17,7 +17,6 @@
     <a href="https://testflight.apple.com/join/3TtKPpVz"><img src="https://img.shields.io/badge/iOS-TestFlight-2563eb.svg?style=flat-square" alt="Join the iOS beta on TestFlight" /></a>
     <a href="https://docs.eidos.space/"><img src="https://img.shields.io/badge/docs-eidos.space-0ea5e9.svg?style=flat-square" alt="Eidos documentation" /></a>
     <a href="https://discord.gg/cGQqjeFpZq"><img src="https://img.shields.io/badge/chat-Discord-7289da.svg?style=flat-square" alt="Chat on Discord" /></a>
-    <a href="https://news.ycombinator.com/item?id=40746773"><img src="https://hackergit.org/badge/mayneyao/eidos.svg" alt="Hacker News points via HackerGit" height="20" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL%20v3-blue.svg?style=flat-square" alt="AGPL v3 license" /></a>
   </p>
   <p>
