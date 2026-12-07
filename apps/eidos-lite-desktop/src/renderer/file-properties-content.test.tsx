@@ -70,10 +70,7 @@ beforeEach(() => {
     if (method === "getSnapshot") return snapshot
     if (method === "readTablePluginConfig")
       return { value: null, version: "null" }
-    if (method === "getPage") {
-      const path = args[3].filter.children[0].value
-      return { rows: rows[path] ? [rows[path]] : [], total: rows[path] ? 1 : 0 }
-    }
+    if (method === "getRow") return rows[args[1]] ?? null
     if (method === "updateRow") {
       rows[args[1]] = { ...rows[args[1]], ...args[2] }
       return { row: rows[args[1]], rowCount: 2, tableId: "files" }
@@ -554,7 +551,7 @@ it("refreshes the same file without a loading row, a new source, or a lost draft
     args: unknown
   ) => Promise<unknown>
   call.mockImplementation((session, method, args) =>
-    method === "getPage"
+    method === "getRow"
       ? new Promise((resolve) => {
           finish = resolve
         })
@@ -568,7 +565,7 @@ it("refreshes the same file without a loading row, a new source, or a lost draft
   ).toBe("false")
   expect(surface.current!.disabled).toBe(false)
   await act(async () => {
-    finish({ rows: [{ ...rows["a.md"], rating: 3 }], total: 1 })
+    finish({ ...rows["a.md"], rating: 3 })
   })
   expect(surface.current!.row.rating).toBe(3)
   expect(surface.current!.source).toBe(source)
@@ -587,7 +584,7 @@ it("does not restore an old value when a refresh completes after a newer edit", 
     args: unknown
   ) => Promise<unknown>
   call.mockImplementation((session, method, args) =>
-    method === "getPage"
+    method === "getRow"
       ? new Promise((resolve) => {
           finish = resolve
         })
@@ -599,9 +596,7 @@ it("does not restore an old value when a refresh completes after a newer edit", 
     await surface.current!.onEdit(snapshot.tables[0]!.fields[1]!, 5)
   })
   expect(surface.current!.row.rating).toBe(5)
-  await act(async () =>
-    finish({ rows: [{ ...rows["a.md"], rating: 1 }], total: 1 })
-  )
+  await act(async () => finish({ ...rows["a.md"], rating: 1 }))
   expect(surface.current!.row.rating).toBe(5)
 })
 
@@ -661,7 +656,7 @@ it("rejects a late load after a newer file has been selected", async () => {
     args: unknown[]
   ) => Promise<unknown>
   call.mockImplementation((session, method, args) =>
-    method === "getPage" && args[3].filter.children[0].value === "a.md"
+    method === "getRow" && args[1] === "a.md"
       ? slow
       : original(session, method, args)
   )
@@ -669,6 +664,6 @@ it("rejects a late load after a newer file has been selected", async () => {
   props = { ...props, relativePath: "b.md" }
   await render()
   expect(surface.current?.row._id).toBe("b.md")
-  await act(async () => resolve({ rows: [rows["a.md"]], total: 1 }))
+  await act(async () => resolve(rows["a.md"]))
   expect(surface.current?.row._id).toBe("b.md")
 })
