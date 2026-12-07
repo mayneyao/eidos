@@ -1345,7 +1345,7 @@ checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
 [[package]]
 name = "fjall"
 version = "3.1.6"
-source = "git+https://github.com/eidos-space/graft?rev=6c53e90eee6d12391dd7cd12d1707ad114350fdc#6c53e90eee6d12391dd7cd12d1707ad114350fdc"
+source = "git+https://github.com/eidos-space/graft?rev=d459b68e2be101ccd8f90972ab26f2ff41da3e32#d459b68e2be101ccd8f90972ab26f2ff41da3e32"
 dependencies = [
  "byteorder-lite",
  "byteview",
@@ -1619,8 +1619,8 @@ dependencies = [
 
 [[package]]
 name = "graft"
-version = "0.16.1"
-source = "git+https://github.com/eidos-space/graft?rev=6c53e90eee6d12391dd7cd12d1707ad114350fdc#6c53e90eee6d12391dd7cd12d1707ad114350fdc"
+version = "0.16.2"
+source = "git+https://github.com/eidos-space/graft?rev=d459b68e2be101ccd8f90972ab26f2ff41da3e32#d459b68e2be101ccd8f90972ab26f2ff41da3e32"
 dependencies = [
  "argon2",
  "assert_matches",
@@ -1670,8 +1670,8 @@ dependencies = [
 
 [[package]]
 name = "graft-sdk"
-version = "0.3.41"
-source = "git+https://github.com/eidos-space/graft?rev=6c53e90eee6d12391dd7cd12d1707ad114350fdc#6c53e90eee6d12391dd7cd12d1707ad114350fdc"
+version = "0.3.43"
+source = "git+https://github.com/eidos-space/graft?rev=d459b68e2be101ccd8f90972ab26f2ff41da3e32#d459b68e2be101ccd8f90972ab26f2ff41da3e32"
 dependencies = [
  "blake3",
  "graft",
@@ -1686,8 +1686,8 @@ dependencies = [
 
 [[package]]
 name = "graft-sqlite"
-version = "0.16.1"
-source = "git+https://github.com/eidos-space/graft?rev=6c53e90eee6d12391dd7cd12d1707ad114350fdc#6c53e90eee6d12391dd7cd12d1707ad114350fdc"
+version = "0.16.2"
+source = "git+https://github.com/eidos-space/graft?rev=d459b68e2be101ccd8f90972ab26f2ff41da3e32#d459b68e2be101ccd8f90972ab26f2ff41da3e32"
 dependencies = [
  "blake3",
  "bytes",
