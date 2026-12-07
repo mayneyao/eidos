@@ -206,9 +206,9 @@ it("retains collapsed folders and the open document when a type filter hides its
     await act(async () => root.render(<SpaceFileTree {...props} />))
     const model = resets.mock.contexts[0]!
     if (!(model instanceof FileTree)) throw new Error("Missing tree model")
-    const folder = model.getItem("docs/")!
-    if (!("collapse" in folder)) throw new Error("Missing folder")
-    await act(async () => folder.collapse())
+    const folder = model.getItem("notes/")!
+    if (!("expand" in folder)) throw new Error("Missing folder")
+    await act(async () => folder.expand())
     expect(model.getItem("note.md")!.isSelected()).toBe(true)
     await act(async () =>
       root.render(<SpaceFileTree {...props} fileFilter={[".png"]} />)
@@ -325,7 +325,10 @@ it("rehydrates an expanded directory when a refresh invalidates its children", a
       const item = model.getItem("docs/")
       return item && "isExpanded" in item && item.isExpanded()
     }
-    expect(expanded()).toBe(true)
+    expect(expanded()).toBe(false)
+    const docs = model.getItem("docs/")!
+    if (!("expand" in docs)) throw new Error("Missing folder")
+    await act(async () => docs.expand())
     await act(async () => invalidate())
     expect(load).toHaveBeenCalledTimes(1)
     expect(expanded()).toBe(true)

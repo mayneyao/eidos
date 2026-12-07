@@ -177,6 +177,8 @@ it("preserves selection, focus, scroll and folder expansion while a bulk move re
         "[data-file-tree-virtualized-scroll]"
       )!
     await act(async () => {
+      const docs = tree.model.getItem("docs/")!
+      if ("expand" in docs) docs.expand()
       tree.model.getItem("docs/a.txt")!.select()
       tree.model.getItem("docs/b.txt")!.select()
       tree.model.getItem("docs/b.txt")!.focus()
@@ -257,9 +259,9 @@ it("temporarily expands matches and restores browsing expansion, selection and s
         "[data-file-tree-virtualized-scroll]"
       )!
     await act(async () => {
-      const docs = tree.model.getItem("docs/")!
-      if ("collapse" in docs) docs.collapse()
-      tree.model.getItem("other/")!.select()
+      const other = tree.model.getItem("other/")!
+      if ("expand" in other) other.expand()
+      other.select()
     })
     scroll.scrollTop = 40
     tree.props.nameQuery = "match"
@@ -290,11 +292,11 @@ it("recursively expands selected folders and collapses the whole tree without op
     folder("other", []),
   ])
   try {
+    for (const path of ["docs/", "docs/nested/", "other/"]) {
+      expect(tree.expanded(path)).toBe(false)
+    }
+    expect((await tree.actions()).isExpanded()).toBe(false)
     await act(async () => {
-      for (const path of ["docs/nested/", "docs/", "other/"]) {
-        const item = tree.model.getItem(path)!
-        if ("collapse" in item) item.collapse()
-      }
       tree.model.getItem("docs/")!.select()
     })
     await tree.expand(true)
