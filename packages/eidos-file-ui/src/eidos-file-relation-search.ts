@@ -6,11 +6,15 @@ import type {
 import type { EidosFileEditorDataSource } from "./data-source"
 import { isEidosFileRecordLabelField } from "./eidos-file-field-visibility"
 
+export interface EidosFileRelationCandidate extends EidosFileRelationValue {
+  detail?: string
+}
+
 export async function searchEidosFileRelationRecords(
   source: EidosFileEditorDataSource,
   field: EidosFileFieldInfo,
   query: string
-): Promise<EidosFileRelationValue[]> {
+): Promise<EidosFileRelationCandidate[]> {
   const targetTableId = field.property?.targetTableId
   if (typeof targetTableId !== "string" || !targetTableId) return []
   const snapshot = await source.getSnapshot()
@@ -18,7 +22,19 @@ export async function searchEidosFileRelationRecords(
     (candidate) => candidate.table.id === targetTableId
   )
   const labelField = targetTable?.fields.find(isEidosFileRecordLabelField)
-  if (!labelField) return []
+  if (!targetTable || !labelField) return []
+  const detailColumns = targetTable.fields
+    .filter(
+      (candidate) =>
+        candidate !== labelField &&
+        !candidate.isHidden &&
+        candidate.id !== targetTable.table.contentFieldId &&
+        candidate.valueKind === "source" &&
+        ["text", "url", "integer", "number"].includes(candidate.type)
+    )
+    .slice(0, 2)
+    .map((candidate) => candidate.tableColumnName)
+  const columns = [labelField.tableColumnName, ...detailColumns]
   const page = await source.getPage(
     targetTableId,
     0,
@@ -27,16 +43,35 @@ export async function searchEidosFileRelationRecords(
     undefined,
     undefined,
     {
-      columns: [labelField.tableColumnName],
+      columns,
       preservedColumns: ["_id"],
-      fieldLimit: 1,
+      fieldLimit: columns.length,
     }
   )
-  return page.rows.flatMap((row) => {
+  const candidates = page.rows.flatMap((row) => {
     const id = row._id
     if (id === null || id === undefined) return []
-    const display = row[labelField.tableColumnName] ?? id
-    return [{ id: String(id), title: String(display ?? id) }]
+    const title =
+      String(row[labelField.tableColumnName] ?? "").trim() || String(id)
+    const detail = detailColumns
+      .map((column) => String(row[column] ?? "").trim())
+      .filter((value) => value && value !== title)
+      .join(" · ")
+    return [{ id: String(id), title, detail }]
+  })
+  return candidates.map((candidate) => {
+    const ambiguous = candidates.some(
+      (other) =>
+        other.id !== candidate.id &&
+        other.title === candidate.title &&
+        other.detail === candidate.detail
+    )
+    const detail = ambiguous
+      ? [candidate.detail, candidate.id].filter(Boolean).join(" · ")
+      : candidate.detail
+    return detail
+      ? { ...candidate, detail }
+      : { id: candidate.id, title: candidate.title }
   })
 }
 
