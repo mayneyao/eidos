@@ -50,7 +50,8 @@ import DataEditor, {
   type Rectangle,
   type Theme,
 } from "@glideapps/glide-data-grid"
-import { Plus } from "lucide-react"
+import { Plus, Trash2, X } from "lucide-react"
+import { eidosFileFieldTypeIcon } from "./eidos-file-field-type-picker"
 import {
   eidosFileValueEditor,
   eidosFileValueRenderers,
@@ -3556,11 +3557,118 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     cellMenu.row[cellMenu.field.tableColumnName] === null ||
     cellMenu.row[cellMenu.field.tableColumnName] === undefined ||
     cellMenu.row[cellMenu.field.tableColumnName] === ""
+  const selectedCount = history.gridSelection?.rows.length ?? 0
+  const bulkFields = rangeWrites?.edit
+    ? fields.filter(isEidosFileFieldWritable)
+    : []
+  const bulkLocked =
+    gridWriteLocked || mutationInFlight || Boolean(pendingRowCreateCount)
+  const toolbarHost =
+    selectedCount && bulkFields.length && interactionMode !== "mobile"
+      ? containerRef.current
+          ?.closest("[data-eidos-file-editor-shell]")
+          ?.querySelector("[data-eidos-file-view-tabs]")
+      : null
+  const editSelectedField = (
+    field: EidosFileFieldInfo,
+    ranges: EidosFileRowRange[],
+    point: { x: number; y: number }
+  ) => {
+    setCellMenu(null)
+    void runRangeCommand(async () => {
+      const rows = await captureRows(ranges)
+      if (activeRangeScope.current === rangeScope && rows.length)
+        setRangeDialog({ kind: "edit", field, rows, point })
+    }, false)
+  }
   return (
     <div
       ref={containerRef}
       className="eidos-file-detail-layout relative flex h-full min-h-0 w-full overflow-hidden"
     >
+      {toolbarHost && history.gridSelection
+        ? createPortal(
+            <div
+              role="toolbar"
+              aria-label={t("Edit selected records")}
+              className="absolute inset-y-0 left-0 z-20 my-auto flex h-8 max-w-full items-center gap-1 rounded-md border bg-popover px-1 text-xs text-popover-foreground shadow-sm"
+            >
+              <span className="shrink-0 whitespace-nowrap px-1.5 font-medium text-primary">
+                {t("{count} selected", { count: selectedCount })}
+              </span>
+              <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto border-l pl-1 [scrollbar-width:thin]">
+                {bulkFields.map((field) => {
+                  const Icon = eidosFileFieldTypeIcon(field.type)
+                  return (
+                    <Button
+                      key={field.id}
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      title={field.name}
+                      className="h-6 shrink-0 gap-1 px-1.5 text-xs"
+                      disabled={bulkLocked}
+                      onClick={(event) => {
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        editSelectedField(
+                          field,
+                          rowSelectionRanges(history.gridSelection!),
+                          { x: rect.left, y: rect.bottom }
+                        )
+                      }}
+                    >
+                      {Icon && (
+                        <Icon
+                          aria-hidden="true"
+                          className="size-3.5 text-muted-foreground"
+                        />
+                      )}
+                      <span className="max-w-36 truncate">{field.name}</span>
+                    </Button>
+                  )
+                })}
+              </div>
+              {canDeleteRow && onRequestDeleteRows && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 shrink-0"
+                  disabled={bulkLocked}
+                  aria-label={t("Delete {count} records", {
+                    count: selectedCount,
+                  })}
+                  onClick={() => {
+                    setCellMenu(null)
+                    requestDeleteRows(
+                      rowSelectionRanges(history.gridSelection!)
+                    )
+                  }}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-6 shrink-0"
+                aria-label={t("Clear selection")}
+                onClick={() => {
+                  setCellMenu(null)
+                  handleGridSelectionChangeWithDraftRelease({
+                    rows: CompactSelection.empty(),
+                    columns: CompactSelection.empty(),
+                  })
+                  restoreGridFocus()
+                }}
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>,
+            toolbarHost
+          )
+        : null}
       <div
         className={`relative min-w-0 flex-1 overflow-hidden ${showRowMarkers ? "" : "pl-2"}`}
         {...(interactionMode === "mobile" ? touchCapture : {})}
@@ -3839,26 +3947,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         />
         <EidosFileCellMenu
           state={cellMenu}
-          bulkFields={
-            rangeWrites?.edit &&
-            !gridWriteLocked &&
-            !mutationInFlight &&
-            !pendingRowCreateCount
-              ? fields.filter(isEidosFileFieldWritable)
-              : undefined
-          }
+          bulkFields={bulkLocked ? undefined : bulkFields}
           onBulkEdit={(field) => {
-            if (!cellMenu) return
-            void runRangeCommand(async () => {
-              const rows = await captureRows(cellMenu.rowRanges)
-              if (activeRangeScope.current !== rangeScope) return
-              setRangeDialog({
-                kind: "edit",
-                field,
-                rows,
-                point: cellMenu.point,
-              })
-            }, false)
+            if (cellMenu)
+              editSelectedField(field, cellMenu.rowRanges, cellMenu.point)
           }}
           open={cellMenu !== null}
           selectionCount={cellMenu ? rowRangeCount(cellMenu.rowRanges) : 0}

@@ -223,7 +223,7 @@ export function EidosFileViewTabStrip({
   return (
     <div
       data-eidos-file-view-tabs
-      className="flex h-[var(--eidos-file-view-tab-height,2.25rem)] min-w-0 flex-1 items-stretch self-end"
+      className="relative flex h-[var(--eidos-file-view-tab-height,2.25rem)] min-w-0 flex-1 items-stretch self-end"
     >
       {canScrollBackward ? (
         <Button
