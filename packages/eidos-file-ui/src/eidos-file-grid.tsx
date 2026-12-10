@@ -1040,9 +1040,17 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         setRangeDialog({
           kind: "paste",
           fields: newFields,
-          samples: values
-            .slice(0, 3)
-            .map((row) => row.slice(targetFields.length)),
+          samples: values.slice(0, 3).map((row) => {
+            const boundary = targetFields.at(-1)
+            const context = fields.length
+              ? [
+                  boundary && isEidosFileFieldWritable(boundary)
+                    ? (row[targetFields.length - 1] ?? "")
+                    : "…",
+                ]
+              : []
+            return [...context, ...row.slice(targetFields.length)]
+          }),
           rowTotal: values.length,
           apply,
         })

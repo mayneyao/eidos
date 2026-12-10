@@ -1,4 +1,4 @@
-import { ArrowDown, Plus } from "lucide-react"
+import { Plus } from "lucide-react"
 import type { EidosFileFieldInfo } from "@eidos.space/eidos-file"
 import { useEidosFileUI } from "./context"
 import {
@@ -41,7 +41,6 @@ export function PasteColumnComparison({
       …
     </th>
   )
-  const fixedColumns = adjacent.length + (omitted > 0 ? 1 : 0)
   return (
     <div
       className="overflow-x-auto pb-1"
@@ -50,36 +49,19 @@ export function PasteColumnComparison({
       aria-label={t("Field preview")}
     >
       <div className="w-max min-w-full text-sm">
-        <div className="mb-1.5 text-xs font-medium text-muted-foreground">
-          {t("Before paste")}
-        </div>
-        {fixedColumns > 0 && (
-          <table
-            aria-label={t("Before paste")}
-            className="table-fixed border-collapse"
-          >
-            <thead>
-              <tr>
-                {prefix}
-                {originalHeaders}
-              </tr>
-            </thead>
-          </table>
-        )}
-        <div className="my-2 flex items-center gap-2">
-          <ArrowDown
-            className="size-4 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <span className="text-xs font-medium">{t("After paste")}</span>
-          <span className="text-xs text-muted-foreground">
-            {t("Fields to create ({count})", { count: added.length })}
-          </span>
-        </div>
         <table
-          aria-label={t("After paste")}
+          aria-label={t("Field preview")}
           className="table-fixed border-collapse"
         >
+          <caption className="pb-2 text-left text-xs font-medium text-muted-foreground">
+            {t("Fields to create ({count})", { count: added.length })}
+            {total > samples.length && (
+              <>
+                {" "}
+                · {t("Preview")} 1–{samples.length} / {total}
+              </>
+            )}
+          </caption>
           <thead>
             <tr>
               {prefix}
@@ -114,28 +96,27 @@ export function PasteColumnComparison({
           <tbody>
             {samples.map((row, i) => (
               <tr key={i}>
-                {fixedColumns > 0 && i === 0 && (
-                  <th
-                    colSpan={fixedColumns}
-                    rowSpan={samples.length}
-                    className="pr-2 pt-2 text-right align-top text-xs font-normal text-muted-foreground"
+                {omitted > 0 && (
+                  <td aria-hidden="true" className="border bg-muted/30" />
+                )}
+                {adjacent.length > 0 && (
+                  <td
+                    className="max-w-28 truncate border px-2 py-1"
+                    title={row[0]}
                   >
-                    {t("Preview")}
-                    {total > samples.length && (
-                      <>
-                        {" "}
-                        · 1–{samples.length} / {total}
-                      </>
-                    )}
-                  </th>
+                    {row[0]}
+                  </td>
                 )}
                 {added.map((field, j) => (
                   <td
                     key={field.name}
                     className="border border-(--success-border) bg-(--success-surface) px-2 py-1"
                   >
-                    <div className="w-32 truncate" title={row[j]}>
-                      {row[j]}
+                    <div
+                      className="w-32 truncate"
+                      title={row[j + adjacent.length]}
+                    >
+                      {row[j + adjacent.length]}
                     </div>
                   </td>
                 ))}

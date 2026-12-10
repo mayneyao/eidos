@@ -309,7 +309,20 @@ describe("EidosFileGrid", () => {
     expect(dialog?.textContent).toContain("Fields to create (2)")
     expect(
       Array.from(dialog!.querySelectorAll("td"), (cell) => cell.textContent)
-    ).toEqual(["extra", "201", "more", "202", "third", "203"])
+    ).toEqual([
+      "",
+      "true",
+      "extra",
+      "201",
+      "",
+      "false",
+      "more",
+      "202",
+      "",
+      "true",
+      "third",
+      "203",
+    ])
     await clickText("Cancel")
     expect(source.updateRow).not.toHaveBeenCalled()
     expect(source.insertRow).not.toHaveBeenCalled()

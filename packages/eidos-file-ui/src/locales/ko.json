@@ -3,8 +3,6 @@
   "Edit selected records": "선택한 레코드 일괄 편집",
   "Paste into {table}": "{table}에 붙여넣기",
   "{rows} rows × {columns} columns. Existing records: {existing}. New records: {added}.": "{rows}행 × {columns}열. 기존 레코드 {existing}개, 새 레코드 {added}개.",
-  "Before paste": "붙여넣기 전",
-  "After paste": "붙여넣기 후",
   "{count} earlier columns": "앞쪽 열 {count}개",
   "Fields to create ({count})": "생성할 필드 ({count}개)",
   "Edit {field} in {count} records": "레코드 {count}개의 {field} 편집",

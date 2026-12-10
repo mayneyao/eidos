@@ -21,8 +21,6 @@ const zh: EidosFileUIMessageOverrides = {
   "Paste into {table}": "粘贴到「{table}」",
   "{rows} rows × {columns} columns. Existing records: {existing}. New records: {added}.":
     "{rows} 行 × {columns} 列。涉及已有记录 {existing} 条，新增记录 {added} 条。",
-  "Before paste": "粘贴前",
-  "After paste": "粘贴后",
   "{count} earlier columns": "前面还有 {count} 列",
   "Fields to create ({count})": "将创建的字段（{count} 个）",
   "Edit {field} in {count} records": "修改 {count} 条记录的「{field}」",

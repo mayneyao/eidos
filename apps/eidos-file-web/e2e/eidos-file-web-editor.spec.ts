@@ -168,16 +168,18 @@ test("expands a pasted rectangle and bulk edits its records", async ({
     "true"
   )
   await page.keyboard.press("ControlOrMeta+v")
-  const before = page.getByRole("table", { name: "Before paste" })
-  const preview = page.getByRole("table", { name: "After paste" })
-  await expect(before.getByRole("columnheader")).toHaveCount(1)
+  await expect(page.getByRole("dialog").getByRole("table")).toHaveCount(1)
+  const preview = page.getByRole("table", { name: "Field preview" })
   await expect(preview.locator("thead th")).toHaveCount(2)
-  await expect(preview.locator("thead th").first()).toHaveText(
-    await before.locator("thead th").innerText()
-  )
+  await expect(preview.locator("thead th").first()).toHaveText("Name")
   const newColumn = preview.locator("thead th").last()
   await expect(newColumn).toContainText("Number")
-  await expect(preview.getByRole("cell")).toHaveText(["201", "202"])
+  await expect(preview.getByRole("cell")).toHaveText([
+    "First",
+    "201",
+    "Second",
+    "202",
+  ])
   await page.getByRole("button", { name: "Create and paste" }).click()
   await expect(page.getByTestId("glide-cell-2-1")).toHaveText("202")
   await expect(page.getByTestId("glide-cell-1-0")).toHaveText("First")
