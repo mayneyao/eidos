@@ -20,7 +20,7 @@ import {
 
 const CARD = "[data-eidos-file-row-id]"
 const INTERACTIVE =
-  'button, a, input, select, textarea, summary, video, audio, [role="button"], [role="menuitem"], [contenteditable]:not([contenteditable="false"])'
+  'button, a, input, select, textarea, summary, video, audio, [role="button"]:not([data-draggable-id]), [role="menuitem"], [contenteditable]:not([contenteditable="false"])'
 const NATIVE_DRAG =
   '[draggable]:not([draggable="false"]), img:not([draggable="false"])'
 const DRAG_DISTANCE = 6
@@ -50,6 +50,7 @@ export function useEidosFileGallerySelection({
   queryIdentity,
   enabled,
   layoutKey,
+  horizontalBoard = false,
 }: {
   scrollRef: RefObject<HTMLDivElement>
   getGeometry: () => GallerySelectionGeometry
@@ -57,6 +58,7 @@ export function useEidosFileGallerySelection({
   queryIdentity: unknown
   enabled: boolean
   layoutKey: string
+  horizontalBoard?: boolean
 }) {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
   const [marquee, setMarquee] = useState<GalleryRect | null>(null)
@@ -100,7 +102,9 @@ export function useEidosFileGallerySelection({
     const point = (client: GalleryPoint): GalleryPoint => {
       const bounds = container.getBoundingClientRect()
       return {
-        x: Math.max(0, Math.min(container.clientWidth, client.x - bounds.left)),
+        x:
+          container.scrollLeft +
+          Math.max(0, Math.min(container.clientWidth, client.x - bounds.left)),
         y:
           geometryRef.current().logicalScrollOffset +
           Math.max(0, Math.min(container.clientHeight, client.y - bounds.top)),
@@ -123,8 +127,11 @@ export function useEidosFileGallerySelection({
         rect.bottom - geometry.logicalScrollOffset
       )
       setMarquee({
-        left: rect.left,
-        right: rect.right,
+        left: Math.max(container.scrollLeft, rect.left),
+        right: Math.min(
+          container.scrollLeft + container.clientWidth,
+          rect.right
+        ),
         top: top + container.scrollTop,
         bottom: Math.max(top, bottom) + container.scrollTop,
       })
@@ -139,7 +146,16 @@ export function useEidosFileGallerySelection({
       )
       const elapsed = lastFrame === 0 ? 16 : Math.min(32, now - lastFrame)
       lastFrame = now
-      if (speed !== 0) container.scrollTop += (speed * elapsed) / 1000
+      if (horizontalBoard)
+        container.scrollLeft +=
+          (galleryEdgeScrollSpeed(
+            drag.client.x,
+            bounds.left,
+            bounds.left + container.clientWidth
+          ) *
+            elapsed) /
+          1000
+      else if (speed !== 0) container.scrollTop += (speed * elapsed) / 1000
       update()
       frame = win.requestAnimationFrame(tick)
     }
@@ -224,6 +240,7 @@ export function useEidosFileGallerySelection({
         event.pointerType !== "mouse" ||
         event.isPrimary === false ||
         !(event.target instanceof Element) ||
+        (horizontalBoard && event.target.closest("[data-draggable-id]")) ||
         event.target.closest(`${INTERACTIVE}, ${NATIVE_DRAG}`)
       )
         return
@@ -314,7 +331,7 @@ export function useEidosFileGallerySelection({
       container.removeEventListener("keydown", key)
       container.removeEventListener("dragstart", nativeDrag)
     }
-  }, [enabled, scrollRef])
+  }, [enabled, horizontalBoard, scrollRef])
 
   return { selectedIds, marquee, clear, remove }
 }

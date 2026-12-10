@@ -209,12 +209,33 @@ function Edge({
     id: `edge:${rowId}:${position}`,
     data: { cardEdge: position, rowId, parent },
   })
+  const { active } = useDndContext()
+  const showLine = isOver && !active?.data.current?.selectedIds?.has(rowId)
   const before = position === "before"
   return (
     <span
       ref={setNodeRef}
+      data-card-insertion-line={showLine || undefined}
       aria-hidden="true"
-      className={`pointer-events-none absolute z-10 ${horizontal ? (before ? "inset-y-0 left-0 w-1/2 border-l-2" : "inset-y-0 right-0 w-1/2 border-r-2") : before ? "inset-x-0 top-0 h-1/2 border-t-2" : "inset-x-0 bottom-0 h-1/2 border-b-2"} ${isOver ? "border-primary" : "border-transparent"}`}
+      className={`pointer-events-none absolute z-10 ${horizontal ? (before ? "inset-y-0 left-0 w-1/2 border-l-2" : "inset-y-0 right-0 w-1/2 border-r-2") : before ? "inset-x-0 top-0 h-1/2 border-t-2" : "inset-x-0 bottom-0 h-1/2 border-b-2"} ${showLine ? "border-primary" : "border-transparent"}`}
+    />
+  )
+}
+
+export function EmptyGroupDrop({ parent }: { parent: string }) {
+  const order = useContext(CardOrderContext)
+  const { active } = useDndContext()
+  const { setNodeRef, isOver } = useDroppable({
+    id: `empty:${parent}`,
+    data: { cardEdge: "end", parent },
+    disabled: !order || !active,
+  })
+  return (
+    <span
+      aria-hidden="true"
+      ref={setNodeRef}
+      data-card-insertion-line={isOver || undefined}
+      className={`pointer-events-none absolute inset-0 border-t-2 ${isOver ? "border-primary" : "border-transparent"}`}
     />
   )
 }
@@ -229,7 +250,11 @@ export function CardDropEdges({
   horizontal: boolean
 }) {
   const { active } = useDndContext()
-  if (!active || active.id === id || active.data.current?.parent !== parent)
+  if (
+    !active ||
+    active.id === id ||
+    (horizontal && active.data.current?.parent !== parent)
+  )
     return null
   return (
     <>

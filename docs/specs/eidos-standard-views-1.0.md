@@ -251,9 +251,11 @@ Omission before counts resolve is provisional UI state and is not persisted.
 ### 7.2 Movement
 
 A Kanban move is available only when `groupField` is a writable stored scalar
-and Runtime supplies the destination's exact logical group value. The move is
-one sparse `mutateRows` update under `expectedRevision`; UI never writes a
-display label as the group value.
+and Runtime supplies the destination's exact logical group value. A move across
+groups updates the grouping field for each moved record under revision control.
+For an unsorted View supporting manual order, a drop at a card boundary also
+places the moved records before or after that anchor in the saved View order.
+A multi-card drop preserves the relative display order of the selected cards.
 
 Formula, Lookup, inverse Relation, list, and read-only groups cannot accept a
 move. Within a group, an unsorted Kanban with `viewRowOrderVersion: 1` may reorder cards using `reorderViewRows` and the existing group filter. This updates the saved View order and preserves the grouping field value. Explicit sorts take precedence.

@@ -2977,6 +2977,85 @@ test("calculates Grid column summaries through the browser runtime", async ({
   await expect(pageErrors).toEqual([])
 })
 
+test("marquee-selects Kanban cards and places the selection at the cross-group line", async ({
+  page,
+}) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  await page.getByRole("tab", { name: "By status" }).click()
+  const board = page.locator("[data-eidos-file-kanban-scroll]")
+  const backlog = board.getByRole("region", { name: /Backlog, [1-9]/ })
+  const active = board.getByRole("region", { name: /Active, [1-9]/ })
+  const cards = (group: Locator) => group.locator("[data-eidos-file-row-id]")
+  await expect(cards(backlog).nth(1)).toBeVisible()
+  const ids = await cards(backlog).evaluateAll((es) =>
+    es.slice(0, 2).map((e) => e.getAttribute("data-eidos-file-row-id")!)
+  )
+  const first = (await cards(backlog).first().boundingBox())!
+  const second = (await cards(backlog).nth(1).boundingBox())!
+  await page.mouse.move(first.x - 4, first.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(first.x + 45, second.y + 12, { steps: 12 })
+  await expect(board.locator("[data-eidos-file-kanban-marquee]")).toBeVisible()
+  await page.mouse.up()
+  await expect(board).toHaveAttribute("data-eidos-file-selection-count", "2")
+  const target = cards(active).first()
+  const anchor = await target.getAttribute("data-eidos-file-row-id")
+  const dest = (await target.boundingBox())!
+  await page.mouse.move(first.x + 4, first.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(first.x + 18, first.y + 20, { steps: 5 })
+  await page.mouse.move(dest.x + 20, dest.y + 12, { steps: 18 })
+  await expect(target.locator("[data-card-insertion-line=true]")).toBeVisible()
+  await page.mouse.up()
+  await expect
+    .poll(() =>
+      cards(active).evaluateAll((es) =>
+        es.slice(0, 3).map((e) => e.getAttribute("data-eidos-file-row-id"))
+      )
+    )
+    .toEqual([...ids, anchor])
+  await expect(cards(active).nth(1)).toHaveAttribute(
+    "data-eidos-file-selected",
+    "true"
+  )
+  await board.getByRole("button", { name: "Clear", exact: true }).click()
+  await expect(board).toHaveAttribute("data-eidos-file-selection-count", "0")
+  const empty = board.getByRole("region", { name: /No status,/ })
+  await expect(cards(empty)).toHaveCount(0)
+  await empty.scrollIntoViewIfNeeded()
+  const start = (await cards(active).first().boundingBox())!
+  const end = (await empty
+    .locator("[data-eidos-file-kanban-column-scroll]")
+    .boundingBox())!
+  await page.mouse.move(start.x + 4, start.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(start.x + 20, start.y + 20, { steps: 5 })
+  await page.mouse.move(end.x + 20, end.y + 40, { steps: 15 })
+  await expect(empty.locator("[data-card-insertion-line=true]")).toBeVisible()
+  await page.mouse.up()
+  await expect(cards(empty).first()).toHaveAttribute(
+    "data-eidos-file-row-id",
+    ids[0]!
+  )
+  const from = (await cards(empty).first().boundingBox())!
+  const above = (await cards(active).first().boundingBox())!
+  const below = (await cards(active).nth(1).boundingBox())!
+  await page.mouse.move(from.x + 4, from.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 18, from.y + 20, { steps: 5 })
+  await page.mouse.move(above.x + 20, (above.y + above.height + below.y) / 2, {
+    steps: 15,
+  })
+  await expect(active.locator("[data-card-insertion-line=true]")).toBeVisible()
+  await page.mouse.up()
+  await expect(cards(active).nth(1)).toHaveAttribute(
+    "data-eidos-file-row-id",
+    ids[0]!
+  )
+})
+
 test("persists Gallery and grouped Kanban card order independently", async ({
   page,
 }) => {

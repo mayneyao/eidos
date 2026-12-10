@@ -1,9 +1,12 @@
-import { useCallback, useMemo } from "react"
+import { useCallback, useMemo, useState, useRef, useLayoutEffect } from "react"
+import { useEidosFileUndo } from "../eidos-file-undo-scope"
+import { eidosFileMutationHistory } from "../eidos-file-mutation-history"
 import { CardOrderContext, useCardOrder } from "../card-row-order"
 import type {
   EidosFileFieldInfo,
   EidosFileRow,
   EidosFileSqlPrimitive,
+  EidosFileViewRowPlacement,
 } from "@eidos.space/eidos-file"
 import { SquareKanban } from "lucide-react"
 
@@ -129,6 +132,49 @@ function EidosFileKanbanRenderer(props: EidosFileViewRendererProps) {
     [onMutation, source, table.table.id, creationContext, query]
   )
 
+  const sharedUndo = useEidosFileUndo()
+  const history = useMemo(
+    () => sharedUndo?.history ?? eidosFileMutationHistory(source),
+    [sharedUndo?.history, source]
+  )
+  const [moveRevision, refreshMove] = useState(0)
+  const scope = useMemo(() => ({}), [source, view?.id])
+  const activeScope = useRef<object | null>(scope)
+  useLayoutEffect(() => {
+    activeScope.current = scope
+    return () => {
+      activeScope.current = null
+    }
+  }, [scope])
+  const moveCards = async (
+    ids: string[],
+    changedIds: string[],
+    field: EidosFileFieldInfo,
+    value: string | null,
+    placement?: EidosFileViewRowPlacement
+  ) => {
+    if (!view || disabled || !props.capabilities?.mutate) return
+    try {
+      await history.moveKanbanCards(
+        table.table.id,
+        view.id,
+        ids,
+        changedIds.map((rowId) => ({
+          rowId,
+          fields: { [eidosFileFieldKey(field)]: value },
+        })),
+        placement
+      )
+    } finally {
+      if (activeScope.current === scope) {
+        refreshMove((v) => v + 1)
+        if (props.onSnapshot) {
+          const snapshot = await source.getSnapshot()
+          if (activeScope.current === scope) props.onSnapshot(snapshot)
+        }
+      }
+    }
+  }
   if (!view) return null
   if (!source.getGroupCounts) {
     return (
@@ -155,7 +201,11 @@ function EidosFileKanbanRenderer(props: EidosFileViewRendererProps) {
         undoableDelete={props.canUndoDelete}
         view={view}
         disabled={disabled}
-        reloadToken={reloadToken + revision}
+        reloadToken={reloadToken + revision + moveRevision}
+        selectionQueryKey={JSON.stringify(query)}
+        onMoveCards={
+          props.capabilities?.mutate && !disabled ? moveCards : undefined
+        }
         searchResultIndex={props.searchResultIndex}
         recordFocus={props.recordFocus}
         locateRow={locateRow}
