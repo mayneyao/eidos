@@ -47,6 +47,7 @@ import {
 import { eidosFileRecordActions } from "./eidos-file-record-actions"
 import { Zap } from "lucide-react"
 import { eidosFileFieldDisplaysUrl } from "./eidos-file-field-properties"
+import { eidosFileFieldTypeIcon } from "./eidos-file-field-type-picker"
 import { eidosFileUrlIsActivatable } from "./eidos-file-url-activation"
 import { Popover, PopoverAnchor, PopoverContent } from "./ui/adaptive-popover"
 
@@ -585,13 +586,21 @@ export function EidosFileCellMenu({
                 icon: <Pencil className="size-3.5" />,
                 group: "record" as const,
                 children: () =>
-                  bulkFields.map((field) => ({
-                    id: field.id,
-                    title: field.name,
-                    icon: null,
-                    group: "record" as const,
-                    run: () => run(() => onBulkEdit(field)),
-                  })),
+                  bulkFields.map((field) => {
+                    const Icon = eidosFileFieldTypeIcon(field.type)
+                    return {
+                      id: field.id,
+                      title: field.name,
+                      icon: Icon ? (
+                        <Icon
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
+                      ) : null,
+                      group: "record" as const,
+                      run: () => run(() => onBulkEdit(field)),
+                    }
+                  }),
                 run: () => {},
               },
             ]

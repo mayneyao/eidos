@@ -198,6 +198,16 @@ test("expands a pasted rectangle and bulk edits its records", async ({
   await expect(
     page.getByRole("menu", { name: "Edit selected records" })
   ).toBeVisible()
+  await expect(
+    page
+      .getByRole("menuitem", { name: "Name", exact: true })
+      .locator("svg.lucide-baseline")
+  ).toBeVisible()
+  await expect(
+    page
+      .getByRole("menuitem", { name: "Field 1", exact: true })
+      .locator("svg.lucide-hash")
+  ).toBeVisible()
   await page.getByRole("menuitem", { name: "Field 1", exact: true }).click()
   const bulkEditor = page.getByRole("dialog", {
     name: "Edit Field 1 in 2 records",
