@@ -22,6 +22,7 @@ import {
   Calculator,
   Check,
   ChevronLeft,
+  ChevronRight,
   Copy,
   ExternalLink,
   EyeOff,
@@ -489,6 +490,8 @@ export function EidosFileCellMenu({
   onOpenRecord,
   onCopyCell,
   onCopyRecordId,
+  bulkFields,
+  onBulkEdit,
   onOpenUrl,
   onOpenFile,
   onDeleteRows,
@@ -503,6 +506,8 @@ export function EidosFileCellMenu({
   onOpenRecord: (state: EidosFileCellMenuState) => void
   onCopyCell: (text: string) => void
   onCopyRecordId: (id: string) => void
+  bulkFields?: readonly EidosFileFieldInfo[]
+  onBulkEdit?: (field: EidosFileFieldInfo) => void
   onOpenUrl?: (url: string) => void
   onOpenFile?: () => void
   onDeleteRows: (ranges: EidosFileRowRange[]) => void
@@ -510,6 +515,13 @@ export function EidosFileCellMenu({
 }) {
   const { translate: t } = useEidosFileUI()
   const dragging = useRef(false)
+  const [choosingField, setChoosingField] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => setChoosingField(false), [state])
+  useEffect(() => {
+    if (choosingField)
+      menuRef.current?.querySelector<HTMLElement>("[data-bulk-field]")?.focus()
+  }, [choosingField])
   const run = (action: () => void) => {
     onOpenChange(false)
     action()
@@ -624,13 +636,61 @@ export function EidosFileCellMenu({
         className="w-56 p-1 has-[[data-menu-reordering=true]]:w-[15.25rem]"
         role="menu"
         aria-label={t("Record actions")}
+        ref={menuRef}
+        onFocusOutside={(event) => {
+          // Glide can refocus its canvas on mouseup after the context menu opens.
+          // Pointer-down outside still dismisses the menu.
+          if (
+            !(event.target instanceof Element) ||
+            !event.target.closest("canvas")
+          )
+            return
+          event.preventDefault()
+          requestAnimationFrame(() =>
+            menuRef.current
+              ?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')
+              ?.focus({ preventScroll: true })
+          )
+        }}
         onCloseAutoFocus={onCloseAutoFocus}
         onKeyDown={eidosFileMenuKeyDown}
         onEscapeKeyDown={(event) => {
           if (dragging.current) event.preventDefault()
         }}
       >
-        {state && (
+        {state && selectionCount > 1 && bulkFields?.length && onBulkEdit ? (
+          choosingField ? (
+            <div className="max-h-72 overflow-y-auto">
+              <MenuItem onClick={() => setChoosingField(false)}>
+                <ChevronLeft size={14} />
+                {t("Back")}
+              </MenuItem>
+              {bulkFields.map((field) => (
+                <MenuItem
+                  key={field.id}
+                  data-bulk-field
+                  onClick={() => run(() => onBulkEdit(field))}
+                >
+                  {field.name}
+                </MenuItem>
+              ))}
+            </div>
+          ) : (
+            <MenuItem
+              aria-haspopup="menu"
+              onClick={() => setChoosingField(true)}
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowRight") return
+                event.preventDefault()
+                setChoosingField(true)
+              }}
+            >
+              {t("Edit selected records")}{" "}
+              <ChevronRight aria-hidden="true" className="ml-auto size-3.5" />
+            </MenuItem>
+          )
+        ) : null}
+        {state && !choosingField && (
           <EidosFileCellActions
             items={items}
             open={open}

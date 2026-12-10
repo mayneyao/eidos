@@ -1,4 +1,11 @@
 {
+  "Pasted {count} of {total} rows. {error}": "{total} 行中 {count} 行を貼り付けました。{error}",
+  "Edit selected records": "選択したレコードを一括編集",
+  "Create one text field and paste?": "テキストフィールドを1つ作成して貼り付けますか？",
+  "Create {count} text fields and paste?": "テキストフィールドを{count}個作成して貼り付けますか？",
+  "Edit {field} in {count} records": "{count}件のレコードの「{field}」を編集",
+  "Create and paste": "作成して貼り付け",
+  "This table does not allow the rows or fields required for this paste.": "このテーブルでは貼り付けに必要なレコードまたはフィールドを作成できません。",
   "Field changes affect every record in this table.": "フィールドの変更は、このテーブルのすべてのレコードに適用されます。",
   "Add a property": "プロパティを追加",
   "Properties": "プロパティ",

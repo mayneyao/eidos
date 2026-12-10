@@ -1,4 +1,11 @@
 {
+  "Pasted {count} of {total} rows. {error}": "{count} de {total} registros colados. {error}",
+  "Edit selected records": "Editar registros selecionados",
+  "Create one text field and paste?": "Criar um campo de texto e colar?",
+  "Create {count} text fields and paste?": "Criar {count} campos de texto e colar?",
+  "Edit {field} in {count} records": "Editar {field} em {count} registros",
+  "Create and paste": "Criar e colar",
+  "This table does not allow the rows or fields required for this paste.": "Esta tabela não permite criar os registros ou campos necessários para colar.",
   "Field changes affect every record in this table.": "As mudanças de campo afetam todos os registros nesta tabela.",
   "Add a property": "Adicionar uma propriedade",
   "Properties": "Propriedades",

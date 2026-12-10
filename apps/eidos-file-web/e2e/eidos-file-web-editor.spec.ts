@@ -129,6 +129,61 @@ test("opens files with an unknown Formula read-only and can browse and download 
   ).toHaveAttribute("aria-selected", "true")
 })
 
+test("expands a pasted rectangle and bulk edits its records", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Uses Chromium clipboard permissions")
+  await installFallbackMode(page)
+  await page.goto("/")
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin: new URL(page.url()).origin,
+  })
+  await page.locator("input[type=file]").setInputFiles(fixturePath)
+  await page.getByRole("button", { name: "Add Eidos File table" }).click()
+  await page.getByRole("button", { name: /^New table/ }).click()
+  await page.getByLabel("Name").fill("Paste records")
+  await page.getByRole("button", { name: "Create", exact: true }).click()
+  await expect(
+    page.getByRole("tab", { name: "Paste records", exact: true })
+  ).toHaveAttribute("aria-selected", "true")
+  const canvas = page.locator(
+    ".eidos-file-content canvas[data-testid='data-grid-canvas']"
+  )
+  const bounds = await canvas.boundingBox()
+  if (!bounds) throw new Error("Grid is not visible")
+  await page.mouse.click(bounds.x + 110, bounds.y + 54)
+  const input = page.locator("textarea.gdg-input")
+  await input.fill("Seed")
+  await input.press("Enter")
+  await expect(page.getByTestId("glide-cell-1-0")).toHaveText("Seed")
+  await input.waitFor({ state: "hidden" })
+  await page.mouse.click(bounds.x + 110, bounds.y + 54)
+  await page.evaluate(() =>
+    navigator.clipboard.writeText("First\t201\nSecond\t202")
+  )
+  await expect(page.getByTestId("glide-cell-1-0")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  await page.keyboard.press("ControlOrMeta+v")
+  await page.getByRole("button", { name: "Create and paste" }).click()
+  await expect(page.getByTestId("glide-cell-2-1")).toHaveText("202")
+  await expect(page.getByTestId("glide-cell-1-0")).toHaveText("First")
+  await page.mouse.click(bounds.x + 15, bounds.y + 54)
+  await page.keyboard.down("Shift")
+  await page.mouse.click(bounds.x + 15, bounds.y + 90)
+  await page.keyboard.up("Shift")
+  await page.mouse.click(bounds.x + 15, bounds.y + 54, { button: "right" })
+  await page.getByRole("menuitem", { name: /Edit selected records/ }).click()
+  await page.getByRole("menuitem", { name: "Field 1", exact: true }).click()
+  await page.getByRole("dialog").getByRole("textbox").fill("Both")
+  await page.getByRole("button", { name: "Apply", exact: true }).click()
+  await expect(page.getByTestId("glide-cell-2-0")).toHaveText("Both")
+  await expect(page.getByTestId("glide-cell-2-1")).toHaveText("Both")
+})
+
 test("keeps the appended record editor aligned with its cell", async ({
   page,
 }) => {

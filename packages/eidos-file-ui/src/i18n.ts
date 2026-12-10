@@ -15,6 +15,15 @@ const en: EidosFileUIMessageOverrides = {
 }
 
 const zh: EidosFileUIMessageOverrides = {
+  "Edit selected records": "批量编辑",
+  "Pasted {count} of {total} rows. {error}":
+    "已粘贴 {count}/{total} 行。{error}",
+  "Create one text field and paste?": "创建一个文本字段并粘贴？",
+  "Create {count} text fields and paste?": "创建 {count} 个文本字段并粘贴？",
+  "Edit {field} in {count} records": "修改 {count} 条记录的「{field}」",
+  "Create and paste": "创建并粘贴",
+  "This table does not allow the rows or fields required for this paste.":
+    "此表不允许创建本次粘贴所需的记录或字段。",
   "Field changes affect every record in this table.":
     "字段更改会影响此表的所有记录。",
   "Add a property": "添加属性",

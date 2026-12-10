@@ -3,6 +3,7 @@
 import type { EidosFileRecordFocus } from "./eidos-file-record-focus"
 import {
   memo,
+  useContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -75,6 +76,9 @@ import {
 } from "./eidos-file-asset-lease"
 import { useEidosFileGridThemeForElement } from "./theme-internal"
 import { Button } from "./ui/primitives"
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "./ui/dialog"
+import { EidosFileRecordPropertyEditor } from "./eidos-file-record-property-editor"
+import { GridRangeWrites, captureGridRows } from "./grid-range-writes"
 import { useGlideDataGridPortal } from "./use-glide-data-grid-portal"
 import { eidosFileKeyboardEventMatchesBinding } from "./use-eidos-file-tab-strip"
 import type { EidosFileFormulaEditorAnchor } from "./eidos-file-derived-field-editor"
@@ -853,6 +857,98 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   const canAlterSchema =
     (table.table.settings?.capabilities as Record<string, unknown> | undefined)
       ?.alterSchema !== false
+  const rangeWrites = useContext(GridRangeWrites)
+  const [rangeDialog, setRangeDialog] = useState<
+    | { kind: "paste"; count: number; apply: () => Promise<void> }
+    | { kind: "edit"; field: EidosFileFieldInfo; rows: EidosFileRow[] }
+    | null
+  >(null)
+  const [bulkDraft, setBulkDraft] = useState<EidosFileRow>({})
+  const rangeContent = useRef<HTMLDivElement>(null)
+  const [rangeError, setRangeError] = useState("")
+  const rangeScope = useMemo(
+    () => ({}),
+    [table.table.id, recordScope, view?.id, historyScopeKey]
+  )
+  const activeRangeScope = useRef(rangeScope)
+  useLayoutEffect(() => {
+    activeRangeScope.current = rangeScope
+    setRangeDialog(null)
+    setRangeError("")
+    return () => {
+      activeRangeScope.current = {}
+    }
+  }, [rangeScope])
+  const runRangeCommand = async (
+    operation: () => Promise<void>,
+    refresh = true
+  ) => {
+    if (gridWriteLocked || !beginRowCommand()) return
+    setRangeError("")
+    try {
+      await operation()
+    } catch (error) {
+      if (activeRangeScope.current === rangeScope) {
+        setRangeError(error instanceof Error ? error.message : String(error))
+        onErrorRef.current?.(error)
+      }
+    } finally {
+      endRowCommand()
+      if (refresh && activeRangeScope.current === rangeScope) {
+        setRefreshToken((token) => token + 1)
+        refreshColumnStats()
+      }
+    }
+  }
+  const captureRows = (ranges: EidosFileRowRange[]) =>
+    captureGridRows(ranges, new Map(rowsRef.current), loadPage)
+  const onGridPaste: NonNullable<
+    Exclude<DataEditorProps["onPaste"], boolean>
+  > = ([column, start], values) => {
+    if (gridWriteLocked) return false
+    const targetFields = fields.slice(column)
+    const extraFields = values.reduce(
+      (count, row) => Math.max(count, row.length - targetFields.length),
+      0
+    )
+    const extraRows = start + values.length > rowCount
+    if (!rangeWrites || (!extraRows && !extraFields)) return true
+    if ((extraRows && !canInsertRow) || (extraFields && !canAlterSchema)) {
+      setRangeError(
+        t(
+          "This table does not allow the rows or fields required for this paste."
+        )
+      )
+      return false
+    }
+    if (
+      mutationInFlight ||
+      pendingRowCreateCount ||
+      rowCommandInFlightRef.current
+    )
+      return false
+    void runRangeCommand(async () => {
+      const existing = await captureRows([
+        {
+          startIndex: start,
+          endIndex: Math.min(rowCount, start + values.length),
+        },
+      ])
+      if (activeRangeScope.current !== rangeScope) return
+      const apply = () =>
+        rangeWrites.paste({
+          fields: targetFields,
+          extraFields,
+          appendFieldIndex: fields.length,
+          values,
+          existing,
+        })
+      if (extraFields)
+        setRangeDialog({ kind: "paste", count: extraFields, apply })
+      else await apply()
+    }, extraFields === 0)
+    return false
+  }
   const freezeColumns = allowFrozenColumns
     ? eidosFileViewFreezeColumns(view, fields.length)
     : 0
@@ -3139,12 +3235,13 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         event.preventDefault()
         return
       }
-      const field = fields[fieldIndex]
+      const targetColumn = Math.max(0, fieldIndex)
+      const field = fields[targetColumn]
       const row = rowsRef.current.get(rowIndex)
       if (!field || !row) return
       event.preventDefault()
       if (interactionMode === "mobile") consumeTouch()
-      presentCellMenu(fieldIndex, rowIndex, event.bounds, {
+      presentCellMenu(targetColumn, rowIndex, event.bounds, {
         x:
           event.bounds.x +
           Math.min(event.bounds.width, Math.max(0, event.localEventX)),
@@ -3339,6 +3436,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       >
         <DataEditor
           {...gridConfig}
+          onPaste={onGridPaste}
           ref={gridRef}
           theme={theme}
           columns={columns}
@@ -3617,6 +3715,23 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         />
         <EidosFileCellMenu
           state={cellMenu}
+          bulkFields={
+            rangeWrites &&
+            !gridWriteLocked &&
+            !mutationInFlight &&
+            !pendingRowCreateCount
+              ? fields.filter(isEidosFileFieldWritable)
+              : undefined
+          }
+          onBulkEdit={(field) => {
+            if (!cellMenu) return
+            void runRangeCommand(async () => {
+              const rows = await captureRows(cellMenu.rowRanges)
+              if (activeRangeScope.current !== rangeScope) return
+              setBulkDraft({ ...rows[0] })
+              setRangeDialog({ kind: "edit", field, rows })
+            }, false)
+          }}
           open={cellMenu !== null}
           selectionCount={cellMenu ? rowRangeCount(cellMenu.rowRanges) : 0}
           cellText={cellIsEmpty ? "" : cellText}
@@ -3671,6 +3786,94 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           }
           onDeleteRows={requestDeleteRows}
         />
+        {rangeError && (
+          <div
+            role="alert"
+            className="absolute bottom-2 left-2 rounded border bg-background p-2 text-sm"
+          >
+            {rangeError}{" "}
+            <Button size="sm" variant="ghost" onClick={() => setRangeError("")}>
+              {t("Close")}
+            </Button>
+          </div>
+        )}
+        {rangeDialog && (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setRangeDialog(null)
+            }}
+          >
+            <DialogContent
+              ref={rangeContent}
+              className="max-w-sm"
+              aria-describedby={undefined}
+            >
+              <DialogTitle>
+                {rangeDialog.kind === "paste"
+                  ? rangeDialog.count === 1
+                    ? t("Create one text field and paste?")
+                    : t("Create {count} text fields and paste?", {
+                        count: rangeDialog.count,
+                      })
+                  : t("Edit {field} in {count} records", {
+                      field: rangeDialog.field.name,
+                      count: rangeDialog.rows.length,
+                    })}
+              </DialogTitle>
+              {rangeDialog.kind === "edit" && (
+                <EidosFileRecordPropertyEditor
+                  field={rangeDialog.field}
+                  row={bulkDraft}
+                  disabled={gridWriteLocked}
+                  onChange={async (value) =>
+                    setBulkDraft((current) => ({
+                      ...current,
+                      [rangeDialog.field.tableColumnName]: value,
+                    }))
+                  }
+                  onSearchRelation={onSearchRelation}
+                  onImportFiles={onImportFiles}
+                  onImportDroppedFiles={onImportDroppedFiles}
+                  onError={onError}
+                />
+              )}
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setRangeDialog(null)}>
+                  {t("Cancel")}
+                </Button>
+                <Button
+                  disabled={gridWriteLocked}
+                  onClick={() => {
+                    if (
+                      rangeContent.current?.querySelector(
+                        '[aria-invalid="true"]'
+                      )
+                    )
+                      return
+                    setRangeDialog(null)
+                    if (rangeDialog.kind === "paste")
+                      void runRangeCommand(rangeDialog.apply)
+                    else if (rangeWrites)
+                      void runRangeCommand(() =>
+                        rangeWrites.edit(
+                          rangeDialog.field,
+                          rangeDialog.rows,
+                          bulkDraft[
+                            rangeDialog.field.tableColumnName
+                          ] as EidosFileSqlPrimitive
+                        )
+                      )
+                  }}
+                >
+                  {rangeDialog.kind === "paste"
+                    ? t("Create and paste")
+                    : t("Apply")}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
       {propertyField &&
       onPropertyFieldClose &&

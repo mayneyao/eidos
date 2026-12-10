@@ -1,4 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from "react"
+import {
+  GridRangeWrites,
+  valuesForPastedRow,
+  type GridPaste,
+} from "./grid-range-writes"
 import type {
   EidosFileColumnStatConfig,
   EidosFileFieldInfo,
@@ -205,7 +210,7 @@ export function EidosFileDataGrid({
   onImportFiles,
   onImportDroppedFiles,
 }: EidosFileDataGridProps) {
-  const { interactionMode } = useEidosFileUI()
+  const { interactionMode, translate: t } = useEidosFileUI()
   const creationContext = useEidosFileCreationContext()
   const calendar = useEidosFileCalendarExecution()
   const sharedUndo = useEidosFileUndo()
@@ -430,6 +435,116 @@ export function EidosFileDataGrid({
     [enqueueRowWrite, onMutation, sharedUndo?.history, source, table]
   )
 
+  const rangeWrites = useMemo(() => {
+    const tableId = table.table.id
+    async function update(
+      updates: {
+        rowId: string
+        fields: Record<string, EidosFileSqlPrimitive>
+      }[]
+    ) {
+      if (sharedUndo?.history.source === source) {
+        const results = await sharedUndo.history.updateRows(tableId, updates)
+        results.forEach((result) => onMutation?.(result))
+      } else {
+        for (const { rowId, fields } of updates) {
+          const result = await source.updateRow(tableId, rowId, fields, query)
+          onMutation?.(result)
+        }
+      }
+    }
+    return {
+      edit: (
+        field: EidosFileFieldInfo,
+        rows: EidosFileRow[],
+        value: EidosFileSqlPrimitive
+      ) =>
+        enqueueRowWrite(() =>
+          update(
+            rows.map((row) => ({
+              rowId: String(row._id),
+              fields: { [eidosFileFieldKey(field)]: value },
+            }))
+          )
+        ),
+      paste: (plan: GridPaste) =>
+        enqueueRowWrite(async () => {
+          const fields = [...plan.fields]
+          const names = new Set(
+            table.fields.map((field) => field.name.toLowerCase())
+          )
+          let suffix = 0
+          for (let i = 0; i < plan.extraFields; i++) {
+            let name: string
+            do {
+              name = t("Field {index}", { index: ++suffix })
+            } while (names.has(name.toLowerCase()))
+            const snapshot = await source.addField(
+              tableId,
+              { type: "text", name },
+              view
+                ? { viewId: view.id, index: plan.appendFieldIndex + i }
+                : undefined
+            )
+            onSnapshot?.(snapshot)
+            const added = snapshot.tables
+              .find((entry) => entry.table.id === tableId)
+              ?.fields.find((field) => field.name === name)
+            if (!added) throw new Error("The new field is unavailable")
+            fields.push(added)
+            names.add(name.toLowerCase())
+          }
+          const values = plan.values.map((row, i) =>
+            valuesForPastedRow(
+              fields,
+              row,
+              plan.existing[i],
+              creationContext.timeZone,
+              creationContext.timeZoneData
+            )
+          )
+          await update(
+            plan.existing.flatMap((row, i) =>
+              Object.keys(values[i]!).length
+                ? [{ rowId: String(row._id), fields: values[i]! }]
+                : []
+            )
+          )
+          for (
+            let index = plan.existing.length;
+            index < values.length;
+            index++
+          ) {
+            const result = await source
+              .insertRow(tableId, values[index]!, creationContext, query)
+              .catch((error: unknown) => {
+                throw new Error(
+                  t("Pasted {count} of {total} rows. {error}", {
+                    count: index,
+                    total: values.length,
+                    error:
+                      error instanceof Error ? error.message : String(error),
+                  }),
+                  { cause: error }
+                )
+              })
+            onMutation?.(result)
+          }
+        }),
+    }
+  }, [
+    creationContext,
+    enqueueRowWrite,
+    onMutation,
+    onSnapshot,
+    query,
+    sharedUndo,
+    source,
+    t,
+    table,
+    view,
+  ])
+
   const deleteField = useCallback(
     async (field: EidosFileFieldInfo) => {
       const snapshot = await source.deleteField(
@@ -501,7 +616,7 @@ export function EidosFileDataGrid({
   )
 
   return (
-    <>
+    <GridRangeWrites.Provider value={rangeWrites}>
       <EidosFileGrid
         table={table}
         tables={tables}
@@ -572,6 +687,6 @@ export function EidosFileDataGrid({
           onSnapshot={(snapshot) => onSnapshot?.(snapshot)}
         />
       )}
-    </>
+    </GridRangeWrites.Provider>
   )
 }

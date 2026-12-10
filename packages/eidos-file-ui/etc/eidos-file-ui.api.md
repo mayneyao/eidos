@@ -534,6 +534,8 @@ declare function EidosFileCellMenu({
   onOpenRecord,
   onCopyCell,
   onCopyRecordId,
+  bulkFields,
+  onBulkEdit,
   onOpenUrl,
   onOpenFile,
   onDeleteRows,
@@ -548,6 +550,8 @@ declare function EidosFileCellMenu({
   onOpenRecord: (state: EidosFileCellMenuState) => void;
   onCopyCell: (text: string) => void;
   onCopyRecordId: (id: string) => void;
+  bulkFields?: readonly EidosFileFieldInfo[];
+  onBulkEdit?: (field: EidosFileFieldInfo) => void;
   onOpenUrl?: (url: string) => void;
   onOpenFile?: () => void;
   onDeleteRows: (ranges: EidosFileRowRange[]) => void;

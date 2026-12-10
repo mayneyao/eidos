@@ -28,6 +28,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AutomaticMaterializationFence } from "../../../apps/eidos-lite-desktop/src/renderer/automatic-materialization"
 import { EidosFileUIProvider } from "./context"
+import { EidosFileDataGrid } from "./eidos-file-data-grid"
+import type { EidosFileEditorDataSource } from "./data-source"
 import {
   EidosFileGrid,
   type EidosFileGridAppendResult,
@@ -237,6 +239,194 @@ describe("EidosFileGrid", () => {
     vi.useRealTimers()
     act(() => root.unmount())
     container.remove()
+  })
+
+  function rangeSource() {
+    const fields = [...table.fields]
+    const page = createLoadPage()
+    return {
+      getPage: vi.fn((_table: string, offset: number, limit: number) =>
+        page(offset, limit)
+      ),
+      calculateColumnStats: vi.fn(async () => []),
+      updateRow: vi.fn(async (_table: string, id: string, values: object) => ({
+        tableId: "tasks",
+        row: { _id: id, ...values },
+        rowCount: 250,
+      })),
+      insertRow: vi.fn(async () => ({
+        tableId: "tasks",
+        row: { _id: "added" },
+        rowCount: 251,
+      })),
+      addField: vi.fn(async (_table: string, { name }: { name: string }) => {
+        fields.push({
+          ...table.fields[0]!,
+          id: name,
+          tableColumnName: name,
+          name,
+        })
+        return { tables: [{ ...table, fields }] }
+      }),
+    }
+  }
+  async function pasteAt(column: number, row: number, data: string[][]) {
+    await act(async () => {
+      const paste = mocks.props?.onPaste
+      expect(typeof paste).toBe("function")
+      if (typeof paste === "function")
+        expect(paste([column, row], data)).toBe(false)
+    })
+  }
+  async function clickText(label: string) {
+    const button = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === label
+    )
+    expect(button, label).toBeTruthy()
+    await act(async () => button!.click())
+  }
+  it("confirms new text fields before altering the table and appends only overflow rows", async () => {
+    const source = rangeSource()
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={table}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    const data = [
+      ["Existing", "true", "extra"],
+      ["New", "false", "more"],
+    ]
+    await pasteAt(0, 249, data)
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Create one text field"
+    )
+    await clickText("Cancel")
+    expect(source.updateRow).not.toHaveBeenCalled()
+    expect(source.insertRow).not.toHaveBeenCalled()
+    expect(source.addField).not.toHaveBeenCalled()
+    await pasteAt(0, 249, data)
+    await clickText("Create and paste")
+    expect(source.addField).toHaveBeenCalledTimes(1)
+    expect(source.updateRow).toHaveBeenCalledWith(
+      "tasks",
+      "row_249",
+      expect.objectContaining({
+        [table.fields[0]!.id]: "Existing",
+        "Field 1": "extra",
+      }),
+      {}
+    )
+    expect(source.insertRow).toHaveBeenCalledWith(
+      "tasks",
+      expect.objectContaining({
+        [table.fields[0]!.id]: "New",
+        "Field 1": "more",
+      }),
+      expect.anything(),
+      {}
+    )
+  })
+  it("appends pasted rows at the end without asking about fields", async () => {
+    const source = rangeSource()
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={table}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    await pasteAt(0, 250, [["A"], ["B"]])
+    expect(source.insertRow).toHaveBeenCalledTimes(2)
+    expect(source.addField).not.toHaveBeenCalled()
+    expect(source.updateRow).not.toHaveBeenCalled()
+  })
+  it("leaves existing records untouched when a paste requires a forbidden field", async () => {
+    const source = rangeSource()
+    const restricted = {
+      ...table,
+      table: {
+        ...table.table,
+        settings: { capabilities: { alterSchema: false } },
+      },
+    }
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={restricted}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    await pasteAt(0, 0, [["Title", "true", "excess"]])
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "does not allow"
+    )
+    expect(source.updateRow).not.toHaveBeenCalled()
+    expect(source.addField).not.toHaveBeenCalled()
+  })
+  it("reports how much was saved when creation of a pasted row fails", async () => {
+    const source = rangeSource()
+    source.insertRow
+      .mockResolvedValueOnce({
+        tableId: "tasks",
+        row: { _id: "added" },
+        rowCount: 251,
+      })
+      .mockRejectedValueOnce(new Error("Write failed"))
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={table}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    await pasteAt(0, 250, [["A"], ["B"], ["C"]])
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "Pasted 1 of 3 rows. Write failed"
+    )
+    expect(source.insertRow).toHaveBeenCalledTimes(2)
+  })
+  it("edits one field across disjoint selected records including an uncached row", async () => {
+    const source = rangeSource()
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={table}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    act(() =>
+      mocks.props?.onGridSelectionChange?.({
+        columns: CompactSelection.empty(),
+        rows: CompactSelection.empty().add(0).add(249),
+      })
+    )
+    act(() =>
+      mocks.props?.onCellContextMenu?.([-1, 0], {
+        bounds: { x: 0, y: 32, width: 32, height: 36 },
+        localEventX: 10,
+        localEventY: 10,
+        preventDefault: vi.fn(),
+      } as never)
+    )
+    await clickText("Edit selected records")
+    await clickText("Title")
+    await editInspectorTitle(document.body, "Shared")
+    await clickText("Apply")
+    expect(source.updateRow.mock.calls.map((call) => call[1])).toEqual([
+      "row_0",
+      "row_249",
+    ])
+    expect(source.updateRow.mock.calls.map((call) => call[2])).toEqual([
+      { [table.fields[0]!.id]: "Shared" },
+      { [table.fields[0]!.id]: "Shared" },
+    ])
   })
 
   it.each(["metaKey", "ctrlKey"] as const)(
