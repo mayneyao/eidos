@@ -3056,7 +3056,7 @@ test("marquee-selects Kanban cards and places the selection at the cross-group l
   )
 })
 
-test("previews Gallery moves across rows, cancels them, and selects the saved landing", async ({
+test("keeps Gallery cards still while dragging and selects the saved cross-row landing", async ({
   page,
 }) => {
   await installFallbackMode(page)
@@ -3080,8 +3080,13 @@ test("previews Gallery moves across rows, cancels them, and selects the saved la
     await page.mouse.move(start.x + 8, start.y + 8)
     await page.mouse.down()
     await page.mouse.move(start.x + 17, start.y + 12, { steps: 4 })
-    await page.mouse.move(target.x + 16, target.y + 15, { steps: 16 })
-    await expect(cards.nth(index)).toHaveAttribute("data-eidos-file-row-id", id)
+    await page.mouse.move(target.x + target.width - 16, target.y + 15, {
+      steps: 16,
+    })
+    await expect(
+      cards.nth(index).locator("[data-card-insertion-line=true]")
+    ).toBeVisible()
+    await expect(cards.first()).toHaveAttribute("data-eidos-file-row-id", id)
     if (cancel) await page.keyboard.press("Escape")
     await page.mouse.up()
     if (cancel) {
@@ -3137,11 +3142,11 @@ test("persists Gallery and grouped Kanban card order independently", async ({
     if (gallery) {
       await expect(cards.first()).toHaveAttribute(
         "data-eidos-file-row-id",
-        ids[1]!
+        ids[0]!
       )
       await expect(cards.nth(1)).toHaveAttribute(
         "data-eidos-file-row-id",
-        ids[0]!
+        ids[1]!
       )
     }
     await page.mouse.up()

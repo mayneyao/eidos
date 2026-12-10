@@ -21,19 +21,9 @@ import type {
   EidosFileViewInfo,
   FileEntry,
 } from "@eidos.space/eidos-file"
-import { LoaderCircle } from "lucide-react"
-import {
-  DndContext,
-  DragOverlay,
-  KeyboardSensor,
-  PointerSensor,
-  pointerWithin,
-  rectIntersection,
-  useDroppable,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core"
 import { CardOrderContext } from "./card-row-order"
+import { KanbanProvider } from "./ui/kanban"
+import { LoaderCircle } from "lucide-react"
 
 import { Button } from "./ui/primitives"
 
@@ -98,23 +88,7 @@ function uniformGalleryCardHeight(
   return 72 + (layout.coverField ? 144 : 0) + visibleFieldCount * 32
 }
 
-interface GalleryDragPreview {
-  row: EidosFileRow
-  from: number
-  to: number
-  dragging: boolean
-}
-
-function GalleryDropSlot({ index, rowId }: { index: number; rowId: string }) {
-  const { setNodeRef } = useDroppable({
-    id: `gallery-slot:${index}`,
-    data: { index, rowId },
-  })
-  return <span ref={setNodeRef} />
-}
-
 interface EidosFileGalleryVirtualRowProps {
-  dragPreview: GalleryDragPreview | null
   rowWindow: EidosFileRowWindow
   globalRowIndex: number
   virtualIndex: number
@@ -142,7 +116,6 @@ function galleryVirtualRowPropsEqual(
   next: EidosFileGalleryVirtualRowProps
 ): boolean {
   if (
-    previous.dragPreview !== next.dragPreview ||
     previous.globalRowIndex !== next.globalRowIndex ||
     previous.virtualIndex !== next.virtualIndex ||
     previous.offset !== next.offset ||
@@ -191,7 +164,6 @@ function galleryVirtualRowPropsEqual(
 
 const EidosFileGalleryVirtualRow = memo(function EidosFileGalleryVirtualRow({
   rowWindow,
-  dragPreview,
   globalRowIndex,
   virtualIndex,
   offset,
@@ -230,16 +202,7 @@ const EidosFileGalleryVirtualRow = memo(function EidosFileGalleryVirtualRow({
         { length: Math.min(columnCount, total - start) },
         (_, columnIndex) => {
           const absoluteIndex = start + columnIndex
-          let sourceIndex = absoluteIndex
-          if (dragPreview) {
-            const { from, to } = dragPreview
-            if (from <= absoluteIndex && absoluteIndex < to) sourceIndex++
-            if (to < absoluteIndex && absoluteIndex <= from) sourceIndex--
-          }
-          const row =
-            dragPreview?.to === absoluteIndex
-              ? dragPreview.row
-              : rowFromWindow(rowWindow, sourceIndex)
+          const row = rowFromWindow(rowWindow, absoluteIndex)
           return row ? (
             <EidosFileRecordCard
               key={String(row._id)}
@@ -253,9 +216,6 @@ const EidosFileGalleryVirtualRow = memo(function EidosFileGalleryVirtualRow({
               setSize={total}
               focused={focusedRowId === String(row._id)}
               selected={selectedRowIds.has(String(row._id))}
-              dragPlaceholder={
-                dragPreview?.dragging && absoluteIndex === dragPreview.to
-              }
               onOpen={onOpen}
               onPreviewFile={onPreviewFile}
               onDelete={canDelete ? onDelete : undefined}
@@ -285,30 +245,6 @@ const EidosFileGalleryVirtualRow = memo(function EidosFileGalleryVirtualRow({
             />
           )
         }
-      )}
-      {dragPreview?.dragging && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -inset-1.5 grid"
-          style={{ gridTemplateColumns: "inherit" }}
-        >
-          {Array.from(
-            { length: Math.min(columnCount, total - start) },
-            (_, i) => {
-              const index = start + i
-              const row = rowFromWindow(rowWindow, index)
-              return row ? (
-                <GalleryDropSlot
-                  key={index}
-                  index={index}
-                  rowId={String(row._id)}
-                />
-              ) : (
-                <span key={index} />
-              )
-            }
-          )}
-        </div>
       )}
     </div>
   )
@@ -343,8 +279,8 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
   disabled?: boolean
   reloadToken?: number
   searchResultIndex?: number | null
-  recordFocus?: EidosFileRecordFocus
   selectionScope?: object
+  recordFocus?: EidosFileRecordFocus
   loadPage: (
     offset: number,
     limit: number,
@@ -384,17 +320,9 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
   const { translate: t, interactionMode } = useEidosFileUI()
   const mobile = interactionMode === "mobile"
   const order = useContext(CardOrderContext)
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor)
-  )
-  const [dragPreview, setDragPreview] = useState<GalleryDragPreview | null>(
-    null
-  )
   const landingIndex = useRef<number | null>(null)
   useLayoutEffect(() => {
     landingIndex.current = null
-    setDragPreview(null)
   }, [selectionScope, view.id])
   const selectionScopeKey = JSON.stringify([
     table.table.id,
@@ -421,36 +349,6 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
   const requestRef = useRef<{ generation: number; offset: number } | null>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const cardListRef = useRef<HTMLDivElement | null>(null)
-  const previousRects = useRef(new Map<string, DOMRect>())
-  const slideAnimations = useRef<Animation[]>([])
-  useLayoutEffect(() => {
-    const previous = previousRects.current
-    slideAnimations.current.forEach((animation) => animation.cancel())
-    slideAnimations.current = []
-    if (previous.size && dragPreview?.dragging) {
-      for (const card of cardListRef.current?.querySelectorAll<HTMLElement>(
-        "[data-eidos-file-row-id]"
-      ) ?? []) {
-        const id = card.dataset.eidosFileRowId!
-        const before = previous.get(id)
-        if (!before || id === String(dragPreview.row._id)) continue
-        const after = card.getBoundingClientRect()
-        const x = before.left - after.left
-        const y = before.top - after.top
-        if (x || y)
-          slideAnimations.current.push(
-            card.animate(
-              [
-                { transform: `translate(${x}px, ${y}px)` },
-                { transform: "none" },
-              ],
-              { duration: 145, easing: "ease-out" }
-            )
-          )
-      }
-    }
-    previous.clear()
-  }, [dragPreview])
   const attachCardList = useCallback(
     (element: HTMLDivElement | null) => {
       cardListRef.current = element
@@ -651,10 +549,7 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
     const offset =
       Math.floor((landing ?? 0) / GALLERY_PAGE_SIZE) * GALLERY_PAGE_SIZE
     void requestPage(offset, "replace").then(() => {
-      if (landing !== null && generation === generationRef.current) {
-        landingIndex.current = null
-        setDragPreview(null)
-      }
+      if (generation === generationRef.current) landingIndex.current = null
     })
     return () => {
       generationRef.current += 1
@@ -1039,125 +934,238 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
   }
 
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={(args) =>
-        args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args)
-      }
-      onDragStart={({ active }) => {
-        if (!order || (dragPreview && !dragPreview.dragging)) return
-        const index = active.data.current?.index
-        const row = rowFromWindow(rowWindow, index)
-        if (row && String(row._id) === active.id)
-          setDragPreview({ row, from: index, to: index, dragging: true })
-      }}
-      onDragOver={({ over }) => {
-        if (
-          !dragPreview?.dragging ||
-          dragPreview.to === (over?.data.current?.index ?? dragPreview.from)
-        )
-          return
-        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-          for (const card of cardListRef.current?.querySelectorAll<HTMLElement>(
-            "[data-eidos-file-row-id]"
-          ) ?? []) {
-            previousRects.current.set(
-              card.dataset.eidosFileRowId!,
-              card.getBoundingClientRect()
-            )
-          }
-        }
-        setDragPreview((current) =>
-          current?.dragging
-            ? { ...current, to: over?.data.current?.index ?? current.from }
-            : current
-        )
-      }}
-      onDragCancel={() => {
-        setDragPreview((current) => (current?.dragging ? null : current))
-      }}
-      onDragEnd={async ({ over }) => {
-        if (dragPreview && !dragPreview.dragging) return
+    <KanbanProvider
+      className="eidos-file-detail-layout relative flex h-full min-h-0 w-full gap-0 overflow-hidden"
+      onDragEnd={async ({ active, over }) => {
         const target = over?.data.current
-        if (!dragPreview || !order || !target) {
-          setDragPreview(null)
+        if (
+          !order ||
+          target?.parent !== "gallery" ||
+          !target.cardEdge ||
+          landingIndex.current !== null
+        )
           return
-        }
-        const id = String(dragPreview.row._id)
+        const index = rowWindow.rows.findIndex(
+          (row) => String(row._id) === target.rowId
+        )
+        if (index < 0) return
+        const id = String(active.id)
+        const anchorIndex = rowWindow.startOffset + index
+        landingIndex.current =
+          anchorIndex +
+          (target.cardEdge === "after" ? 1 : 0) -
+          (active.data.current?.index < anchorIndex ? 1 : 0)
         selection.selectOnly(id)
         scrollContainerRef.current?.focus({ preventScroll: true })
-        if (target.index === dragPreview.from) {
-          setDragPreview(null)
-          return
-        }
-        landingIndex.current = target.index
-        setDragPreview({ ...dragPreview, to: target.index, dragging: false })
-        const changed = await order.place(id, {
-          position: target.index > dragPreview.from ? "after" : "before",
-          anchorRowId: target.rowId,
-        })
-        if (!changed) {
+        if (
+          !(await order.place(id, {
+            position: target.cardEdge,
+            anchorRowId: target.rowId,
+          }))
+        )
           landingIndex.current = null
-          setDragPreview(null)
-        }
       }}
     >
-      <div className="eidos-file-detail-layout relative flex h-full min-h-0 w-full overflow-hidden">
-        {!switchingView &&
-        preview &&
-        cardLayout.coverOnly &&
-        cardLayout.coverField ? (
-          <EidosFileGalleryPreview
-            initial={preview}
-            rowWindow={rowWindow}
-            coverColumn={cardLayout.coverField.tableColumnName}
-            loadPage={loadPage}
-            onClose={() => setPreview(null)}
-            onError={onError}
+      {!switchingView &&
+      preview &&
+      cardLayout.coverOnly &&
+      cardLayout.coverField ? (
+        <EidosFileGalleryPreview
+          initial={preview}
+          rowWindow={rowWindow}
+          coverColumn={cardLayout.coverField.tableColumnName}
+          loadPage={loadPage}
+          onClose={() => setPreview(null)}
+          onError={onError}
+        />
+      ) : null}
+      <div
+        ref={scrollContainerRef}
+        data-eidos-file-gallery-scroll
+        data-eidos-file-column-count={columnCount}
+        data-eidos-file-window-size={rows.length}
+        data-eidos-file-window-start={rowWindow.startOffset}
+        data-eidos-file-selection-count={selection.selectedIds.size}
+        tabIndex={0}
+        aria-label={t("{view} records", { view: displayedView.name })}
+        aria-busy={loading || loadingMore || (switchingView && !failedRequest)}
+        className="relative min-w-0 flex-1 overflow-y-auto p-4 outline-hidden [scrollbar-gutter:stable] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+        style={selection.marquee ? { userSelect: "none" } : undefined}
+      >
+        {loading &&
+        rows.length === 0 &&
+        (!switchingView || loadedGeneration < 0) ? (
+          <div
+            className="flex h-40 items-center justify-center gap-2 text-xs text-muted-foreground"
+            role="status"
+          >
+            <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+            {t("Loading gallery…")}
+          </div>
+        ) : failedRequest !== null && rows.length === 0 ? (
+          <div
+            className="flex h-40 flex-col items-center justify-center gap-2 text-xs text-muted-foreground"
+            role="alert"
+          >
+            <span>{t("Could not load gallery records.")}</span>
+            <span className="max-w-md break-words text-center text-destructive">
+              {failedRequest.message}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              onClick={() =>
+                void requestPage(
+                  failedRequest.offset,
+                  failedRequest.mode,
+                  failedRequest.totalHint,
+                  failedRequest.cursor
+                )
+              }
+            >
+              {t("Retry")}
+            </Button>
+          </div>
+        ) : total === 0 ? (
+          <div className="flex h-40 items-center justify-center text-xs text-muted-foreground">
+            {t("No records in this view.")}
+          </div>
+        ) : (
+          <div
+            ref={attachCardList}
+            className="relative"
+            role="list"
+            aria-label={t("{view} records", { view: displayedView.name })}
+            data-eidos-file-logical-size={logicalVirtualSize}
+            data-eidos-file-physical-size={physicalVirtualSize}
+            data-eidos-file-end-padding={GALLERY_END_PADDING}
+            data-eidos-file-measurement-count={measurementCount}
+            style={{
+              height: physicalVirtualSize,
+            }}
+          >
+            {virtualRows.map((virtualRow) => {
+              const globalRowIndex = globalVirtualRowIndex(virtualRow.index)
+              return (
+                <EidosFileGalleryVirtualRow
+                  key={virtualRow.key}
+                  rowWindow={rowWindow}
+                  globalRowIndex={globalRowIndex}
+                  virtualIndex={virtualRow.index}
+                  offset={virtualRowOffset(virtualRow)}
+                  columnCount={columnCount}
+                  cardWidth={renderedCardWidth}
+                  onPreviewFile={previewFile}
+                  total={total}
+                  fields={table.fields}
+                  view={displayedView}
+                  layout={cardLayout}
+                  focusedRowId={focusedRowId}
+                  selectedRowIds={selection.selectedIds}
+                  canDelete={
+                    !disabled &&
+                    !switchingView &&
+                    !loading &&
+                    loadedGeneration === generationRef.current &&
+                    onDeleteRow !== undefined
+                  }
+                  getActionRowIds={getActionRowIds}
+                  actionScope={actionScope}
+                  onDeleteRowIds={
+                    !disabled &&
+                    !switchingView &&
+                    !loading &&
+                    loadedGeneration === generationRef.current &&
+                    onDeleteRowIds
+                      ? requestDeleteSelection
+                      : undefined
+                  }
+                  measureElement={rowVirtualizer.measureElement}
+                  onOpen={openInspectorRow}
+                  onDelete={requestDelete}
+                />
+              )
+            })}
+          </div>
+        )}
+        {selection.marquee ? (
+          <div
+            data-eidos-file-gallery-marquee
+            aria-hidden="true"
+            className="pointer-events-none absolute z-20 border border-ring bg-ring/15"
+            style={{
+              left: selection.marquee.left,
+              top: selection.marquee.top,
+              width: selection.marquee.right - selection.marquee.left,
+              height: selection.marquee.bottom - selection.marquee.top,
+            }}
           />
         ) : null}
-        <div
-          ref={scrollContainerRef}
-          data-eidos-file-gallery-scroll
-          data-eidos-file-column-count={columnCount}
-          data-eidos-file-window-size={rows.length}
-          data-eidos-file-window-start={rowWindow.startOffset}
-          data-eidos-file-selection-count={selection.selectedIds.size}
-          tabIndex={0}
-          aria-label={t("{view} records", { view: displayedView.name })}
-          aria-busy={
-            loading ||
-            loadingMore ||
-            dragPreview?.dragging === false ||
-            (switchingView && !failedRequest)
-          }
-          className="relative min-w-0 flex-1 overflow-y-auto p-4 outline-hidden [scrollbar-gutter:stable] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-          style={selection.marquee ? { userSelect: "none" } : undefined}
-        >
-          {loading &&
-          rows.length === 0 &&
-          (!switchingView || loadedGeneration < 0) ? (
-            <div
-              className="flex h-40 items-center justify-center gap-2 text-xs text-muted-foreground"
-              role="status"
-            >
-              <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-              {t("Loading gallery…")}
+        {selection.selectedIds.size > 0 ? (
+          <div className="pointer-events-none sticky bottom-3 z-20 flex h-0 items-end justify-center">
+            <div className="pointer-events-auto flex min-h-8 max-w-full items-center gap-2 rounded-md border bg-background px-2 text-xs shadow-sm">
+              <span
+                className="min-w-0 py-1"
+                role="status"
+                aria-live={selection.marquee ? "off" : "polite"}
+              >
+                {t("Selected · {count}", {
+                  count: selection.selectedIds.size,
+                })}
+                {deleteLimitExceeded ? (
+                  <span className="block text-muted-foreground">
+                    {t("Select {count} or fewer records to delete", {
+                      count: GALLERY_BATCH_DELETE_LIMIT,
+                    })}
+                  </span>
+                ) : null}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 shrink-0 px-2 text-xs text-foreground"
+                onClick={() => {
+                  selection.clear()
+                  scrollContainerRef.current?.focus({ preventScroll: true })
+                }}
+              >
+                {t("Clear")}
+              </Button>
             </div>
-          ) : failedRequest !== null && rows.length === 0 ? (
-            <div
-              className="flex h-40 flex-col items-center justify-center gap-2 text-xs text-muted-foreground"
-              role="alert"
-            >
-              <span>{t("Could not load gallery records.")}</span>
-              <span className="max-w-md break-words text-center text-destructive">
+          </div>
+        ) : null}
+        {loadingMore ? (
+          <div
+            data-eidos-file-gallery-progress
+            className="pointer-events-none sticky inset-x-0 bottom-2 z-10 flex h-0 items-center justify-center text-[11px] text-muted-foreground"
+            role="status"
+          >
+            <span className="flex h-7 items-center gap-1.5 rounded-full border bg-background/95 px-3 shadow-sm backdrop-blur-sm">
+              <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+              {t("Loading more records…")}
+            </span>
+          </div>
+        ) : failedRequest !== null && rows.length > 0 ? (
+          <div
+            data-eidos-file-gallery-progress
+            className="sticky inset-x-0 bottom-2 z-10 flex h-0 items-center justify-center text-[11px] text-muted-foreground"
+            role="alert"
+          >
+            <span className="flex h-8 max-w-[calc(100%_-_1rem)] items-center gap-2 rounded-full border bg-background/95 pl-3 pr-1 shadow-sm backdrop-blur-sm">
+              <span className="min-w-0 truncate" title={failedRequest.message}>
+                {failedRequest.mode !== "replace"
+                  ? t("Could not load more records.")
+                  : t("Could not refresh records.")}{" "}
                 {failedRequest.message}
               </span>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
-                className="h-7 px-2.5 text-xs"
+                className="h-6 rounded-full px-2 text-[11px]"
                 onClick={() =>
                   void requestPage(
                     failedRequest.offset,
@@ -1169,245 +1177,67 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
               >
                 {t("Retry")}
               </Button>
-            </div>
-          ) : total === 0 ? (
-            <div className="flex h-40 items-center justify-center text-xs text-muted-foreground">
-              {t("No records in this view.")}
-            </div>
-          ) : (
-            <div
-              ref={attachCardList}
-              className="relative"
-              role="list"
-              aria-label={t("{view} records", { view: displayedView.name })}
-              data-eidos-file-logical-size={logicalVirtualSize}
-              data-eidos-file-physical-size={physicalVirtualSize}
-              data-eidos-file-end-padding={GALLERY_END_PADDING}
-              data-eidos-file-measurement-count={measurementCount}
-              style={{
-                height: physicalVirtualSize,
-              }}
-            >
-              {virtualRows.map((virtualRow) => {
-                const globalRowIndex = globalVirtualRowIndex(virtualRow.index)
-                return (
-                  <EidosFileGalleryVirtualRow
-                    key={virtualRow.key}
-                    dragPreview={dragPreview}
-                    rowWindow={rowWindow}
-                    globalRowIndex={globalRowIndex}
-                    virtualIndex={virtualRow.index}
-                    offset={virtualRowOffset(virtualRow)}
-                    columnCount={columnCount}
-                    cardWidth={renderedCardWidth}
-                    onPreviewFile={previewFile}
-                    total={total}
-                    fields={table.fields}
-                    view={displayedView}
-                    layout={cardLayout}
-                    focusedRowId={focusedRowId}
-                    selectedRowIds={selection.selectedIds}
-                    canDelete={
-                      !disabled &&
-                      !switchingView &&
-                      !loading &&
-                      loadedGeneration === generationRef.current &&
-                      onDeleteRow !== undefined
-                    }
-                    getActionRowIds={getActionRowIds}
-                    actionScope={actionScope}
-                    onDeleteRowIds={
-                      !disabled &&
-                      !switchingView &&
-                      !loading &&
-                      loadedGeneration === generationRef.current &&
-                      onDeleteRowIds
-                        ? requestDeleteSelection
-                        : undefined
-                    }
-                    measureElement={rowVirtualizer.measureElement}
-                    onOpen={openInspectorRow}
-                    onDelete={requestDelete}
-                  />
-                )
-              })}
-            </div>
-          )}
-          {selection.marquee ? (
-            <div
-              data-eidos-file-gallery-marquee
-              aria-hidden="true"
-              className="pointer-events-none absolute z-20 border border-ring bg-ring/15"
-              style={{
-                left: selection.marquee.left,
-                top: selection.marquee.top,
-                width: selection.marquee.right - selection.marquee.left,
-                height: selection.marquee.bottom - selection.marquee.top,
-              }}
-            />
-          ) : null}
-          {selection.selectedIds.size > 0 ? (
-            <div className="pointer-events-none sticky bottom-3 z-20 flex h-0 items-end justify-center">
-              <div className="pointer-events-auto flex min-h-8 max-w-full items-center gap-2 rounded-md border bg-background px-2 text-xs shadow-sm">
-                <span
-                  className="min-w-0 py-1"
-                  role="status"
-                  aria-live={selection.marquee ? "off" : "polite"}
-                >
-                  {t("Selected · {count}", {
-                    count: selection.selectedIds.size,
-                  })}
-                  {deleteLimitExceeded ? (
-                    <span className="block text-muted-foreground">
-                      {t("Select {count} or fewer records to delete", {
-                        count: GALLERY_BATCH_DELETE_LIMIT,
-                      })}
-                    </span>
-                  ) : null}
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 shrink-0 px-2 text-xs text-foreground"
-                  onClick={() => {
-                    selection.clear()
-                    scrollContainerRef.current?.focus({ preventScroll: true })
-                  }}
-                >
-                  {t("Clear")}
-                </Button>
-              </div>
-            </div>
-          ) : null}
-          {loadingMore ? (
-            <div
-              data-eidos-file-gallery-progress
-              className="pointer-events-none sticky inset-x-0 bottom-2 z-10 flex h-0 items-center justify-center text-[11px] text-muted-foreground"
-              role="status"
-            >
-              <span className="flex h-7 items-center gap-1.5 rounded-full border bg-background/95 px-3 shadow-sm backdrop-blur-sm">
-                <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-                {t("Loading more records…")}
-              </span>
-            </div>
-          ) : failedRequest !== null && rows.length > 0 ? (
-            <div
-              data-eidos-file-gallery-progress
-              className="sticky inset-x-0 bottom-2 z-10 flex h-0 items-center justify-center text-[11px] text-muted-foreground"
-              role="alert"
-            >
-              <span className="flex h-8 max-w-[calc(100%_-_1rem)] items-center gap-2 rounded-full border bg-background/95 pl-3 pr-1 shadow-sm backdrop-blur-sm">
-                <span
-                  className="min-w-0 truncate"
-                  title={failedRequest.message}
-                >
-                  {failedRequest.mode !== "replace"
-                    ? t("Could not load more records.")
-                    : t("Could not refresh records.")}{" "}
-                  {failedRequest.message}
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 rounded-full px-2 text-[11px]"
-                  onClick={() =>
-                    void requestPage(
-                      failedRequest.offset,
-                      failedRequest.mode,
-                      failedRequest.totalHint,
-                      failedRequest.cursor
-                    )
-                  }
-                >
-                  {t("Retry")}
-                </Button>
-              </span>
-            </div>
-          ) : null}
-        </div>
-        {sidePanel ??
-          (!switchingView && inspectedRow ? (
-            <EidosFileRecordInspector
-              row={inspectedRow}
-              fields={fields}
-              variant={eidosFileContentField(table) ? "page" : "panel"}
-              contentField={eidosFileContentField(table)}
-              onClose={closeInspectorRow}
-              onPreviousRecord={
-                previousInspectorRow
-                  ? () => openInspectorRow(previousInspectorRow)
-                  : undefined
-              }
-              onNextRecord={
-                nextInspectorRow
-                  ? () => openInspectorRow(nextInspectorRow)
-                  : undefined
-              }
-              onOpenInTab={onOpenRecordInTab}
-              onCellEdit={onCellEdit ? editRecord : undefined}
-              disabled={disabled}
-              loading={inspectorLoading}
-              loadError={inspectorLoadError}
-              onRetryLoad={retryInspectorRow}
-              onError={onError}
-              onImportFiles={onImportFiles}
-              onImportDroppedFiles={onImportDroppedFiles}
-              onSearchRelation={onSearchRelation}
-            />
-          ) : null)}
-        {onDeleteRow || onDeleteRowIds ? (
-          <EidosFileRecordDeleteDialog
-            undoableDelete={undoableDelete}
-            key={deleteTarget?.requestId ?? "closed"}
-            row={deleteTarget?.row ?? null}
-            count={deleteTarget?.rowIds.length ?? 1}
-            fields={table.fields}
-            disabled={
-              disabled ||
-              loading ||
-              loadedGeneration !== generationRef.current ||
-              (!!deleteTarget &&
-                (deleteTarget.scope !== actionScope ||
-                  (deleteTarget.rowIds.length > 1
-                    ? !onDeleteRowIds
-                    : !onDeleteRow)))
-            }
-            onOpenChange={(open) => {
-              if (!open)
-                setDeleteTarget((current) =>
-                  current === deleteTarget ? null : current
-                )
-            }}
-            onDelete={deleteRecord}
-            onError={onError}
-          />
+            </span>
+          </div>
         ) : null}
       </div>
-      <DragOverlay
-        dropAnimation={null}
-        style={{ width: renderedCardWidth, pointerEvents: "none" }}
-      >
-        {dragPreview?.dragging && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none opacity-85 shadow-lg"
-            ref={(node) => node?.setAttribute("inert", "")}
-          >
-            <CardOrderContext.Provider value={null}>
-              <EidosFileRecordCard
-                row={dragPreview.row}
-                fields={fields}
-                view={displayedView}
-                layout={cardLayout}
-                cardWidth={renderedCardWidth}
-                onOpen={openInspectorRow}
-              />
-            </CardOrderContext.Provider>
-          </div>
-        )}
-      </DragOverlay>
-    </DndContext>
+      {sidePanel ??
+        (!switchingView && inspectedRow ? (
+          <EidosFileRecordInspector
+            row={inspectedRow}
+            fields={fields}
+            variant={eidosFileContentField(table) ? "page" : "panel"}
+            contentField={eidosFileContentField(table)}
+            onClose={closeInspectorRow}
+            onPreviousRecord={
+              previousInspectorRow
+                ? () => openInspectorRow(previousInspectorRow)
+                : undefined
+            }
+            onNextRecord={
+              nextInspectorRow
+                ? () => openInspectorRow(nextInspectorRow)
+                : undefined
+            }
+            onOpenInTab={onOpenRecordInTab}
+            onCellEdit={onCellEdit ? editRecord : undefined}
+            disabled={disabled}
+            loading={inspectorLoading}
+            loadError={inspectorLoadError}
+            onRetryLoad={retryInspectorRow}
+            onError={onError}
+            onImportFiles={onImportFiles}
+            onImportDroppedFiles={onImportDroppedFiles}
+            onSearchRelation={onSearchRelation}
+          />
+        ) : null)}
+      {onDeleteRow || onDeleteRowIds ? (
+        <EidosFileRecordDeleteDialog
+          undoableDelete={undoableDelete}
+          key={deleteTarget?.requestId ?? "closed"}
+          row={deleteTarget?.row ?? null}
+          count={deleteTarget?.rowIds.length ?? 1}
+          fields={table.fields}
+          disabled={
+            disabled ||
+            loading ||
+            loadedGeneration !== generationRef.current ||
+            (!!deleteTarget &&
+              (deleteTarget.scope !== actionScope ||
+                (deleteTarget.rowIds.length > 1
+                  ? !onDeleteRowIds
+                  : !onDeleteRow)))
+          }
+          onOpenChange={(open) => {
+            if (!open)
+              setDeleteTarget((current) =>
+                current === deleteTarget ? null : current
+              )
+          }}
+          onDelete={deleteRecord}
+          onError={onError}
+        />
+      ) : null}
+    </KanbanProvider>
   )
 })
