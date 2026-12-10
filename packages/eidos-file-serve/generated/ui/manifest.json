@@ -758,8 +758,8 @@
       "packages/eidos-file-serve/generated/ui/assets/dist-xPDsb1x8.js": "b5011140df0f7d31ece240b8add851f642a3f8bb01e715d207dd8a7558962183",
       "packages/eidos-file-serve/generated/ui/assets/eidos-file-feed-view-BkPJvarO.js": "e63b2effdba0b333cb7b50b7525458330658f162171329f2f3a6573a46b6fb83",
       "packages/eidos-file-serve/generated/ui/assets/eidos-file-markdown-source-editor-DDKXcvsy.js": "768960e5c999f9881904b28cc73f2baf626d2ff8796b01654b080c8ab8b59bad",
-      "packages/eidos-file-serve/generated/ui/assets/index-Cwi_RPHn.css": "e422c7b82a10a52d8d57b3b1ff741477bad6721c656f7f29c6168c49b0fbcdca",
-      "packages/eidos-file-serve/generated/ui/assets/index-DCcjIbx7.js": "07e09508630cd624f6d68f7b01f6e1b3c15291a2fef3679b4473497ae7957675",
+      "packages/eidos-file-serve/generated/ui/assets/index--OXnnqJ_.css": "39ea94b039989dd9d40a59e6d9b28afe9bcd1eb6d780665683e45bba3cd8d8e6",
+      "packages/eidos-file-serve/generated/ui/assets/index-BNN4XuN4.js": "07e09508630cd624f6d68f7b01f6e1b3c15291a2fef3679b4473497ae7957675",
       "packages/eidos-file-serve/generated/ui/assets/number-overlay-editor-CE2QdgpT.js": "190860de8b3dc1b39f65d78a28b83f833e3546c84fe1ed30f6a81e57b5ad7189",
       "packages/eidos-file-serve/generated/ui/assets/primitives-KsIXwURI.js": "47a7f6570cbdf3a181e08b37db636e7f4eec642e233c49fdc6e3867cdeedb7dd",
       "packages/eidos-file-serve/generated/ui/assets/react-BXwhMTuc.js": "27a394464f0eb9dabaa8eb27532a21fb31fd6f44c4eedcc7dc8a6f4fb15378ee",
@@ -768,7 +768,7 @@
       "packages/eidos-file-serve/generated/ui/assets/record-view-BoGGcyjT.js": "1e8c635132959b0e793b401f0648e3679d9fe7b566660c8d5f601211af4a50bd",
       "packages/eidos-file-serve/generated/ui/assets/record-view-nthEL3fk.css": "99fe454b571701fc87db33e1dd7c3643fa66352e4ebae04dde475f2a0dc2a299",
       "packages/eidos-file-serve/generated/ui/assets/styles-BVSV4vA6.js": "2f87587dede17b8b08d5970f72e8d544da2454b9da2b3fcd51196efca943d6a4",
-      "packages/eidos-file-serve/generated/ui/index.html": "5496d8e8aa3f07a1f62c098f9bd3747163b0ca9915335aa92aa43f7bfd6fba3a"
+      "packages/eidos-file-serve/generated/ui/index.html": "500160a45ebbc03da9cd4baebb544a6cf6196967e6da1879c0efa3d28757a3ba"
     }
   }
 }
