@@ -1772,6 +1772,12 @@ export interface EidosLiteUrlImageResolution {
 }
 
 interface RuntimeCustomCalls {
+  updateRows: {
+    args: Parameters<NonNullable<EidosFileEditorDataSource["updateRows"]>>
+    result: Awaited<
+      ReturnType<NonNullable<EidosFileEditorDataSource["updateRows"]>>
+    >
+  }
   pasteRows: {
     args: Parameters<NonNullable<EidosFileEditorDataSource["pasteRows"]>>
     result: Awaited<ReturnType<EidosFileDataSource["insertRow"]>>
@@ -1890,6 +1896,7 @@ export const RUNTIME_MUTATION_METHODS = [
   "undoTableActionRow",
   "insertRow",
   "pasteRows",
+  "updateRows",
   "updateRow",
   "deleteRowRanges",
   "deleteRows",

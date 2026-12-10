@@ -951,6 +951,67 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
     return this.pasteRows(tableId, [{ fields }], creationContext, creationQuery)
   }
 
+  async updateRows(
+    tableId: string,
+    updates: Parameters<NonNullable<EidosFileEditorDataSource["updateRows"]>>[1]
+  ) {
+    if (!updates.length) return { before: [], results: [] }
+    const fields = this.fieldsByTable.get(tableId) ?? []
+    const projection = {
+      fields: [
+        ...new Set(updates.flatMap((update) => Object.keys(update.fields))),
+      ],
+      resolveRelations: [],
+    }
+    const rowIds = updates.map((update) => update.rowId)
+    const snapshot = await this.runtime.getRowsById(
+      { tableId, rowIds, projection },
+      this.context("bulk-edit-before")
+    )
+    const byId = new Map(
+      snapshot.rows.map((row) => [
+        row.id,
+        this.editorRow(row, snapshot, fields),
+      ])
+    )
+    const before = updates.map(({ rowId, expected }) => {
+      const row = byId.get(rowId)
+      if (
+        !row ||
+        Object.entries(expected ?? {}).some(
+          ([key, value]) => !Object.is(row[key], value)
+        )
+      )
+        throw new Error(
+          "This record changed since the operation; refresh before retrying"
+        )
+      return row
+    })
+    const rowCount = await this.countRows(tableId, {})
+    const result = await this.runtime.mutateRows(
+      {
+        tableId,
+        expectedRevision: snapshot.revision,
+        returning: this.projection(fields),
+        changes: updates.map(({ rowId, fields }) => ({
+          kind: "update",
+          rowId,
+          values: this.runtimeValues(tableId, fields),
+        })),
+      },
+      this.context("bulk-edit")
+    )
+    this.acceptRevision(result.revision)
+    const returned = result.returnedRows!
+    const results = (await this.editorRows(returned, fields)).map((row) => ({
+      tableId,
+      row,
+      rowCount,
+      revision: BigInt(result.revision),
+    }))
+    return { before, results }
+  }
+
   async updateRow(
     tableId: string,
     rowId: string,

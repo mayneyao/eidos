@@ -237,6 +237,101 @@ test("expands a pasted rectangle and bulk edits its records", async ({
   await page.getByRole("button", { name: "Cancel", exact: true }).click()
 })
 
+test("bulk edits typed fields on the selected records", async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.skip(browserName !== "chromium")
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  await expect(page.getByTestId("glide-cell-1-0")).toContainText("Ship Eidos")
+  await page.getByRole("button", { name: "Manage fields" }).click()
+  await page.getByRole("button", { name: "Show all", exact: true }).click()
+  await page.keyboard.press("Escape")
+  const bounds = (await page
+    .locator(".eidos-file-content canvas[data-testid='data-grid-canvas']")
+    .boundingBox())!
+  async function openField(name: string) {
+    await page.mouse.click(bounds.x + 90, bounds.y + 54)
+    await page.keyboard.press("Escape")
+    await page.mouse.click(bounds.x + 15, bounds.y + 54)
+    await page.keyboard.down("Shift")
+    await page.mouse.click(bounds.x + 15, bounds.y + 90)
+    await page.keyboard.up("Shift")
+    await page.mouse.click(bounds.x + 15, bounds.y + 54, { button: "right" })
+    await page.getByRole("menuitem", { name: "Edit selected records" }).hover()
+    const search = page.getByRole("searchbox")
+    if (await search.isVisible()) await search.fill(name)
+    await page.getByRole("menuitem", { name, exact: true }).click()
+  }
+  await openField("Due")
+  const date = page.locator('input[type="date"]')
+  await date.fill("2031-04-16")
+  await page
+    .locator('[role="dialog"] button')
+    .filter({ hasText: /^17$/ })
+    .click()
+  await expect(date).toBeHidden()
+  await openField("Kickoff")
+  const datetime = page.locator('input[type="datetime-local"]')
+  await datetime.fill("2031-04-16T12:34")
+  await datetime.press("Enter")
+  await openField("Status")
+  await page.getByRole("option", { name: "Done", exact: true }).click()
+  await openField("Tags")
+  await page.getByRole("option", { name: "Browser", exact: true }).click()
+  await page.getByRole("button", { name: "Done", exact: true }).click()
+  await openField("Priority")
+  await page.getByRole("button", { name: "Rate 3", exact: true }).click()
+  await openField("Complete")
+  await page.getByRole("checkbox", { name: "Complete" }).click()
+  for (const [name, value] of [
+    ["Estimate", "311.5"],
+    ["Reference", "https://example.org/bulk"],
+    ["Notes", "Bulk field check"],
+  ]) {
+    await openField(name)
+    const input = page.getByRole("dialog").locator("textarea, input").first()
+    await input.fill(value)
+    await input.press("Enter")
+  }
+  await openField("Team")
+  await page.getByRole("option", { selected: true }).click()
+  await page.getByRole("button", { name: "Done", exact: true }).click()
+  await openField("Brief")
+  await page.getByRole("button", { name: /^Remove Eidos File/ }).click()
+  await page.mouse.click(bounds.x + 100, bounds.y + 245)
+  await page.getByRole("tab", { name: "Teams", exact: true }).click()
+  await expect(page.getByTestId("glide-cell-1-0")).toContainText("Runtime Core")
+  await openField("Capacity")
+  const integer = page.getByRole("dialog").locator("input")
+  await integer.fill("123")
+  await integer.press("Enter")
+  const saved = page.waitForEvent("download")
+  await clickFileMenuItem(page, "Save As")
+  const path = testInfo.outputPath("typed-bulk.eidos")
+  await (await saved).saveAs(path)
+  const db = new DatabaseSync(path)
+  try {
+    expect(
+      db
+        .prepare(`SELECT count(*) AS n FROM Projects WHERE Due = '2031-04-17'
+      AND Kickoff LIKE '2031-04-%' AND Status = 'Done' AND Tags LIKE '%Browser%'
+      AND Priority = 3 AND Complete = 1 AND Estimate = 311.5
+      AND Reference = 'https://example.org/bulk' AND Notes = 'Bulk field check'
+      AND Team = '[]' AND Brief = '[]'`)
+        .get()?.n
+    ).toBe(2)
+    expect(
+      db.prepare("SELECT count(*) AS n FROM Teams WHERE Capacity = 123").get()
+        ?.n
+    ).toBe(2)
+  } finally {
+    db.close()
+  }
+})
+
 test("keeps the appended record editor aligned with its cell", async ({
   page,
 }) => {

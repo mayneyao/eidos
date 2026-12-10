@@ -951,6 +951,15 @@ declare class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource 
     fields: Record<string, EidosFileLogicalValue>;
   }[], creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
   insertRow(tableId: string, fields: Record<string, EidosFileLogicalValue>, creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
+  updateRows(tableId: string, updates: Parameters<NonNullable<EidosFileEditorDataSource["updateRows"]>>[1]): Promise<{
+    before: EidosFileRow[];
+    results: {
+      tableId: string;
+      row: EidosFileRow;
+      rowCount: number;
+      revision: bigint;
+    }[];
+  }>;
   updateRow(tableId: string, rowId: string, fields: Record<string, EidosFileLogicalValue>, query?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
   deleteRows(tableId: string, rowIds: string[]): Promise<EidosFileRowsDeleteResult>;
   revertRowMutation(tableId: string, undoToken: string): Promise<EidosFileRowsUndoResult>;
@@ -1179,6 +1188,7 @@ declare function useEidosFileTabStrip<T extends EidosFileTabStripItem>({
 //#endregion
 //#region src/cells/date-picker-cell.d.ts
 interface DatePickerCellProps {
+  readonly finishOnDaySelect?: boolean;
   readonly kind: "date-picker-cell";
   readonly date: Date | undefined;
   readonly displayDate: string;

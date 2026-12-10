@@ -44,6 +44,7 @@ async function fixture() {
       ).row
     )
   return {
+    service,
     source,
     history: eidosFileMutationHistory(source),
     tableId: table.table.id,
@@ -109,12 +110,15 @@ it("keeps independent files/sessions isolated and does not double-register a tra
 it("groups multi-cell writes by stable identity, rejects external conflicts, and retains failed undo for retry", async () => {
   const f = await fixture()
   try {
+    const mutate = vi.spyOn(f.service, "mutateRows")
     await f.history.updateRows(
       f.tableId,
       f.ids
         .slice(0, 2)
         .map((rowId) => ({ rowId, fields: { [f.title]: "Edited" } }))
     )
+    expect(mutate).toHaveBeenCalledTimes(1)
+    expect(mutate.mock.calls[0]![0].changes).toHaveLength(2)
     await f.source.updateRow(f.tableId, f.ids[0]!, { [f.title]: "External" })
     await expect(f.history.undo()).rejects.toThrow("changed since")
     expect(f.history.getSnapshot().canUndo).toBe(true)
@@ -124,14 +128,13 @@ it("groups multi-cell writes by stable identity, rejects external conflicts, and
       "Record 2",
     ])
     await f.source.updateRow(f.tableId, f.ids[0]!, { [f.title]: "Edited" })
-    const update = f.source.updateRow.bind(f.source)
-    vi.spyOn(f.source, "updateRow")
-      .mockImplementationOnce(update)
-      .mockRejectedValueOnce(new Error("Synthetic failure"))
+    vi.spyOn(f.source, "updateRows").mockRejectedValueOnce(
+      new Error("Synthetic failure")
+    )
     await expect(f.history.undo()).rejects.toThrow("Synthetic failure")
     expect((await f.read()).rows.map((row) => row[f.title])).toEqual([
       "Edited",
-      "Record 1",
+      "Edited",
       "Record 2",
     ])
     await f.history.undo()
@@ -140,7 +143,10 @@ it("groups multi-cell writes by stable identity, rejects external conflicts, and
       "Record 1",
       "Record 2",
     ])
+    mutate.mockClear()
     await f.history.redo()
+    expect(mutate).toHaveBeenCalledTimes(1)
+    expect(mutate.mock.calls[0]![0].changes).toHaveLength(2)
     expect((await f.read()).rows.map((row) => row[f.title])).toEqual([
       "Edited",
       "Edited",

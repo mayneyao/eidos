@@ -191,6 +191,10 @@ export class IpcEidosFileDataSource implements EidosFileEditorDataSource {
     return this.mutate("pasteRows", args)
   }
 
+  updateRows(...args: RuntimeCalls["updateRows"]["args"]) {
+    return this.mutate("updateRows", args)
+  }
+
   updateRow(...args: Parameters<EidosFileDataSource["updateRow"]>) {
     return this.mutate("updateRow", args)
   }

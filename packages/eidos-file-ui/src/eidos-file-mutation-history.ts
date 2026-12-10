@@ -177,6 +177,26 @@ export class EidosFileMutationHistory {
     const inverse: UpdateStep[] = []
     return {
       apply: async () => {
+        if (this.raw.updateRows && steps.length > 1) {
+          while (cursor < steps.length) {
+            const chunk = steps.slice(cursor, cursor + 100)
+            const { results } = await this.raw.updateRows(tableId, chunk)
+            inverse.unshift(
+              ...chunk
+                .map((step, index) => ({
+                  rowId: step.rowId,
+                  fields: step.expected,
+                  expected: this.pick(
+                    results[index]!.row,
+                    Object.keys(step.fields)
+                  ),
+                }))
+                .reverse()
+            )
+            cursor += chunk.length
+          }
+          return this.updateCommand(tableId, inverse)
+        }
         if (!this.raw.getRow)
           throw new Error("This data source cannot read records for undo")
         for (let i = cursor; i < steps.length; i += 1) {
@@ -226,6 +246,21 @@ export class EidosFileMutationHistory {
       const inverse: UpdateStep[] = []
       let reversible = true
       try {
+        if (this.raw.updateRows && updates.length > 1) {
+          for (let index = 0; index < updates.length; index += 100) {
+            const chunk = updates.slice(index, index + 100)
+            const batch = await this.raw.updateRows(tableId, chunk)
+            results.push(...batch.results)
+            for (const [i, update] of chunk.entries()) {
+              const keys = Object.keys(update.fields)
+              const fields = this.pick(batch.before[i]!, keys)
+              const expected = this.pick(batch.results[i]!.row, keys)
+              if (keys.some((key) => !equalValue(fields[key], expected[key])))
+                inverse.unshift({ rowId: update.rowId, fields, expected })
+            }
+          }
+          return results
+        }
         for (const update of updates) {
           const previous = await this.raw.getRow?.(tableId, update.rowId)
           const result = await this.raw.updateRow(

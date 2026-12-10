@@ -294,8 +294,11 @@ function RecordPropertyPicker({
   useEidosFilePendingEdit(session !== null)
   useEffect(() => {
     setSession(null)
-    if (overlay && !begin()) overlay.onClose()
+    sessionRef.current = null
   }, [identity])
+  useEffect(() => {
+    if (overlay && !locked && !sessionRef.current && !begin()) overlay.onClose()
+  }, [identity, locked])
 
   const value = row[field.tableColumnName]
   const cell = eidosFileValueToGridCell(
@@ -381,6 +384,9 @@ function RecordPropertyPicker({
                     }
                   : undefined,
               }
+            : {}),
+          ...(kind === "date-picker-cell" && overlay
+            ? { finishOnDaySelect: true }
             : {}),
           ...(kind === "eidos-file-relation-cell"
             ? { onSearch: (query: string) => onSearchRelation!(field, query) }

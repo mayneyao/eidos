@@ -3840,7 +3840,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         <EidosFileCellMenu
           state={cellMenu}
           bulkFields={
-            rangeWrites &&
+            rangeWrites?.edit &&
             !gridWriteLocked &&
             !mutationInFlight &&
             !pendingRowCreateCount
@@ -3942,9 +3942,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               },
             }}
             onChange={async (value) => {
-              if (rangeWrites && activeRangeScope.current === rangeScope)
+              const edit = rangeWrites?.edit
+              if (edit && activeRangeScope.current === rangeScope)
                 await runRangeCommand(() =>
-                  rangeWrites.edit(rangeDialog.field, rangeDialog.rows, value)
+                  edit(rangeDialog.field, rangeDialog.rows, value)
                 )
             }}
             onSearchRelation={onSearchRelation}

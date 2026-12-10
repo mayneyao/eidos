@@ -445,7 +445,17 @@ export function EidosFileDataGrid({
     ) {
       if (sharedUndo?.history.source === source) {
         const results = await sharedUndo.history.updateRows(tableId, updates)
-        results.forEach((result) => onMutation?.(result))
+        const last = results.at(-1)
+        if (last) onMutation?.(last)
+      } else if (source.updateRows) {
+        for (let index = 0; index < updates.length; index += 100) {
+          const { results } = await source.updateRows(
+            tableId,
+            updates.slice(index, index + 100)
+          )
+          const last = results.at(-1)
+          if (last) onMutation?.(last)
+        }
       } else {
         for (const { rowId, fields } of updates) {
           const result = await source.updateRow(tableId, rowId, fields, query)
@@ -454,19 +464,21 @@ export function EidosFileDataGrid({
       }
     }
     return {
-      edit: (
-        field: EidosFileFieldInfo,
-        rows: EidosFileRow[],
-        value: EidosFileSqlPrimitive
-      ) =>
-        enqueueRowWrite(() =>
-          update(
-            rows.map((row) => ({
-              rowId: String(row._id),
-              fields: { [eidosFileFieldKey(field)]: value },
-            }))
-          )
-        ),
+      edit: source.updateRows
+        ? (
+            field: EidosFileFieldInfo,
+            rows: EidosFileRow[],
+            value: EidosFileSqlPrimitive
+          ) =>
+            enqueueRowWrite(() =>
+              update(
+                rows.map((row) => ({
+                  rowId: String(row._id),
+                  fields: { [eidosFileFieldKey(field)]: value },
+                }))
+              )
+            )
+        : undefined,
       paste: (plan: GridPaste) =>
         enqueueRowWrite(async () => {
           const fields = [...plan.fields]

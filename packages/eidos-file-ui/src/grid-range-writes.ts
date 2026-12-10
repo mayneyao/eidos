@@ -142,7 +142,7 @@ export function planPasteFields(
 
 export const GridRangeWrites = createContext<{
   paste: (plan: GridPaste) => Promise<void>
-  edit: (
+  edit?: (
     field: EidosFileFieldInfo,
     rows: EidosFileRow[],
     value: EidosFileSqlPrimitive

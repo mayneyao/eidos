@@ -775,6 +775,12 @@ export class EidosFileHttpClient {
   insertRow(...args: Parameters<EidosFileEditorDataSource["insertRow"]>) {
     return this.trackMutation(() => this.requireEditor().insertRow(...args))
   }
+  updateRows(
+    ...args: Parameters<NonNullable<EidosFileEditorDataSource["updateRows"]>>
+  ) {
+    return this.trackMutation(() => this.requireEditor().updateRows(...args))
+  }
+
   pasteRows(
     ...args: Parameters<NonNullable<EidosFileEditorDataSource["pasteRows"]>>
   ) {

@@ -450,7 +450,10 @@ describe("EidosFileGrid", () => {
     expect(source.insertRow).toHaveBeenCalledTimes(2)
   })
   it("edits one field across disjoint selected records including an uncached row", async () => {
-    const source = rangeSource()
+    const source = {
+      ...rangeSource(),
+      updateRows: vi.fn(async () => ({ before: [], results: [] })),
+    }
     await act(async () =>
       root.render(
         <EidosFileDataGrid
@@ -487,14 +490,11 @@ describe("EidosFileGrid", () => {
     expect(trigger.isConnected).toBe(true)
     await act(async () => field!.click())
     await editInspectorTitle(document.body, "Shared")
-    expect(source.updateRow.mock.calls.map((call) => call[1])).toEqual([
-      "row_0",
-      "row_249",
+    expect(source.updateRows).toHaveBeenCalledExactlyOnceWith(table.table.id, [
+      { rowId: "row_0", fields: { [table.fields[0]!.id]: "Shared" } },
+      { rowId: "row_249", fields: { [table.fields[0]!.id]: "Shared" } },
     ])
-    expect(source.updateRow.mock.calls.map((call) => call[2])).toEqual([
-      { [table.fields[0]!.id]: "Shared" },
-      { [table.fields[0]!.id]: "Shared" },
-    ])
+    expect(source.updateRow).not.toHaveBeenCalled()
   })
 
   it.each(["metaKey", "ctrlKey"] as const)(
