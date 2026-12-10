@@ -53,6 +53,11 @@ export function useGridRowDrag(options: {
   restoreSelection(selection: GridSelection): void
 }) {
   const [line, setLine] = useState<number | null>(null)
+  const [preview, setPreview] = useState<{
+    indices: number[]
+    total: number
+  } | null>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
   const cleanup = useRef<(() => void) | null>(null)
   const handled = useRef(false)
   useEffect(
@@ -106,16 +111,19 @@ export function useGridRowDrag(options: {
     let y = startY
     let animation = 0
     let drop: RowDrop | null = null
+    let boundary: number | null = null
     const controller = new AbortController()
     const listeners = { capture: true, signal: controller.signal }
     function finish() {
       controller.abort()
       cancelAnimationFrame(animation)
       setLine(null)
+      setPreview(null)
       cleanup.current = null
     }
     function measure(autoScroll: boolean) {
       drop = null
+      boundary = null
       const reference = options.grid.current?.getBounds(
         -1,
         options.visibleRow.current
@@ -147,6 +155,7 @@ export function useGridRowDrag(options: {
       if (boundaryY < top - 1 || boundaryY > rect.bottom + 1)
         return setLine(null)
       drop = candidate
+      boundary = boundaryY
       setLine(
         Math.min(rect.bottom - 2, Math.max(top, boundaryY - 1)) -
           surface.getBoundingClientRect().top
@@ -154,6 +163,30 @@ export function useGridRowDrag(options: {
     }
     function frame() {
       measure(true)
+      const ghost = previewRef.current
+      if (ghost) {
+        const rect = surface.getBoundingClientRect()
+        const width = ghost.offsetWidth
+        const height = ghost.offsetHeight
+        const gap = 14
+        const left = x + gap + width <= rect.right ? x + gap : x - gap - width
+        let top = y + gap
+        if (top + height > rect.bottom) top = y - gap - height
+        if (
+          boundary !== null &&
+          top < boundary + 6 &&
+          top + height > boundary - 6
+        ) {
+          top =
+            boundary + 6 + height <= rect.bottom
+              ? boundary + 6
+              : boundary - 6 - height
+        }
+        const dx = Math.max(0, Math.min(rect.width - width, left - rect.left))
+        const dy = Math.max(0, Math.min(rect.height - height, top - rect.top))
+        ghost.style.transform = `translate3d(${dx}px, ${dy}px, 0)`
+        ghost.style.visibility = "visible"
+      }
       animation = requestAnimationFrame(frame)
     }
     function cancel() {
@@ -170,6 +203,9 @@ export function useGridRowDrag(options: {
         if (!active) {
           active = true
           handled.current = true
+          const sample = indices.slice(0, 3)
+          if (!sample.includes(index)) sample[sample.length - 1] = index
+          setPreview({ indices: sample, total: indices.length })
           if (selection) options.restoreSelection(selection)
           frame()
         }
@@ -213,5 +249,5 @@ export function useGridRowDrag(options: {
       if (!handled.current) fallback(start, end)
     }
   }
-  return { line, onMouseDownCapture, nativeMove }
+  return { line, preview, previewRef, onMouseDownCapture, nativeMove }
 }

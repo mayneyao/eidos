@@ -427,11 +427,23 @@ test("drops checked rows together at the displayed insertion line", async ({
   await page.mouse.move(destination.x, destination.y, { steps: 10 })
   const line = page.locator("[data-grid-row-insertion-line]")
   await expect(line).toBeVisible()
+  const ghost = page.locator("[data-grid-row-drag-preview]")
+  await expect(ghost).toBeVisible()
+  await expect(ghost).toContainText("2 records")
+  await expect(ghost).toContainText(before[1]!)
+  await expect(ghost).toContainText(before[3]!)
+  await expect(ghost).toHaveCSS("pointer-events", "none")
+  const initialX = (await ghost.boundingBox())!.x
+  await page.mouse.move(destination.x + 80, destination.y)
+  await expect
+    .poll(async () => (await ghost.boundingBox())!.x - initialX)
+    .toBeCloseTo(80, 0)
   const expectedY = (await point(6, 0, 0)).y
   const actualY = (await line.boundingBox())!.y
   expect(Math.abs(expectedY - actualY)).toBeLessThanOrEqual(2)
   await page.mouse.up()
   await expect(line).toHaveCount(0)
+  await expect(ghost).toHaveCount(0)
   await expect
     .poll(() => Promise.all(before.map((_, i) => rowText(i))))
     .toEqual([
@@ -443,6 +455,17 @@ test("drops checked rows together at the displayed insertion line", async ({
       before[3],
       before[6],
     ])
+  const single = await point(2, 6)
+  await page.mouse.move(single.x, single.y)
+  await page.mouse.down()
+  await page.mouse.move(destination.x, destination.y, { steps: 10 })
+  await expect(ghost).toBeVisible()
+  await expect(ghost).toContainText(before[4]!)
+  await expect(ghost).not.toContainText("2 records")
+  await page.keyboard.press("Escape")
+  await expect(ghost).toHaveCount(0)
+  await page.mouse.up()
+  await expect.poll(() => rowText(2)).toBe(before[4])
 })
 
 test("keeps the appended record editor aligned with its cell", async ({

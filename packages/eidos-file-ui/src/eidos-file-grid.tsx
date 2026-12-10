@@ -126,6 +126,7 @@ import {
 import { eidosFileRecordFieldText } from "./eidos-file-record-format"
 import { eidosFileUrlIsActivatable } from "./eidos-file-url-activation"
 import { eidosFileGridScrollbarConfig } from "./eidos-file-grid-scrollbar"
+import { GridRowDragPreview } from "./grid-row-drag-preview"
 import {
   canDropRows,
   insertionIndex,
@@ -280,7 +281,10 @@ export interface EidosFileGridProps {
   onRequestReorderRows?: (
     rowIds: string[],
     placement: EidosFileViewRowPlacement
-  ) => Promise<{ changed: boolean; undo?: EidosFileGridUndoCommand } | void> | void
+  ) => Promise<{
+    changed: boolean
+    undo?: EidosFileGridUndoCommand
+  } | void> | void
   onCellEdit: (
     row: EidosFileRow,
     field: EidosFileFieldInfo,
@@ -2571,7 +2575,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   )
 
   const appendRow = useCallback(async () => {
-    if (!onAddRow || !canInsertRow || rowCommandInFlightRef.current) return undefined
+    if (!onAddRow || !canInsertRow || rowCommandInFlightRef.current)
+      return undefined
     const generation = generationRef.current
     let waitingForSettlement = false
     setPendingRowCreateCount((count) => count + 1)
@@ -3675,7 +3680,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       ) {
         const editingSelector =
           'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="menu"]'
-        const targetEl = event.target instanceof HTMLElement ? event.target : null
+        const targetEl =
+          event.target instanceof HTMLElement ? event.target : null
         const activeEl =
           document.activeElement instanceof HTMLElement
             ? document.activeElement
@@ -4032,7 +4038,9 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           onCellContextMenu={onCellContextMenu}
           onColumnResize={onColumnResize}
           onColumnMoved={onColumnMoved}
-          onRowMoved={canManualRowOrder ? rowDrag.nativeMove(requestMoveRow) : undefined}
+          onRowMoved={
+            canManualRowOrder ? rowDrag.nativeMove(requestMoveRow) : undefined
+          }
           onRowAppended={
             // Glide counts the trailing row whenever this callback exists.
             // Keep its footprint during a command; appendRow guards the write.
@@ -4059,6 +4067,18 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           }
           rightElementProps={{ fill: true }}
         />
+        {rowDrag.preview && (
+          <GridRowDragPreview
+            elementRef={rowDrag.previewRef}
+            indices={rowDrag.preview.indices}
+            total={rowDrag.preview.total}
+            rows={rowsRef.current}
+            fields={fields}
+            loadPage={loadPage}
+            timeZone={timeZone}
+            calendarTimeZoneData={calendarTimeZoneData}
+          />
+        )}
         {rowDrag.line !== null && (
           <div
             aria-hidden="true"
@@ -4271,7 +4291,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                   const rowId =
                     state.row._id != null ? String(state.row._id) : null
                   if (rowId && !rowId.startsWith("optimistic:")) {
-                    requestInsertRowAt({ position: "before", anchorRowId: rowId })
+                    requestInsertRowAt({
+                      position: "before",
+                      anchorRowId: rowId,
+                    })
                   }
                 }
               : undefined
@@ -4282,7 +4305,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                   const rowId =
                     state.row._id != null ? String(state.row._id) : null
                   if (rowId && !rowId.startsWith("optimistic:")) {
-                    requestInsertRowAt({ position: "after", anchorRowId: rowId })
+                    requestInsertRowAt({
+                      position: "after",
+                      anchorRowId: rowId,
+                    })
                   }
                 }
               : undefined
