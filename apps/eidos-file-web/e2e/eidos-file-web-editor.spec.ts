@@ -392,6 +392,59 @@ test("bulk edits typed fields on the selected records", async ({
   }
 })
 
+test("drops checked rows together at the displayed insertion line", async ({
+  page,
+}) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  const canvas = page.locator(
+    ".eidos-file-content canvas[data-testid='data-grid-canvas']"
+  )
+  const rowText = (row: number) =>
+    page.getByTestId(`glide-cell-1-${row}`).innerText()
+  const before = await Promise.all(
+    Array.from({ length: 7 }, (_, i) => rowText(i))
+  )
+  const point = async (row: number, x: number, fraction = 0.5) => {
+    const bounds = await canvas.boundingBox()
+    if (!bounds) throw new Error("Grid is not visible")
+    return {
+      x: bounds.x + x,
+      y: bounds.y + gridHeaderHeight + (row + fraction) * gridRowHeight,
+    }
+  }
+  for (const index of [1, 3]) {
+    const p = await point(index, 23)
+    if (index === 3) await page.keyboard.down("ControlOrMeta")
+    await page.mouse.click(p.x, p.y)
+    if (index === 3) await page.keyboard.up("ControlOrMeta")
+  }
+  const start = await point(1, 6)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  const destination = await point(5, 75, 0.8)
+  await page.mouse.move(destination.x, destination.y, { steps: 10 })
+  const line = page.locator("[data-grid-row-insertion-line]")
+  await expect(line).toBeVisible()
+  const expectedY = (await point(6, 0, 0)).y
+  const actualY = (await line.boundingBox())!.y
+  expect(Math.abs(expectedY - actualY)).toBeLessThanOrEqual(2)
+  await page.mouse.up()
+  await expect(line).toHaveCount(0)
+  await expect
+    .poll(() => Promise.all(before.map((_, i) => rowText(i))))
+    .toEqual([
+      before[0],
+      before[2],
+      before[4],
+      before[5],
+      before[1],
+      before[3],
+      before[6],
+    ])
+})
+
 test("keeps the appended record editor aligned with its cell", async ({
   page,
 }) => {

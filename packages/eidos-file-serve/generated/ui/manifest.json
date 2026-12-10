@@ -245,7 +245,7 @@
       "packages/eidos-file-ui/src/eidos-file-grid-scrollbar.test.ts": "452eceaf2e91c290b2059a16887b3ec93d497cedf8f097c00df5f3f1874f0f16",
       "packages/eidos-file-ui/src/eidos-file-grid-scrollbar.ts": "3d5e0a92c2a3cd8d7a6e0cab2b9a6da30a18edcb0b87920f70a5542b2604bf94",
       "packages/eidos-file-ui/src/eidos-file-grid.test.tsx": "4b2e554aaee7c5c831358ea8e6a6a4b69890b8ab4f679e5887a0a94c38d9303b",
-      "packages/eidos-file-ui/src/eidos-file-grid.tsx": "f9c48d9a6e1f4e92a6e7d4042091c21f330ba60c5440e059195eddd103ba6ea8",
+      "packages/eidos-file-ui/src/eidos-file-grid.tsx": "78a69597761652dee56776763b3e86f695f9a6c7d86f79a6f1db97ddce6bc07d",
       "packages/eidos-file-ui/src/eidos-file-kanban-view.test.tsx": "45dbdb8d0045e40a09dae1b95f89818e9cb249345a40942fb0e559204eae6ef6",
       "packages/eidos-file-ui/src/eidos-file-kanban-view.tsx": "5616fa2d93570dff1ec53004f24c6d8d5c934c78e03564114526ed6a99e30c8b",
       "packages/eidos-file-ui/src/eidos-file-markdown-preview.test.tsx": "5a87295b7765a2279bdc86b4511992670440405f4e6906ae3de5b1f2d676dbb0",
@@ -443,6 +443,7 @@
       "packages/eidos-file-ui/src/use-eidos-file-tab-strip.ts": "1e5034ff1ff8b1984c0b940dff3f0061632b1b956f86e6220b1e71cdcf1b393e",
       "packages/eidos-file-ui/src/use-glide-data-grid-portal.test.ts": "5a19fecd6c2f38b7b196ad3dccc67b31e049c7c328ec69e097c6a08ffab261f8",
       "packages/eidos-file-ui/src/use-glide-data-grid-portal.ts": "34b23061f8ab93e95b28ec1ff5fdd2d2c87e740d7d83912df30546fb11e905cf",
+      "packages/eidos-file-ui/src/use-grid-row-drag.ts": "b0f8047e8868ec9f9542e454841f11751f2bbf69b531fbce763e78e7cf776d58",
       "packages/eidos-file-ui/src/use-pending-edit.tsx": "6fba58af77c4a70dbc4dbcd5d29b9d5ee3f49213acfa7e5c2efcc3d444e82ca0",
       "packages/eidos-file-ui/src/use-undo-redo.test.tsx": "1c4eb20dd9b65c1d15d724b42cab5617ba9b4af3cc7e8d0ee0940da31ec009dd",
       "packages/eidos-file-ui/src/use-undo-redo.ts": "48609a9fc35d30157eb1a266dd56c8eaf2e8abb372570ed86a5e123a4fa1f015",
@@ -767,17 +768,17 @@
       "packages/eidos-file-serve/generated/ui/assets/dist-xPDsb1x8.js": "b5011140df0f7d31ece240b8add851f642a3f8bb01e715d207dd8a7558962183",
       "packages/eidos-file-serve/generated/ui/assets/eidos-file-feed-view-BKaiOUG9.js": "37e0992ffafb672ceb6d55a7438ea9558e32b95c8028d9afabc78f122ebeadc5",
       "packages/eidos-file-serve/generated/ui/assets/eidos-file-markdown-source-editor-CH_TJZcj.js": "b320c2400a4f9d1ba95402838f99d4779c9217d7a783f4cd7d53650cb8ef1e21",
-      "packages/eidos-file-serve/generated/ui/assets/index-BCYpkJN5.css": "a649aac2d799e5065f991e14df3f806dce95038741d97152195316a26b6bf207",
-      "packages/eidos-file-serve/generated/ui/assets/index-DHFbUp1R.js": "0d17f10651b2255fbf319f3de7c793e7f6f56147c75cff9a4e41da93252fdf0c",
+      "packages/eidos-file-serve/generated/ui/assets/index-BSS65Rrb.js": "48098afb6d912e1cf6ecd77b5fef5e89afa9a7eaccf384fefc15af08639d28ff",
+      "packages/eidos-file-serve/generated/ui/assets/index-Brp7VFMs.css": "cd27438ece235b5d92d419807108e82852160b26298cf8a41c14139064823a75",
       "packages/eidos-file-serve/generated/ui/assets/number-overlay-editor-CE2QdgpT.js": "190860de8b3dc1b39f65d78a28b83f833e3546c84fe1ed30f6a81e57b5ad7189",
       "packages/eidos-file-serve/generated/ui/assets/primitives-CpxjtJF1.js": "28ee0e4c37c9093a99229461abb7ccbb52bca644e0c953c22781920278620ac0",
       "packages/eidos-file-serve/generated/ui/assets/react-BXwhMTuc.js": "27a394464f0eb9dabaa8eb27532a21fb31fd6f44c4eedcc7dc8a6f4fb15378ee",
       "packages/eidos-file-serve/generated/ui/assets/react-dom-Cv4OgEMO.js": "12466ebd670194061f6b8cc02ba574ac11fa76d5fcf3d8dcc308af11222318f5",
       "packages/eidos-file-serve/generated/ui/assets/react-number-format.es-BhKGzUsK.js": "8277e50ad72d3bf75f6943d6fd6487ca941f569a87b4d8c665030218a307129e",
-      "packages/eidos-file-serve/generated/ui/assets/record-view-Dr1Xs5Bi.js": "9eb1078493125998bce31559cd00827b83df5b5a33dd4bc475181bbc5b8c7562",
+      "packages/eidos-file-serve/generated/ui/assets/record-view-DkO2jxCx.js": "4ed91cd8a964998df829b3bd050b338caa01a0adca8db836659fc3ac40875cc6",
       "packages/eidos-file-serve/generated/ui/assets/record-view-nthEL3fk.css": "99fe454b571701fc87db33e1dd7c3643fa66352e4ebae04dde475f2a0dc2a299",
       "packages/eidos-file-serve/generated/ui/assets/styles-BVSV4vA6.js": "2f87587dede17b8b08d5970f72e8d544da2454b9da2b3fcd51196efca943d6a4",
-      "packages/eidos-file-serve/generated/ui/index.html": "168a891beef7cbe1a5d0e980b5b6ad570dc5b4dcfd751957513b2b4d649e2829"
+      "packages/eidos-file-serve/generated/ui/index.html": "5fa39b5122f1fbcd1a748e82a86b8d173f37abb38cf178e003620085a56335e0"
     }
   }
 }

@@ -127,6 +127,12 @@ import { eidosFileRecordFieldText } from "./eidos-file-record-format"
 import { eidosFileUrlIsActivatable } from "./eidos-file-url-activation"
 import { eidosFileGridScrollbarConfig } from "./eidos-file-grid-scrollbar"
 import {
+  canDropRows,
+  insertionIndex,
+  useGridRowDrag,
+  type RowDrop,
+} from "./use-grid-row-drag"
+import {
   eidosFileViewFreezeColumns,
   contextRowRanges,
   nextEidosFileFieldSorts,
@@ -2115,10 +2121,12 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     [prunePageCache, rowCount, scheduleLatestPageRequest, touchPage]
   )
 
+  const firstVisibleRow = useRef(0)
   const onVisibleRegionChanged = useCallback<
     NonNullable<DataEditorProps["onVisibleRegionChanged"]>
   >(
     (range) => {
+      firstVisibleRow.current = range.y
       attachmentThumbnails.retainVisibleRows(range.y, range.height)
       urlImageThumbnails.retainVisibleRows(range.y, range.height)
       requestVisiblePages(range)
@@ -2779,113 +2787,123 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     Boolean(view) &&
     (view?.sorts.length ?? 0) === 0
 
-  const requestMoveRow = useCallback(
-    (startIndex: number, endIndex: number) => {
-      if (!canManualRowOrder || !onRequestReorderRows) return
-      if (startIndex === endIndex) return
-      const movedRow = rowsRef.current.get(startIndex)
-      const targetRow = rowsRef.current.get(endIndex)
-      const movedRowId = movedRow?._id != null ? String(movedRow._id) : null
-      const targetRowId = targetRow?._id != null ? String(targetRow._id) : null
-      if (!movedRowId || !targetRowId || movedRowId === targetRowId) return
-      if (movedRowId.startsWith("optimistic:") || targetRowId.startsWith("optimistic:")) {
-        return
-      }
-      if (!beginRowCommand()) return
-
-      const placement: EidosFileViewRowPlacement =
-        endIndex < startIndex
-          ? { position: "before", anchorRowId: targetRowId }
-          : { position: "after", anchorRowId: targetRowId }
-
-      const priorSelection = gridSelectionRef.current
-      let nextSelection: GridSelection | null = null
+  const moveRows = useCallback(
+    async (
+      indices: number[],
+      drop: RowDrop,
+      selection?: GridSelection,
+      dragging = false
+    ) => {
       if (
-        priorSelection?.current &&
-        priorSelection.current.cell[1] === startIndex &&
-        priorSelection.current.range.height === 1 &&
-        priorSelection.current.rangeStack.length === 0 &&
-        priorSelection.rows.length === 0
-      ) {
-        nextSelection = {
-          ...priorSelection,
-          current: {
-            cell: [priorSelection.current.cell[0], endIndex],
-            range: {
-              ...priorSelection.current.range,
-              y: endIndex,
-            },
-            rangeStack: [],
-          },
-        }
-      } else if (
-        !priorSelection?.current &&
-        priorSelection?.rows.length === 1 &&
-        priorSelection.rows.first() === startIndex
-      ) {
-        nextSelection = {
-          columns: CompactSelection.empty(),
-          rows: CompactSelection.fromSingleSelection(endIndex),
-          current: undefined,
-        }
-      }
-
-      // Zero-flicker optimistic row shift in memory across [lo..hi]
-      const lo = Math.min(startIndex, endIndex)
-      const hi = Math.max(startIndex, endIndex)
-      const priorSlice = new Map<number, EidosFileRow | undefined>()
-      for (let i = lo; i <= hi; i += 1) {
-        priorSlice.set(i, rowsRef.current.get(i))
-      }
-      if (endIndex < startIndex) {
-        for (let i = startIndex; i > endIndex; i -= 1) {
-          const prev = priorSlice.get(i - 1)
-          if (prev) rowsRef.current.set(i, prev)
-          else rowsRef.current.delete(i)
-        }
-        rowsRef.current.set(endIndex, movedRow!)
-      } else {
-        for (let i = startIndex; i < endIndex; i += 1) {
-          const next = priorSlice.get(i + 1)
-          if (next) rowsRef.current.set(i, next)
-          else rowsRef.current.delete(i)
-        }
-        rowsRef.current.set(endIndex, movedRow!)
-      }
-      if (nextSelection) {
-        gridSelectionRef.current = nextSelection
-        history.onGridSelectionChange(nextSelection)
-        gridRef.current?.scrollTo?.(
-          nextSelection.current ? nextSelection.current.cell[0] : 0,
-          endIndex
-        )
-      }
-      setCacheRevision((current) => current + 1)
+        !canManualRowOrder ||
+        !onRequestReorderRows ||
+        !canDropRows(indices, drop) ||
+        !beginRowCommand()
+      )
+        return
       const generation = generationRef.current
-
-      void Promise.resolve(onRequestReorderRows([movedRowId], placement))
-        .then((result) => {
+      const lo = Math.min(indices[0]!, drop.anchor)
+      const hi = Math.max(indices[indices.length - 1]!, drop.anchor)
+      const prior = new Map<number, EidosFileRow>()
+      const touched = new Set<number>()
+      let nextSelection: GridSelection | undefined
+      try {
+        const required = new Map<number, EidosFileRow>()
+        const needed = [...indices, drop.anchor]
+        const missingPages = new Set<number>()
+        for (const index of needed) {
+          const row = rowsRef.current.get(index)
+          if (row) required.set(index, row)
+          else missingPages.add(Math.floor(index / PAGE_SIZE))
+        }
+        for (const page of missingPages) {
+          const offset = page * PAGE_SIZE
+          const data = await loadPage(offset, PAGE_SIZE)
           if (generation !== generationRef.current) return
-          if (result?.undo) {
-            history.recordCommand(rowHistoryCommand(result.undo))
-          }
-          setRefreshToken((token) => token + 1)
+          data.rows.forEach((row, i) => required.set(offset + i, row))
+        }
+        const ids = needed.map((index) =>
+          String(required.get(index)?._id ?? "")
+        )
+        if (ids.some((id) => !id || id.startsWith("optimistic:"))) return
+        const anchorRowId = ids.pop()!
+        const start = insertionIndex(indices, drop)
+        for (const [index, row] of rowsRef.current) {
+          if (index >= lo && index <= hi) prior.set(index, row)
+        }
+        for (const index of prior.keys()) rowsRef.current.delete(index)
+        const moved = new Set(indices)
+        let preceding = 0
+        for (const index of [...prior.keys()].sort((a, b) => a - b)) {
+          if (moved.has(index)) continue
+          while (preceding < indices.length && indices[preceding]! < index)
+            preceding++
+          const compact = index - preceding
+          const target = compact < start ? compact : compact + indices.length
+          touched.add(target)
+          rowsRef.current.set(target, prior.get(index)!)
+        }
+        indices.forEach((index, i) => {
+          touched.add(start + i)
+          rowsRef.current.set(start + i, required.get(index)!)
         })
-        .catch((error) => {
-          if (generation === generationRef.current) {
-            for (const [index, row] of priorSlice) {
-              if (row) rowsRef.current.set(index, row)
-              else rowsRef.current.delete(index)
-            }
-            if (nextSelection && priorSelection) {
-              gridSelectionRef.current = priorSelection
-              history.onGridSelectionChange(priorSelection)
-            }
-            setCacheRevision((current) => current + 1)
+        if (
+          dragging ||
+          (selection?.rows.length === 1 && selection.rows.hasIndex(indices[0]!))
+        ) {
+          nextSelection = {
+            columns: CompactSelection.empty(),
+            rows: CompactSelection.fromSingleSelection([
+              start,
+              start + indices.length,
+            ]),
           }
-          onErrorRef.current?.(error)
+        } else if (
+          selection?.current &&
+          selection.current.cell[1] === indices[0]! &&
+          selection.current.range.height === 1 &&
+          !selection.current.rangeStack.length
+        ) {
+          nextSelection = {
+            ...selection,
+            current: {
+              cell: [selection.current.cell[0], start],
+              range: { ...selection.current.range, y: start },
+              rangeStack: [],
+            },
+          }
+        }
+        if (nextSelection) {
+          gridSelectionRef.current = nextSelection
+          history.onGridSelectionChange(nextSelection)
+          if (!dragging)
+            gridRef.current?.scrollTo?.(
+              nextSelection.current?.cell[0] ?? 0,
+              start
+            )
+        }
+        setCacheRevision((current) => current + 1)
+        const result = await onRequestReorderRows(ids, {
+          position: drop.after ? "after" : "before",
+          anchorRowId,
         })
-        .finally(endRowCommand)
+        if (generation !== generationRef.current) return
+        if (result?.undo) history.recordCommand(rowHistoryCommand(result.undo))
+        setRefreshToken((token) => token + 1)
+      } catch (error) {
+        if (generation === generationRef.current) {
+          for (const index of touched) rowsRef.current.delete(index)
+          for (const [index, row] of prior) rowsRef.current.set(index, row)
+          if (nextSelection && selection) {
+            gridSelectionRef.current = selection
+            history.onGridSelectionChange(selection)
+          }
+          setCacheRevision((current) => current + 1)
+        }
+        onErrorRef.current?.(error)
+      } finally {
+        endRowCommand()
+      }
     },
     [
       beginRowCommand,
@@ -2893,10 +2911,38 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       endRowCommand,
       history.onGridSelectionChange,
       history.recordCommand,
+      loadPage,
       onRequestReorderRows,
       rowHistoryCommand,
     ]
   )
+
+  const requestMoveRow = useCallback(
+    (start: number, end: number) => {
+      void moveRows(
+        [start],
+        { anchor: end, after: end > start },
+        gridSelectionRef.current ?? undefined
+      )
+    },
+    [moveRows]
+  )
+
+  const rowDrag = useGridRowDrag({
+    enabled:
+      canManualRowOrder &&
+      showRowMarkers &&
+      interactionMode !== "mobile" &&
+      !rowCommandInFlight,
+    scope: `${gridFocusKey}:${historyScopeKey ?? ""}`,
+    grid: gridRef,
+    selection: gridSelectionRef,
+    visibleRow: firstVisibleRow,
+    rowCount,
+    restoreSelection: history.onGridSelectionChange,
+    onDrop: (indices, target, selection) =>
+      void moveRows(indices, target, selection, true),
+  })
 
   const requestDeleteRows = useCallback(
     (ranges: EidosFileRowRange[]) => {
@@ -3904,6 +3950,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         className={`relative min-w-0 flex-1 overflow-hidden ${showRowMarkers ? "" : "pl-2"}`}
         {...(interactionMode === "mobile" ? touchCapture : {})}
         onPointerDownCapture={markExplicitDraftLeave}
+        onMouseDownCapture={rowDrag.onMouseDownCapture}
         onKeyDownCapture={onGridContainerKeyDownCapture}
         onKeyDown={onGridContainerKeyDown}
       >
@@ -3985,7 +4032,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           onCellContextMenu={onCellContextMenu}
           onColumnResize={onColumnResize}
           onColumnMoved={onColumnMoved}
-          onRowMoved={canManualRowOrder ? requestMoveRow : undefined}
+          onRowMoved={canManualRowOrder ? rowDrag.nativeMove(requestMoveRow) : undefined}
           onRowAppended={
             // Glide counts the trailing row whenever this callback exists.
             // Keep its footprint during a command; appendRow guards the write.
@@ -4012,6 +4059,17 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           }
           rightElementProps={{ fill: true }}
         />
+        {rowDrag.line !== null && (
+          <div
+            aria-hidden="true"
+            data-grid-row-insertion-line=""
+            className="pointer-events-none absolute inset-x-0 z-10 h-[3px] bg-primary"
+            style={{
+              top: rowDrag.line,
+              backgroundColor: "var(--primary-action, var(--primary))",
+            }}
+          />
+        )}
         {mobileCell && (
           <EidosFileMobileCellEditor
             key={`${mobileCell.row._id}:${mobileCell.field.id}`}

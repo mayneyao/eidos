@@ -266,6 +266,16 @@ export class EidosFileWorkerClient {
   insertRow(...args: Parameters<EidosFileEditorDataSource["insertRow"]>) {
     return this.trackMutation(() => this.requireEditor().insertRow(...args))
   }
+
+  reorderViewRows(
+    ...args: Parameters<
+      NonNullable<EidosFileEditorDataSource["reorderViewRows"]>
+    >
+  ) {
+    return this.trackMutation(() =>
+      this.requireEditor().reorderViewRows(...args)
+    )
+  }
   updateRows(
     ...args: Parameters<NonNullable<EidosFileEditorDataSource["updateRows"]>>
   ) {
