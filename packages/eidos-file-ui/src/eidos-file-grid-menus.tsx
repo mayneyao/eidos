@@ -22,7 +22,7 @@ import {
   Calculator,
   Check,
   ChevronLeft,
-  ChevronRight,
+  Pencil,
   Copy,
   ExternalLink,
   EyeOff,
@@ -515,13 +515,7 @@ export function EidosFileCellMenu({
 }) {
   const { translate: t } = useEidosFileUI()
   const dragging = useRef(false)
-  const [choosingField, setChoosingField] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
-  useEffect(() => setChoosingField(false), [state])
-  useEffect(() => {
-    if (choosingField)
-      menuRef.current?.querySelector<HTMLElement>("[data-bulk-field]")?.focus()
-  }, [choosingField])
   const run = (action: () => void) => {
     onOpenChange(false)
     action()
@@ -580,6 +574,25 @@ export function EidosFileCellMenu({
                 icon: <ExternalLink className="h-3.5 w-3.5" />,
                 group: "record" as const,
                 run: () => run(onOpenFile),
+              },
+            ]
+          : []),
+        ...(selectionCount > 1 && bulkFields?.length && onBulkEdit
+          ? [
+              {
+                id: "core/bulk-edit",
+                title: t("Edit selected records"),
+                icon: <Pencil className="size-3.5" />,
+                group: "record" as const,
+                children: () =>
+                  bulkFields.map((field) => ({
+                    id: field.id,
+                    title: field.name,
+                    icon: null,
+                    group: "record" as const,
+                    run: () => run(() => onBulkEdit(field)),
+                  })),
+                run: () => {},
               },
             ]
           : []),
@@ -658,39 +671,7 @@ export function EidosFileCellMenu({
           if (dragging.current) event.preventDefault()
         }}
       >
-        {state && selectionCount > 1 && bulkFields?.length && onBulkEdit ? (
-          choosingField ? (
-            <div className="max-h-72 overflow-y-auto">
-              <MenuItem onClick={() => setChoosingField(false)}>
-                <ChevronLeft size={14} />
-                {t("Back")}
-              </MenuItem>
-              {bulkFields.map((field) => (
-                <MenuItem
-                  key={field.id}
-                  data-bulk-field
-                  onClick={() => run(() => onBulkEdit(field))}
-                >
-                  {field.name}
-                </MenuItem>
-              ))}
-            </div>
-          ) : (
-            <MenuItem
-              aria-haspopup="menu"
-              onClick={() => setChoosingField(true)}
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowRight") return
-                event.preventDefault()
-                setChoosingField(true)
-              }}
-            >
-              {t("Edit selected records")}{" "}
-              <ChevronRight aria-hidden="true" className="ml-auto size-3.5" />
-            </MenuItem>
-          )
-        ) : null}
-        {state && !choosingField && (
+        {state && (
           <EidosFileCellActions
             items={items}
             open={open}

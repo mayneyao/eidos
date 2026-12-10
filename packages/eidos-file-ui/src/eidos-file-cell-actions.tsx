@@ -77,6 +77,11 @@ function ActionSubmenu({
           asChild
           ref={trigger}
           disabled={disabled}
+          onPointerDown={(event) => {
+            // Hover may already have opened this submenu before a mouse click.
+            if (open && event.pointerType === "mouse" && event.button === 0)
+              event.preventDefault()
+          }}
           onKeyDown={(event) => {
             if (["ArrowRight", "ArrowDown", "Enter", " "].includes(event.key))
               keyboard.current = true
@@ -104,6 +109,13 @@ function ActionSubmenu({
         }}
         onPointerEnter={cancelClose}
         onPointerLeave={scheduleClose}
+        onInteractOutside={(event) => {
+          if (
+            event.target instanceof Node &&
+            trigger.current?.contains(event.target)
+          )
+            event.preventDefault()
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           if (keyboard.current) trigger.current?.focus({ preventScroll: true })

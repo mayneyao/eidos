@@ -188,9 +188,31 @@ test("expands a pasted rectangle and bulk edits its records", async ({
   await page.mouse.click(bounds.x + 15, bounds.y + 90)
   await page.keyboard.up("Shift")
   await page.mouse.click(bounds.x + 15, bounds.y + 54, { button: "right" })
-  await page.getByRole("menuitem", { name: /Edit selected records/ }).click()
+  const editRecords = page.getByRole("menuitem", {
+    name: "Edit selected records",
+    exact: true,
+  })
+  await editRecords.hover()
+  await editRecords.click()
+  await expect(page.getByRole("menu", { name: "Record actions" })).toBeVisible()
+  await expect(
+    page.getByRole("menu", { name: "Edit selected records" })
+  ).toBeVisible()
   await page.getByRole("menuitem", { name: "Field 1", exact: true }).click()
-  await page.getByRole("dialog").locator("input").fill("303")
+  const bulkEditor = page.getByRole("dialog", {
+    name: "Edit Field 1 in 2 records",
+  })
+  const editorBounds = await bulkEditor.boundingBox()
+  expect(Math.abs(editorBounds!.x - (bounds.x + 15))).toBeLessThan(12)
+  expect(Math.abs(editorBounds!.y - (bounds.y + 54))).toBeLessThan(12)
+  await bulkEditor.locator("input").fill("999")
+  await page.keyboard.press("Escape")
+  await expect(bulkEditor).toBeHidden()
+  await expect(page.getByTestId("glide-cell-2-0")).toHaveText("201")
+  await page.mouse.click(bounds.x + 15, bounds.y + 54, { button: "right" })
+  await editRecords.hover()
+  await page.getByRole("menuitem", { name: "Field 1", exact: true }).click()
+  await bulkEditor.locator("input").fill("303")
   await page.getByRole("button", { name: "Apply", exact: true }).click()
   await expect(page.getByTestId("glide-cell-2-0")).toHaveText("303")
   await expect(page.getByTestId("glide-cell-2-1")).toHaveText("303")

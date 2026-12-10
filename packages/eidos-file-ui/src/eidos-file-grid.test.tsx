@@ -473,8 +473,19 @@ describe("EidosFileGrid", () => {
         preventDefault: vi.fn(),
       } as never)
     )
-    await clickText("Edit selected records")
-    await clickText("Title")
+    const trigger = document.querySelector<HTMLButtonElement>(
+      'button[title="Edit selected records"]'
+    )!
+    await act(async () => {
+      trigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })
+      )
+    })
+    const field = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="menuitem"]')
+    ).find((item) => item.textContent === "Title")
+    expect(trigger.isConnected).toBe(true)
+    await act(async () => field!.click())
     await editInspectorTitle(document.body, "Shared")
     await clickText("Apply")
     expect(source.updateRow.mock.calls.map((call) => call[1])).toEqual([
