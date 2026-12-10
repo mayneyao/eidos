@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act } from "react"
+import { act, isValidElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import type {
   EidosFileFieldInfo,
@@ -155,9 +155,15 @@ describe("EidosFileGrid Alt+ArrowUp / Alt+ArrowDown manual row reorder", () => {
       rowIds: string[]
       placement: EidosFileViewRowPlacement
     }> = []
+    const onAddRow = vi.fn()
+    let finishMove!: () => void
+    const firstMove = new Promise<void>((resolve) => {
+      finishMove = resolve
+    })
     const onRequestReorderRows = vi.fn(
       async (rowIds: string[], placement: EidosFileViewRowPlacement) => {
         reorderCalls.push({ rowIds, placement })
+        if (reorderCalls.length === 1) await firstMove
         const movedId = rowIds[0]!
         const moved = rows.find((r) => String(r._id) === movedId)!
         const rest = rows.filter((r) => String(r._id) !== movedId)
@@ -185,6 +191,8 @@ describe("EidosFileGrid Alt+ArrowUp / Alt+ArrowDown manual row reorder", () => {
             view={gridView}
             loadPage={loadPage}
             onCellEdit={vi.fn()}
+            onAddField={vi.fn()}
+            onAddRow={onAddRow}
             onRequestReorderRows={onRequestReorderRows}
           />
         </EidosFileUIProvider>
@@ -221,6 +229,18 @@ describe("EidosFileGrid Alt+ArrowUp / Alt+ArrowDown manual row reorder", () => {
       placement: { position: "before", anchorRowId: ROW_B },
     })
     expect(mocks.props?.gridSelection?.current?.cell).toEqual([0, 1])
+    // Glide derives scroll extents from both the trailing row and the header accessory.
+    expect(mocks.props?.onRowAppended).toBeTypeOf("function")
+    await mocks.props?.onRowAppended?.()
+    expect(onAddRow).not.toHaveBeenCalled()
+    const accessory = mocks.props?.rightElement
+    expect(
+      isValidElement<{ disabled: boolean }>(accessory) && accessory.props.disabled
+    ).toBe(true)
+    expect(mocks.props?.onRowMoved).toBeTypeOf("function")
+    await act(async () => {
+      finishMove()
+    })
 
     // 2nd consecutive Alt+ArrowUp: MUST keep moving ROW_C from index 1 -> 0 (before ROW_A)
     await act(async () => {

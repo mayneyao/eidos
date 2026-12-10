@@ -861,8 +861,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     },
     []
   )
-  const gridWriteLocked =
-    disabled || failedMutation !== null || rowCommandInFlight
+  const gridReadOnly = disabled || failedMutation !== null
+  const gridWriteLocked = gridReadOnly || rowCommandInFlight
   const canInsertRow =
     interactionMode !== "mobile" &&
     (table.table.settings?.capabilities as Record<string, unknown> | undefined)
@@ -2563,7 +2563,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   )
 
   const appendRow = useCallback(async () => {
-    if (!onAddRow || !canInsertRow) return undefined
+    if (!onAddRow || !canInsertRow || rowCommandInFlightRef.current) return undefined
     const generation = generationRef.current
     let waitingForSettlement = false
     setPendingRowCreateCount((count) => count + 1)
@@ -2774,7 +2774,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   )
 
   const canManualRowOrder =
-    !gridWriteLocked &&
+    !gridReadOnly &&
     Boolean(onRequestReorderRows) &&
     Boolean(view) &&
     (view?.sorts.length ?? 0) === 0
@@ -3987,18 +3987,19 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           onColumnMoved={onColumnMoved}
           onRowMoved={canManualRowOrder ? requestMoveRow : undefined}
           onRowAppended={
-            // Glide only renders the statistics row when this callback exists.
-            // appendRow's canInsertRow guard keeps it inert on mobile.
+            // Glide counts the trailing row whenever this callback exists.
+            // Keep its footprint during a command; appendRow guards the write.
             interactionMode === "mobile"
               ? appendRow
-              : gridWriteLocked || !canInsertRow
+              : gridReadOnly || !canInsertRow
                 ? undefined
                 : appendRow
           }
           rightElement={
-            !gridWriteLocked && canAlterSchema && onAddField ? (
+            !gridReadOnly && canAlterSchema && onAddField ? (
               <Button
                 type="button"
+                disabled={rowCommandInFlight}
                 variant="ghost"
                 className="h-9 w-full justify-start rounded-none px-2 text-muted-foreground"
                 aria-label={t("Add field")}
