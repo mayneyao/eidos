@@ -93,11 +93,11 @@ export function useCardOrder(props: EidosFileViewRendererProps) {
         if (!placement || activeScope.current !== scope) return
         const result = await source.reorderViewRows!(view.id, [id], placement)
         if (result.changed && activeScope.current === scope) {
-          refresh((value) => value + 1)
           if (onSnapshot) {
             const snapshot = await source.getSnapshot()
             if (activeScope.current === scope) onSnapshot(snapshot)
           }
+          if (activeScope.current === scope) refresh((value) => value + 1)
         }
       } catch (error) {
         onError?.(error)

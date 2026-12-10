@@ -149,7 +149,7 @@
       "packages/eidos-file/src/view-row-order.node-sqlite.test.ts": "2ef79cf30fec54fe83ebc28525138198e7b2186abc92c32b3f54d08a23de6113",
       "packages/eidos-file/src/view-row-order.test.ts": "9ae4efca8d12da7902cc55b2474d00d90078c8f1b85d598f1f75e17d818d0eb2",
       "packages/eidos-file/src/view-row-order.ts": "24e0acccd2adfe8c3cb2efe9fb4cde376fb761f705c2d4f2665c20a3368f20ed",
-      "packages/eidos-file-ui/src/card-row-order.tsx": "c35444cd9885427194cf2663152c7a4758520faed96350536982c6852744bbaf",
+      "packages/eidos-file-ui/src/card-row-order.tsx": "6d384a7112c359997afca43e7bd5da28b97505da92511d449b07f47db1b2dd80",
       "packages/eidos-file-ui/src/cells/date-picker-cell.test.tsx": "c838ccecf75ebd3dfc62cb352ac33bf0e8dd6a5801029d62b31ccd225133df40",
       "packages/eidos-file-ui/src/cells/date-picker-cell.tsx": "27374e0917b9bb3d13250ac60ae7436b16d4778ed49a0a491e9b5c0afa311524",
       "packages/eidos-file-ui/src/cells/grid-cell-helper.ts": "43623e3ef0c71dc702f123cf18928736bc7ae4bca9c9a13d9d8478b8b11ab0f5",
@@ -770,8 +770,8 @@
       "packages/eidos-file-serve/generated/ui/assets/dist-xPDsb1x8.js": "b5011140df0f7d31ece240b8add851f642a3f8bb01e715d207dd8a7558962183",
       "packages/eidos-file-serve/generated/ui/assets/eidos-file-feed-view-Bvdi-MEd.js": "c1dd2351c497be976029474cfeeb9bc82bb4e70d0fc8197283ea3e31eeffd7c2",
       "packages/eidos-file-serve/generated/ui/assets/eidos-file-markdown-source-editor-CH_TJZcj.js": "b320c2400a4f9d1ba95402838f99d4779c9217d7a783f4cd7d53650cb8ef1e21",
+      "packages/eidos-file-serve/generated/ui/assets/index-DlEdb-KN.js": "663d8b287890002b47f81185bfb82c6f21103d6946d1d2004af65cdb544a68a0",
       "packages/eidos-file-serve/generated/ui/assets/index-q6RCwbQ-.css": "dc48edce19e5cec85684997d847f6e9db8f645ea332080c41203b8960f330f34",
-      "packages/eidos-file-serve/generated/ui/assets/index-q_sall_V.js": "28b9947efb0512912171e069e8c4cdb41ce815e2dd7cf1f11474227aa706f5f3",
       "packages/eidos-file-serve/generated/ui/assets/number-overlay-editor-CE2QdgpT.js": "190860de8b3dc1b39f65d78a28b83f833e3546c84fe1ed30f6a81e57b5ad7189",
       "packages/eidos-file-serve/generated/ui/assets/primitives-CpxjtJF1.js": "28ee0e4c37c9093a99229461abb7ccbb52bca644e0c953c22781920278620ac0",
       "packages/eidos-file-serve/generated/ui/assets/react-BXwhMTuc.js": "27a394464f0eb9dabaa8eb27532a21fb31fd6f44c4eedcc7dc8a6f4fb15378ee",
@@ -780,7 +780,7 @@
       "packages/eidos-file-serve/generated/ui/assets/record-view-CFYUDl7K.js": "442cc68e21d4f80ed50eeb954060e713f165dc145e5db548dd483ed800998dc1",
       "packages/eidos-file-serve/generated/ui/assets/record-view-nthEL3fk.css": "99fe454b571701fc87db33e1dd7c3643fa66352e4ebae04dde475f2a0dc2a299",
       "packages/eidos-file-serve/generated/ui/assets/styles-BVSV4vA6.js": "2f87587dede17b8b08d5970f72e8d544da2454b9da2b3fcd51196efca943d6a4",
-      "packages/eidos-file-serve/generated/ui/index.html": "6a194a8f3caade7c22ac51f54c3ddae4b396bb650eb088bdc91188502a5ed63b"
+      "packages/eidos-file-serve/generated/ui/index.html": "e6aab2f1879de6a2a6a71e04844312fbf113e765032484f3332ff17fab8a3ee1"
     }
   }
 }
