@@ -6,6 +6,7 @@ import type {
   ContentLinkUpdateResult,
 } from "./content-link-updates"
 import type { FileMetaPatch } from "@eidos.space/plugin-sdk"
+import type { EidosFileEditorDataSource } from "@eidos.space/eidos-file-ui"
 import type { EidosLiteMenuOrders } from "./menu-orders"
 import type {
   FileHistoryPage,
@@ -1772,11 +1773,7 @@ export interface EidosLiteUrlImageResolution {
 
 interface RuntimeCustomCalls {
   pasteRows: {
-    args: Parameters<
-      NonNullable<
-        import("@eidos.space/eidos-file-ui").EidosFileEditorDataSource["pasteRows"]
-      >
-    >
+    args: Parameters<NonNullable<EidosFileEditorDataSource["pasteRows"]>>
     result: Awaited<ReturnType<EidosFileDataSource["insertRow"]>>
   }
   readContentLinkDocuments: {
