@@ -129,6 +129,117 @@ test("opens files with an unknown Formula read-only and can browse and download 
   ).toHaveAttribute("aria-selected", "true")
 })
 
+test("inserts above and below the focused Grid cell", async ({ page }) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  const canvas = page.locator(
+    ".eidos-file-content canvas[data-testid='data-grid-canvas']"
+  )
+  const second = page.getByTestId("glide-cell-1-1")
+  await expect(second).toHaveText("Project 2")
+  const original = await second.innerText()
+  const box = (await canvas.boundingBox())!
+  await page.mouse.click(box.x + 100, box.y + 90)
+  await expect
+    .poll(() => canvas.evaluate((el) => el.contains(document.activeElement)))
+    .toBe(true)
+  await page.keyboard.press("Alt+Shift+ArrowUp")
+  await expect(page.getByTestId("glide-cell-1-2")).toHaveText(original)
+  await expect(second).toBeFocused()
+  await page.keyboard.press("Enter")
+  const editor = page.locator("textarea.gdg-input")
+  await editor.pressSequentially("Inserted above")
+  await editor.press("Alt+Shift+ArrowDown")
+  await expect(editor).toBeFocused()
+  await editor.press("Enter")
+  await expect(second).toHaveText("Inserted above")
+  await page.mouse.click(box.x + 100, box.y + 90)
+  await page.keyboard.press("Alt+Shift+ArrowDown")
+  await expect(page.getByTestId("glide-cell-1-3")).toHaveText(original)
+  await expect(page.getByTestId("glide-cell-1-2")).toBeFocused()
+  await page.keyboard.press("Enter")
+  await editor.pressSequentially("Inserted below")
+  await editor.press("Enter")
+  await expect(page.getByTestId("glide-cell-1-2")).toHaveText("Inserted below")
+})
+
+test("drops checked rows together at the displayed insertion line", async ({
+  page,
+}) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  const canvas = page.locator(
+    ".eidos-file-content canvas[data-testid='data-grid-canvas']"
+  )
+  const rowText = (row: number) =>
+    page.getByTestId(`glide-cell-1-${row}`).innerText()
+  const before = await Promise.all(
+    Array.from({ length: 7 }, (_, i) => rowText(i))
+  )
+  const point = async (row: number, x: number, fraction = 0.5) => {
+    const bounds = await canvas.boundingBox()
+    if (!bounds) throw new Error("Grid is not visible")
+    return {
+      x: bounds.x + x,
+      y: bounds.y + gridHeaderHeight + (row + fraction) * gridRowHeight,
+    }
+  }
+  for (const index of [1, 3]) {
+    const p = await point(index, 23)
+    if (index === 3) await page.keyboard.down("ControlOrMeta")
+    await page.mouse.click(p.x, p.y)
+    if (index === 3) await page.keyboard.up("ControlOrMeta")
+  }
+  const start = await point(1, 6)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  const destination = await point(5, 75, 0.8)
+  await page.mouse.move(destination.x, destination.y, { steps: 10 })
+  const line = page.locator("[data-grid-row-insertion-line]")
+  await expect(line).toBeVisible()
+  const ghost = page.locator("[data-grid-row-drag-preview]")
+  await expect(ghost).toBeVisible()
+  await expect(ghost).toContainText("2 records")
+  await expect(ghost).toContainText(before[1]!)
+  await expect(ghost).toContainText(before[3]!)
+  await expect(ghost).toHaveCSS("pointer-events", "none")
+  const initialX = (await ghost.boundingBox())!.x
+  await page.mouse.move(destination.x + 80, destination.y)
+  await expect
+    .poll(async () => (await ghost.boundingBox())!.x - initialX)
+    .toBeCloseTo(80, 0)
+  const expectedY = (await point(6, 0, 0)).y
+  const actualY = (await line.boundingBox())!.y
+  expect(Math.abs(expectedY - actualY)).toBeLessThanOrEqual(2)
+  await page.mouse.up()
+  await expect(line).toHaveCount(0)
+  await expect(ghost).toHaveCount(0)
+  await expect
+    .poll(() => Promise.all(before.map((_, i) => rowText(i))))
+    .toEqual([
+      before[0],
+      before[2],
+      before[4],
+      before[5],
+      before[1],
+      before[3],
+      before[6],
+    ])
+  const single = await point(2, 6)
+  await page.mouse.move(single.x, single.y)
+  await page.mouse.down()
+  await page.mouse.move(destination.x, destination.y, { steps: 10 })
+  await expect(ghost).toBeVisible()
+  await expect(ghost).toContainText(before[4]!)
+  await expect(ghost).not.toContainText("2 records")
+  await page.keyboard.press("Escape")
+  await expect(ghost).toHaveCount(0)
+  await page.mouse.up()
+  await expect.poll(() => rowText(2)).toBe(before[4])
+})
+
 test("keeps the appended record editor aligned with its cell", async ({
   page,
 }) => {
@@ -2572,6 +2683,216 @@ test("calculates Grid column summaries through the browser runtime", async ({
     "feature-lab.eidos"
   )
   await expect(pageErrors).toEqual([])
+})
+
+test("marquee-selects Kanban cards and places the selection at the cross-group line", async ({
+  page,
+}) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  await page.getByRole("tab", { name: "By status" }).click()
+  const board = page.locator("[data-eidos-file-kanban-scroll]")
+  const backlog = board.getByRole("region", { name: /Backlog, [1-9]/ })
+  const active = board.getByRole("region", { name: /Active, [1-9]/ })
+  const cards = (group: Locator) => group.locator("[data-eidos-file-row-id]")
+  await expect(cards(backlog).nth(1)).toBeVisible()
+  const ids = await cards(backlog).evaluateAll((es) =>
+    es.slice(0, 2).map((e) => e.getAttribute("data-eidos-file-row-id")!)
+  )
+  const first = (await cards(backlog).first().boundingBox())!
+  const second = (await cards(backlog).nth(1).boundingBox())!
+  await page.mouse.move(first.x - 4, first.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(first.x + 45, second.y + 12, { steps: 12 })
+  await expect(board.locator("[data-eidos-file-kanban-marquee]")).toBeVisible()
+  await page.mouse.up()
+  await expect(board).toHaveAttribute("data-eidos-file-selection-count", "2")
+  const target = cards(active).first()
+  const anchor = await target.getAttribute("data-eidos-file-row-id")
+  const dest = (await target.boundingBox())!
+  await page.mouse.move(first.x + 4, first.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(first.x + 18, first.y + 20, { steps: 5 })
+  await page.mouse.move(dest.x + 20, dest.y + 12, { steps: 18 })
+  await expect(target.locator("[data-card-insertion-line=true]")).toBeVisible()
+  await page.mouse.up()
+  await expect
+    .poll(() =>
+      cards(active).evaluateAll((es) =>
+        es.slice(0, 3).map((e) => e.getAttribute("data-eidos-file-row-id"))
+      )
+    )
+    .toEqual([...ids, anchor])
+  await expect(cards(active).nth(1)).toHaveAttribute(
+    "data-eidos-file-selected",
+    "true"
+  )
+  await board.getByRole("button", { name: "Clear", exact: true }).click()
+  await expect(board).toHaveAttribute("data-eidos-file-selection-count", "0")
+  const empty = board.getByRole("region", { name: /No status,/ })
+  await expect(cards(empty)).toHaveCount(0)
+  await empty.scrollIntoViewIfNeeded()
+  const start = (await cards(active).first().boundingBox())!
+  const end = (await empty
+    .locator("[data-eidos-file-kanban-column-scroll]")
+    .boundingBox())!
+  await page.mouse.move(start.x + 4, start.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(start.x + 20, start.y + 20, { steps: 5 })
+  await page.mouse.move(end.x + 20, end.y + 40, { steps: 15 })
+  await expect(empty.locator("[data-card-insertion-line=true]")).toBeVisible()
+  await page.mouse.up()
+  await expect(cards(empty).first()).toHaveAttribute(
+    "data-eidos-file-row-id",
+    ids[0]!
+  )
+  const from = (await cards(empty).first().boundingBox())!
+  const above = (await cards(active).first().boundingBox())!
+  const below = (await cards(active).nth(1).boundingBox())!
+  await page.mouse.move(from.x + 4, from.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 18, from.y + 20, { steps: 5 })
+  await page.mouse.move(above.x + 20, (above.y + above.height + below.y) / 2, {
+    steps: 15,
+  })
+  await expect(active.locator("[data-card-insertion-line=true]")).toBeVisible()
+  await page.mouse.up()
+  await expect(cards(active).nth(1)).toHaveAttribute(
+    "data-eidos-file-row-id",
+    ids[0]!
+  )
+})
+
+test("keeps Gallery cards still while dragging and selects the saved cross-row landing", async ({
+  page,
+}) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  await page.getByRole("tab", { name: "Project cards" }).click()
+  const gallery = page.locator("[data-eidos-file-gallery-scroll]")
+  const cards = gallery.locator("[data-eidos-file-row-id]")
+  await expect(cards.nth(1)).toBeVisible()
+  const index = Number(
+    await gallery.getAttribute("data-eidos-file-column-count")
+  )
+  const id = (await cards.first().getAttribute("data-eidos-file-row-id"))!
+  for (const cancel of [true, false]) {
+    const handle = cards
+      .first()
+      .getByRole("button", { name: /Drag to reorder/ })
+    await handle.hover()
+    const start = (await handle.boundingBox())!
+    const target = (await cards.nth(index).boundingBox())!
+    await page.mouse.move(start.x + 8, start.y + 8)
+    await page.mouse.down()
+    await page.mouse.move(start.x + 17, start.y + 12, { steps: 4 })
+    await page.mouse.move(target.x + target.width - 16, target.y + 15, {
+      steps: 16,
+    })
+    await expect(
+      cards.nth(index).locator("[data-card-insertion-line=true]")
+    ).toBeVisible()
+    await expect(cards.first()).toHaveAttribute("data-eidos-file-row-id", id)
+    if (cancel) await page.keyboard.press("Escape")
+    await page.mouse.up()
+    if (cancel) {
+      await expect(cards.first()).toHaveAttribute("data-eidos-file-row-id", id)
+      await expect(gallery).toHaveAttribute(
+        "data-eidos-file-selection-count",
+        "0"
+      )
+    } else {
+      await expect(gallery).toHaveAttribute("aria-busy", "false")
+      await expect(cards.nth(index)).toHaveAttribute(
+        "data-eidos-file-selected",
+        "true"
+      )
+      await page.getByRole("tab", { name: "Grid", exact: true }).click()
+      await page.getByRole("tab", { name: "Project cards" }).click()
+      await expect(cards.nth(index)).toHaveAttribute(
+        "data-eidos-file-row-id",
+        id
+      )
+    }
+  }
+})
+
+test("persists Gallery and grouped Kanban card order independently", async ({
+  page,
+}) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  for (const gallery of [true, false]) {
+    const name = gallery ? "Project cards" : "By status"
+    const tab = page.getByRole("tab", { name, exact: true })
+    await tab.click()
+    const list = gallery
+      ? page.locator("[data-eidos-file-gallery-scroll]")
+      : page.getByRole("region", { name: /Backlog, [1-9]/ })
+    const cards = list.locator("[data-eidos-file-row-id]")
+    await expect(cards.nth(1)).toBeVisible()
+    const ids = await cards.evaluateAll((items) =>
+      items.slice(0, 2).map((el) => el.getAttribute("data-eidos-file-row-id")!)
+    )
+    const handle = gallery
+      ? cards.nth(1).getByRole("button", { name: /Drag to reorder/ })
+      : list.locator("[data-draggable-id]").nth(1)
+    await handle.hover()
+    const start = (await handle.boundingBox())!
+    const dest = (await cards.first().boundingBox())!
+    await page.mouse.move(start.x + (gallery ? 10 : 4), start.y + 12)
+    await page.mouse.down()
+    await page.mouse.move(start.x + 14, start.y + 20, { steps: 5 })
+    await page.mouse.move(dest.x + 12, dest.y + 12, { steps: 12 })
+    if (gallery) {
+      await expect(cards.first()).toHaveAttribute(
+        "data-eidos-file-row-id",
+        ids[0]!
+      )
+      await expect(cards.nth(1)).toHaveAttribute(
+        "data-eidos-file-row-id",
+        ids[1]!
+      )
+    }
+    await page.mouse.up()
+    if (gallery)
+      await expect(cards.first()).toHaveAttribute(
+        "data-eidos-file-selected",
+        "true"
+      )
+    await expect(cards.first()).toHaveAttribute(
+      "data-eidos-file-row-id",
+      ids[1]!
+    )
+    await page.getByRole("tab", { name: "Grid", exact: true }).click()
+    await expect(page.getByTestId("glide-cell-1-0")).toHaveText(
+      "Ship Eidos File Web Editor"
+    )
+    await tab.click()
+    await expect(cards.first()).toHaveAttribute(
+      "data-eidos-file-row-id",
+      ids[1]!
+    )
+    const firstHandle = gallery
+      ? cards.first().getByRole("button", { name: /Drag to reorder/ })
+      : list.locator("[data-draggable-id]").first()
+    await firstHandle.press("Alt+ArrowDown")
+    await expect(cards.first()).toHaveAttribute(
+      "data-eidos-file-row-id",
+      ids[0]!
+    )
+    await expect(
+      list.locator(`[data-card-order-handle="${ids[1]}"]`)
+    ).toBeFocused()
+    await page.keyboard.press("Alt+ArrowUp")
+    await expect(cards.first()).toHaveAttribute(
+      "data-eidos-file-row-id",
+      ids[1]!
+    )
+  }
 })
 
 test("uses the shared Gallery and Kanban renderers for the sample", async ({

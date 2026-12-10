@@ -228,6 +228,8 @@ Navigation continues across bounded pages. Gallery remains interactive through
 bounded Runtime pages and MUST NOT materialize the entire
 row set; cover-only pages SHOULD omit secondary Fields from their projection.
 
+With `viewRowOrderVersion: 1`, an unsorted Gallery may place a card before or after another card using `reorderViewRows`. Subsequent pages use the same View ID for manual order. Explicit sorts take precedence.
+
 ## 7. Kanban
 
 ### 7.1 Layout
@@ -249,13 +251,14 @@ Omission before counts resolve is provisional UI state and is not persisted.
 ### 7.2 Movement
 
 A Kanban move is available only when `groupField` is a writable stored scalar
-and Runtime supplies the destination's exact logical group value. The move is
-one sparse `mutateRows` update under `expectedRevision`; UI never writes a
-display label as the group value.
+and Runtime supplies the destination's exact logical group value. A move across
+groups updates the grouping field for each moved record under revision control.
+For an unsorted View supporting manual order, a drop at a card boundary also
+places the moved records before or after that anchor in the saved View order.
+A multi-card drop preserves the relative display order of the selected cards.
 
 Formula, Lookup, inverse Relation, list, and read-only groups cannot accept a
-move. Card order is Runtime query order. Dragging within a group is ephemeral
-because version 1 has no manual row-order key.
+move. Within a group, an unsorted Kanban with `viewRowOrderVersion: 1` may reorder cards using `reorderViewRows` and the existing group filter. This updates the saved View order and preserves the grouping field value. Explicit sorts take precedence.
 
 ## 8. Calendar
 

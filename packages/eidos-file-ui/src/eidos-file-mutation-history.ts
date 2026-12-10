@@ -3,6 +3,7 @@ import type {
   EidosFileRow,
   EidosFileRowMutationResult,
   EidosFileRowsDeleteResult,
+  EidosFileViewRowPlacement,
 } from "@eidos.space/eidos-file"
 import type { EidosFileEditorDataSource } from "./data-source"
 
@@ -21,6 +22,21 @@ interface Command {
 export interface EidosFileHistoryRowUpdate {
   rowId: string
   fields: Record<string, EidosFileLogicalValue>
+}
+
+// Keep the remaining steps on failure so retrying undo or redo resumes safely.
+function sequenceCommands(commands: Command[]): Command {
+  let cursor = 0
+  const inverse: Command[] = []
+  return {
+    apply: async () => {
+      while (cursor < commands.length) {
+        inverse.unshift(await commands[cursor]!.apply())
+        cursor++
+      }
+      return sequenceCommands(inverse)
+    },
+  }
 }
 
 interface UpdateStep extends EidosFileHistoryRowUpdate {
@@ -60,6 +76,8 @@ export class EidosFileMutationHistory {
       get: (target, key) => {
         if (key === "updateRow") return this.updateRow
         if (key === "insertRow") return this.insertRow
+        if (key === "reorderViewRows" && target.reorderViewRows)
+          return this.reorderViewRows
         if (methods.has(key)) return methods.get(key)
         const value: unknown = Reflect.get(target, key, target)
         if (typeof value !== "function") return value
@@ -113,7 +131,7 @@ export class EidosFileMutationHistory {
     this.publish()
   }
 
-  private deletionCommand(tableId: string, token: string): Command {
+  private receiptCommand(tableId: string, token: string): Command {
     return {
       apply: async () => {
         if (!this.raw.revertRowMutation)
@@ -121,7 +139,7 @@ export class EidosFileMutationHistory {
         const inverse = await this.raw.revertRowMutation(tableId, token)
         if (!inverse.undoToken)
           throw new Error("The Runtime did not return a redo receipt")
-        return this.deletionCommand(tableId, inverse.undoToken)
+        return this.receiptCommand(tableId, inverse.undoToken)
       },
     }
   }
@@ -139,7 +157,7 @@ export class EidosFileMutationHistory {
         (!result.undoToken || !this.receipts.has(result.undoToken))
       ) {
         if (result.undoToken && this.raw.revertRowMutation)
-          this.record(this.deletionCommand(result.tableId, result.undoToken))
+          this.record(this.receiptCommand(result.tableId, result.undoToken))
         else this.barrier()
         if (result.undoToken) {
           this.receipts.add(result.undoToken)
@@ -157,6 +175,19 @@ export class EidosFileMutationHistory {
     this.enqueue(async () => {
       const result = await this.raw.insertRow(...args)
       this.barrier()
+      return result
+    })
+
+  private reorderViewRows: NonNullable<
+    EidosFileEditorDataSource["reorderViewRows"]
+  > = (...args) =>
+    this.enqueue(async () => {
+      const result = await this.raw.reorderViewRows!(...args)
+      if (result.changed) {
+        if (result.undoToken && this.raw.revertRowMutation)
+          this.record(this.receiptCommand(result.tableId, result.undoToken))
+        else this.barrier()
+      }
       return result
     })
 
@@ -207,46 +238,93 @@ export class EidosFileMutationHistory {
     return Object.fromEntries(keys.map((key) => [key, row[key] ?? null]))
   }
 
-  updateRows = (
+  updateRows = (tableId: string, updates: EidosFileHistoryRowUpdate[]) =>
+    this.enqueue(() =>
+      this.applyUpdates(tableId, updates, (command) => this.record(command))
+    )
+
+  private async applyUpdates(
     tableId: string,
-    updates: EidosFileHistoryRowUpdate[]
-  ): Promise<EidosFileRowMutationResult[]> =>
-    this.enqueue(async () => {
-      const results: EidosFileRowMutationResult[] = []
-      const inverse: UpdateStep[] = []
-      let reversible = true
-      try {
-        for (const update of updates) {
-          const previous = await this.raw.getRow?.(tableId, update.rowId)
-          const result = await this.raw.updateRow(
-            tableId,
-            update.rowId,
-            update.fields
+    updates: EidosFileHistoryRowUpdate[],
+    record: (command: Command) => void
+  ): Promise<EidosFileRowMutationResult[]> {
+    const results: EidosFileRowMutationResult[] = []
+    const inverse: UpdateStep[] = []
+    let reversible = true
+    try {
+      for (const update of updates) {
+        const previous = await this.raw.getRow?.(tableId, update.rowId)
+        const result = await this.raw.updateRow(
+          tableId,
+          update.rowId,
+          update.fields
+        )
+        results.push(result)
+        const keys = Object.keys(update.fields)
+        if (
+          previous &&
+          keys.every(
+            (key) =>
+              Object.hasOwn(previous, key) && Object.hasOwn(result.row, key)
           )
-          results.push(result)
-          const keys = Object.keys(update.fields)
-          if (
-            previous &&
-            keys.every(
-              (key) =>
-                Object.hasOwn(previous, key) && Object.hasOwn(result.row, key)
-            )
-          ) {
-            const fields = this.pick(previous, keys)
-            const expected = this.pick(result.row, keys)
-            if (keys.some((key) => !equalValue(fields[key], expected[key])))
-              inverse.unshift({ rowId: update.rowId, fields, expected })
-          } else {
-            this.barrier()
-            reversible = false
+        ) {
+          const fields = this.pick(previous, keys)
+          const expected = this.pick(result.row, keys)
+          if (keys.some((key) => !equalValue(fields[key], expected[key])))
+            inverse.unshift({ rowId: update.rowId, fields, expected })
+        } else {
+          this.barrier()
+          reversible = false
+        }
+      }
+    } finally {
+      if (reversible && inverse.length > 0)
+        record(this.updateCommand(tableId, inverse))
+    }
+    return results
+  }
+
+  moveKanbanCards(
+    tableId: string,
+    viewId: string,
+    ids: string[],
+    updates: EidosFileHistoryRowUpdate[],
+    placement?: EidosFileViewRowPlacement
+  ) {
+    return this.enqueue(async () => {
+      const inverses: Command[] = []
+      if (placement && !this.raw.reorderViewRows)
+        throw new Error("Manual ordering is unavailable")
+      try {
+        await this.applyUpdates(tableId, updates, (cmd) => inverses.push(cmd))
+        if (placement) {
+          const result = await this.raw.reorderViewRows!(viewId, ids, placement)
+          if (result.changed) {
+            if (!result.undoToken || !this.raw.revertRowMutation) {
+              this.barrier()
+              return
+            }
+            inverses.unshift(this.receiptCommand(tableId, result.undoToken))
           }
         }
-      } finally {
-        if (reversible && inverse.length > 0)
-          this.record(this.updateCommand(tableId, inverse))
+      } catch (error) {
+        if (inverses.length) {
+          const rollback = sequenceCommands(inverses)
+          try {
+            await rollback.apply()
+          } catch (rollbackError) {
+            this.record(rollback)
+            throw new AggregateError(
+              [error, rollbackError],
+              "Could not finish the move or fully restore the records"
+            )
+          }
+        }
+        throw error
       }
-      return results
+      if (inverses.length) this.record(sequenceCommands(inverses))
     })
+  }
 
   private updateRow: EidosFileEditorDataSource["updateRow"] = async (
     tableId,

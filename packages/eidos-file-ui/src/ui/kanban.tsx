@@ -14,6 +14,8 @@ import {
   KeyboardSensor,
   PointerSensor,
   rectIntersection,
+  pointerWithin,
+  type CollisionDetection,
   useDraggable,
   useDroppable,
   useSensor,
@@ -78,6 +80,8 @@ export type KanbanCardProps = {
   children?: ReactNode
   className?: string
   disabled?: boolean
+  selectedIds?: ReadonlySet<string>
+  onOrderKeyDown?: React.KeyboardEventHandler<HTMLDivElement>
 }
 
 interface KanbanFeedbackStore {
@@ -129,11 +133,13 @@ export const KanbanCard = ({
   children,
   className,
   disabled = false,
+  onOrderKeyDown,
+  selectedIds,
 }: KanbanCardProps) => {
   const { interactionMode } = useEidosFileUI()
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id,
-    data: { index, name, parent },
+    data: { index, name, parent, selectedIds },
     disabled: disabled || interactionMode === "mobile",
   })
   const feedbackStore = React.useContext(KanbanFeedbackContext)
@@ -164,12 +170,14 @@ export const KanbanCard = ({
         className
       )}
       data-draggable-id={id}
+      data-card-order-handle={id}
       onPointerDownCapture={(event) => {
         if (isNestedInteractiveTarget(event.target, event.currentTarget)) {
           event.stopPropagation()
         }
       }}
       onKeyDownCapture={(event) => {
+        if (event.target === event.currentTarget) onOrderKeyDown?.(event)
         if (isNestedInteractiveTarget(event.target, event.currentTarget)) {
           event.stopPropagation()
         }
@@ -229,6 +237,50 @@ export type KanbanProviderProps = {
   className?: string
 }
 
+const cardCollision: CollisionDetection = (args) => {
+  const hits = args.pointerCoordinates
+    ? pointerWithin(args)
+    : rectIntersection(args)
+  const edge = hits.find(
+    (hit) => hit.data?.droppableContainer.data.current?.cardEdge
+  )
+  if (edge) return [edge]
+  const pointer = args.pointerCoordinates
+  const group = hits.find(
+    (hit) =>
+      hit.data?.droppableContainer.node.current?.getAttribute("role") ===
+      "region"
+  )
+  if (pointer && group && group.id !== args.active.data.current?.parent) {
+    // The gaps between virtual cards and the trailing column whitespace
+    // belong to the nearest visible insertion boundary in that column.
+    let nearest: { id: string | number; distance: number } | undefined
+    const viewport = group.data?.droppableContainer.node.current
+      ?.querySelector("[data-eidos-file-kanban-column-scroll]")
+      ?.getBoundingClientRect()
+    for (const container of args.droppableContainers) {
+      const data = container.data.current
+      if (data?.parent !== group.id || !data.cardEdge) continue
+      const rect = args.droppableRects.get(container.id)
+      if (!rect) continue
+      const y = data.cardEdge === "after" ? rect.bottom : rect.top
+      if (viewport && (y < viewport.top - 1 || y > viewport.bottom + 1))
+        continue
+      const distance = Math.abs(y - pointer.y)
+      if (!nearest || distance < nearest.distance)
+        nearest = { id: container.id, distance }
+    }
+    if (nearest) return [{ id: nearest.id }]
+  }
+  if (group) return [group]
+  return rectIntersection({
+    ...args,
+    droppableContainers: args.droppableContainers.filter(
+      (c) => !c.data.current?.cardEdge
+    ),
+  })
+}
+
 export const KanbanProvider = ({
   children,
   onDragEnd,
@@ -274,7 +326,7 @@ export const KanbanProvider = ({
 
   return (
     <DndContext
-      collisionDetection={rectIntersection}
+      collisionDetection={cardCollision}
       sensors={sensors}
       onDragEnd={(event) => {
         setActiveLabel(null)

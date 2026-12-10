@@ -1,7 +1,9 @@
 import type { EidosFileRecordFocus } from "./eidos-file-record-focus"
 import {
   memo,
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -20,12 +22,20 @@ import type {
   EidosFileSqlPrimitive,
   EidosFileTableSnapshot,
   EidosFileViewInfo,
+  EidosFileViewRowPlacement,
   FileEntry,
 } from "@eidos.space/eidos-file"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { ChevronLeft, ChevronRight, LoaderCircle, Plus } from "lucide-react"
 
 import { useEidosFileUI } from "./context"
+import {
+  CardOrderContext,
+  EmptyGroupDrop,
+  useCardOrderKey,
+} from "./card-row-order"
+import { useEidosFileGallerySelection } from "./use-eidos-file-gallery-selection"
+import type { GalleryRect } from "./eidos-file-gallery-selection"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import { cn } from "./lib/cn"
 import { Button, Input } from "./ui/primitives"
@@ -253,6 +263,8 @@ function replaceLoadedRow(
   return changed ? nextGroups : groups
 }
 
+const SelectedCards = createContext<ReadonlySet<string>>(new Set())
+
 const EidosFileKanbanCardItem = memo(function EidosFileKanbanCardItem({
   row,
   index,
@@ -286,15 +298,25 @@ const EidosFileKanbanCardItem = memo(function EidosFileKanbanCardItem({
   }>
   onMove: (row: EidosFileRow, targetGroupKey: string) => void
 }) {
+  const selection = useContext(SelectedCards)
+  const selected = selection.has(String(row._id))
+  const { translate: t } = useEidosFileUI()
+  const onOrderKeyDown = useCardOrderKey(row, disabled ? undefined : index)
   return (
     <KanbanCard
+      onOrderKeyDown={onOrderKeyDown}
+      selectedIds={selected ? selection : undefined}
       id={String(row._id)}
-      name={eidosFileRecordTitle(row, table.fields)}
+      name={
+        selected && selection.size > 1
+          ? t("{count} records", { count: selection.size })
+          : eidosFileRecordTitle(row, table.fields)
+      }
       index={index}
       parent={groupKey}
       disabled={disabled}
       className={cn(
-        "rounded-lg border-0 bg-transparent shadow-none",
+        "overflow-visible rounded-md border-0 bg-transparent shadow-none",
         // A move-in-flight lock disables dragging without dimming the column;
         // the dim would read as a flash every time a card is saved.
         moveBusy && "opacity-100"
@@ -307,6 +329,7 @@ const EidosFileKanbanCardItem = memo(function EidosFileKanbanCardItem({
         layout={cardLayout}
         compact
         cardWidth={cardWidth(view) - 20}
+        selected={selected}
         focused={focused}
         onOpen={onOpen}
         onDelete={disabled ? undefined : onDelete}
@@ -783,6 +806,9 @@ const EidosFileKanbanColumn = memo(function EidosFileKanbanColumn({
             data-eidos-file-window-start={group.startOffset}
             className="relative min-h-16 min-w-0 flex-1 overflow-y-auto pr-0.5"
           >
+            {group.total === 0 && !disabled && (
+              <EmptyGroupDrop parent={group.key} />
+            )}
             {(group.loading || !group.loaded) && group.rows.length === 0 ? (
               <div
                 className="flex h-20 items-center justify-center"
@@ -895,6 +921,8 @@ const EidosFileKanbanColumn = memo(function EidosFileKanbanColumn({
 
 export const EidosFileKanbanView = memo(function EidosFileKanbanView({
   undoableDelete = false,
+  onMoveCards,
+  selectionQueryKey,
   table,
   view,
   disabled = false,
@@ -919,6 +947,14 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
 }: {
   table: EidosFileTableSnapshot
   view: EidosFileViewInfo
+  onMoveCards?: (
+    ids: string[],
+    changedIds: string[],
+    field: EidosFileFieldInfo,
+    value: string | null,
+    placement?: EidosFileViewRowPlacement
+  ) => Promise<void>
+  selectionQueryKey?: string
   disabled?: boolean
   reloadToken?: number
   searchResultIndex?: number | null
@@ -967,7 +1003,7 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
   onError?: (error: unknown) => void
   sidePanel?: ReactNode
 }) {
-  const { themeName: theme, translate: t } = useEidosFileUI()
+  const { themeName: theme, translate: t, interactionMode } = useEidosFileUI()
   const generationRef = useRef(0)
   const loadingInitialGroupsRef = useRef(new Map<string, number>())
   const loadingMoreGroupsRef = useRef(new Map<string, number>())
@@ -1010,6 +1046,56 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
   const [dragging, setDragging] = useState(false)
   const [movingGroupKeys, setMovingGroupKeys] =
     useState<ReadonlySet<string> | null>(null)
+  const columnWidth = cardWidth(view)
+  const positions = useRef(new Map<string, { group: string; index: number }>())
+  const selection = useEidosFileGallerySelection({
+    scrollRef: scrollContainerRef,
+    enabled: interactionMode !== "mobile" && Boolean(groupField),
+    horizontalBoard: true,
+    scopeKey: `${table.table.id}:${view.id}:${groupFieldName}`,
+    queryIdentity: selectionQueryKey,
+    layoutKey: `${columnWidth}:${[...collapsedGroupKeys].join(",")}`,
+    getGeometry: () => {
+      const board = scrollContainerRef.current
+      const cards = new Map<string, GalleryRect>()
+      if (board) {
+        const origin = board.getBoundingClientRect()
+        board
+          .querySelectorAll<HTMLElement>(
+            "[data-eidos-file-kanban-column-scroll]"
+          )
+          .forEach((column) => {
+            const clip = column.getBoundingClientRect()
+            column
+              .querySelectorAll<HTMLElement>("[data-eidos-file-row-id]")
+              .forEach((card) => {
+                const rect = card.getBoundingClientRect()
+                const top = Math.max(rect.top, clip.top),
+                  bottom = Math.min(rect.bottom, clip.bottom)
+                if (bottom <= top) return
+                const id = card.dataset.eidosFileRowId!
+                cards.set(id, {
+                  left: rect.left - origin.left + board.scrollLeft,
+                  right: rect.right - origin.left + board.scrollLeft,
+                  top: top - origin.top,
+                  bottom: bottom - origin.top,
+                })
+                positions.current.set(id, {
+                  group: column.dataset.eidosFileKanbanColumnScroll!,
+                  index: Number(
+                    card.closest("[data-index]")?.getAttribute("data-index")
+                  ),
+                })
+              })
+          })
+      }
+      return { logicalScrollOffset: 0, cards }
+    },
+  })
+  useEffect(() => {
+    for (const id of positions.current.keys())
+      if (!selection.selectedIds.has(id)) positions.current.delete(id)
+  }, [selection.selectedIds])
   const moveInFlight = movingGroupKeys !== null
   const moveInFlightRef = useRef(false)
   const [moveAnnouncement, setMoveAnnouncement] = useState("")
@@ -1065,7 +1151,6 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     () => [...collapsedGroupKeys].sort().join("|"),
     [collapsedGroupKeys]
   )
-  const columnWidth = cardWidth(view)
   const moveOptions = useMemo<EidosFileKanbanMoveOption[]>(
     () => [
       ...options.map((option) => ({
@@ -1717,8 +1802,76 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     [disabled, groupField, onCellEdit, onError, view.sorts]
   )
 
+  const order = useContext(CardOrderContext)
   const dragEnd = (event: DragEndEvent) => {
     setDragging(false)
+    const target = event.over?.data?.current
+    const id = String(event.active.id)
+    const isSelected = selection.selectedIds.has(id)
+    if (
+      onMoveCards &&
+      groupField &&
+      !disabled &&
+      event.over &&
+      (target?.cardEdge || (isSelected && selection.selectedIds.size > 1))
+    ) {
+      if (moveInFlightRef.current) return
+      const dest = boardGroups.find(
+        (g) => g.key === (target?.parent ?? String(event.over!.id))
+      )
+      if (!dest) return
+      const ids = isSelected ? [...selection.selectedIds] : [id]
+      if (target?.rowId && ids.includes(target.rowId)) return
+      const locations = new Map(positions.current)
+      boardGroups.forEach((g) =>
+        g.rows.forEach((r, i) =>
+          locations.set(String(r._id), {
+            group: g.key,
+            index: g.startOffset + i,
+          })
+        )
+      )
+      const ranks = new Map(boardGroups.map((g, i) => [g.key, i]))
+      ids.sort((a, b) => {
+        const lhs = locations.get(a),
+          rhs = locations.get(b)
+        if (!lhs || !rhs) return 0
+        return (
+          (ranks.get(lhs.group) ?? 0) - (ranks.get(rhs.group) ?? 0) ||
+          lhs.index - rhs.index
+        )
+      })
+      const changed = ids.filter(
+        (key) => locations.get(key)?.group !== dest.key
+      )
+      const placement =
+        order && target?.cardEdge
+          ? target.cardEdge === "end"
+            ? { position: "end" as const }
+            : { position: target.cardEdge, anchorRowId: target.rowId }
+          : undefined
+      if (!placement && !changed.length) return
+      moveInFlightRef.current = true
+      setMovingGroupKeys(
+        new Set([
+          dest.key,
+          ...ids.map((key) => locations.get(key)?.group ?? dest.key),
+        ])
+      )
+      void onMoveCards(ids, changed, groupField, dest.value, placement)
+        .catch((error) => {
+          setMoveAnnouncement(
+            eidosFileErrorMessage(error, "Unable to save the move")
+          )
+          onError?.(error)
+        })
+        .finally(() => {
+          moveInFlightRef.current = false
+          setMovingGroupKeys(null)
+        })
+      return
+    }
+    if (order?.drop(event)) return
     if (!event.over) {
       setMoveAnnouncement("Record move cancelled.")
       return
@@ -1894,9 +2047,12 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
         <div
           ref={scrollContainerRef}
           data-eidos-file-kanban-scroll
+          data-eidos-file-selection-count={selection.selectedIds.size}
+          tabIndex={0}
+          style={selection.marquee ? { userSelect: "none" } : undefined}
           data-eidos-file-cached-group-windows={cachedGroupWindowCount}
           aria-busy={boardBusy || moveInFlight}
-          className="h-full min-w-0 overflow-x-auto overflow-y-hidden p-3"
+          className="relative h-full min-w-0 overflow-x-auto overflow-y-hidden p-3 outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
         >
           {countsError !== null && !hasUsableBoard ? (
             <div
@@ -1918,76 +2074,112 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
               </Button>
             </div>
           ) : (
-            <KanbanProvider
-              onDragEnd={dragEnd}
-              onDragStart={() => setDragging(true)}
-              onDragCancel={() => {
-                setDragging(false)
-                setMoveAnnouncement("Record move cancelled.")
-              }}
-              className="relative !block h-full"
-            >
-              <div
-                className="relative h-full"
-                style={{
-                  width:
-                    virtualColumns.length > 0
-                      ? columnVirtualizer.getTotalSize()
-                      : estimatedTotalWidth,
+            <SelectedCards.Provider value={selection.selectedIds}>
+              <KanbanProvider
+                onDragEnd={dragEnd}
+                onDragStart={() => setDragging(true)}
+                onDragCancel={() => {
+                  setDragging(false)
+                  setMoveAnnouncement("Record move cancelled.")
                 }}
+                className="relative !block h-full"
               >
-                {renderedColumns.map((virtualColumn) => {
-                  const group = boardGroups[virtualColumn.index]
-                  if (!group) return null
-                  return (
-                    <div
-                      key={group.key}
-                      className="absolute inset-y-0 left-0 [contain:layout_style]"
-                      data-index={virtualColumn.index}
-                      style={{
-                        width: virtualColumn.size,
-                        transform: `translate3d(${virtualColumn.start}px, 0, 0)`,
-                      }}
-                    >
-                      <EidosFileKanbanColumn
-                        group={group}
-                        table={table}
-                        view={view}
-                        cardLayout={cardLayout}
-                        disabled={
-                          disabled || movingGroupKeys?.has(group.key) === true
-                        }
-                        moveBusy={movingGroupKeys?.has(group.key) === true}
-                        width={columnWidth}
-                        color={eidosFileOptionColor(group.color, theme)}
-                        onOpen={openInspectorRow}
-                        onDelete={onDeleteRow ? setDeleteRow : undefined}
-                        moveOptions={moveOptions}
-                        onMove={moveRecord}
-                        focusedRowId={
-                          focusedGroup?.key === group.key &&
-                          (recordFocus || focusedRow)
-                            ? String((recordFocus?.row ?? focusedRow)!._id)
-                            : undefined
-                        }
-                        focusedRowIndex={
-                          focusedGroup?.key === group.key &&
-                          focusedGroupIndex >= 0
-                            ? focusedGroupIndex
-                            : undefined
-                        }
-                        focusedRowToken={recordFocus?.token}
-                        collapsed={collapsedGroupKeys.has(group.key)}
-                        onCollapsedChange={setGroupCollapsed}
-                        onRequestRange={requestGroupRange}
-                        onRetry={retryGroup}
-                        onCreate={createInGroup}
-                      />
-                    </div>
-                  )
-                })}
+                <div
+                  className="relative h-full"
+                  style={{
+                    width:
+                      virtualColumns.length > 0
+                        ? columnVirtualizer.getTotalSize()
+                        : estimatedTotalWidth,
+                  }}
+                >
+                  {renderedColumns.map((virtualColumn) => {
+                    const group = boardGroups[virtualColumn.index]
+                    if (!group) return null
+                    return (
+                      <div
+                        key={group.key}
+                        className="absolute inset-y-0 left-0 [contain:layout_style]"
+                        data-index={virtualColumn.index}
+                        style={{
+                          width: virtualColumn.size,
+                          transform: `translate3d(${virtualColumn.start}px, 0, 0)`,
+                        }}
+                      >
+                        <EidosFileKanbanColumn
+                          group={group}
+                          table={table}
+                          view={view}
+                          cardLayout={cardLayout}
+                          disabled={
+                            disabled || movingGroupKeys?.has(group.key) === true
+                          }
+                          moveBusy={movingGroupKeys?.has(group.key) === true}
+                          width={columnWidth}
+                          color={eidosFileOptionColor(group.color, theme)}
+                          onOpen={openInspectorRow}
+                          onDelete={onDeleteRow ? setDeleteRow : undefined}
+                          moveOptions={moveOptions}
+                          onMove={moveRecord}
+                          focusedRowId={
+                            focusedGroup?.key === group.key &&
+                            (recordFocus || focusedRow)
+                              ? String((recordFocus?.row ?? focusedRow)!._id)
+                              : undefined
+                          }
+                          focusedRowIndex={
+                            focusedGroup?.key === group.key &&
+                            focusedGroupIndex >= 0
+                              ? focusedGroupIndex
+                              : undefined
+                          }
+                          focusedRowToken={recordFocus?.token}
+                          collapsed={collapsedGroupKeys.has(group.key)}
+                          onCollapsedChange={setGroupCollapsed}
+                          onRequestRange={requestGroupRange}
+                          onRetry={retryGroup}
+                          onCreate={createInGroup}
+                        />
+                      </div>
+                    )
+                  })}
+                </div>
+              </KanbanProvider>
+            </SelectedCards.Provider>
+          )}
+          {selection.marquee && (
+            <div
+              aria-hidden="true"
+              data-eidos-file-kanban-marquee
+              className="pointer-events-none absolute z-20 border border-ring bg-ring/15"
+              style={{
+                left: selection.marquee.left,
+                top: selection.marquee.top,
+                width: selection.marquee.right - selection.marquee.left,
+                height: selection.marquee.bottom - selection.marquee.top,
+              }}
+            />
+          )}
+          {selection.selectedIds.size > 0 && (
+            <div className="pointer-events-none sticky bottom-3 left-0 z-20 flex h-0 items-end justify-center">
+              <div className="pointer-events-auto flex items-center gap-2 rounded-md border bg-background px-2 text-xs shadow-sm">
+                <span role="status">
+                  {t("Selected · {count}", {
+                    count: selection.selectedIds.size,
+                  })}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    selection.clear()
+                    scrollContainerRef.current?.focus({ preventScroll: true })
+                  }}
+                >
+                  {t("Clear")}
+                </Button>
               </div>
-            </KanbanProvider>
+            </div>
           )}
         </div>
       </div>

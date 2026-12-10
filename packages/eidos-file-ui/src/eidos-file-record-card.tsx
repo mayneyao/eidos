@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -34,6 +35,11 @@ import {
 } from "lucide-react"
 import { useEidosFileUI, type EidosFileUIHost } from "./context"
 import { Dialog } from "radix-ui"
+import {
+  CardOrderContext,
+  CardDropEdges,
+  GalleryOrderHandle,
+} from "./card-row-order"
 import {
   EidosFileEntryCoverSurface,
   EidosFileEntrySurface,
@@ -458,6 +464,20 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
     layout.coverField?.type === "file"
       ? decodeEidosFileValues(row[layout.coverField.tableColumnName]).at(0)
       : undefined
+  const order = useContext(CardOrderContext)
+  const gallery = view.type === "gallery"
+  const orderControls = order?.viewId === view.id && !moveDisabled && (
+    <>
+      <CardDropEdges
+        id={String(row._id)}
+        parent={gallery ? "gallery" : disabledMoveOptionId!}
+        horizontal={gallery}
+      />
+      {gallery && positionInSet !== undefined && (
+        <GalleryOrderHandle row={row} index={positionInSet - 1} title={title} />
+      )}
+    </>
+  )
   const withContextMenu = (card: ReactElement) => (
     <EidosFileRecordContextMenu
       row={row}
@@ -521,7 +541,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
         data-eidos-file-row-id={String(row._id)}
         data-eidos-file-card-surface="cover-only"
         className={cn(
-          "relative min-w-0 overflow-hidden rounded-sm",
+          "group/card relative min-w-0 overflow-hidden rounded-sm",
           selected && "ring-2 ring-ring ring-offset-2 ring-offset-background",
           focused && "ring-2 ring-ring/45 ring-offset-2 ring-offset-background"
         )}
@@ -567,6 +587,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
             className="pointer-events-none absolute inset-0 bg-ring/15"
           />
         ) : null}
+        {orderControls}
       </article>
     )
   }
@@ -580,8 +601,14 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
           : "rounded-lg shadow-xs hover:shadow-sm",
         role === "listitem" && "cursor-pointer",
         focused &&
-          "border-ring ring-2 ring-ring/45 ring-offset-2 ring-offset-background",
-        selected && "border-ring bg-accent/50 ring-2 ring-ring"
+          (quietKanbanSurface
+            ? "outline-solid outline-2 -outline-offset-2 outline-ring/45"
+            : "border-ring ring-2 ring-ring/45 ring-offset-2 ring-offset-background"),
+        selected && "border-ring bg-accent/50",
+        selected &&
+          (quietKanbanSurface
+            ? "outline-solid outline-2 -outline-offset-2 outline-ring"
+            : "ring-2 ring-ring")
       )}
       style={fixedHeight !== undefined ? { height: fixedHeight } : undefined}
       aria-current={focused ? "true" : undefined}
@@ -799,6 +826,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
           </div>
         ) : null}
       </div>
+      {orderControls}
     </article>
   )
 

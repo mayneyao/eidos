@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -20,6 +21,8 @@ import type {
   EidosFileViewInfo,
   FileEntry,
 } from "@eidos.space/eidos-file"
+import { CardOrderContext } from "./card-row-order"
+import { KanbanProvider } from "./ui/kanban"
 import { LoaderCircle } from "lucide-react"
 
 import { Button } from "./ui/primitives"
@@ -255,6 +258,7 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
   undoableDelete = false,
   searchResultIndex = null,
   recordFocus,
+  selectionScope,
   loadPage,
   loadRow,
   onCellEdit,
@@ -275,6 +279,7 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
   disabled?: boolean
   reloadToken?: number
   searchResultIndex?: number | null
+  selectionScope?: object
   recordFocus?: EidosFileRecordFocus
   loadPage: (
     offset: number,
@@ -314,6 +319,11 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
 }) {
   const { translate: t, interactionMode } = useEidosFileUI()
   const mobile = interactionMode === "mobile"
+  const order = useContext(CardOrderContext)
+  const landingIndex = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    landingIndex.current = null
+  }, [selectionScope, view.id])
   const selectionScopeKey = JSON.stringify([
     table.table.id,
     view.id,
@@ -534,7 +544,13 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
     closeInspectorRow()
     setPreview(null)
     onRowCountChange?.(null)
-    void requestPage(0, "replace")
+    const landing = landingIndex.current
+    const generation = generationRef.current
+    const offset =
+      Math.floor((landing ?? 0) / GALLERY_PAGE_SIZE) * GALLERY_PAGE_SIZE
+    void requestPage(offset, "replace").then(() => {
+      if (generation === generationRef.current) landingIndex.current = null
+    })
     return () => {
       generationRef.current += 1
     }
@@ -616,7 +632,7 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
       loadedGeneration === generationRef.current,
     scopeKey: selectionScopeKey,
     // The renderer changes loadPage when its effective query/source changes.
-    queryIdentity: loadPage,
+    queryIdentity: selectionScope ?? loadPage,
     layoutKey: `${columnCount}:${renderedCardWidth}:${uniformGalleryCardHeight(cardLayout, renderedCardWidth)}`,
     getGeometry: () => {
       const container = scrollContainerRef.current
@@ -918,7 +934,38 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
   }
 
   return (
-    <div className="eidos-file-detail-layout relative flex h-full min-h-0 w-full overflow-hidden">
+    <KanbanProvider
+      className="eidos-file-detail-layout relative flex h-full min-h-0 w-full gap-0 overflow-hidden"
+      onDragEnd={async ({ active, over }) => {
+        const target = over?.data.current
+        if (
+          !order ||
+          target?.parent !== "gallery" ||
+          !target.cardEdge ||
+          landingIndex.current !== null
+        )
+          return
+        const index = rowWindow.rows.findIndex(
+          (row) => String(row._id) === target.rowId
+        )
+        if (index < 0) return
+        const id = String(active.id)
+        const anchorIndex = rowWindow.startOffset + index
+        landingIndex.current =
+          anchorIndex +
+          (target.cardEdge === "after" ? 1 : 0) -
+          (active.data.current?.index < anchorIndex ? 1 : 0)
+        selection.selectOnly(id)
+        scrollContainerRef.current?.focus({ preventScroll: true })
+        if (
+          !(await order.place(id, {
+            position: target.cardEdge,
+            anchorRowId: target.rowId,
+          }))
+        )
+          landingIndex.current = null
+      }}
+    >
       {!switchingView &&
       preview &&
       cardLayout.coverOnly &&
@@ -1064,7 +1111,9 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
                 role="status"
                 aria-live={selection.marquee ? "off" : "polite"}
               >
-                {t("Selected · {count}", { count: selection.selectedIds.size })}
+                {t("Selected · {count}", {
+                  count: selection.selectedIds.size,
+                })}
                 {deleteLimitExceeded ? (
                   <span className="block text-muted-foreground">
                     {t("Select {count} or fewer records to delete", {
@@ -1189,6 +1238,6 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
           onError={onError}
         />
       ) : null}
-    </div>
+    </KanbanProvider>
   )
 })

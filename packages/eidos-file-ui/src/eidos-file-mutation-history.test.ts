@@ -55,6 +55,32 @@ async function fixture() {
   }
 }
 
+it("restores group values when saving a Kanban insertion point fails", async () => {
+  const f = await fixture()
+  try {
+    const ids = f.ids.slice(0, 2)
+    const original = (await f.read()).rows
+    vi.spyOn(f.source, "reorderViewRows").mockRejectedValueOnce(
+      new Error("Placement rejected")
+    )
+    await expect(
+      f.history.moveKanbanCards(
+        f.tableId,
+        "test-view",
+        ids,
+        ids.map((rowId) => ({ rowId, fields: { [f.title]: "Moved" } })),
+        { position: "before", anchorRowId: f.ids[2]! }
+      )
+    ).rejects.toThrow("Placement rejected")
+    expect((await f.read()).rows.map((r) => r[f.title])).toEqual(
+      original.map((r) => r[f.title])
+    )
+    expect(f.history.getSnapshot().canUndo).toBe(false)
+  } finally {
+    f.close()
+  }
+})
+
 it("uses one session history for edits and an atomic multi-record Runtime deletion, preserving IDs and exact values", async () => {
   const f = await fixture()
   try {

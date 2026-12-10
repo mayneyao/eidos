@@ -23,6 +23,7 @@ import {
 export interface EidosFileCellAction {
   id: string
   title: string
+  shortcut?: string
   icon: ReactNode
   group: "record" | "extension" | "destructive"
   disabled?: boolean
@@ -210,6 +211,11 @@ function ActionRow({
         {item.icon}
       </span>
       <span className="truncate">{item.title}</span>
+      {item.shortcut && (
+        <kbd className="ml-auto shrink-0 text-xs text-muted-foreground">
+          {item.shortcut}
+        </kbd>
+      )}
       {item.children ? <ChevronRight className="ml-auto h-3.5 w-3.5" /> : null}
     </button>
   )

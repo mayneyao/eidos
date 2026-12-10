@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from "react"
+import { CardOrderContext, useCardOrder } from "../card-row-order"
 import type {
   EidosFileFieldInfo,
   EidosFileRow,
@@ -18,6 +19,7 @@ import { searchEidosFileRelationRecords } from "../eidos-file-relation-search"
 import { defineEidosFilePlugin } from "../plugin"
 
 function EidosFileGalleryRenderer(props: EidosFileViewRendererProps) {
+  const { order, revision } = useCardOrder(props)
   const {
     source,
     table,
@@ -30,6 +32,8 @@ function EidosFileGalleryRenderer(props: EidosFileViewRendererProps) {
     onDeleteRowIds,
     onError,
   } = props
+  const queryKey = JSON.stringify(query)
+  const selectionScope = useMemo(() => ({}), [source, queryKey])
   const projection = useMemo(
     () =>
       view ? eidosFileRecordCardPageProjection(table.fields, view) : undefined,
@@ -82,58 +86,61 @@ function EidosFileGalleryRenderer(props: EidosFileViewRendererProps) {
     tableCapabilities?.delete !== "clear_meta" &&
     table.table.settings?.vtabModule !== "fs_meta"
   return (
-    <EidosFileGalleryView
-      onPreviewRecord={
-        props.onOpenRecord
-          ? (row) => props.onOpenRecord?.(String(row._id))
-          : undefined
-      }
-      onOpenRecord={
-        props.onOpenRecord || props.onInspectedRowChange
-          ? (row) =>
-              (props.onOpenRecord ?? props.onInspectedRowChange)?.(
-                String(row._id)
-              )
-          : undefined
-      }
-      table={table}
-      view={view}
-      disabled={disabled}
-      reloadToken={reloadToken}
-      searchResultIndex={props.searchResultIndex}
-      recordFocus={props.recordFocus}
-      loadPage={loadPage}
-      loadRow={
-        source.getRow
-          ? (rowId) => source.getRow!(table.table.id, rowId)
-          : undefined
-      }
-      onCellEdit={editCell}
-      onImportFiles={props.onImportFiles}
-      onImportDroppedFiles={props.onImportDroppedFiles}
-      onDeleteRow={canDelete ? onDeleteRow : undefined}
-      undoableDelete={props.canUndoDelete}
-      onDeleteRowIds={canDeleteSelection ? onDeleteRowIds : undefined}
-      onSearchRelation={searchRelation}
-      onRowCountChange={props.onSearchResultCountChange}
-      onError={onError}
-      sidePanel={
-        props.propertyField ? (
-          <EidosFileRendererFieldPropertyPanel
-            source={source}
-            table={table}
-            tables={props.tables}
-            field={props.propertyField}
-            disabled={disabled}
-            onSnapshot={props.onSnapshot}
-            onClose={props.onFieldClose}
-            onEditFormula={props.onEditFormula}
-            onEditLookup={props.onEditLookup}
-            onError={onError}
-          />
-        ) : undefined
-      }
-    />
+    <CardOrderContext.Provider value={order}>
+      <EidosFileGalleryView
+        selectionScope={selectionScope}
+        onPreviewRecord={
+          props.onOpenRecord
+            ? (row) => props.onOpenRecord?.(String(row._id))
+            : undefined
+        }
+        onOpenRecord={
+          props.onOpenRecord || props.onInspectedRowChange
+            ? (row) =>
+                (props.onOpenRecord ?? props.onInspectedRowChange)?.(
+                  String(row._id)
+                )
+            : undefined
+        }
+        table={table}
+        view={view}
+        disabled={disabled}
+        reloadToken={reloadToken + revision}
+        searchResultIndex={props.searchResultIndex}
+        recordFocus={props.recordFocus}
+        loadPage={loadPage}
+        loadRow={
+          source.getRow
+            ? (rowId) => source.getRow!(table.table.id, rowId)
+            : undefined
+        }
+        onCellEdit={editCell}
+        onImportFiles={props.onImportFiles}
+        onImportDroppedFiles={props.onImportDroppedFiles}
+        onDeleteRow={canDelete ? onDeleteRow : undefined}
+        undoableDelete={props.canUndoDelete}
+        onDeleteRowIds={canDeleteSelection ? onDeleteRowIds : undefined}
+        onSearchRelation={searchRelation}
+        onRowCountChange={props.onSearchResultCountChange}
+        onError={onError}
+        sidePanel={
+          props.propertyField ? (
+            <EidosFileRendererFieldPropertyPanel
+              source={source}
+              table={table}
+              tables={props.tables}
+              field={props.propertyField}
+              disabled={disabled}
+              onSnapshot={props.onSnapshot}
+              onClose={props.onFieldClose}
+              onEditFormula={props.onEditFormula}
+              onEditLookup={props.onEditLookup}
+              onError={onError}
+            />
+          ) : undefined
+        }
+      />
+    </CardOrderContext.Provider>
   )
 }
 
