@@ -3835,7 +3835,11 @@ describe("SpaceSession Graft-backed snapshots", () => {
           await fs.realpath(root),
           relativePath,
           "eidos.system-merge-1.0",
-          expect.arrayContaining(["eidos__meta", "eidos__views"]),
+          expect.arrayContaining([
+            "eidos__meta",
+            "eidos__views",
+            "eidos__view_row_orders",
+          ]),
           stateToken,
           { signal: expect.any(AbortSignal) }
         )

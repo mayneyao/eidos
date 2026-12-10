@@ -80,6 +80,7 @@ fn worker_handle_streams_columnar_pages_and_persists_edits() {
         changes.push(RowChange::Create {
             client_key: format!("r{i}"),
             values: vals,
+            placement: None,
         });
     }
     let ins = worker
@@ -107,6 +108,7 @@ fn worker_handle_streams_columnar_pages_and_persists_edits() {
                     direction: SortDirection::Desc,
                     nulls: None,
                 }]),
+                manual_order_view_id: None,
             },
             vec![name_id.clone(), score_id.clone(), done_id.clone()],
             0,

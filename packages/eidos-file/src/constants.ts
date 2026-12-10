@@ -27,6 +27,10 @@ export const EIDOS_FILE_RELATION_FIELDS_TABLE =
 export const EIDOS_FILE_FORMULA_FIELDS_TABLE = "eidos__formula_fields" as const
 export const EIDOS_FILE_LOOKUP_FIELDS_TABLE = "eidos__lookup_fields" as const
 export const EIDOS_FILE_VIEWS_TABLE = "eidos__views" as const
+export const EIDOS_FILE_VIEW_ROW_ORDERS_TABLE =
+  "eidos__view_row_orders" as const
+export const EIDOS_FILE_VIEW_ROW_ORDERS_INDEX =
+  "eidos__view_row_orders_by_order" as const
 
 export const EIDOS_FILE_REQUIRED_TABLES = [
   EIDOS_FILE_META_TABLE,

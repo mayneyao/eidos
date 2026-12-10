@@ -7,6 +7,12 @@ import type {
 } from "./types"
 import { validateEidosFile } from "./validation"
 import { EidosFileRuntime } from "./runtime"
+import {
+  EIDOS_FILE_VIEW_ROW_ORDER_FEATURE,
+  enableViewRowOrderFeature,
+  hasViewRowOrdersTable,
+} from "./view-row-order"
+import { EIDOS_FILE_VIEW_ROW_ORDERS_TABLE } from "./constants"
 
 const PROFILE = "ER-System-Merge-1.0"
 const MAX_INT64 = 9_223_372_036_854_775_807n
@@ -21,6 +27,7 @@ const SYSTEM_TABLES = [
   "eidos__formula_fields",
   "eidos__lookup_fields",
   "eidos__views",
+  EIDOS_FILE_VIEW_ROW_ORDERS_TABLE,
 ] as const
 
 export const EIDOS_SYSTEM_METADATA_TABLES: readonly string[] = SYSTEM_TABLES
@@ -30,6 +37,7 @@ export type EidosSystemMergeObjectKind =
   | "table"
   | "field"
   | "view"
+  | "view-row-order"
   | "feature"
   | "dependency"
 
@@ -392,6 +400,13 @@ interface FeatureRow {
   config_json: string
 }
 
+interface ViewRowOrderRow {
+  view_id: string
+  row_id: string
+  order_key: string
+  updated_at: string
+}
+
 interface SystemSnapshot {
   meta: MetaRow
   tables: Map<string, TableRow>
@@ -401,6 +416,7 @@ interface SystemSnapshot {
   lookups: Map<string, LookupRow>
   views: Map<string, ViewRow>
   features: Map<string, FeatureRow>
+  viewRowOrders: Map<string, ViewRowOrderRow>
 }
 
 interface MergePlan {
@@ -412,6 +428,7 @@ interface MergePlan {
   lookups: Map<string, LookupRow>
   views: Map<string, ViewRow>
   features: Map<string, FeatureRow>
+  viewRowOrders: Map<string, ViewRowOrderRow>
   automaticResolutions: EidosSystemMergeAutomaticResolution[]
   conflicts: EidosSystemMergeDomainConflict[]
 }
@@ -481,6 +498,16 @@ function readSnapshot(connection: EidosFileConnection): SystemSnapshot {
       ),
       (row) => row.name
     ),
+    viewRowOrders: hasViewRowOrdersTable(connection)
+      ? mapRows(
+          connection.query<ViewRowOrderRow>(
+            `SELECT view_id,row_id,order_key,updated_at
+               FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE}
+              ORDER BY view_id,row_id`
+          ),
+          (row) => `${row.view_id}\u001f${row.row_id}`
+        )
+      : new Map(),
   }
 }
 
@@ -640,7 +667,8 @@ function sameSystemSnapshot(
     equal([...left.formulas], [...right.formulas]) &&
     equal([...left.lookups], [...right.lookups]) &&
     equal([...left.views], [...right.views]) &&
-    equal([...left.features], [...right.features])
+    equal([...left.features], [...right.features]) &&
+    equal([...left.viewRowOrders], [...right.viewRowOrders])
   )
 }
 
@@ -1264,6 +1292,110 @@ function mergeFeatures(
   }
 }
 
+function mergeViewRowOrders(
+  base: SystemSnapshot,
+  ours: SystemSnapshot,
+  theirs: SystemSnapshot,
+  plan: MergePlan,
+  oursKey: string,
+  theirsKey: string,
+  operationInstant: string
+): void {
+  plan.viewRowOrders.clear()
+  for (const key of ids(
+    base.viewRowOrders,
+    ours.viewRowOrders,
+    theirs.viewRowOrders
+  )) {
+    const baseRow = base.viewRowOrders.get(key)
+    const oursRow = ours.viewRowOrders.get(key)
+    const theirsRow = theirs.viewRowOrders.get(key)
+    const viewId = (oursRow ?? theirsRow ?? baseRow)!.view_id
+    if (!plan.views.has(viewId)) continue
+
+    if (!baseRow) {
+      if (oursRow && theirsRow) {
+        if (oursRow.order_key === theirsRow.order_key) {
+          plan.viewRowOrders.set(key, {
+            ...oursRow,
+            updated_at:
+              oursRow.updated_at >= theirsRow.updated_at
+                ? oursRow.updated_at
+                : theirsRow.updated_at,
+          })
+        } else {
+          const winner = rankWinner(
+            { side: "ours", clock: oursRow.updated_at, key: oursKey },
+            { side: "theirs", clock: theirsRow.updated_at, key: theirsKey }
+          )
+          const selected = winner === "ours" ? oursRow : theirsRow
+          plan.automaticResolutions.push({
+            objectKind: "view-row-order",
+            objectId: `${selected.view_id}/${selected.row_id}`,
+            group: "order",
+            reason: "last-write-wins",
+            selectedSide: winner,
+          })
+          plan.viewRowOrders.set(key, {
+            ...selected,
+            updated_at: operationInstant,
+          })
+        }
+      } else if (oursRow || theirsRow) {
+        plan.viewRowOrders.set(key, (oursRow ?? theirsRow)!)
+      }
+      continue
+    }
+
+    if (!oursRow && !theirsRow) {
+      continue
+    }
+    if (!oursRow || !theirsRow) {
+      const survivor = (oursRow ?? theirsRow)!
+      // One side removed the explicit order row; if the other side did not change it, accept removal.
+      if (survivor.order_key === baseRow.order_key) continue
+      // Otherwise keep the updated placement (deleted user rows are pruned against candidate tables on apply).
+      plan.viewRowOrders.set(key, {
+        ...survivor,
+        updated_at: operationInstant,
+      })
+      continue
+    }
+    if (oursRow.order_key === theirsRow.order_key) {
+      plan.viewRowOrders.set(key, {
+        ...oursRow,
+        updated_at:
+          oursRow.order_key === baseRow.order_key
+            ? baseRow.updated_at
+            : oursRow.updated_at >= theirsRow.updated_at
+              ? oursRow.updated_at
+              : theirsRow.updated_at,
+      })
+    } else if (oursRow.order_key === baseRow.order_key) {
+      plan.viewRowOrders.set(key, theirsRow)
+    } else if (theirsRow.order_key === baseRow.order_key) {
+      plan.viewRowOrders.set(key, oursRow)
+    } else {
+      const winner = rankWinner(
+        { side: "ours", clock: oursRow.updated_at, key: oursKey },
+        { side: "theirs", clock: theirsRow.updated_at, key: theirsKey }
+      )
+      const selected = winner === "ours" ? oursRow : theirsRow
+      plan.automaticResolutions.push({
+        objectKind: "view-row-order",
+        objectId: `${selected.view_id}/${selected.row_id}`,
+        group: "order",
+        reason: "last-write-wins",
+        selectedSide: winner,
+      })
+      plan.viewRowOrders.set(key, {
+        ...selected,
+        updated_at: operationInstant,
+      })
+    }
+  }
+}
+
 function viewNameConflicts(plan: MergePlan): void {
   const names = new Map<string, string>()
   for (const view of plan.views.values()) {
@@ -1412,6 +1544,7 @@ function buildPlan(
     lookups: new Map(base.lookups),
     views: new Map(base.views),
     features: new Map(base.features),
+    viewRowOrders: new Map(base.viewRowOrders),
     automaticResolutions,
     conflicts,
   }
@@ -1437,6 +1570,15 @@ function buildPlan(
   )
   mergeViews(base, ours, theirs, plan, oursKey, theirsKey, operationInstant)
   mergeFeatures(base, ours, theirs, plan)
+  mergeViewRowOrders(
+    base,
+    ours,
+    theirs,
+    plan,
+    oursKey,
+    theirsKey,
+    operationInstant
+  )
   viewNameConflicts(plan)
   if (
     plan.meta.default_table_id !== null &&
@@ -1594,6 +1736,53 @@ function applyPlan(
       ["name", "version", "required", "config_json"],
       plan.features
     )
+    if (plan.features.has(EIDOS_FILE_VIEW_ROW_ORDER_FEATURE)) {
+      const userTables = [...plan.tables.values()].map((table) => {
+        let isVirtual = false
+        try {
+          const settings = JSON.parse(table.settings_json) as Record<
+            string,
+            unknown
+          >
+          isVirtual =
+            settings.tableType === "virtual" ||
+            typeof settings.vtabModule === "string"
+        } catch {
+          isVirtual = false
+        }
+        return {
+          id: table.id,
+          physicalName: table.physical_name,
+          isVirtual,
+        }
+      })
+      enableViewRowOrderFeature(connection, userTables)
+      connection.run(`DELETE FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE}`)
+      const existingRowCache = new Map<string, boolean>()
+      for (const order of plan.viewRowOrders.values()) {
+        const view = plan.views.get(order.view_id)
+        if (!view) continue
+        const ownerTable = plan.tables.get(view.table_id)
+        if (!ownerTable) continue
+        const cacheKey = `${ownerTable.id}\u001f${order.row_id}`
+        let rowExists = existingRowCache.get(cacheKey)
+        if (rowExists === undefined) {
+          rowExists = Boolean(
+            connection.get<{ ok: number }>(
+              `SELECT 1 AS ok FROM ${quoteIdentifier(ownerTable.physical_name)} WHERE "_id" = ? LIMIT 1`,
+              [order.row_id]
+            )
+          )
+          existingRowCache.set(cacheKey, rowExists)
+        }
+        if (!rowExists) continue
+        connection.run(
+          `INSERT INTO ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} (view_id, row_id, order_key, updated_at)
+           VALUES (?, ?, ?, ?)`,
+          [order.view_id, order.row_id, order.order_key, order.updated_at]
+        )
+      }
+    }
     connection.run(
       `UPDATE eidos__meta SET title=?,default_table_id=?,revision=?,updated_at=? WHERE singleton=1`,
       [
@@ -1745,6 +1934,7 @@ export function mergeEidosSystemMetadata(
       ...[...snapshot.tables.values()].map((row) => row.updated_at),
       ...[...snapshot.fields.values()].map((row) => row.updated_at),
       ...[...snapshot.views.values()].map((row) => row.updated_at),
+      ...[...snapshot.viewRowOrders.values()].map((row) => row.updated_at),
     ]),
   ]
     .sort()

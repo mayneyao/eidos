@@ -355,6 +355,8 @@ async function runtimeCall(
       return dataSource.pasteRows(...methodArgs<"pasteRows">(args))
     case "updateRows":
       return dataSource.updateRows(...methodArgs<"updateRows">(args))
+    case "reorderViewRows":
+      return dataSource.reorderViewRows(...methodArgs<"reorderViewRows">(args))
     case "updateRow":
       return dataSource.updateRow(...methodArgs<"updateRow">(args))
     case "deleteRowRanges":

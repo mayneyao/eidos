@@ -16,6 +16,7 @@ import type {
   EidosFileSqlPrimitive,
   EidosFileTableSnapshot,
   EidosFileViewInfo,
+  EidosFileViewRowPlacement,
   FileEntry,
   UpdateEidosFileFieldInput,
   UpdateEidosFileViewInput,
@@ -35,6 +36,7 @@ import { MobileFields } from "./mobile-fields"
 import { useEidosFileCalendarExecution } from "./eidos-file-calendar-context"
 import { useEidosFileUI } from "./context"
 import { useEidosFileCreationContext } from "./eidos-file-temporal-defaults"
+import { eidosFileManualOrderViewId } from "./eidos-file-view-query"
 import { eidosFileFieldKey } from "./eidos-file-field-visibility"
 import { useEidosFileUndo } from "./eidos-file-undo-scope"
 import { searchEidosFileRelationRecords } from "./eidos-file-relation-search"
@@ -238,14 +240,16 @@ export function EidosFileDataGrid({
   } | null>(null)
   const [deleteFieldTarget, setDeleteFieldTarget] =
     useState<EidosFileFieldInfo | null>(null)
+  const manualOrderViewId = eidosFileManualOrderViewId(table, view)
   const query = useMemo<EidosFileRowQuery>(
     () => ({
       ...(calendar ? { calendar } : {}),
       ...(search.trim() ? { search: search.trim() } : {}),
       ...(view?.filter ? { filter: view.filter } : {}),
       ...(view?.sorts.length ? { sorts: view.sorts } : {}),
+      ...(manualOrderViewId ? { manualOrderViewId } : {}),
     }),
-    [search, view?.filter, view?.sorts, calendar]
+    [search, view?.filter, view?.sorts, calendar, manualOrderViewId]
   )
 
   const loadPage = useCallback(
@@ -285,12 +289,12 @@ export function EidosFileDataGrid({
 
   const addRow = useCallback((): EidosFileGridAppendResult => {
     const settled = enqueueRowWrite(async () => {
-      const result = await source.insertRow(
-        table.table.id,
-        {},
-        creationContext,
-        query
-      )
+      const result = manualOrderViewId
+        ? await source.insertRow(table.table.id, {}, creationContext, query, {
+            viewId: manualOrderViewId,
+            position: "end",
+          })
+        : await source.insertRow(table.table.id, {}, creationContext, query)
       onMutation?.(result)
       return result
     })
@@ -302,6 +306,7 @@ export function EidosFileDataGrid({
     }
   }, [
     enqueueRowWrite,
+    manualOrderViewId,
     onMutation,
     source,
     table.rowCount,
@@ -646,6 +651,61 @@ export function EidosFileDataGrid({
     [source, table.table.id]
   )
 
+  const insertRowAt = useMemo(
+    () =>
+      !disabled && manualOrderViewId
+        ? (placement: EidosFileViewRowPlacement) =>
+            enqueueRowWrite(async () => {
+              const result = await source.insertRow(
+                table.table.id,
+                {},
+                creationContext,
+                query,
+                { viewId: manualOrderViewId, ...placement }
+              )
+              onMutation?.(result)
+              return result
+            })
+        : undefined,
+    [
+      creationContext,
+      disabled,
+      enqueueRowWrite,
+      manualOrderViewId,
+      onMutation,
+      query,
+      source,
+      table.table.id,
+    ]
+  )
+
+  const reorderRows = useMemo(
+    () =>
+      !disabled && manualOrderViewId && source.reorderViewRows
+        ? (rowIds: string[], placement: EidosFileViewRowPlacement) =>
+            enqueueRowWrite(async () => {
+              const result = await source.reorderViewRows!(
+                manualOrderViewId,
+                rowIds,
+                placement
+              )
+              return {
+                changed: result.changed,
+                ...(result.undoToken && source.revertRowMutation
+                  ? { undo: deleteUndoCommand(result.undoToken, 0) }
+                  : {}),
+              }
+            })
+        : undefined,
+    [
+      deleteUndoCommand,
+      disabled,
+      enqueueRowWrite,
+      manualOrderViewId,
+      source,
+    ]
+  )
+
   const deleteRows = useCallback(
     async (
       ranges: EidosFileRowRange[]
@@ -691,6 +751,8 @@ export function EidosFileDataGrid({
         onRecordPresentationToggle={onRecordPresentationToggle}
         loadColumnStats={loadColumnStats}
         onAddRow={addRow}
+        onInsertRowAt={insertRowAt}
+        onRequestReorderRows={reorderRows}
         onCellEdit={editCell}
         onRowsEdit={editRows}
         propertyField={propertyField}

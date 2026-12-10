@@ -1541,6 +1541,29 @@ forbidding NaN/infinity and normalizing negative zero. Runtime appends Row ID
 `BINARY ASC` as the final unique tiebreaker unless Row ID is already the final
 sort term.
 
+When `RowQuery.manualOrderViewId` is supplied, Runtime validates that the View
+exists and belongs to `tableId`. If `query.sort` is non-empty, explicit field
+sorting and the Row ID tiebreaker apply unchanged without consulting manual
+order. When `query.sort` is empty, effective row order is
+`(effective_order_key COLLATE BINARY ASC, Row ID BINARY ASC)`, where rows
+present in `eidos__view_row_orders` for that View use their stored `order_key`
+and unmoved rows use the virtual baseline key `'V' || replace(_id, '-', '') ||
+'M'`. `queryRows` (forward and backward keyset cursors), `getRowIndex`,
+`getRecordNeighbors`, and `groupRows` MUST agree on this exact effective order.
+
+`reorderViewRows({ viewId, expectedRevision, rowIds, placement }, context)`
+moves 1..`reorderRowsMax` unique rows in order using single-side anchor
+placement (`start`, `end`, `before(anchorRowId)`, or `after(anchorRowId)`). Pure
+reorders MUST NOT update user-Table `_updated_at`. When the target gap has equal
+effective keys or exceeds the soft key-length threshold, Runtime performs a
+bounded doubling-window local rebalance (or returns `resource-limit` if the
+rebalance cap is exceeded). `mutateRows` `create` changes MAY supply an optional
+single-side `placement` bound to a View of the same Table; `position: "end"`
+MUST compare against the View's actual tail key rather than assuming monotonic
+UUIDv7 ordering. Reversible row deletion MUST capture affected View row order
+entries before delete triggers fire and restore them on undo for still-existing
+Views.
+
 `queryRows` request is:
 
 `getRecordNeighbors({ tableId, rowId, query }, context)` resolves adjacent

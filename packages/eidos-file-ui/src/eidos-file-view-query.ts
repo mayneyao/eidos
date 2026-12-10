@@ -1,19 +1,38 @@
 import type {
   EidosFileFilterGroup,
   EidosFileRowQuery,
+  EidosFileTableSnapshot,
   EidosFileViewInfo,
 } from "@eidos.space/eidos-file"
+
+/** Returns the saved Grid View ID when manual row ordering is active. */
+export function eidosFileManualOrderViewId(
+  table: Pick<EidosFileTableSnapshot, "viewRowOrderVersion">,
+  view: EidosFileViewInfo | undefined
+): string | undefined {
+  return table.viewRowOrderVersion === 1 &&
+    view &&
+    view.type === "grid" &&
+    view.sorts.length === 0
+    ? view.id
+    : undefined
+}
 
 /** Builds the runtime query represented by a saved view and transient search. */
 export function eidosFileViewRowQuery(
   view: EidosFileViewInfo | undefined,
-  search = ""
+  search = "",
+  options?: { manualOrder?: boolean }
 ): EidosFileRowQuery {
   const normalizedSearch = search.trim()
+  const hasSorts = Boolean(view?.sorts.length)
   return {
     ...(normalizedSearch ? { search: normalizedSearch } : {}),
     ...(view?.filter ? { filter: view.filter } : {}),
-    ...(view?.sorts.length ? { sorts: view.sorts } : {}),
+    ...(hasSorts ? { sorts: view!.sorts } : {}),
+    ...(options?.manualOrder && view && !hasSorts
+      ? { manualOrderViewId: view.id }
+      : {}),
   }
 }
 

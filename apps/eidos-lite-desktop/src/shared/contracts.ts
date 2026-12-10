@@ -1897,6 +1897,7 @@ export const RUNTIME_MUTATION_METHODS = [
   "insertRow",
   "pasteRows",
   "updateRows",
+  "reorderViewRows",
   "updateRow",
   "deleteRowRanges",
   "deleteRows",

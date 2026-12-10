@@ -249,3 +249,52 @@ it("captures the clicked View, suppresses a stale completion, and allows failure
     await f.close()
   }
 })
+
+it("appends after manually reordered tail rows in Grid views, matching Grid bottom append", async () => {
+  const f = await fixture()
+  const created = vi.fn<(result: EidosFileRowMutationResult) => void>()
+  const error = vi.fn()
+  try {
+    const gridView = f.view("grid", true)
+    const r1 = await f.source.insertRow(f.table.table.id, { [f.flag.id]: true })
+    const r2 = await f.source.insertRow(f.table.table.id, { [f.flag.id]: true })
+    const r1Id = String(r1.row._id)
+    const r2Id = String(r2.row._id)
+    // Move r1 after r2 so r1 carries an explicit order_key past default UUIDv7 baseline
+    await f.source.reorderViewRows!(gridView.id, [r1Id], {
+      position: "after",
+      anchorRowId: r2Id,
+    })
+
+    await act(async () =>
+      f.root.render(
+        <EidosFileUIProvider timeZone="Asia/Shanghai">
+          <EidosFileCreateRecordButton
+            source={f.source}
+            table={f.table}
+            view={gridView}
+            onCreated={created}
+            onError={error}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+
+    await act(async () => {
+      f.container.querySelector("button")!.click()
+      await vi.waitFor(() => {
+        expect(error).not.toHaveBeenCalled()
+        expect(created).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    const createdId = String(created.mock.lastCall![0].row._id)
+    const page = await f.source.getPage(f.table.table.id, 0, 50, {
+      filter: gridView.filter ?? undefined,
+      manualOrderViewId: gridView.id,
+    })
+    expect(page.rows.map((r) => String(r._id))).toEqual([r2Id, r1Id, createdId])
+  } finally {
+    await f.close()
+  }
+})

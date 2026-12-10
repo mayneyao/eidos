@@ -899,4 +899,110 @@ describe("Eidos Lite dual Runtime (JS vs Rust N-API)", () => {
       expect(d.matched, `Mismatch in ${d.method}: ${d.diffSummary}`).toBe(true)
     }
   })
+
+  it("supports view-level manual row ordering, placement create, undo/redo, and reopen on Lite's default Rust backend", async () => {
+    const orderFile = path.join(tempDir, "lite-rust-row-order.eidos")
+    const created = await createEidosLiteFileRuntime(orderFile, "Rust Order")
+    try {
+      const table = created.initialSnapshot.tables[0]!
+      expect(table.viewRowOrderVersion).toBe(1)
+      const gridView = table.views[0]!
+      const labelField = table.fields.find((f) => f.isRecordLabel)!
+
+      const a = await created.source.insertRow(table.table.id, {
+        [labelField.id]: "Alpha",
+      })
+      const b = await created.source.insertRow(table.table.id, {
+        [labelField.id]: "Beta",
+      })
+      const c = await created.source.insertRow(table.table.id, {
+        [labelField.id]: "Gamma",
+      })
+      const idA = String(a.row._id)
+      const idB = String(b.row._id)
+      const idC = String(c.row._id)
+
+      const moved = await created.source.reorderViewRows!(gridView.id, [idC], {
+        position: "start",
+      })
+      expect(moved.changed).toBe(true)
+      expect(moved.undoToken).toBeTruthy()
+
+      const page1 = await created.source.getPage(table.table.id, 0, 50, {
+        manualOrderViewId: gridView.id,
+      })
+      expect(page1.rows.map((r) => String(r._id))).toEqual([idC, idA, idB])
+
+      const insertedBeforeA = await created.source.insertRow(
+        table.table.id,
+        { [labelField.id]: "Delta" },
+        undefined,
+        { manualOrderViewId: gridView.id },
+        { viewId: gridView.id, position: "before", anchorRowId: idA }
+      )
+      const idD = String(insertedBeforeA.row._id)
+
+      const insertedEnd = await created.source.insertRow(
+        table.table.id,
+        { [labelField.id]: "Epsilon" },
+        undefined,
+        { manualOrderViewId: gridView.id },
+        { viewId: gridView.id, position: "end" }
+      )
+      const idE = String(insertedEnd.row._id)
+
+      const page2 = await created.source.getPage(table.table.id, 0, 50, {
+        manualOrderViewId: gridView.id,
+      })
+      expect(page2.rows.map((r) => String(r._id))).toEqual([
+        idC,
+        idD,
+        idA,
+        idB,
+        idE,
+      ])
+
+      // Undo then redo the initial reorder
+      const undone = await created.source.revertRowMutation!(
+        table.table.id,
+        moved.undoToken!
+      )
+      expect(undone.undoToken).toBeTruthy()
+      await created.source.revertRowMutation!(table.table.id, undone.undoToken!)
+
+      const pageAfterRedo = await created.source.getPage(table.table.id, 0, 50, {
+        manualOrderViewId: gridView.id,
+      })
+      expect(pageAfterRedo.rows.map((r) => String(r._id))).toEqual([
+        idC,
+        idD,
+        idA,
+        idB,
+        idE,
+      ])
+    } finally {
+      await created.close()
+    }
+
+    // Reopen through Lite's normal default Rust backend and verify persistence + full validation
+    const reopened = await openEidosLiteFileRuntime(orderFile)
+    try {
+      const table = reopened.initialSnapshot.tables[0]!
+      expect(table.viewRowOrderVersion).toBe(1)
+      const gridView = table.views[0]!
+      const labelField = table.fields.find((f) => f.isRecordLabel)!
+      const page = await reopened.source.getPage(table.table.id, 0, 50, {
+        manualOrderViewId: gridView.id,
+      })
+      expect(page.rows.map((r) => r[labelField.tableColumnName])).toEqual([
+        "Gamma",
+        "Delta",
+        "Alpha",
+        "Beta",
+        "Epsilon",
+      ])
+    } finally {
+      await reopened.close()
+    }
+  })
 })

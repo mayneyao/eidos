@@ -951,7 +951,12 @@ function validateRuntimeNegotiation(
   ]
   for (const key of limitKeys) {
     const value = limits[key]
-    if (!Number.isSafeInteger(value) || value < 1 || value > 2_147_483_647) {
+    if (
+      typeof value !== "number" ||
+      !Number.isSafeInteger(value) ||
+      value < 1 ||
+      value > 2_147_483_647
+    ) {
       throw new Error("Invalid Runtime limit descriptor")
     }
   }

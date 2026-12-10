@@ -273,6 +273,7 @@ fn canonical_query(
             filter,
             search: None,
             sort: query.sort.clone(),
+            manual_order_view_id: None,
         },
     )?;
     let window = crate::validate::has_calendar_filter(&value, "calendar-window");

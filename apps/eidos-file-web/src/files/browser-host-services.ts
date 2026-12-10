@@ -599,6 +599,7 @@ export class BrowserEidosHostServices implements HostServices {
       "mutateRows",
       "revertMutation",
       "mutateView",
+      "reorderViewRows",
       "mutateSchema",
       "importCsv",
     ])

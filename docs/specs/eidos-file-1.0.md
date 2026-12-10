@@ -1640,6 +1640,34 @@ copy, restore, merge, and schema edits MUST preserve it. Merely opening or
 creating rows without configuring defaults MUST NOT install it. Existing
 atomic feature merge/conflict and final semantic validation rules apply.
 
+### Required view row order feature
+
+The first-party feature `(name="eidos:view-row-order", version="1")` requires
+`required=1` and exactly `config_json='{}'`. It authorizes per-View manual row
+ordering through the canonical table `eidos__view_row_orders`, its covering
+index `eidos__view_row_orders_by_order(view_id, order_key COLLATE BINARY, row_id
+COLLATE BINARY)`, and one delete cleanup trigger
+`eidos__view_row_order_delete__<table-id-hex>` per non-virtual user Table:
+
+- `eidos__view_row_orders(view_id, row_id, order_key, updated_at)` is `STRICT,
+  WITHOUT ROWID` with `PRIMARY KEY(view_id, row_id)` and `FOREIGN KEY(view_id)
+  REFERENCES eidos__views(id) ON DELETE CASCADE`.
+- `order_key` is 1..256 ASCII Base62 (`0-9A-Za-z`) octets ordered by
+  `COLLATE BINARY` and MUST NOT end in `'0'`. Equal `order_key` values within a
+  View are valid; `row_id COLLATE BINARY` is the deterministic tiebreaker.
+- Persisting the first manual View row placement MUST install the feature
+  declaration, table, covering index, and user-Table delete cleanup triggers
+  atomically in the same revision-checked transaction. Opening, reading, or
+  unrelated mutations MUST NOT install it. Once installed, deleting all rows in
+  `eidos__view_row_orders` or deleting the last reordered View does NOT remove
+  the declaration or objects.
+- Presence of `eidos__view_row_orders`, its index, or its delete triggers
+  without the exact feature declaration is a structural error; missing required
+  objects when the feature is declared is also a structural error. An orphaned
+  `row_id` missing from its owning user Table is a content warning. Unsupported
+  readers/writers MUST reject the file before exposing canonical data or
+  writing.
+
 ## 21. Media Type Registration Template
 
 This subsection is a registration template and does not claim that the vendor

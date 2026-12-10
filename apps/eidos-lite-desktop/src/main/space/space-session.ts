@@ -327,6 +327,7 @@ const EIDOS_FILE_METADATA_TABLES = [
   "eidos__meta",
   "eidos__relation_fields",
   "eidos__tables",
+  "eidos__view_row_orders",
   "eidos__views",
 ] as const
 const EIDOS_SYSTEM_MERGE_PROVIDER = "eidos.system-merge-1.0"
@@ -349,6 +350,7 @@ const EIDOS_SYSTEM_MERGE_OBJECT_KINDS = new Set([
   "table",
   "field",
   "view",
+  "view-row-order",
   "feature",
   "dependency",
 ])

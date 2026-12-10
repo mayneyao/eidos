@@ -454,7 +454,9 @@ export function EidosFileWorkbench({
       snapshot.queryCapabilities?.calendarPeriodTimeZoneData
     )
     const base = {
-      ...eidosFileViewRowQuery(scopedView, search),
+      ...eidosFileViewRowQuery(scopedView, search, {
+        manualOrder: activeTable?.viewRowOrderVersion === 1,
+      }),
       ...(context.status === "supported"
         ? {
             calendar: eidosFileCalendarExecution(

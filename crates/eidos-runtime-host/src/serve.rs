@@ -43,6 +43,7 @@ const PUBLISH_MUTATION_METHODS: &[&str] = &[
     "mutateRows",
     "revertMutation",
     "mutateView",
+    "reorderViewRows",
     "mutateSchema",
     "importCsv",
 ];
@@ -1624,7 +1625,12 @@ fn pairing_response(
 fn mutation_event(method: &str, result: &str) -> Option<RevisionEvent> {
     if !matches!(
         method,
-        "mutateRows" | "revertMutation" | "mutateView" | "mutateSchema" | "importCsv"
+        "mutateRows"
+            | "revertMutation"
+            | "mutateView"
+            | "reorderViewRows"
+            | "mutateSchema"
+            | "importCsv"
     ) {
         return None;
     }

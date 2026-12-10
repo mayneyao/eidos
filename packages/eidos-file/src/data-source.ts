@@ -21,11 +21,14 @@ import type {
   EidosFileRowPageProjection,
   EidosFileRowQuery,
   EidosFileRowRange,
+  EidosFileRowViewPlacement,
   EidosFileRowsDeleteResult,
   EidosFileRowsUndoResult,
   EidosFileSnapshot,
   EidosFileTableAggregateOptions,
   EidosFileTableAggregateResult,
+  EidosFileViewRowPlacement,
+  EidosFileViewRowsReorderResult,
   UpdateEidosFileFieldInput,
   UpdateEidosFileTableInput,
   UpdateEidosFileViewInput,
@@ -126,8 +129,14 @@ export interface EidosFileDataSource {
     tableId: string,
     fields: Record<string, EidosFileLogicalValue>,
     creationContext?: EidosFileCreationContext,
-    creationQuery?: EidosFileRowQuery
+    creationQuery?: EidosFileRowQuery,
+    placement?: EidosFileRowViewPlacement
   ): Promise<EidosFileRowMutationResult>
+  reorderViewRows?(
+    viewId: string,
+    rowIds: string[],
+    placement: EidosFileViewRowPlacement
+  ): Promise<EidosFileViewRowsReorderResult>
   updateRow(
     tableId: string,
     rowId: string,
@@ -186,6 +195,7 @@ export function eidosFileSnapshot(
     path,
     metadata: runtime.info(),
     tables: runtime.listTables().map((table) => ({
+      viewRowOrderVersion: 1 as const,
       table,
       fields: runtime.listFields(table.id),
       views: runtime.listViews(table.id),
@@ -280,18 +290,31 @@ export class EidosFileRuntimeDataSource implements EidosFileDataSource {
     tableId: string,
     fields: Record<string, EidosFileLogicalValue>,
     creationContext?: EidosFileCreationContext,
-    creationQuery?: EidosFileRowQuery
+    creationQuery?: EidosFileRowQuery,
+    placement?: EidosFileRowViewPlacement
   ): Promise<EidosFileRowMutationResult> {
     const mutation = this.runtime.mutateRows({
       tableId,
       creationContext,
       creationQuery,
-      insert: [{ fields }],
+      insert: [{ fields, ...(placement ? { placement } : {}) }],
     })
     return this.mutationResult(
       tableId,
       this.runtime.getRow(tableId, mutation.rows[0]!.id)!
     )
+  }
+
+  async reorderViewRows(
+    viewId: string,
+    rowIds: string[],
+    placement: EidosFileViewRowPlacement
+  ): Promise<EidosFileViewRowsReorderResult> {
+    return this.runtime.reorderViewRows({
+      viewId,
+      rowIds,
+      placement,
+    })
   }
 
   async updateRow(

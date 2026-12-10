@@ -195,6 +195,12 @@ export class IpcEidosFileDataSource implements EidosFileEditorDataSource {
     return this.mutate("updateRows", args)
   }
 
+  reorderViewRows(
+    ...args: Parameters<NonNullable<EidosFileDataSource["reorderViewRows"]>>
+  ) {
+    return this.mutate("reorderViewRows", args)
+  }
+
   updateRow(...args: Parameters<EidosFileDataSource["updateRow"]>) {
     return this.mutate("updateRow", args)
   }

@@ -37,6 +37,7 @@ import {
   ListX,
   Pin,
   PinOff,
+  Plus,
   SlidersHorizontal,
   Trash2,
 } from "lucide-react"
@@ -538,6 +539,9 @@ export function EidosFileCellMenu({
   selectionCount,
   cellText,
   canDelete,
+  canInsertRow = false,
+  canMoveUp = false,
+  canMoveDown = false,
   onOpenChange,
   onOpenRecord,
   onCopyCell,
@@ -546,6 +550,10 @@ export function EidosFileCellMenu({
   onBulkEdit,
   onOpenUrl,
   onOpenFile,
+  onInsertRowAbove,
+  onInsertRowBelow,
+  onMoveRowUp,
+  onMoveRowDown,
   onDeleteRows,
   onCloseAutoFocus,
 }: {
@@ -554,6 +562,9 @@ export function EidosFileCellMenu({
   selectionCount: number
   cellText: string
   canDelete: boolean
+  canInsertRow?: boolean
+  canMoveUp?: boolean
+  canMoveDown?: boolean
   onOpenChange: (open: boolean) => void
   onOpenRecord: (state: EidosFileCellMenuState) => void
   onCopyCell: (text: string) => void
@@ -565,6 +576,10 @@ export function EidosFileCellMenu({
   ) => void
   onOpenUrl?: (url: string) => void
   onOpenFile?: () => void
+  onInsertRowAbove?: (state: EidosFileCellMenuState) => void
+  onInsertRowBelow?: (state: EidosFileCellMenuState) => void
+  onMoveRowUp?: (state: EidosFileCellMenuState) => void
+  onMoveRowDown?: (state: EidosFileCellMenuState) => void
   onDeleteRows: (ranges: EidosFileRowRange[]) => void
   onCloseAutoFocus?: (event: Event) => void
 }) {
@@ -687,6 +702,52 @@ export function EidosFileCellMenu({
                 icon: <ExternalLink className="h-3.5 w-3.5" />,
                 group: "record" as const,
                 run: () => run(() => onOpenUrl?.(url)),
+              },
+            ]
+          : []),
+        ...(canInsertRow && onInsertRowAbove
+          ? [
+              {
+                id: "core/insert-row-above",
+                title: t("Insert row above"),
+                icon: <Plus className="h-3.5 w-3.5" />,
+                group: "record" as const,
+                run: () => run(() => onInsertRowAbove(state)),
+              },
+            ]
+          : []),
+        ...(canInsertRow && onInsertRowBelow
+          ? [
+              {
+                id: "core/insert-row-below",
+                title: t("Insert row below"),
+                icon: <Plus className="h-3.5 w-3.5" />,
+                group: "record" as const,
+                run: () => run(() => onInsertRowBelow(state)),
+              },
+            ]
+          : []),
+        ...(onMoveRowUp
+          ? [
+              {
+                id: "core/move-row-up",
+                title: t("Move up"),
+                icon: <ArrowUp className="h-3.5 w-3.5" />,
+                group: "record" as const,
+                disabled: !canMoveUp,
+                run: () => run(() => onMoveRowUp(state)),
+              },
+            ]
+          : []),
+        ...(onMoveRowDown
+          ? [
+              {
+                id: "core/move-row-down",
+                title: t("Move down"),
+                icon: <ArrowDown className="h-3.5 w-3.5" />,
+                group: "record" as const,
+                disabled: !canMoveDown,
+                run: () => run(() => onMoveRowDown(state)),
               },
             ]
           : []),
