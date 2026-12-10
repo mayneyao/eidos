@@ -601,8 +601,14 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
           : "rounded-lg shadow-xs hover:shadow-sm",
         role === "listitem" && "cursor-pointer",
         focused &&
-          "border-ring ring-2 ring-ring/45 ring-offset-2 ring-offset-background",
-        selected && "border-ring bg-accent/50 ring-2 ring-ring"
+          (quietKanbanSurface
+            ? "outline-solid outline-2 -outline-offset-2 outline-ring/45"
+            : "border-ring ring-2 ring-ring/45 ring-offset-2 ring-offset-background"),
+        selected && "border-ring bg-accent/50",
+        selected &&
+          (quietKanbanSurface
+            ? "outline-solid outline-2 -outline-offset-2 outline-ring"
+            : "ring-2 ring-ring")
       )}
       style={fixedHeight !== undefined ? { height: fixedHeight } : undefined}
       aria-current={focused ? "true" : undefined}

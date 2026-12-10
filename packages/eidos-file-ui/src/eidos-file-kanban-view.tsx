@@ -316,7 +316,7 @@ const EidosFileKanbanCardItem = memo(function EidosFileKanbanCardItem({
       parent={groupKey}
       disabled={disabled}
       className={cn(
-        "rounded-lg border-0 bg-transparent shadow-none",
+        "overflow-visible rounded-md border-0 bg-transparent shadow-none",
         // A move-in-flight lock disables dragging without dimming the column;
         // the dim would read as a flash every time a card is saved.
         moveBusy && "opacity-100"
