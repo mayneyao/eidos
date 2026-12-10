@@ -59,14 +59,13 @@ export function useGridRowDrag(options: {
   } | null>(null)
   const previewRef = useRef<HTMLDivElement>(null)
   const cleanup = useRef<(() => void) | null>(null)
-  const handled = useRef(false)
+  const handleRef = useRef<HTMLSpanElement>(null)
   useEffect(
     () => () => cleanup.current?.(),
     [options.scope, options.enabled, options.rowCount]
   )
 
   function onMouseDownCapture(event: MouseEvent<HTMLDivElement>) {
-    handled.current = false
     if (!options.enabled || event.button !== 0) return
     const surface = event.currentTarget
     const canvas = surface.querySelector("canvas")
@@ -82,11 +81,7 @@ export function useGridRowDrag(options: {
       -1,
       options.visibleRow.current
     )
-    if (
-      !marker ||
-      event.clientX < marker.x ||
-      event.clientX >= marker.x + marker.width
-    )
+    if (!marker || event.clientX < marker.x || event.clientX >= marker.x + 14)
       return
     const header = options.grid.current?.getBounds(-1, -1)
     const startY = event.clientY
@@ -102,6 +97,9 @@ export function useGridRowDrag(options: {
     )
       return
     cleanup.current?.()
+    event.preventDefault()
+    event.stopPropagation()
+    options.grid.current?.focus()
     const selection = options.selection.current ?? undefined
     const indices = selection?.rows.hasIndex(index)
       ? selection.rows.toArray()
@@ -190,7 +188,6 @@ export function useGridRowDrag(options: {
       animation = requestAnimationFrame(frame)
     }
     function cancel() {
-      handled.current = true
       finish()
       if (active && selection) options.restoreSelection(selection)
     }
@@ -202,7 +199,6 @@ export function useGridRowDrag(options: {
         if (!active && Math.abs(y - startY) < 4) return
         if (!active) {
           active = true
-          handled.current = true
           const sample = indices.slice(0, 3)
           if (!sample.includes(index)) sample[sample.length - 1] = index
           setPreview({ indices: sample, total: indices.length })
@@ -239,15 +235,7 @@ export function useGridRowDrag(options: {
       listeners
     )
     window.addEventListener("blur", cancel, listeners)
-    cleanup.current = () => {
-      handled.current = true
-      finish()
-    }
+    cleanup.current = finish
   }
-  function nativeMove(fallback: (start: number, end: number) => void) {
-    return (start: number, end: number) => {
-      if (!handled.current) fallback(start, end)
-    }
-  }
-  return { line, preview, previewRef, onMouseDownCapture, nativeMove }
+  return { line, preview, previewRef, handleRef, onMouseDownCapture }
 }

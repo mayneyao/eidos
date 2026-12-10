@@ -51,7 +51,7 @@ import DataEditor, {
   type Rectangle,
   type Theme,
 } from "@glideapps/glide-data-grid"
-import { Plus, Trash2, X } from "lucide-react"
+import { GripVertical, Plus, Trash2, X } from "lucide-react"
 import { GridBulkFieldButtons } from "./grid-bulk-field-buttons"
 import {
   eidosFileValueEditor,
@@ -2766,23 +2766,71 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   )
 
   const requestInsertRowAt = useCallback(
-    (placement: EidosFileViewRowPlacement) => {
-      if (!onInsertRowAt || !canInsertRow || !beginRowCommand()) return
-      cellMenuRestoreFocusRef.current = true
-      void Promise.resolve(onInsertRowAt(placement))
-        .then((result) => {
-          if (!result) return
-          refreshAfterRowCommand(result.rowCount)
+    async (
+      row: EidosFileRow,
+      rowIndex: number,
+      column: number,
+      after: boolean
+    ) => {
+      const anchorRowId = eidosFileRowIdentity(row)
+      if (
+        !anchorRowId ||
+        anchorRowId.startsWith("optimistic:") ||
+        !onInsertRowAt ||
+        !canInsertRow ||
+        !beginRowCommand()
+      )
+        return
+      const revision = followInteractionRevisionRef.current
+      const selection = gridSelectionRef.current
+      try {
+        const result = await onInsertRowAt({
+          anchorRowId,
+          position: after ? "after" : "before",
         })
-        .catch((error) => onErrorRef.current?.(error))
-        .finally(endRowCommand)
+        if (!result || activeRangeScope.current !== rangeScope) return
+        setRefreshToken((token) => token + 1)
+        const index = rowIndex + Number(after)
+        // A filter can hide the new row. Verify its identity before targeting it.
+        const page = await loadPage(index, 1)
+        if (
+          activeRangeScope.current !== rangeScope ||
+          revision !== followInteractionRevisionRef.current ||
+          gridSelectionRef.current !== selection ||
+          !isGridActive() ||
+          !page.rows[0] ||
+          page.rows[0]._id !== result.row._id
+        )
+          return
+        rowsRef.current.set(index, page.rows[0])
+        const count = Math.max(rowCountRef.current, index + 1)
+        rowCountRef.current = count
+        setRowCount(count)
+        history.onGridSelectionChange({
+          rows: CompactSelection.empty(),
+          columns: CompactSelection.empty(),
+          current: {
+            cell: [column, index],
+            range: { x: column, y: index, width: 1, height: 1 },
+            rangeStack: [],
+          },
+        })
+        gridRef.current?.scrollTo(column, index)
+      } catch (error) {
+        onErrorRef.current?.(error)
+      } finally {
+        endRowCommand()
+      }
     },
     [
       beginRowCommand,
       canInsertRow,
       endRowCommand,
       onInsertRowAt,
-      refreshAfterRowCommand,
+      rangeScope,
+      history.onGridSelectionChange,
+      isGridActive,
+      loadPage,
     ]
   )
 
@@ -2952,9 +3000,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   const requestDeleteRows = useCallback(
     (ranges: EidosFileRowRange[]) => {
       if (!onRequestDeleteRows || !beginRowCommand()) return
-      // The pointer action is about to unmount the focused menu item. Return
-      // ownership in the menu's close phase, never when this async write ends.
-      cellMenuRestoreFocusRef.current = true
       void Promise.resolve(onRequestDeleteRows(ranges))
         .then((result) => {
           if (!result) return
@@ -3233,10 +3278,25 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       }))
     : []
 
+  const handleRef = rowDrag.handleRef
   const onItemHovered = useCallback<
     NonNullable<DataEditorProps["onItemHovered"]>
   >(
     (args) => {
+      const handle = handleRef.current
+      if (handle) {
+        const bounds = handle.parentElement?.getBoundingClientRect()
+        const visible =
+          bounds &&
+          args.kind === "cell" &&
+          args.location[0] === -1 &&
+          args.location[1] < rowCountRef.current
+        handle.hidden = !visible
+        if (visible) {
+          handle.style.left = `${args.bounds.x - bounds.left}px`
+          handle.style.top = `${args.bounds.y - bounds.top + args.bounds.height / 2}px`
+        }
+      }
       if (
         !draftRowsMayReposition ||
         args.kind !== "cell" ||
@@ -3263,7 +3323,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           : { rowIndex, left, top }
       )
     },
-    [draftRowsMayReposition]
+    [draftRowsMayReposition, handleRef]
   )
 
   useEffect(() => {
@@ -3670,7 +3730,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         event.altKey &&
         !event.ctrlKey &&
         !event.metaKey &&
-        !event.shiftKey &&
+        !event.nativeEvent.isComposing &&
         (event.key === "ArrowUp" || event.key === "ArrowDown") &&
         !disabled &&
         failedMutation === null &&
@@ -3704,7 +3764,28 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         } else if (!selection?.current && selection?.rows.length === 1) {
           sourceRowIndex = selection.rows.first() ?? null
         }
-        if (sourceRowIndex !== null) {
+        if (sourceRowIndex !== null && sourceRowIndex < rowCountRef.current) {
+          if (event.shiftKey) {
+            const row = rowsRef.current.get(sourceRowIndex)
+            if (
+              !onInsertRowAt ||
+              !canInsertRow ||
+              !row ||
+              !isGridActive() ||
+              !targetEl?.closest("canvas")
+            )
+              return
+            event.preventDefault()
+            event.stopPropagation()
+            if (!event.repeat && !gridWriteLocked)
+              void requestInsertRowAt(
+                row,
+                sourceRowIndex,
+                selection?.current?.cell[0] ?? newRecordTargetColumn,
+                event.key === "ArrowDown"
+              )
+            return
+          }
           event.preventDefault()
           event.stopPropagation()
           const targetRowIndex =
@@ -3742,6 +3823,9 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       failedMutation,
       gridWriteLocked,
       keyboardShortcuts?.newRecord,
+      isGridActive,
+      requestInsertRowAt,
+      onInsertRowAt,
       markExplicitDraftLeave,
       newRecordTargetColumn,
       onRequestReorderRows,
@@ -3923,6 +4007,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                   })}
                   onClick={() => {
                     setCellMenu(null)
+                    restoreGridFocus()
                     requestDeleteRows(
                       rowSelectionRanges(history.gridSelection!)
                     )
@@ -4038,8 +4123,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           onCellContextMenu={onCellContextMenu}
           onColumnResize={onColumnResize}
           onColumnMoved={onColumnMoved}
-          onRowMoved={
-            canManualRowOrder ? rowDrag.nativeMove(requestMoveRow) : undefined
+          rowMarkerWidth={
+            canManualRowOrder && interactionMode !== "mobile"
+              ? Math.max(48, String(rowCount).length * 8 + 28)
+              : undefined
           }
           onRowAppended={
             // Glide counts the trailing row whenever this callback exists.
@@ -4067,6 +4154,20 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           }
           rightElementProps={{ fill: true }}
         />
+        {canManualRowOrder &&
+          showRowMarkers &&
+          interactionMode !== "mobile" &&
+          !rowCommandInFlight &&
+          !rowDrag.preview && (
+            <span
+              hidden
+              ref={handleRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute z-[1] -translate-y-1/2 text-muted-foreground"
+            >
+              <GripVertical className="size-3" />
+            </span>
+          )}
         {rowDrag.preview && (
           <GridRowDragPreview
             elementRef={rowDrag.previewRef}
@@ -4288,28 +4389,26 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           onInsertRowAbove={
             canManualRowOrder && onInsertRowAt
               ? (state) => {
-                  const rowId =
-                    state.row._id != null ? String(state.row._id) : null
-                  if (rowId && !rowId.startsWith("optimistic:")) {
-                    requestInsertRowAt({
-                      position: "before",
-                      anchorRowId: rowId,
-                    })
-                  }
+                  cellMenuRestoreFocusRef.current = true
+                  void requestInsertRowAt(
+                    state.row,
+                    state.rowIndex,
+                    state.fieldIndex,
+                    false
+                  )
                 }
               : undefined
           }
           onInsertRowBelow={
             canManualRowOrder && onInsertRowAt
               ? (state) => {
-                  const rowId =
-                    state.row._id != null ? String(state.row._id) : null
-                  if (rowId && !rowId.startsWith("optimistic:")) {
-                    requestInsertRowAt({
-                      position: "after",
-                      anchorRowId: rowId,
-                    })
-                  }
+                  cellMenuRestoreFocusRef.current = true
+                  void requestInsertRowAt(
+                    state.row,
+                    state.rowIndex,
+                    state.fieldIndex,
+                    true
+                  )
                 }
               : undefined
           }
@@ -4379,7 +4478,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                 }
               : undefined
           }
-          onDeleteRows={requestDeleteRows}
+          onDeleteRows={(ranges) => {
+            cellMenuRestoreFocusRef.current = true
+            requestDeleteRows(ranges)
+          }}
         />
         {rangeError && (
           <div

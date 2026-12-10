@@ -235,9 +235,10 @@ describe("EidosFileGrid Alt+ArrowUp / Alt+ArrowDown manual row reorder", () => {
     expect(onAddRow).not.toHaveBeenCalled()
     const accessory = mocks.props?.rightElement
     expect(
-      isValidElement<{ disabled: boolean }>(accessory) && accessory.props.disabled
+      isValidElement<{ disabled: boolean }>(accessory) &&
+        accessory.props.disabled
     ).toBe(true)
-    expect(mocks.props?.onRowMoved).toBeTypeOf("function")
+    expect(mocks.props?.rowMarkerWidth).toBe(48)
     await act(async () => {
       finishMove()
     })

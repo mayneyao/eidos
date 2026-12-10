@@ -710,6 +710,7 @@ export function EidosFileCellMenu({
               {
                 id: "core/insert-row-above",
                 title: t("Insert row above"),
+                shortcut: "Alt+Shift+↑",
                 icon: <Plus className="h-3.5 w-3.5" />,
                 group: "record" as const,
                 run: () => run(() => onInsertRowAbove(state)),
@@ -721,6 +722,7 @@ export function EidosFileCellMenu({
               {
                 id: "core/insert-row-below",
                 title: t("Insert row below"),
+                shortcut: "Alt+Shift+↓",
                 icon: <Plus className="h-3.5 w-3.5" />,
                 group: "record" as const,
                 run: () => run(() => onInsertRowBelow(state)),
@@ -732,6 +734,7 @@ export function EidosFileCellMenu({
               {
                 id: "core/move-row-up",
                 title: t("Move up"),
+                shortcut: "Alt+↑",
                 icon: <ArrowUp className="h-3.5 w-3.5" />,
                 group: "record" as const,
                 disabled: !canMoveUp,
@@ -744,6 +747,7 @@ export function EidosFileCellMenu({
               {
                 id: "core/move-row-down",
                 title: t("Move down"),
+                shortcut: "Alt+↓",
                 icon: <ArrowDown className="h-3.5 w-3.5" />,
                 group: "record" as const,
                 disabled: !canMoveDown,

@@ -392,6 +392,63 @@ test("bulk edits typed fields on the selected records", async ({
   }
 })
 
+test("returns focus to the Grid after a toolbar deletion", async ({ page }) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  const first = page.getByTestId("glide-cell-1-0")
+  await expect(first).toHaveText("Ship Eidos File Web Editor")
+  const third = await page.getByTestId("glide-cell-1-2").innerText()
+  const canvas = page.locator("canvas[data-testid='data-grid-canvas']")
+  const box = (await canvas.boundingBox())!
+  await page.mouse.click(box.x + 24, box.y + 54)
+  await page.keyboard.down("Shift")
+  await page.mouse.click(box.x + 24, box.y + 90)
+  await page.keyboard.up("Shift")
+  const remove = page.getByRole("button", { name: "Delete 2 records" })
+  page.once("dialog", (dialog) => dialog.accept())
+  await remove.click()
+  await expect(first).toHaveText(third)
+  await expect
+    .poll(() => canvas.evaluate((el) => el.contains(document.activeElement)))
+    .toBe(true)
+})
+
+test("inserts above and below the focused Grid cell", async ({ page }) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  const canvas = page.locator(
+    ".eidos-file-content canvas[data-testid='data-grid-canvas']"
+  )
+  const second = page.getByTestId("glide-cell-1-1")
+  await expect(second).toHaveText("Project 2")
+  const original = await second.innerText()
+  const box = (await canvas.boundingBox())!
+  await page.mouse.click(box.x + 100, box.y + 90)
+  await expect
+    .poll(() => canvas.evaluate((el) => el.contains(document.activeElement)))
+    .toBe(true)
+  await page.keyboard.press("Alt+Shift+ArrowUp")
+  await expect(page.getByTestId("glide-cell-1-2")).toHaveText(original)
+  await expect(second).toBeFocused()
+  await page.keyboard.press("Enter")
+  const editor = page.locator("textarea.gdg-input")
+  await editor.pressSequentially("Inserted above")
+  await editor.press("Alt+Shift+ArrowDown")
+  await expect(editor).toBeFocused()
+  await editor.press("Enter")
+  await expect(second).toHaveText("Inserted above")
+  await page.mouse.click(box.x + 100, box.y + 90)
+  await page.keyboard.press("Alt+Shift+ArrowDown")
+  await expect(page.getByTestId("glide-cell-1-3")).toHaveText(original)
+  await expect(page.getByTestId("glide-cell-1-2")).toBeFocused()
+  await page.keyboard.press("Enter")
+  await editor.pressSequentially("Inserted below")
+  await editor.press("Enter")
+  await expect(page.getByTestId("glide-cell-1-2")).toHaveText("Inserted below")
+})
+
 test("drops checked rows together at the displayed insertion line", async ({
   page,
 }) => {
