@@ -245,7 +245,7 @@
       "packages/eidos-file-ui/src/eidos-file-grid-scrollbar.test.ts": "452eceaf2e91c290b2059a16887b3ec93d497cedf8f097c00df5f3f1874f0f16",
       "packages/eidos-file-ui/src/eidos-file-grid-scrollbar.ts": "3d5e0a92c2a3cd8d7a6e0cab2b9a6da30a18edcb0b87920f70a5542b2604bf94",
       "packages/eidos-file-ui/src/eidos-file-grid.test.tsx": "4b2e554aaee7c5c831358ea8e6a6a4b69890b8ab4f679e5887a0a94c38d9303b",
-      "packages/eidos-file-ui/src/eidos-file-grid.tsx": "9c1a151d7235a923e197b1f40f14efee4763cb0c7f95a5146a01c432f6aabd3a",
+      "packages/eidos-file-ui/src/eidos-file-grid.tsx": "e3c5cd49e8882d2945af6c863e673fe89336c69b16d1beb30608b7eb89460a12",
       "packages/eidos-file-ui/src/eidos-file-kanban-view.test.tsx": "45dbdb8d0045e40a09dae1b95f89818e9cb249345a40942fb0e559204eae6ef6",
       "packages/eidos-file-ui/src/eidos-file-kanban-view.tsx": "5616fa2d93570dff1ec53004f24c6d8d5c934c78e03564114526ed6a99e30c8b",
       "packages/eidos-file-ui/src/eidos-file-markdown-preview.test.tsx": "5a87295b7765a2279bdc86b4511992670440405f4e6906ae3de5b1f2d676dbb0",
