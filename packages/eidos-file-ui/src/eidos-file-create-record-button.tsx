@@ -10,7 +10,10 @@ import type { EidosFileEditorDataSource } from "./data-source"
 import { useEidosFileCalendarExecution } from "./eidos-file-calendar-context"
 import { eidosFileMutationHistory } from "./eidos-file-mutation-history"
 import { useEidosFileCreationContext } from "./eidos-file-temporal-defaults"
-import { eidosFileViewRowQuery } from "./eidos-file-view-query"
+import {
+  eidosFileManualOrderViewId,
+  eidosFileViewRowQuery,
+} from "./eidos-file-view-query"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import { Button } from "./ui/primitives"
 
@@ -35,12 +38,15 @@ export function EidosFileCreateRecordButton({
   const { translate: t } = useEidosFileUI()
   const creationContext = useEidosFileCreationContext()
   const calendar = useEidosFileCalendarExecution()
+  const manualOrderViewId = eidosFileManualOrderViewId(table, view)
   const query = useMemo(
     () => ({
-      ...eidosFileViewRowQuery(view, search),
+      ...eidosFileViewRowQuery(view, search, {
+        manualOrder: table.viewRowOrderVersion === 1,
+      }),
       ...(calendar ? { calendar } : {}),
     }),
-    [calendar, search, view]
+    [calendar, search, table.viewRowOrderVersion, view]
   )
   const scopeKey = JSON.stringify([
     table.table.id,
@@ -90,9 +96,21 @@ export function EidosFileCreateRecordButton({
         setPending(true)
         const target = scope
         try {
-          const result = await eidosFileMutationHistory(
-            source
-          ).source.insertRow(table.table.id, {}, creationContext, query)
+          const historySource = eidosFileMutationHistory(source).source
+          const result = manualOrderViewId
+            ? await historySource.insertRow(
+                table.table.id,
+                {},
+                creationContext,
+                query,
+                { viewId: manualOrderViewId, position: "end" }
+              )
+            : await historySource.insertRow(
+                table.table.id,
+                {},
+                creationContext,
+                query
+              )
           if (mounted.current && currentScope.current === target)
             await onCreated(result)
         } catch (error) {

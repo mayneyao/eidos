@@ -155,6 +155,8 @@ export class AdapterTransportRuntimeClient implements RuntimeClient {
     // (undocumented)
     queryRows(request: Parameters<RuntimeClient["queryRows"]>[0], context: RequestContext): ReturnType<RuntimeClient["queryRows"]>;
     // (undocumented)
+    reorderViewRows(request: Parameters<NonNullable<RuntimeClient["reorderViewRows"]>>[0], context: RequestContext): ReturnType<NonNullable<RuntimeClient["reorderViewRows"]>>;
+    // (undocumented)
     revertMutation: RuntimeClient["revertMutation"];
     // (undocumented)
     validate(request: Parameters<RuntimeClient["validate"]>[0], context: RequestContext): ReturnType<RuntimeClient["validate"]>;
@@ -397,6 +399,26 @@ export interface AssetLease {
 export type AtomicType = "text" | "number" | "integer" | "checkbox" | "date" | "datetime" | "url" | "select" | "row-id" | "file-entry";
 
 // @public (undocumented)
+export type BaselineRowIdSeekBound = {
+    kind: "all";
+} | {
+    kind: "none";
+} | {
+    kind: "bound";
+    op: ">" | ">=" | "<" | "<=";
+    rowId: string;
+};
+
+// @public
+export function baselineRowIdSeekBound(cursorKey: string, direction: "forward" | "backward"): BaselineRowIdSeekBound;
+
+// @public
+export function baselineViewRowOrderKey(rowId: string): string;
+
+// @public
+export function baselineViewRowOrderKeySql(tableAlias?: string): string;
+
+// @public (undocumented)
 export interface ByteSource {
     // (undocumented)
     read(offset: string, length: number, context: PublicationContext): Promise<OwnedBytes>;
@@ -543,6 +565,16 @@ export type CommitReconciliation = {
         }>;
     };
 } | {
+    operation: "reorderViewRows";
+    result: {
+        fileId: string;
+        tableId: string;
+        viewId: string;
+        revision: string;
+        changed: true;
+        affectedRowIds: string[];
+    };
+} | {
     operation: "mutateView";
     result: {
         fileId: string;
@@ -577,6 +609,9 @@ export type CommitReconciliation = {
         }>;
     };
 };
+
+// @public (undocumented)
+export function compareBinaryStrings(left: string, right: string): number;
 
 // @public (undocumented)
 export interface CompiledEidosFileFormula {
@@ -619,7 +654,8 @@ export function compileEidosFileFormulaSource(source: string, fields: EidosFileF
 export function compileEidosFileRowQuery(fields: EidosFileFieldInfo[], query?: EidosFileRowQuery, context?: {
     referenceInstant?: string;
     calendar?: EidosFileCalendarContext; /** External virtual sources may retain fractional precision beyond storage values. */
-    externalInstants?: boolean;
+    externalInstants?: boolean; /** When set, this collision-free internal alias is projected on the logical source. */
+    manualOrderKeyAlias?: string;
 }): CompiledEidosFileRowQuery;
 
 // @public (undocumented)
@@ -1106,6 +1142,18 @@ export const EIDOS_FILE_SYSTEM_COLUMNS: readonly ["_id", "_created_at", "_update
 export const EIDOS_FILE_TABLES_TABLE: "eidos__tables";
 
 // @public (undocumented)
+export const EIDOS_FILE_VIEW_ROW_ORDER_FEATURE: "eidos:view-row-order";
+
+// @public (undocumented)
+export const EIDOS_FILE_VIEW_ROW_ORDERS_DDL: string;
+
+// @public (undocumented)
+export const EIDOS_FILE_VIEW_ROW_ORDERS_INDEX: "eidos__view_row_orders_by_order";
+
+// @public (undocumented)
+export const EIDOS_FILE_VIEW_ROW_ORDERS_TABLE: "eidos__view_row_orders";
+
+// @public (undocumented)
 export const EIDOS_FILE_VIEWS_TABLE: "eidos__views";
 
 // @public (undocumented)
@@ -1475,7 +1523,7 @@ export interface EidosFileDataSource {
     // (undocumented)
     getSnapshot(): Promise<EidosFileSnapshot>;
     // (undocumented)
-    insertRow(tableId: string, fields: Record<string, EidosFileLogicalValue>, creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
+    insertRow(tableId: string, fields: Record<string, EidosFileLogicalValue>, creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery, placement?: EidosFileRowViewPlacement): Promise<EidosFileRowMutationResult>;
     previewFormula?(tableId: string, input: EidosFileFormulaPreviewInput): Promise<EidosFileFormulaPreview>;
     // (undocumented)
     readTableActionRows?(tableId: string, rowIds: string[], fieldIds: string[]): Promise<EidosFileActionRow[]>;
@@ -1483,6 +1531,8 @@ export interface EidosFileDataSource {
     readTablePluginConfig?(tableId: string, pluginId: string): Promise<EidosFilePluginConfig>;
     // (undocumented)
     releaseTableActionUndo?(tokens: string[]): void;
+    // (undocumented)
+    reorderViewRows?(viewId: string, rowIds: string[], placement: EidosFileViewRowPlacement): Promise<EidosFileViewRowsReorderResult>;
     // (undocumented)
     reorderViews(tableId: string, viewIds: string[]): Promise<EidosFileSnapshot>;
     revertRowMutation?(tableId: string, undoToken: string): Promise<EidosFileRowsUndoResult>;
@@ -1908,6 +1958,8 @@ export interface EidosFileLogicalRowDraft {
     fields: Record<string, EidosFileLogicalValue>;
     // (undocumented)
     id?: string;
+    // (undocumented)
+    placement?: EidosFileRowViewPlacement;
 }
 
 // @public (undocumented)
@@ -2150,6 +2202,9 @@ export interface EidosFileRowQuery {
     calendar?: EidosFileCalendarContext;
     // (undocumented)
     filter?: EidosFileFilterGroup | null;
+    // @internal
+    manualOrderDirection?: "asc" | "desc";
+    manualOrderViewId?: string;
     // (undocumented)
     referenceInstant?: string;
     // (undocumented)
@@ -2236,6 +2291,11 @@ export interface EidosFileRowUpdate {
 
 // @public (undocumented)
 export type EidosFileRowValue = EidosFileSqlPrimitive | boolean;
+
+// @public (undocumented)
+export type EidosFileRowViewPlacement = {
+    viewId: string;
+} & EidosFileViewRowPlacement;
 
 // @public (undocumented)
 export interface EidosFileRunResult {
@@ -2407,6 +2467,20 @@ export class EidosFileRuntime {
         nextCursor?: string;
     };
     // (undocumented)
+    reorderViewRows(input: {
+        viewId: string;
+        rowIds: string[];
+        placement: EidosFileViewRowPlacement;
+        expectedRevision?: number | bigint;
+    }): {
+        tableId: string;
+        viewId: string;
+        revision: number | bigint;
+        changed: boolean;
+        affectedRowIds: string[];
+        undoToken?: string;
+    };
+    // (undocumented)
     reorderViews(tableId: string, viewIds: string[]): EidosFileViewInfo[];
     // (undocumented)
     revertRowMutation(undoToken: string, expectedRevision?: number | bigint): {
@@ -2506,11 +2580,13 @@ export class EidosFileRuntimeDataSource implements EidosFileDataSource {
     // (undocumented)
     getSnapshot(): Promise<EidosFileSnapshot>;
     // (undocumented)
-    insertRow(tableId: string, fields: Record<string, EidosFileLogicalValue>, creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
+    insertRow(tableId: string, fields: Record<string, EidosFileLogicalValue>, creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery, placement?: EidosFileRowViewPlacement): Promise<EidosFileRowMutationResult>;
     // (undocumented)
     readonly path: string;
     // (undocumented)
     previewFormula(tableId: string, input: EidosFileFormulaPreviewInput): Promise<EidosFileFormulaPreview>;
+    // (undocumented)
+    reorderViewRows(viewId: string, rowIds: string[], placement: EidosFileViewRowPlacement): Promise<EidosFileViewRowsReorderResult>;
     // (undocumented)
     reorderViews(tableId: string, viewIds: string[]): Promise<EidosFileSnapshot>;
     // (undocumented)
@@ -2752,6 +2828,7 @@ export interface EidosFileTableSnapshot {
     // (undocumented)
     table: EidosFileTableInfo;
     temporalDefaultsVersion?: 1;
+    viewRowOrderVersion?: 1;
     // (undocumented)
     views: EidosFileViewInfo[];
 }
@@ -2857,6 +2934,35 @@ export interface EidosFileViewInfo {
 }
 
 // @public (undocumented)
+export type EidosFileViewRowPlacement = {
+    position: "start";
+} | {
+    position: "end";
+} | {
+    position: "before";
+    anchorRowId: string;
+} | {
+    position: "after";
+    anchorRowId: string;
+};
+
+// @public (undocumented)
+export interface EidosFileViewRowsReorderResult {
+    // (undocumented)
+    affectedRowIds: string[];
+    // (undocumented)
+    changed: boolean;
+    // (undocumented)
+    revision: number | bigint;
+    // (undocumented)
+    tableId: string;
+    // (undocumented)
+    undoToken?: string;
+    // (undocumented)
+    viewId: string;
+}
+
+// @public (undocumented)
 export interface EidosFileWriteOptions {
     // (undocumented)
     expectedRevision?: string;
@@ -2929,6 +3035,7 @@ export class EidosRuntimeService implements RuntimeClient {
     }, context: RequestContext): Promise<{
         version: "1.0";
         capabilities: {
+            viewRowOrderVersion?: 1;
             viewCreationDefaultsVersion?: 1;
             temporalDefaultsVersion?: 1;
             calendarWindowVersion?: 1;
@@ -2982,6 +3089,7 @@ export class EidosRuntimeService implements RuntimeClient {
             schemaPlanBytesMax: number;
             undoEntriesMax: number;
             undoBytesMax: number;
+            reorderRowsMax?: number;
         };
     }>;
     // (undocumented)
@@ -3003,6 +3111,8 @@ export class EidosRuntimeService implements RuntimeClient {
     }>>;
     // (undocumented)
     queryRows(request: QueryRowsRequest, context: RequestContext): Promise<RowPage>;
+    // (undocumented)
+    reorderViewRows(request: ReorderViewRowsRequest, context: RequestContext): Promise<ReorderViewRowsResult>;
     // @internal
     revertRowDeletion(request: {
         undoToken: string;
@@ -3121,7 +3231,7 @@ export interface EidosSystemMergeInputIssue {
 }
 
 // @public (undocumented)
-export type EidosSystemMergeObjectKind = "file" | "table" | "field" | "view" | "feature" | "dependency";
+export type EidosSystemMergeObjectKind = "file" | "table" | "field" | "view" | "view-row-order" | "feature" | "dependency";
 
 // @public (undocumented)
 export type EidosSystemMergeResult = {
@@ -3178,6 +3288,13 @@ export class EidosUuidV7Generator {
     // (undocumented)
     next(): string;
 }
+
+// @public
+export function enableViewRowOrderFeature(connection: EidosFileConnection, userTables: Array<{
+    id: string;
+    physicalName: string;
+    isVirtual?: boolean;
+}>): void;
 
 // @public
 export function encodeEidosFileAttachmentPaths(paths: readonly string[], previousValue?: EidosFileRowValue): string | null;
@@ -3521,6 +3638,12 @@ export function hasEidosFileSqliteHeader(bytes: ArrayBuffer | Uint8Array): boole
 export function hasRetiredEidosFileDateQuery(value: unknown): boolean;
 
 // @public (undocumented)
+export function hasViewRowOrderFeature(connection: EidosFileConnection): boolean;
+
+// @public (undocumented)
+export function hasViewRowOrdersTable(connection: EidosFileConnection): boolean;
+
+// @public (undocumented)
 export interface HostCapabilities {
     // (undocumented)
     assetReadSchemes: string[];
@@ -3821,6 +3944,9 @@ export function incrementEidosFileRevision(connection: EidosFileConnection, upda
 export function initializeEidosFileSchema(connection: EidosFileConnection, options?: CreateEidosFileOptions, transaction?: boolean): void;
 
 // @public (undocumented)
+export function installViewRowOrderDeleteTrigger(connection: EidosFileConnection, tableId: string, physicalName: string): void;
+
+// @public (undocumented)
 export interface InverseRelationDefinition {
     // (undocumented)
     cardinality: "many";
@@ -3872,6 +3998,9 @@ export function isMutableEidosFileFieldType(type: EidosFileFieldType): type is M
 
 // @public (undocumented)
 export function isSafeEidosFileUri(uri: string): boolean;
+
+// @public (undocumented)
+export function isValidViewRowOrderKey(value: unknown): value is string;
 
 // @public
 export interface JsonObject {
@@ -3989,6 +4118,12 @@ export function normalizeEidosFileSorts(value: unknown): EidosFileSort[];
 export function normalizeEidosSchemaMerge(input: EidosSystemMergeInput & {
     choices: readonly EidosSchemaMergeChoice[];
 }): EidosSystemMergeResult;
+
+// @public
+export function orderKeyBetween(lower: string | null, upper: string | null): string | null;
+
+// @public
+export function orderKeysBetween(lower: string | null, upper: string | null, count: number, maxBytes?: number): string[] | null;
 
 // @public
 export type OwnedBytes = Uint8Array;
@@ -4124,6 +4259,36 @@ export type RelationDefinition = ForwardRelationDefinition | InverseRelationDefi
 export function removeEidosFileFilterField(group: EidosFileFilterGroup | null, field: string): EidosFileFilterGroup | null;
 
 // @public (undocumented)
+export interface ReorderViewRowsRequest {
+    // (undocumented)
+    expectedRevision: Revision;
+    // (undocumented)
+    placement: ViewRowPlacement;
+    // (undocumented)
+    rowIds: string[];
+    // (undocumented)
+    viewId: string;
+}
+
+// @public (undocumented)
+export interface ReorderViewRowsResult {
+    // (undocumented)
+    affectedRowIds: string[];
+    // (undocumented)
+    changed: boolean;
+    // (undocumented)
+    fileId: string;
+    // (undocumented)
+    revision: Revision;
+    // (undocumented)
+    tableId: string;
+    // (undocumented)
+    undoToken?: string;
+    // (undocumented)
+    viewId: string;
+}
+
+// @public (undocumented)
 export interface RequestContext {
     // (undocumented)
     deadlineMilliseconds?: number;
@@ -4179,6 +4344,7 @@ export type RowChange = {
     kind: "create";
     clientKey: string;
     values: Record<string, LogicalValue>;
+    placement?: RowViewPlacement;
 } | {
     kind: "update";
     rowId: string;
@@ -4232,6 +4398,7 @@ export interface RowPage {
 export interface RowQuery {
     // (undocumented)
     filter?: FilterNode;
+    manualOrderViewId?: string;
     // (undocumented)
     search?: {
         text: string;
@@ -4244,6 +4411,11 @@ export interface RowQuery {
         nulls?: "first" | "last";
     }>;
 }
+
+// @public (undocumented)
+export type RowViewPlacement = {
+    viewId: string;
+} & ViewRowPlacement;
 
 // @public (undocumented)
 export interface RunResult {
@@ -4315,6 +4487,8 @@ export interface RuntimeCapabilities {
     validate: boolean;
     // (undocumented)
     viewCreationDefaultsVersion?: 1;
+    // (undocumented)
+    viewRowOrderVersion?: 1;
 }
 
 // @public (undocumented)
@@ -4391,6 +4565,8 @@ export interface RuntimeClient {
     }>>;
     // (undocumented)
     queryRows(request: QueryRowsRequest, context: RequestContext): Promise<RowPage>;
+    // (undocumented)
+    reorderViewRows?(request: ReorderViewRowsRequest, context: RequestContext): Promise<ReorderViewRowsResult>;
     // (undocumented)
     revertMutation?(request: {
         undoToken: string;
@@ -4562,6 +4738,8 @@ export interface RuntimeLimits {
     pageSizeMax: number;
     // (undocumented)
     projectionFieldsMax: number;
+    // (undocumented)
+    reorderRowsMax?: number;
     // (undocumented)
     requestBytesMax: number;
     // (undocumented)
@@ -5105,6 +5283,21 @@ export interface ValidationRequest {
 }
 
 // @public (undocumented)
+export const VIEW_ROW_ORDER_DELETE_TRIGGER_PATTERN: RegExp;
+
+// @public (undocumented)
+export const VIEW_ROW_ORDER_KEY_MAX_BYTES: 256;
+
+// @public (undocumented)
+export const VIEW_ROW_ORDER_KEY_SOFT_BYTES: 128;
+
+// @public (undocumented)
+export const VIEW_ROW_ORDER_REBALANCE_MAX_ROWS: 4096;
+
+// @public (undocumented)
+export const VIEW_ROW_ORDER_REORDER_ROWS_MAX: 500;
+
+// @public (undocumented)
 export type ViewChange = {
     kind: "upgrade-date-query";
     viewId: string;
@@ -5181,6 +5374,25 @@ export interface ViewMutationResult {
     // (undocumented)
     revision: string;
 }
+
+// @public (undocumented)
+export function viewRowOrderDeleteTriggerName(tableId: string): string;
+
+// @public (undocumented)
+export function viewRowOrderDeleteTriggerSql(tableId: string, physicalName: string): string;
+
+// @public (undocumented)
+export type ViewRowPlacement = {
+    position: "start";
+} | {
+    position: "end";
+} | {
+    position: "before";
+    anchorRowId: string;
+} | {
+    position: "after";
+    anchorRowId: string;
+};
 
 // (No @packageDocumentation comment for this package)
 

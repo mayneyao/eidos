@@ -149,6 +149,7 @@ pub struct RuntimeLimits {
     pub schema_plan_bytes_max: usize,
     pub undo_entries_max: usize,
     pub undo_bytes_max: usize,
+    pub reorder_rows_max: usize,
 }
 
 impl Default for RuntimeLimits {
@@ -183,6 +184,7 @@ impl Default for RuntimeLimits {
             schema_plan_bytes_max: 4 * 1024 * 1024,
             undo_entries_max: 64,
             undo_bytes_max: 16 * 1024 * 1024,
+            reorder_rows_max: eidos_file_core::view_row_order::VIEW_ROW_ORDER_REORDER_ROWS_MAX,
         }
     }
 }
@@ -651,6 +653,30 @@ pub struct MutationResult {
     pub evicted_undo_tokens: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row_count: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReorderViewRowsRequest {
+    pub view_id: String,
+    pub row_ids: Vec<String>,
+    pub placement: eidos_file_core::view_row_order::ViewRowPlacement,
+    pub expected_revision: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReorderViewRowsResult {
+    pub file_id: String,
+    pub table_id: String,
+    pub view_id: String,
+    pub revision: String,
+    pub changed: bool,
+    pub affected_row_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undo_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evicted_undo_tokens: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

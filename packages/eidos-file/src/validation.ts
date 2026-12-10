@@ -21,6 +21,13 @@ import {
   assertEidosFileTemporalDefault,
   hasTemporalDefaultsFeature,
 } from "./temporal-defaults"
+import {
+  EIDOS_FILE_VIEW_ROW_ORDER_FEATURE,
+  VIEW_ROW_ORDER_DELETE_TRIGGER_PATTERN,
+  hasViewRowOrderFeature,
+  isValidViewRowOrderKey,
+  viewRowOrderDeleteTriggerName,
+} from "./view-row-order"
 import { eidosFileFieldValueType } from "./field-query-capabilities"
 import {
   isEidosFileCalendarDayValue,
@@ -42,6 +49,8 @@ import {
   EIDOS_FILE_SCHEMA_VERSION,
   EIDOS_FILE_TABLES_TABLE,
   EIDOS_FILE_VIEWS_TABLE,
+  EIDOS_FILE_VIEW_ROW_ORDERS_INDEX,
+  EIDOS_FILE_VIEW_ROW_ORDERS_TABLE,
 } from "./constants"
 import {
   compileEidosFileFormula,
@@ -639,10 +648,21 @@ export function validateEidosFile(
       )
     }
   }
-  const allowedStaticObjects = new Set([
+  let viewRowOrderFeatureEnabled = false
+  if (sqliteTables.has(EIDOS_FILE_FEATURES_TABLE)) {
+    try {
+      viewRowOrderFeatureEnabled = hasViewRowOrderFeature(connection)
+    } catch {
+      viewRowOrderFeatureEnabled = false
+    }
+  }
+  const allowedStaticObjects = new Set<string>([
     ...EIDOS_FILE_REQUIRED_TABLES,
     ...REQUIRED_INDEXES,
     ...REQUIRED_TRIGGERS,
+    ...(viewRowOrderFeatureEnabled
+      ? [EIDOS_FILE_VIEW_ROW_ORDERS_TABLE, EIDOS_FILE_VIEW_ROW_ORDERS_INDEX]
+      : []),
   ])
   for (const object of sqliteObjects) {
     if (
@@ -651,6 +671,11 @@ export function validateEidosFile(
         .startsWith("eidos__") &&
       !allowedStaticObjects.has(object.name) &&
       !DYNAMIC_TRIGGER_NAME.test(object.name) &&
+      !(
+        viewRowOrderFeatureEnabled &&
+        object.type === "trigger" &&
+        VIEW_ROW_ORDER_DELETE_TRIGGER_PATTERN.test(object.name)
+      ) &&
       !(object.type === "index" && DYNAMIC_FIELD_INDEX_NAME.test(object.name))
     ) {
       add(
@@ -800,6 +825,20 @@ export function validateEidosFile(
                 error instanceof Error
                   ? error.message
                   : "Unsupported temporal defaults feature"
+              )
+            }
+            continue
+          }
+          if (feature.name === EIDOS_FILE_VIEW_ROW_ORDER_FEATURE) {
+            try {
+              hasViewRowOrderFeature(connection)
+            } catch (error) {
+              add(
+                errors,
+                "unsupported-feature",
+                error instanceof Error
+                  ? error.message
+                  : "Unsupported view row order feature"
               )
             }
             continue
@@ -1545,6 +1584,70 @@ export function validateEidosFile(
         fragments: ["before update of", "_id", "eidos_row_id_immutable"],
       }
     )
+    if (viewRowOrderFeatureEnabled) {
+      expectedTriggers.set(viewRowOrderDeleteTriggerName(tableId), {
+        table: table.physical_name,
+        fragments: [
+          "after delete",
+          "eidos__view_row_orders",
+          'old."_id"',
+          "eidos__views",
+        ],
+      })
+    }
+  }
+  if (viewRowOrderFeatureEnabled) {
+    if (!sqliteTables.has(EIDOS_FILE_VIEW_ROW_ORDERS_TABLE)) {
+      add(
+        errors,
+        "invalid-schema",
+        `Missing required table for eidos:view-row-order@1: ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE}`,
+        EIDOS_FILE_VIEW_ROW_ORDERS_TABLE
+      )
+    } else {
+      const tableMeta = connection.get<{ wr: number; strict: number }>(
+        "SELECT wr, strict FROM pragma_table_list WHERE name = ? AND schema = 'main'",
+        [EIDOS_FILE_VIEW_ROW_ORDERS_TABLE]
+      )
+      if (!tableMeta || tableMeta.wr !== 1 || tableMeta.strict !== 1) {
+        add(
+          errors,
+          "invalid-schema",
+          `${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} must be STRICT, WITHOUT ROWID`,
+          EIDOS_FILE_VIEW_ROW_ORDERS_TABLE
+        )
+      }
+      const orderCols = new Set(
+        connection
+          .query<{ name: string }>(
+            `PRAGMA table_info(${quoteIdentifier(EIDOS_FILE_VIEW_ROW_ORDERS_TABLE)})`
+          )
+          .map((column) => column.name)
+      )
+      for (const requiredCol of [
+        "view_id",
+        "row_id",
+        "order_key",
+        "updated_at",
+      ]) {
+        if (!orderCols.has(requiredCol)) {
+          add(
+            errors,
+            "invalid-schema",
+            `${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} is missing required column: ${requiredCol}`,
+            EIDOS_FILE_VIEW_ROW_ORDERS_TABLE
+          )
+        }
+      }
+    }
+    if (!indexes.has(EIDOS_FILE_VIEW_ROW_ORDERS_INDEX)) {
+      add(
+        errors,
+        "invalid-schema",
+        `Missing required index for eidos:view-row-order@1: ${EIDOS_FILE_VIEW_ROW_ORDERS_INDEX}`,
+        EIDOS_FILE_VIEW_ROW_ORDERS_INDEX
+      )
+    }
   }
   for (const [fieldId, relation] of relations) {
     if (relation.direction !== "forward") continue
@@ -2790,6 +2893,90 @@ export function validateEidosFile(
           )
         }
       }
+    }
+  }
+
+  if (
+    (level === "content" || level === "full") &&
+    viewRowOrderFeatureEnabled &&
+    sqliteTables.has(EIDOS_FILE_VIEW_ROW_ORDERS_TABLE)
+  ) {
+    const viewTableById = new Map<string, string>()
+    for (const row of connection.query<{ id: string; table_id: string }>(
+      `SELECT id, table_id FROM ${EIDOS_FILE_VIEWS_TABLE}`
+    )) {
+      viewTableById.set(row.id, row.table_id)
+    }
+    const orderRows = connection.query<{
+      view_id: string
+      row_id: string
+      order_key: string
+      updated_at: string
+    }>(
+      `SELECT view_id, row_id, order_key, updated_at
+         FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE}
+        ORDER BY view_id, row_id`
+    )
+    const orphanCountByView = new Map<string, number>()
+    for (const row of orderRows) {
+      if (!isEidosFileUuid(row.view_id) || !viewTableById.has(row.view_id)) {
+        add(
+          errors,
+          "invalid-schema",
+          `View row order references an unknown View ID: ${row.view_id}`,
+          EIDOS_FILE_VIEW_ROW_ORDERS_TABLE
+        )
+        continue
+      }
+      if (!isEidosFileUuid(row.row_id)) {
+        add(
+          errors,
+          "invalid-schema",
+          `View row order has invalid Row ID: ${row.row_id}`,
+          EIDOS_FILE_VIEW_ROW_ORDERS_TABLE
+        )
+        continue
+      }
+      if (!isValidViewRowOrderKey(row.order_key)) {
+        add(
+          errors,
+          "invalid-schema",
+          `View row order has invalid order_key for row ${row.row_id}`,
+          EIDOS_FILE_VIEW_ROW_ORDERS_TABLE
+        )
+      }
+      if (!isCanonicalEidosFileInstant(row.updated_at)) {
+        add(
+          errors,
+          "invalid-schema",
+          `View row order updated_at must be canonical UTC millisecond text`,
+          EIDOS_FILE_VIEW_ROW_ORDERS_TABLE
+        )
+      }
+      const ownerTableId = viewTableById.get(row.view_id)
+      const ownerTable = ownerTableId
+        ? tableRowsById.get(ownerTableId)
+        : undefined
+      if (ownerTable) {
+        const exists = connection.get<{ ok: number }>(
+          `SELECT 1 AS ok FROM ${quoteIdentifier(ownerTable.physical_name)} WHERE "_id" = ? LIMIT 1`,
+          [row.row_id]
+        )
+        if (!exists) {
+          orphanCountByView.set(
+            row.view_id,
+            (orphanCountByView.get(row.view_id) ?? 0) + 1
+          )
+        }
+      }
+    }
+    for (const [viewId, count] of orphanCountByView) {
+      add(
+        warnings,
+        "unresolved-view-row-order",
+        `View ${viewId} contains ${count} orphaned row order entr${count === 1 ? "y" : "ies"}`,
+        EIDOS_FILE_VIEW_ROW_ORDERS_TABLE
+      )
     }
   }
 

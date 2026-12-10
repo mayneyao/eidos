@@ -331,6 +331,7 @@ function wrapNativeHandle(
     revertMutation: (req, ctx) => invoke("revertMutation", req, ctx),
     revertRowDeletion: (req, ctx) => invoke("revertRowDeletion", req, ctx),
     mutateView: (req, ctx) => invoke("mutateView", req, ctx),
+    reorderViewRows: (req, ctx) => invoke("reorderViewRows", req, ctx),
     preflightSchema: (req, ctx) => invoke("preflightSchema", req, ctx),
     getSchemaPlanDependencies: (req, ctx) =>
       invoke("getSchemaPlanDependencies", req, ctx),

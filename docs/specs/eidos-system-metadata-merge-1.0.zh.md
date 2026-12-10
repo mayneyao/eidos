@@ -399,6 +399,21 @@ capability declaration。
 
 缺少 `updated_at` 正是本表不能使用通用 LWW 的明确证据。
 
+### 9.1 `eidos__view_row_orders`（存在 `eidos:view-row-order@1` 时）
+
+未声明 `eidos:view-row-order@1`（且不含 `eidos__view_row_orders` 表）的快照视为空
+位置集合，使普通 1.0 快照与首次启用该特性的快照可以直接无冲突合并。条目按复合主键
+`(view_id, row_id)` 独立合并：
+
+- 单边新增、修改或删除直接采纳；
+- 双方并发移动不同的 `(view_id, row_id)` 无冲突合并（即使产生相同 `order_key`）；
+- 双方并发修改同一 `(view_id, row_id)` 为不同 `order_key` 时，按 write rank
+  `(updated_at, side key)` 确定性 LWW 并写入 `operationInstant`；
+- 指向已删 View 或在候选库已协调用户表中不存在的 `row_id` 的条目自动丢弃，不产生
+  阻塞冲突；
+- 若合并后的 `eidos__features` 包含 `eidos:view-row-order@1`，定稿阶段必须在完整校验
+  前在候选库物化 `eidos__view_row_orders` 表、覆盖索引与各用户表删行触发器。
+
 ## 10. Physical Schema、Generated State 与 User Data
 
 Runtime 必须从最终 logical Table 与 Field aggregates 派生 candidate physical schema。

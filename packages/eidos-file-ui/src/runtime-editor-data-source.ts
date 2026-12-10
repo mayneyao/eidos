@@ -46,6 +46,7 @@ import {
   type EidosFileRowPageProjection,
   type EidosFileRowQuery,
   type EidosFileRowRange,
+  type EidosFileRowViewPlacement,
   type EidosFileRowsDeleteResult,
   type EidosFileRowsUndoResult,
   type EidosFileSnapshot,
@@ -53,6 +54,8 @@ import {
   type EidosFileTableAggregateResult,
   type EidosFileTableInfo,
   type EidosFileTableSnapshot,
+  type EidosFileViewRowPlacement,
+  type EidosFileViewRowsReorderResult,
   type EidosFileViewInfo,
   type FieldDescriptor,
   type FilterOperand,
@@ -883,7 +886,8 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
     tableId: string,
     fields: Record<string, EidosFileLogicalValue>,
     creationContext?: EidosFileCreationContext,
-    creationQuery?: EidosFileRowQuery
+    creationQuery?: EidosFileRowQuery,
+    placement?: EidosFileRowViewPlacement
   ): Promise<EidosFileRowMutationResult> {
     const clientKey = this.id("row")
     const projection = this.projection(this.fieldsByTable.get(tableId) ?? [])
@@ -915,6 +919,10 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
             kind: "create",
             clientKey,
             values: this.runtimeValues(tableId, fields),
+            ...(placement &&
+            this.runtimeCapabilities?.viewRowOrderVersion === 1
+              ? { placement }
+              : {}),
           },
         ],
       },
@@ -939,6 +947,37 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
       returned ?? loaded ?? { _id: rowId ?? "" },
       result.revision
     )
+  }
+
+  async reorderViewRows(
+    viewId: string,
+    rowIds: string[],
+    placement: EidosFileViewRowPlacement
+  ): Promise<EidosFileViewRowsReorderResult> {
+    if (
+      this.runtimeCapabilities?.viewRowOrderVersion !== 1 ||
+      !this.runtime.reorderViewRows
+    ) {
+      throw new Error("This Runtime does not support manual view row ordering")
+    }
+    const result = await this.runtime.reorderViewRows(
+      {
+        viewId,
+        expectedRevision: this.revision(),
+        rowIds,
+        placement,
+      },
+      this.context("reorder-view-rows")
+    )
+    this.acceptRevision(result.revision)
+    return {
+      tableId: result.tableId,
+      viewId: result.viewId,
+      revision: BigInt(result.revision),
+      changed: result.changed,
+      affectedRowIds: result.affectedRowIds,
+      ...(result.undoToken ? { undoToken: result.undoToken } : {}),
+    }
   }
 
   async updateRow(
@@ -2360,6 +2399,9 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
           this.runtimeCapabilities.temporalDefaultsVersion === 1
             ? { temporalDefaultsVersion: 1 as const }
             : {}),
+          ...(this.runtimeCapabilities?.viewRowOrderVersion === 1
+            ? { viewRowOrderVersion: 1 as const }
+            : {}),
           fields,
           views,
           rowCount: 0,
@@ -2885,6 +2927,11 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
               ...(sort.nulls ? { nulls: sort.nulls } : {}),
             })),
           }
+        : {}),
+      ...(query.manualOrderViewId &&
+      !query.sorts?.length &&
+      this.runtimeCapabilities?.viewRowOrderVersion === 1
+        ? { manualOrderViewId: query.manualOrderViewId }
         : {}),
     }
   }

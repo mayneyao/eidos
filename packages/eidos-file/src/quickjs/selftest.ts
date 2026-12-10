@@ -1010,6 +1010,48 @@ export async function runSelfTest(): Promise<string> {
       ["213", 1.0000000000000002, "2027-01-01"],
     ])
     checks.push("view-filter-creation-defaults-and-adjacent-number")
+
+    const orderView = await runtime.mutateView(
+      {
+        expectedRevision: inferred.revision,
+        changes: [
+          {
+            kind: "create-view",
+            clientKey: "order-grid",
+            tableId: defaultId("defaults"),
+            name: "Manual Order Grid",
+            type: "grid",
+            query: {},
+            layout: {},
+            position: "1",
+          },
+        ],
+      },
+      context("create-order-view")
+    )
+    const orderViewId = orderView.createdViews[0]!.viewId
+    const inferredRowId = inferred.created[0]!.rowId
+    const reordered = await runtime.reorderViewRows!(
+      {
+        viewId: orderViewId,
+        expectedRevision: orderView.revision,
+        rowIds: [inferredRowId],
+        placement: { position: "start" },
+      },
+      context("reorder-view-rows")
+    )
+    expect(reordered.changed).toBe(true)
+    const orderedPage = await runtime.queryRows(
+      {
+        tableId: defaultId("defaults"),
+        query: { manualOrderViewId: orderViewId },
+        projection: { fields: [defaultId("title")], resolveRelations: [] },
+        limit: 10,
+      },
+      context("query-manual-order")
+    )
+    expect(orderedPage.rows[0]!.id).toBe(inferredRowId)
+    checks.push("view-row-order-reorder-and-query")
     return JSON.stringify({ ok: true, checks })
   } finally {
     await runtime.close(context("close"))

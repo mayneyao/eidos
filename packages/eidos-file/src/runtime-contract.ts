@@ -125,6 +125,7 @@ export interface RuntimePublicationSnapshot {
 }
 
 export interface RuntimeCapabilities {
+  viewRowOrderVersion?: 1
   viewCreationDefaultsVersion?: 1
   temporalDefaultsVersion?: 1
   calendarWindowVersion?: 1
@@ -179,6 +180,7 @@ export interface RuntimeLimits {
   schemaPlanBytesMax: number
   undoEntriesMax: number
   undoBytesMax: number
+  reorderRowsMax?: number
 }
 
 export type RuntimeErrorCode =
@@ -375,6 +377,8 @@ export interface RowQuery {
     direction: "asc" | "desc"
     nulls?: "first" | "last"
   }>
+  /** Saved View ID whose manual row order applies when `sort` is empty. */
+  manualOrderViewId?: string
 }
 
 export type FilterOperand = Exclude<LogicalValue, null>
@@ -622,8 +626,38 @@ export interface RowMutation {
   changes: RowChange[]
 }
 
+export type ViewRowPlacement =
+  | { position: "start" }
+  | { position: "end" }
+  | { position: "before"; anchorRowId: string }
+  | { position: "after"; anchorRowId: string }
+
+export type RowViewPlacement = { viewId: string } & ViewRowPlacement
+
+export interface ReorderViewRowsRequest {
+  viewId: string
+  expectedRevision: Revision
+  rowIds: string[]
+  placement: ViewRowPlacement
+}
+
+export interface ReorderViewRowsResult {
+  fileId: string
+  tableId: string
+  viewId: string
+  revision: Revision
+  changed: boolean
+  affectedRowIds: string[]
+  undoToken?: string
+}
+
 export type RowChange =
-  | { kind: "create"; clientKey: string; values: Record<string, LogicalValue> }
+  | {
+      kind: "create"
+      clientKey: string
+      values: Record<string, LogicalValue>
+      placement?: RowViewPlacement
+    }
   | { kind: "update"; rowId: string; values: Record<string, LogicalValue> }
   | { kind: "delete"; rowId: string }
 
@@ -656,6 +690,17 @@ export type CommitReconciliation =
         changed: true
         created: Array<{ clientKey: string; rowId: string }>
         affectedRows: Array<{ tableId: string; rowId: string }>
+      }
+    }
+  | {
+      operation: "reorderViewRows"
+      result: {
+        fileId: string
+        tableId: string
+        viewId: string
+        revision: string
+        changed: true
+        affectedRowIds: string[]
       }
     }
   | {
@@ -1127,6 +1172,10 @@ export interface RuntimeClient {
     request: ViewMutationRequest,
     context: RequestContext
   ): Promise<ViewMutationResult>
+  reorderViewRows?(
+    request: ReorderViewRowsRequest,
+    context: RequestContext
+  ): Promise<ReorderViewRowsResult>
   preflightSchema(
     request: SchemaPreflightRequest,
     context: RequestContext

@@ -11,6 +11,21 @@ pub struct DeletedRowSnapshot {
     pub values: Vec<SqlValue>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedViewRowOrderEntry {
+    pub view_id: String,
+    pub row_id: String,
+    pub order_key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewRowOrderUndoChange {
+    pub view_id: String,
+    pub row_id: String,
+    pub previous_order_key: Option<String>,
+    pub next_order_key: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct RowDeletionUndoState {
     pub table_id: String,
@@ -18,12 +33,18 @@ pub struct RowDeletionUndoState {
     pub rows: Vec<DeletedRowSnapshot>,
     pub forward_columns: Vec<String>,
     pub detached: Vec<eidos_file_core::relation::DetachedCell>,
+    pub view_row_orders: Vec<SavedViewRowOrderEntry>,
 }
 
 #[derive(Debug, Clone)]
 pub enum UndoEntry {
     RestoreDelete(RowDeletionUndoState),
     RepeatDelete(RowDeletionUndoState),
+    ReorderViewRows {
+        table_id: String,
+        view_id: String,
+        changes: Vec<ViewRowOrderUndoChange>,
+    },
 }
 
 pub struct UndoStore {

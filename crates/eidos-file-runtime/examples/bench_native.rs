@@ -225,6 +225,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             direction: SortDirection::Desc,
                             nulls: Some(NullsOrder::Last),
                         }]),
+                        manual_order_view_id: None,
                     },
                     projection: ProjectionSpec {
                         fields: all_cols_100.clone(),
@@ -256,6 +257,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             fields: vec![f100["Name"].clone()],
                         }),
                         sort: None,
+                        manual_order_view_id: None,
                     },
                     projection: ProjectionSpec {
                         fields: vec![f100["Name"].clone(), f100["Score"].clone()],
@@ -296,6 +298,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             direction: SortDirection::Desc,
                             nulls: Some(NullsOrder::Last),
                         }]),
+                        manual_order_view_id: None,
                     },
                     projection: ProjectionSpec {
                         fields: all_cols_100.clone(),
@@ -419,6 +422,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             changes.push(RowChange::Create {
                 client_key: format!("bulk-{idx}"),
                 values: vals,
+                placement: None,
             });
         }
         let res = svc100.mutate_rows(&RowMutationRequest {
@@ -503,6 +507,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             direction: SortDirection::Desc,
                             nulls: Some(NullsOrder::Last),
                         }]),
+                        manual_order_view_id: None,
                     },
                     projection: ProjectionSpec {
                         fields: vec![

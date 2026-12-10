@@ -99,6 +99,7 @@ const SERIALIZABLE_METHODS = new Set([
   "mutateRows",
   "revertMutation",
   "mutateView",
+  "reorderViewRows",
   "preflightSchema",
   "getSchemaPlanDependencies",
   "mutateSchema",

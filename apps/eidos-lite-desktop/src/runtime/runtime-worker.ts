@@ -351,6 +351,10 @@ async function runtimeCall(
       )
     case "insertRow":
       return dataSource.insertRow(...methodArgs<"insertRow">(args))
+    case "reorderViewRows":
+      return dataSource.reorderViewRows(
+        ...methodArgs<"reorderViewRows">(args)
+      )
     case "updateRow":
       return dataSource.updateRow(...methodArgs<"updateRow">(args))
     case "deleteRowRanges":

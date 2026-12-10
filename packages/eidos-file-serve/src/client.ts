@@ -586,6 +586,15 @@ export class HttpRuntimeClient implements RuntimeClient {
     >
   }
 
+  async reorderViewRows(
+    request: Parameters<NonNullable<RuntimeClient["reorderViewRows"]>>[0],
+    context: RequestContext
+  ) {
+    return (await this.call("reorderViewRows", request, context)) as Awaited<
+      ReturnType<NonNullable<RuntimeClient["reorderViewRows"]>>
+    >
+  }
+
   async preflightSchema(
     request: Parameters<RuntimeClient["preflightSchema"]>[0],
     context: RequestContext

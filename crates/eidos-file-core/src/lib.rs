@@ -38,5 +38,6 @@ pub mod time;
 pub mod validate;
 pub mod values;
 pub mod view_ops;
+pub mod view_row_order;
 
 pub use error::{EidosError, Result};

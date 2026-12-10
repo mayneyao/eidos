@@ -52,6 +52,12 @@ pub struct RowQuery {
     pub search: Option<SearchSpec>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sort: Option<Vec<SortTerm>>,
+    #[serde(
+        rename = "manualOrderViewId",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub manual_order_view_id: Option<String>,
 }
 
 /// `search: { text: string; fields: string[] }` — the fields are stable

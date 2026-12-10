@@ -454,6 +454,25 @@ A Feature is identified by `name`. Its `version`, `required`, and
 The absence of `updated_at` is intentional evidence that generic LWW is not
 available for this table.
 
+### 9.1 `eidos__view_row_orders` (when `eidos:view-row-order@1` is present)
+
+Snapshots that do not declare `eidos:view-row-order@1` (and lack
+`eidos__view_row_orders`) are treated as having an empty order set, allowing a
+plain 1.0 snapshot to merge cleanly with a snapshot that lazily enabled the
+feature. Entries are merged independently per `(view_id, row_id)`:
+
+- one-sided insert, update, or removal applies cleanly;
+- concurrent moves of distinct `(view_id, row_id)` entries combine without
+  conflict even if they produce equal `order_key` values;
+- concurrent changes to the same `(view_id, row_id)` with different `order_key`
+  values resolve deterministically by write rank `(updated_at, side key)` and
+  receive `operationInstant`;
+- entries referencing a deleted View or a `row_id` absent from the candidate's
+  reconciled user Table are discarded rather than raising a blocking conflict;
+- when the merged `eidos__features` set includes `eidos:view-row-order@1`,
+  finalization MUST materialize `eidos__view_row_orders`, its covering index,
+  and per-Table delete cleanup triggers on the candidate before full validation.
+
 ## 10. Physical Schema, Generated State, and User Data
 
 The Runtime MUST derive a candidate physical schema from the final logical

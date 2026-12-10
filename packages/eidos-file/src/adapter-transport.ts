@@ -171,6 +171,7 @@ const RUNTIME_OPERATIONS = new Set([
   "mutateRows",
   "revertMutation",
   "mutateView",
+  "reorderViewRows",
   "preflightSchema",
   "getSchemaPlanDependencies",
   "mutateSchema",
@@ -183,6 +184,7 @@ const PREPARED_OPERATIONS = new Set([
   "mutateRows",
   "revertMutation",
   "mutateView",
+  "reorderViewRows",
   "mutateSchema",
   "importCsv",
 ])
@@ -1003,6 +1005,14 @@ export class AdapterTransportRuntimeClient implements RuntimeClient {
   ) {
     return this.call("mutateView", request, context) as ReturnType<
       RuntimeClient["mutateView"]
+    >
+  }
+  reorderViewRows(
+    request: Parameters<NonNullable<RuntimeClient["reorderViewRows"]>>[0],
+    context: RequestContext
+  ) {
+    return this.call("reorderViewRows", request, context) as ReturnType<
+      NonNullable<RuntimeClient["reorderViewRows"]>
     >
   }
   preflightSchema(

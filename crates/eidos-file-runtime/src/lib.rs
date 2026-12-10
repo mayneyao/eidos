@@ -21,6 +21,7 @@ pub mod lookup;
 mod saved_query;
 pub mod service;
 pub mod undo;
+mod view_row_order;
 pub mod worker;
 
 pub use contract::*;

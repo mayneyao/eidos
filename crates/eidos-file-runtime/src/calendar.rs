@@ -280,6 +280,7 @@ pub fn rewrite_calendar_query(
         filter: Some(rewritten),
         search: query.search.clone(),
         sort: query.sort.clone(),
+        manual_order_view_id: query.manual_order_view_id.clone(),
     })
 }
 

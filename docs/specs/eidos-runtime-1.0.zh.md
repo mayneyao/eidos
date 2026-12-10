@@ -1440,6 +1440,22 @@ order；禁止 NaN/infinity 并 normalize negative zero 后，binary64 使用普
 numerical order。除非 Row ID 已是最后一个 sort term，否则 Runtime 追加 Row ID
 `BINARY ASC` 作为最终 unique tiebreaker。
 
+当传入 `RowQuery.manualOrderViewId` 时，Runtime 校验该 View 存在且属于 `tableId`。
+若 `query.sort` 非空，显式字段排序与 Row ID 决胜规则保持不变，不读取手动行序；若
+`query.sort` 为空，有效行序为 `(effective_order_key COLLATE BINARY ASC, Row ID
+BINARY ASC)`，其中位于 `eidos__view_row_orders` 的记录使用其存储的 `order_key`，
+未移动记录使用虚拟基线键 `'V' || replace(_id, '-', '') || 'M'`。`queryRows`（正反
+向 keyset cursor）、`getRowIndex`、`getRecordNeighbors` 与 `groupRows` 必须在该
+有效顺序上完全一致。
+
+`reorderViewRows({ viewId, expectedRevision, rowIds, placement }, context)` 按单侧
+锚点（`start`、`end`、`before(anchorRowId)`、`after(anchorRowId)`）保序移动
+1..`reorderRowsMax` 条唯一记录。纯移动不得修改用户表的 `_updated_at`。当目标间隙存
+在相同有效键或超过软键长阈值时，Runtime 执行有上限的倍增窗口局部重排（超限返回
+`resource-limit`）。`mutateRows` 的 `create` 变更可携带同表 View 的单侧 `placement`；
+`position: "end"` 必须对照视图当前真实尾键定位，不得假定新 UUIDv7 必然最大。可撤销
+删除必须在删行触发器执行前采集受影响的视图位置条目，并在撤销时为仍存在的视图恢复。
+
 `queryRows` request 为：
 
 `getRecordNeighbors({ tableId, rowId, query }, context)` 在有效 `RowQuery` 中

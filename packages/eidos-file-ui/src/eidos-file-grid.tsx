@@ -26,6 +26,7 @@ import type {
   EidosFileSqlPrimitive,
   EidosFileTableSnapshot,
   EidosFileViewInfo,
+  EidosFileViewRowPlacement,
   FileEntry,
   UpdateEidosFileFieldInput,
   UpdateEidosFileViewInput,
@@ -254,6 +255,13 @@ export interface EidosFileGridProps {
   onAddRow?: () =>
     | EidosFileGridAppendResult
     | Promise<EidosFileGridAppendResult>
+  onInsertRowAt?: (
+    placement: EidosFileViewRowPlacement
+  ) => Promise<EidosFileRowMutationResult | void> | void
+  onRequestReorderRows?: (
+    rowIds: string[],
+    placement: EidosFileViewRowPlacement
+  ) => Promise<{ changed: boolean; undo?: EidosFileGridUndoCommand } | void> | void
   onCellEdit: (
     row: EidosFileRow,
     field: EidosFileFieldInfo,
@@ -489,6 +497,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   onRecordPresentationToggle,
   loadColumnStats,
   onAddRow,
+  onInsertRowAt,
+  onRequestReorderRows,
   onCellEdit,
   onInspectorCellEdit,
   onRowsEdit,
@@ -2494,6 +2504,152 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     [beginRowCommand, endRowCommand, refreshAfterRowCommand]
   )
 
+  const requestInsertRowAt = useCallback(
+    (placement: EidosFileViewRowPlacement) => {
+      if (!onInsertRowAt || !canInsertRow || !beginRowCommand()) return
+      cellMenuRestoreFocusRef.current = true
+      void Promise.resolve(onInsertRowAt(placement))
+        .then((result) => {
+          if (!result) return
+          refreshAfterRowCommand(result.rowCount)
+        })
+        .catch((error) => onErrorRef.current?.(error))
+        .finally(endRowCommand)
+    },
+    [
+      beginRowCommand,
+      canInsertRow,
+      endRowCommand,
+      onInsertRowAt,
+      refreshAfterRowCommand,
+    ]
+  )
+
+  const canManualRowOrder =
+    !gridWriteLocked &&
+    Boolean(onRequestReorderRows) &&
+    Boolean(view) &&
+    (view?.sorts.length ?? 0) === 0
+
+  const requestMoveRow = useCallback(
+    (startIndex: number, endIndex: number) => {
+      if (!canManualRowOrder || !onRequestReorderRows) return
+      if (startIndex === endIndex) return
+      const movedRow = rowsRef.current.get(startIndex)
+      const targetRow = rowsRef.current.get(endIndex)
+      const movedRowId = movedRow?._id != null ? String(movedRow._id) : null
+      const targetRowId = targetRow?._id != null ? String(targetRow._id) : null
+      if (!movedRowId || !targetRowId || movedRowId === targetRowId) return
+      if (movedRowId.startsWith("optimistic:") || targetRowId.startsWith("optimistic:")) {
+        return
+      }
+      if (!beginRowCommand()) return
+
+      const placement: EidosFileViewRowPlacement =
+        endIndex < startIndex
+          ? { position: "before", anchorRowId: targetRowId }
+          : { position: "after", anchorRowId: targetRowId }
+
+      const priorSelection = gridSelectionRef.current
+      let nextSelection: GridSelection | null = null
+      if (
+        priorSelection?.current &&
+        priorSelection.current.cell[1] === startIndex &&
+        priorSelection.current.range.height === 1 &&
+        priorSelection.current.rangeStack.length === 0 &&
+        priorSelection.rows.length === 0
+      ) {
+        nextSelection = {
+          ...priorSelection,
+          current: {
+            cell: [priorSelection.current.cell[0], endIndex],
+            range: {
+              ...priorSelection.current.range,
+              y: endIndex,
+            },
+            rangeStack: [],
+          },
+        }
+      } else if (
+        !priorSelection?.current &&
+        priorSelection?.rows.length === 1 &&
+        priorSelection.rows.first() === startIndex
+      ) {
+        nextSelection = {
+          columns: CompactSelection.empty(),
+          rows: CompactSelection.fromSingleSelection(endIndex),
+          current: undefined,
+        }
+      }
+
+      // Zero-flicker optimistic row shift in memory across [lo..hi]
+      const lo = Math.min(startIndex, endIndex)
+      const hi = Math.max(startIndex, endIndex)
+      const priorSlice = new Map<number, EidosFileRow | undefined>()
+      for (let i = lo; i <= hi; i += 1) {
+        priorSlice.set(i, rowsRef.current.get(i))
+      }
+      if (endIndex < startIndex) {
+        for (let i = startIndex; i > endIndex; i -= 1) {
+          const prev = priorSlice.get(i - 1)
+          if (prev) rowsRef.current.set(i, prev)
+          else rowsRef.current.delete(i)
+        }
+        rowsRef.current.set(endIndex, movedRow!)
+      } else {
+        for (let i = startIndex; i < endIndex; i += 1) {
+          const next = priorSlice.get(i + 1)
+          if (next) rowsRef.current.set(i, next)
+          else rowsRef.current.delete(i)
+        }
+        rowsRef.current.set(endIndex, movedRow!)
+      }
+      if (nextSelection) {
+        gridSelectionRef.current = nextSelection
+        history.onGridSelectionChange(nextSelection)
+        gridRef.current?.scrollTo?.(
+          nextSelection.current ? nextSelection.current.cell[0] : 0,
+          endIndex
+        )
+      }
+      setCacheRevision((current) => current + 1)
+      const generation = generationRef.current
+
+      void Promise.resolve(onRequestReorderRows([movedRowId], placement))
+        .then((result) => {
+          if (generation !== generationRef.current) return
+          if (result?.undo) {
+            history.recordCommand(rowHistoryCommand(result.undo))
+          }
+          setRefreshToken((token) => token + 1)
+        })
+        .catch((error) => {
+          if (generation === generationRef.current) {
+            for (const [index, row] of priorSlice) {
+              if (row) rowsRef.current.set(index, row)
+              else rowsRef.current.delete(index)
+            }
+            if (nextSelection && priorSelection) {
+              gridSelectionRef.current = priorSelection
+              history.onGridSelectionChange(priorSelection)
+            }
+            setCacheRevision((current) => current + 1)
+          }
+          onErrorRef.current?.(error)
+        })
+        .finally(endRowCommand)
+    },
+    [
+      beginRowCommand,
+      canManualRowOrder,
+      endRowCommand,
+      history.onGridSelectionChange,
+      history.recordCommand,
+      onRequestReorderRows,
+      rowHistoryCommand,
+    ]
+  )
+
   const requestDeleteRows = useCallback(
     (ranges: EidosFileRowRange[]) => {
       if (!onRequestDeleteRows || !beginRowCommand()) return
@@ -3185,6 +3341,58 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       ) {
         markExplicitDraftLeave()
       }
+      if (
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+        !disabled &&
+        failedMutation === null &&
+        Boolean(onRequestReorderRows) &&
+        Boolean(view) &&
+        (view?.sorts.length ?? 0) === 0
+      ) {
+        const editingSelector =
+          'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="menu"]'
+        const targetEl = event.target instanceof HTMLElement ? event.target : null
+        const activeEl =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null
+        if (
+          targetEl?.closest(editingSelector) ||
+          activeEl?.closest(editingSelector)
+        ) {
+          return
+        }
+        const selection = gridSelectionRef.current
+        let sourceRowIndex: number | null = null
+        if (
+          selection?.current &&
+          selection.current.range.height === 1 &&
+          selection.current.rangeStack.length === 0 &&
+          selection.rows.length === 0
+        ) {
+          sourceRowIndex = selection.current.cell[1]
+        } else if (!selection?.current && selection?.rows.length === 1) {
+          sourceRowIndex = selection.rows.first() ?? null
+        }
+        if (sourceRowIndex !== null) {
+          event.preventDefault()
+          event.stopPropagation()
+          const targetRowIndex =
+            sourceRowIndex + (event.key === "ArrowUp" ? -1 : 1)
+          if (
+            canManualRowOrder &&
+            targetRowIndex >= 0 &&
+            targetRowIndex < rowCountRef.current
+          ) {
+            requestMoveRow(sourceRowIndex, targetRowIndex)
+          }
+          return
+        }
+      }
       if (gridWriteLocked || !canInsertRow) return
       const bindings = keyboardShortcuts?.newRecord ?? [
         "Meta+Enter",
@@ -3203,10 +3411,16 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     },
     [
       canInsertRow,
+      canManualRowOrder,
+      disabled,
+      failedMutation,
       gridWriteLocked,
       keyboardShortcuts?.newRecord,
       markExplicitDraftLeave,
       newRecordTargetColumn,
+      onRequestReorderRows,
+      requestMoveRow,
+      view,
     ]
   )
 
@@ -3407,6 +3621,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           onCellContextMenu={onCellContextMenu}
           onColumnResize={onColumnResize}
           onColumnMoved={onColumnMoved}
+          onRowMoved={canManualRowOrder ? requestMoveRow : undefined}
           onRowAppended={
             // Glide only renders the statistics row when this callback exists.
             // appendRow's canInsertRow guard keeps it inert on mobile.
@@ -3622,6 +3837,63 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           cellText={cellIsEmpty ? "" : cellText}
           canDelete={
             !gridWriteLocked && canDeleteRow && Boolean(onRequestDeleteRows)
+          }
+          canInsertRow={
+            !gridWriteLocked && canInsertRow && Boolean(onInsertRowAt)
+          }
+          canMoveUp={
+            canManualRowOrder &&
+            cellMenu !== null &&
+            cellMenu.rowIndex > 0 &&
+            rowsRef.current.has(cellMenu.rowIndex - 1)
+          }
+          canMoveDown={
+            canManualRowOrder &&
+            cellMenu !== null &&
+            cellMenu.rowIndex + 1 < rowCountRef.current &&
+            rowsRef.current.has(cellMenu.rowIndex + 1)
+          }
+          onInsertRowAbove={
+            canManualRowOrder && onInsertRowAt
+              ? (state) => {
+                  const rowId =
+                    state.row._id != null ? String(state.row._id) : null
+                  if (rowId && !rowId.startsWith("optimistic:")) {
+                    requestInsertRowAt({ position: "before", anchorRowId: rowId })
+                  }
+                }
+              : undefined
+          }
+          onInsertRowBelow={
+            canManualRowOrder && onInsertRowAt
+              ? (state) => {
+                  const rowId =
+                    state.row._id != null ? String(state.row._id) : null
+                  if (rowId && !rowId.startsWith("optimistic:")) {
+                    requestInsertRowAt({ position: "after", anchorRowId: rowId })
+                  }
+                }
+              : undefined
+          }
+          onMoveRowUp={
+            canManualRowOrder
+              ? (state) => {
+                  if (state.rowIndex > 0) {
+                    cellMenuRestoreFocusRef.current = true
+                    requestMoveRow(state.rowIndex, state.rowIndex - 1)
+                  }
+                }
+              : undefined
+          }
+          onMoveRowDown={
+            canManualRowOrder
+              ? (state) => {
+                  if (state.rowIndex + 1 < rowCountRef.current) {
+                    cellMenuRestoreFocusRef.current = true
+                    requestMoveRow(state.rowIndex, state.rowIndex + 1)
+                  }
+                }
+              : undefined
           }
           onOpenChange={(open) => {
             if (open) return

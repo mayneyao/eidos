@@ -21,6 +21,7 @@ import {
   enableTemporalDefaultsFeature,
   type EidosFileCreationContext,
 } from "./temporal-defaults"
+import { VIEW_ROW_ORDER_REORDER_ROWS_MAX } from "./view-row-order"
 import {
   EIDOS_FILE_CALENDAR_TIME_ZONE_DATA,
   assertEidosFileCalendarZone,
@@ -110,6 +111,8 @@ import type {
   ProjectionSpec,
   QueryRowsRequest,
   RelationDefinition,
+  ReorderViewRowsRequest,
+  ReorderViewRowsResult,
   RequestContext,
   RowBatch,
   RowMutation,
@@ -193,9 +196,11 @@ export const EIDOS_RUNTIME_LIMITS: RuntimeLimits = Object.freeze({
   schemaPlanBytesMax: 8 * 1024 * 1024,
   undoEntriesMax: 1,
   undoBytesMax: 1,
+  reorderRowsMax: VIEW_ROW_ORDER_REORDER_ROWS_MAX,
 })
 
 const READONLY_CAPABILITIES: RuntimeCapabilities = Object.freeze({
+  viewRowOrderVersion: 1,
   viewCreationDefaultsVersion: 1,
   calendarWindowVersion: 1,
   temporalDefaultsVersion: 1,
@@ -730,11 +735,17 @@ export class EidosRuntimeService implements RuntimeClient {
             request.query,
             this.core.listFields(request.tableId)
           )
+          const backwardManualDir =
+            request.query.manualOrderViewId &&
+            (request.query.sort?.length ?? 0) === 0
+              ? ("desc" as const)
+              : undefined
           const traversalQuery =
             direction === "forward" ? request.query : backwardQuery
           const traversal = this.compatibilityQuery(
             request.tableId,
-            traversalQuery
+            traversalQuery,
+            direction === "backward" ? backwardManualDir : undefined
           )
           let coreCursor: string | undefined
           if (request.cursor !== undefined) {
@@ -807,7 +818,11 @@ export class EidosRuntimeService implements RuntimeClient {
               forward: this.core.createRowCursor(request.tableId, query, row),
               backward: this.core.createRowCursor(
                 request.tableId,
-                this.compatibilityQuery(request.tableId, backwardQuery),
+                this.compatibilityQuery(
+                  request.tableId,
+                  backwardQuery,
+                  backwardManualDir
+                ),
                 row
               ),
             })
@@ -901,6 +916,10 @@ export class EidosRuntimeService implements RuntimeClient {
                 query,
                 this.core.listFields(request.tableId)
               )
+              const backwardManualDir =
+                query.manualOrderViewId && (query.sort?.length ?? 0) === 0
+                  ? ("desc" as const)
+                  : undefined
               const nextCursor =
                 last && page.total > page.rows.length
                   ? this.encodeCursor("rows", {
@@ -922,7 +941,11 @@ export class EidosRuntimeService implements RuntimeClient {
                       ),
                       backward: this.core.createRowCursor(
                         request.tableId,
-                        this.compatibilityQuery(request.tableId, backwardQuery),
+                        this.compatibilityQuery(
+                          request.tableId,
+                          backwardQuery,
+                          backwardManualDir
+                        ),
                         last
                       ),
                     })
@@ -1157,6 +1180,10 @@ export class EidosRuntimeService implements RuntimeClient {
             groupQuery,
             this.core.listFields(source.tableId)
           )
+          const backwardManualDir =
+            groupQuery.manualOrderViewId && (groupQuery.sort?.length ?? 0) === 0
+              ? ("desc" as const)
+              : undefined
           const traversalQuery =
             direction === "forward" ? groupQuery : backwardQuery
           const fields = Array.from(
@@ -1167,7 +1194,11 @@ export class EidosRuntimeService implements RuntimeClient {
           )
           const result = this.core.queryRows(source.tableId, {
             fields,
-            query: this.compatibilityQuery(source.tableId, traversalQuery),
+            query: this.compatibilityQuery(
+              source.tableId,
+              traversalQuery,
+              direction === "backward" ? backwardManualDir : undefined
+            ),
             limit: request.limit + 1,
             cursor:
               direction === "forward"
@@ -1199,7 +1230,11 @@ export class EidosRuntimeService implements RuntimeClient {
               ),
               backward: this.core.createRowCursor(
                 source.tableId,
-                this.compatibilityQuery(source.tableId, backwardQuery),
+                this.compatibilityQuery(
+                  source.tableId,
+                  backwardQuery,
+                  backwardManualDir
+                ),
                 row
               ),
             })
@@ -1533,6 +1568,7 @@ export class EidosRuntimeService implements RuntimeClient {
               request.creationQuery?.filter === undefined,
               request.creationContext
             ),
+            ...(change.placement ? { placement: change.placement } : {}),
           }))
         const updates = request.changes
           .filter((change) => change.kind === "update")
@@ -1994,6 +2030,75 @@ export class EidosRuntimeService implements RuntimeClient {
       },
       false,
       requestSummary
+    )
+  }
+
+  reorderViewRows(
+    request: ReorderViewRowsRequest,
+    context: RequestContext
+  ): Promise<ReorderViewRowsResult> {
+    return this.invoke(
+      context,
+      async () => {
+        this.assertWritable("reorderViewRows")
+        assertJcsBytes(
+          request,
+          EIDOS_RUNTIME_LIMITS.mutationBytesMax,
+          "View row reorder"
+        )
+        if (
+          !Array.isArray(request.rowIds) ||
+          request.rowIds.length < 1 ||
+          request.rowIds.length > VIEW_ROW_ORDER_REORDER_ROWS_MAX
+        ) {
+          throw runtimeError(
+            "invalid-request",
+            "rowIds must be within reorderRowsMax"
+          )
+        }
+        const current = this.core.info()
+        assertCurrentRevision(
+          request.expectedRevision,
+          String(current.revision)
+        )
+        const beforeRevision = String(current.revision)
+        return this.withCommitBarrier(
+          "reorderViewRows",
+          beforeRevision,
+          context,
+          async () => {
+            const result = this.core.reorderViewRows({
+              viewId: request.viewId,
+              rowIds: request.rowIds,
+              placement: request.placement,
+              expectedRevision: parseRevision(request.expectedRevision),
+            })
+            const after = this.core.info()
+            return {
+              fileId: after.fileId,
+              tableId: result.tableId,
+              viewId: result.viewId,
+              revision: String(after.revision),
+              changed: result.changed,
+              affectedRowIds: result.affectedRowIds,
+              ...(result.undoToken ? { undoToken: result.undoToken } : {}),
+            }
+          },
+          (result) => ({
+            operation: "reorderViewRows",
+            result: {
+              fileId: result.fileId,
+              tableId: result.tableId,
+              viewId: result.viewId,
+              revision: result.revision,
+              changed: true,
+              affectedRowIds: result.affectedRowIds,
+            },
+          })
+        )
+      },
+      false,
+      request
     )
   }
 
@@ -3074,12 +3179,16 @@ export class EidosRuntimeService implements RuntimeClient {
       )
   }
 
-  private compatibilityQuery(tableId: string, query: RowQuery) {
+  private compatibilityQuery(
+    tableId: string,
+    query: RowQuery,
+    manualOrderDirection?: "asc" | "desc"
+  ) {
     assertRuntimeRowQuery(this.core.listFields(tableId), query)
     if (usesCalendarPeriod(query.filter))
       assertEidosFileCalendarContext(this.requestCalendar)
     return {
-      ...runtimeQueryToCompatibility(query),
+      ...runtimeQueryToCompatibility(query, manualOrderDirection),
       ...(this.requestCalendar ? { calendar: this.requestCalendar } : {}),
     }
   }
@@ -3283,6 +3392,10 @@ export class EidosRuntimeService implements RuntimeClient {
           groupedQuery,
           this.core.listFields(request.tableId)
         )
+        const backwardManualDir =
+          groupedQuery.manualOrderViewId && (groupedQuery.sort?.length ?? 0) === 0
+            ? ("desc" as const)
+            : undefined
         const rowCursor = (row: EidosFileLogicalRow) =>
           this.encodeCursor("group-rows", {
             fileId: metadata.fileId,
@@ -3301,7 +3414,11 @@ export class EidosRuntimeService implements RuntimeClient {
             ),
             backward: this.core.createRowCursor(
               request.tableId,
-              this.compatibilityQuery(request.tableId, backwardGroupedQuery),
+              this.compatibilityQuery(
+                request.tableId,
+                backwardGroupedQuery,
+                backwardManualDir
+              ),
               row
             ),
           })
@@ -3429,6 +3546,10 @@ export class EidosRuntimeService implements RuntimeClient {
         groupedQuery,
         this.core.listFields(request.tableId)
       )
+      const backwardManualDir =
+        groupedQuery.manualOrderViewId && (groupedQuery.sort?.length ?? 0) === 0
+          ? ("desc" as const)
+          : undefined
       const rowCursor = (row: EidosFileLogicalRow) =>
         this.encodeCursor("group-rows", {
           fileId: metadata.fileId,
@@ -3447,7 +3568,11 @@ export class EidosRuntimeService implements RuntimeClient {
           ),
           backward: this.core.createRowCursor(
             request.tableId,
-            this.compatibilityQuery(request.tableId, backwardGroupedQuery),
+            this.compatibilityQuery(
+              request.tableId,
+              backwardGroupedQuery,
+              backwardManualDir
+            ),
             row
           ),
         })
@@ -5295,6 +5420,9 @@ function normalizedRuntimeQuery(query: RowQuery): JsonObject {
       direction: sort.direction,
       nulls: sort.nulls ?? "last",
     })),
+    ...(query.manualOrderViewId === undefined
+      ? {}
+      : { manualOrderViewId: query.manualOrderViewId }),
   })
 }
 
@@ -5361,6 +5489,14 @@ function reverseRuntimeQuery(
   query: RowQuery,
   fields: ReturnType<EidosFileRuntime["listFields"]>
 ): RowQuery {
+  if (query.manualOrderViewId && (query.sort?.length ?? 0) === 0) {
+    return {
+      ...(query.filter === undefined ? {} : { filter: query.filter }),
+      ...(query.search === undefined ? {} : { search: query.search }),
+      sort: [],
+      manualOrderViewId: query.manualOrderViewId,
+    }
+  }
   const sorts = (query.sort ?? []).map((sort) => ({
     ...sort,
     direction: sort.direction === "asc" ? ("desc" as const) : ("asc" as const),
@@ -5379,10 +5515,16 @@ function reverseRuntimeQuery(
     ...(query.filter === undefined ? {} : { filter: query.filter }),
     ...(query.search === undefined ? {} : { search: query.search }),
     sort: sorts,
+    ...(query.manualOrderViewId === undefined
+      ? {}
+      : { manualOrderViewId: query.manualOrderViewId }),
   }
 }
 
-function runtimeQueryToCompatibility(query: RowQuery) {
+function runtimeQueryToCompatibility(
+  query: RowQuery,
+  manualOrderDirection?: "asc" | "desc"
+) {
   return {
     ...(query.search ? { search: query.search.text } : {}),
     ...(query.search ? { searchFields: [...query.search.fields] } : {}),
@@ -5394,6 +5536,12 @@ function runtimeQueryToCompatibility(query: RowQuery) {
       direction: sort.direction,
       nulls: sort.nulls ?? "last",
     })),
+    ...(query.manualOrderViewId
+      ? {
+          manualOrderViewId: query.manualOrderViewId,
+          ...(manualOrderDirection ? { manualOrderDirection } : {}),
+        }
+      : {}),
   }
 }
 
@@ -5431,13 +5579,20 @@ function assertRuntimeRowQuery(
   }
   if (
     Object.keys(query).some(
-      (key) => !["filter", "search", "sort"].includes(key)
+      (key) => !["filter", "search", "sort", "manualOrderViewId"].includes(key)
     )
   )
     throw runtimeError(
       "invalid-query",
       "Execution settings do not belong in RowQuery"
     )
+  if (query.manualOrderViewId !== undefined) {
+    try {
+      assertEidosFileUuid(query.manualOrderViewId, "View ID")
+    } catch {
+      throw runtimeError("invalid-query", "manualOrderViewId must be a UUIDv7")
+    }
+  }
   const byId = new Map(fields.map((field) => [field.id!, field]))
   if (query.search !== undefined) {
     if (

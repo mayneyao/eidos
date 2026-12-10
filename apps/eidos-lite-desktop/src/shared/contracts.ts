@@ -1884,6 +1884,7 @@ export const RUNTIME_MUTATION_METHODS = [
   "writeTableActionRow",
   "undoTableActionRow",
   "insertRow",
+  "reorderViewRows",
   "updateRow",
   "deleteRowRanges",
   "deleteRows",

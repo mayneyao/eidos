@@ -41,7 +41,23 @@ import {
   EIDOS_FILE_RELATION_FIELDS_TABLE,
   EIDOS_FILE_TABLES_TABLE,
   EIDOS_FILE_VIEWS_TABLE,
+  EIDOS_FILE_VIEW_ROW_ORDERS_TABLE,
 } from "./constants"
+import {
+  baselineRowIdSeekBound,
+  baselineViewRowOrderKey,
+  baselineViewRowOrderKeySql,
+  compareBinaryStrings,
+  enableViewRowOrderFeature,
+  hasViewRowOrderFeature,
+  hasViewRowOrdersTable,
+  installViewRowOrderDeleteTrigger,
+  orderKeysBetween,
+  VIEW_ROW_ORDER_KEY_MAX_BYTES,
+  VIEW_ROW_ORDER_KEY_SOFT_BYTES,
+  VIEW_ROW_ORDER_REBALANCE_MAX_ROWS,
+  VIEW_ROW_ORDER_REORDER_ROWS_MAX,
+} from "./view-row-order"
 import { EidosFileError } from "./errors"
 import {
   configuredTypeRef,
@@ -127,6 +143,8 @@ import type {
   EidosFileRowRange,
   EidosFileRowUpdate,
   EidosFileRowsMutation,
+  EidosFileRowViewPlacement,
+  EidosFileViewRowPlacement,
   EidosFileSchemaMutation,
   EidosFileSourceFieldType,
   EidosFileSort,
@@ -199,16 +217,40 @@ interface DetachedRelationState {
   detachedValue: EidosFileSqlPrimitive
 }
 
+interface DeletedViewRowOrderState {
+  viewId: string
+  rowId: string
+  orderKey: string
+  updatedAt: string
+}
+
 interface RowDeletionUndoState {
   tableId: string
   rowIds: string[]
   rows: DeletedPhysicalRowState[]
   detachedRelations: DetachedRelationState[]
+  viewRowOrders: DeletedViewRowOrderState[]
+}
+
+interface ViewRowOrderUndoChange {
+  rowId: string
+  beforeKey: string | null
+  beforeUpdatedAt: string | null
+  afterKey: string | null
+  afterUpdatedAt: string | null
+}
+
+interface ViewRowOrderUndoState {
+  tableId: string
+  viewId: string
+  changes: ViewRowOrderUndoChange[]
 }
 
 type RowMutationUndoEntry =
   | { kind: "restore-delete"; state: RowDeletionUndoState }
   | { kind: "repeat-delete"; state: RowDeletionUndoState }
+  | { kind: "undo-reorder"; state: ViewRowOrderUndoState }
+  | { kind: "redo-reorder"; state: ViewRowOrderUndoState }
 
 interface RetainedRowMutationUndoEntry {
   entry: RowMutationUndoEntry
@@ -2251,6 +2293,9 @@ export class EidosFileRuntime {
         this.insertFieldSubtypeMetadata(tableId, field)
       })
       this.installRowIdTrigger(tableId, physicalName)
+      if (hasViewRowOrderFeature(this.connection)) {
+        installViewRowOrderDeleteTrigger(this.connection, tableId, physicalName)
+      }
       for (const field of fields) {
         if (field.type === "relation" && field.input) {
           this.installRelationTriggers(field.id)
@@ -2573,6 +2618,13 @@ export class EidosFileRuntime {
           } else {
             this.connection.exec(
               `ALTER TABLE ${quoteIdentifier(previousPhysicalName)} RENAME TO ${quoteIdentifier(physicalName)}`
+            )
+          }
+          if (hasViewRowOrderFeature(this.connection)) {
+            installViewRowOrderDeleteTrigger(
+              this.connection,
+              tableId,
+              physicalName
             )
           }
         }
@@ -3498,6 +3550,9 @@ export class EidosFileRuntime {
     )
     this.connection.exec("DROP TABLE " + quoteIdentifier(staging))
     this.installRowIdTrigger(tableId, physicalName)
+    if (hasViewRowOrderFeature(this.connection)) {
+      installViewRowOrderDeleteTrigger(this.connection, tableId, physicalName)
+    }
     for (const relationFieldId of relationFieldIds) {
       this.installRelationTriggers(relationFieldId)
     }
@@ -4512,12 +4567,14 @@ export class EidosFileRuntime {
     requestedKeys?: Iterable<string>,
     includeRecordLabel = true,
     includeRelationDisplays = true,
-    searchFragmentFieldIds: ReadonlySet<string> = new Set()
+    searchFragmentFieldIds: ReadonlySet<string> = new Set(),
+    manualOrderViewId?: string
   ): {
     sql: string
     fields: EidosFileFieldInfo[]
     schema: RuntimeSchema
     externalInstants: boolean
+    manualOrderKeyAlias?: string
   } & FormulaSqlScope {
     const schema = this.allSchema()
     const scope: FormulaSqlScope = {}
@@ -4543,16 +4600,22 @@ export class EidosFileRuntime {
     const label = fields.find((field) => field.isRecordLabel)
     if (rowId?.id) projected.add(rowId.id)
     if (includeRecordLabel && label?.id) projected.add(label.id)
+    const foldAscii = (name: string) =>
+      name.replace(/[A-Z]/g, (c) => c.toLowerCase())
+    const projectedAliasesFolded = new Set<string>(["__base_rowid"])
     const projections = fields
       .filter((field) => projected.has(field.id!))
       .flatMap((field) => {
         const expression = this.fieldExpression(field, "base", schema, scope)
+        projectedAliasesFolded.add(foldAscii(field.tableColumnName))
         const result = [
           `${expression} AS ${quoteIdentifier(field.tableColumnName)}`,
         ]
         if (includeRelationDisplays && field.type === "relation") {
+          const displayAlias = `${field.tableColumnName}__display`
+          projectedAliasesFolded.add(foldAscii(displayAlias))
           result.push(
-            `${this.relationDisplayExpression(field, "base", schema, scope)} AS ${quoteIdentifier(`${field.tableColumnName}__display`)}`
+            `${this.relationDisplayExpression(field, "base", schema, scope)} AS ${quoteIdentifier(displayAlias)}`
           )
         }
         if (searchFragmentFieldIds.has(field.id!)) {
@@ -4563,21 +4626,259 @@ export class EidosFileRuntime {
             scope
           )
           if (fragments) {
+            const searchAlias = `${field.tableColumnName}__search`
+            projectedAliasesFolded.add(foldAscii(searchAlias))
             result.push(
-              `${fragments} AS ${quoteIdentifier(`${field.tableColumnName}__search`)}`
+              `${fragments} AS ${quoteIdentifier(searchAlias)}`
             )
           }
         }
         return result
       })
+    let manualOrderKeyAlias: string | undefined
+    if (manualOrderViewId) {
+      let candidate = "__eidos_manual_order_key"
+      let suffix = 1
+      while (projectedAliasesFolded.has(foldAscii(candidate))) {
+        candidate = `__eidos_manual_order_key_${suffix}`
+        suffix += 1
+      }
+      manualOrderKeyAlias = candidate
+    }
+    const manualOrderSql = manualOrderViewId
+      ? `, COALESCE(__eidos_order.order_key, ${baselineViewRowOrderKeySql("base")}) AS ${quoteIdentifier(manualOrderKeyAlias!)}`
+      : ""
+    const manualOrderJoin = manualOrderViewId
+      ? ` LEFT JOIN ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} __eidos_order ON __eidos_order.view_id = '${assertEidosFileUuid(manualOrderViewId, "View ID")}' AND __eidos_order.row_id = base."_id"`
+      : ""
     return {
-      sql: `${scope.usesToday ? `WITH ${formulaCalendarBinding} ` : ""}SELECT base."_id" AS "__base_rowid", ${projections.join(", ")}
-              FROM ${quoteIdentifier(table.physical_name)} base`,
+      sql: `${scope.usesToday ? `WITH ${formulaCalendarBinding} ` : ""}SELECT base."_id" AS "__base_rowid"${manualOrderSql}, ${projections.join(", ")}
+              FROM ${quoteIdentifier(table.physical_name)} base${manualOrderJoin}`,
       fields,
       schema,
       externalInstants: this.isVirtualTable(tableId),
+      ...(manualOrderKeyAlias ? { manualOrderKeyAlias } : {}),
       ...scope,
     }
+  }
+
+  private resolveManualOrderView(
+    tableId: string,
+    query: EidosFileRowQuery
+  ): {
+    viewId: string
+    direction: "asc" | "desc"
+    hasExplicitRows: boolean
+  } | null {
+    if (!query.manualOrderViewId) return null
+    const viewId = assertEidosFileUuid(query.manualOrderViewId, "View ID")
+    const view = this.connection.get<{ id: string; table_id: string }>(
+      `SELECT id, table_id FROM ${EIDOS_FILE_VIEWS_TABLE} WHERE id = ?`,
+      [viewId]
+    )
+    if (!view) {
+      throw new EidosFileError("view-not-found", `View not found: ${viewId}`)
+    }
+    if (view.table_id !== tableId) {
+      throw new EidosFileError(
+        "invalid-query",
+        `View ${viewId} does not belong to Table ${tableId}`
+      )
+    }
+    if ((query.sorts?.length ?? 0) > 0) return null
+    const direction = query.manualOrderDirection ?? "asc"
+    if (
+      !hasViewRowOrderFeature(this.connection) ||
+      !hasViewRowOrdersTable(this.connection)
+    ) {
+      return { viewId, direction, hasExplicitRows: false }
+    }
+    const present = this.connection.get<{ ok: number }>(
+      `SELECT 1 AS ok FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} WHERE view_id = ? LIMIT 1`,
+      [viewId]
+    )
+    return { viewId, direction, hasExplicitRows: Boolean(present) }
+  }
+
+  private effectiveViewRowOrderKey(viewId: string, rowId: string): string {
+    if (hasViewRowOrdersTable(this.connection)) {
+      const row = this.connection.get<{ order_key: string }>(
+        `SELECT order_key FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} WHERE view_id = ? AND row_id = ?`,
+        [viewId, rowId]
+      )
+      if (row) return row.order_key
+    }
+    return baselineViewRowOrderKey(rowId)
+  }
+
+  /**
+   * Dual-stream index merge scanning ordered `(rowId, orderKey)` pairs for a view
+   * without full-table sorting. Supports forward (`asc`) and backward (`desc`)
+   * keyset boundaries and optional `excludeRowIds`.
+   */
+  private scanManualOrderDualStream(
+    tableId: string,
+    viewId: string,
+    options: {
+      direction: "asc" | "desc"
+      limit: number
+      cursor?: { orderKey: string; rowId: string }
+      excludeRowIds?: ReadonlySet<string>
+    }
+  ): Array<{ rowId: string; orderKey: string }> {
+    if (options.limit <= 0) return []
+    const table = this.getTable(tableId)
+    const physicalTable = quoteIdentifier(table.physicalName ?? table.rawTableName)
+    const dir = options.direction
+    const sqlDir = dir === "desc" ? "DESC" : "ASC"
+    const cmp = dir === "desc" ? "<" : ">"
+    const exclude = options.excludeRowIds
+    const fetchLimit = options.limit + (exclude ? exclude.size : 0)
+
+    // Stream 1: explicitly positioned rows via covering index (view_id, order_key, row_id)
+    let explicitRows: Array<{ row_id: string; order_key: string }> = []
+    if (hasViewRowOrdersTable(this.connection)) {
+      if (options.cursor) {
+        explicitRows = this.connection.query<{
+          row_id: string
+          order_key: string
+        }>(
+          `SELECT o.row_id, o.order_key
+             FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} o
+             INNER JOIN ${physicalTable} base ON base."_id" = o.row_id
+            WHERE o.view_id = ?
+              AND (o.order_key ${cmp} ? OR (o.order_key = ? AND o.row_id ${cmp} ?))
+            ORDER BY o.order_key ${sqlDir}, o.row_id ${sqlDir}
+            LIMIT ?`,
+          [
+            viewId,
+            options.cursor.orderKey,
+            options.cursor.orderKey,
+            options.cursor.rowId,
+            fetchLimit,
+          ]
+        )
+      } else {
+        explicitRows = this.connection.query<{
+          row_id: string
+          order_key: string
+        }>(
+          `SELECT o.row_id, o.order_key
+             FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} o
+             INNER JOIN ${physicalTable} base ON base."_id" = o.row_id
+            WHERE o.view_id = ?
+            ORDER BY o.order_key ${sqlDir}, o.row_id ${sqlDir}
+            LIMIT ?`,
+          [viewId, fetchLimit]
+        )
+      }
+    }
+
+    // Stream 2: unmoved baseline rows via base primary key _id
+    let baselineRows: Array<{ row_id: string }> = []
+    const notMovedClause = hasViewRowOrdersTable(this.connection)
+      ? `NOT EXISTS (SELECT 1 FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} o WHERE o.view_id = ? AND o.row_id = base."_id")`
+      : "1=1"
+    const notMovedParams: EidosFileSqlPrimitive[] = hasViewRowOrdersTable(
+      this.connection
+    )
+      ? [viewId]
+      : []
+
+    if (!options.cursor) {
+      baselineRows = this.connection.query<{ row_id: string }>(
+        `SELECT base."_id" AS row_id
+           FROM ${physicalTable} base
+          WHERE ${notMovedClause}
+          ORDER BY base."_id" ${sqlDir}
+          LIMIT ?`,
+        [...notMovedParams, fetchLimit]
+      )
+    } else {
+      let bound = baselineRowIdSeekBound(
+        options.cursor.orderKey,
+        dir === "asc" ? "forward" : "backward"
+      )
+      // Handle exact tie when cursorKey equals a baselineKey(X) and X compares past cursorRowId.
+      if (
+        bound.kind === "bound" &&
+        options.cursor.orderKey.length === 34 &&
+        options.cursor.orderKey[0] === "V" &&
+        options.cursor.orderKey[33] === "M" &&
+        baselineViewRowOrderKey(bound.rowId) === options.cursor.orderKey
+      ) {
+        if (
+          dir === "asc" &&
+          bound.op === ">" &&
+          bound.rowId > options.cursor.rowId
+        ) {
+          bound = { kind: "bound", op: ">=", rowId: bound.rowId }
+        } else if (
+          dir === "desc" &&
+          bound.op === "<" &&
+          bound.rowId < options.cursor.rowId
+        ) {
+          bound = { kind: "bound", op: "<=", rowId: bound.rowId }
+        }
+      }
+      if (bound.kind === "all") {
+        baselineRows = this.connection.query<{ row_id: string }>(
+          `SELECT base."_id" AS row_id
+             FROM ${physicalTable} base
+            WHERE ${notMovedClause}
+            ORDER BY base."_id" ${sqlDir}
+            LIMIT ?`,
+          [...notMovedParams, fetchLimit]
+        )
+      } else if (bound.kind === "bound") {
+        baselineRows = this.connection.query<{ row_id: string }>(
+          `SELECT base."_id" AS row_id
+             FROM ${physicalTable} base
+            WHERE base."_id" ${bound.op} ? AND ${notMovedClause}
+            ORDER BY base."_id" ${sqlDir}
+            LIMIT ?`,
+          [bound.rowId, ...notMovedParams, fetchLimit]
+        )
+      }
+    }
+
+    const s1 = explicitRows
+      .filter((row) => !exclude?.has(row.row_id))
+      .map((row) => ({ rowId: row.row_id, orderKey: row.order_key }))
+    const s2 = baselineRows
+      .filter((row) => !exclude?.has(row.row_id))
+      .map((row) => ({
+        rowId: row.row_id,
+        orderKey: baselineViewRowOrderKey(row.row_id),
+      }))
+
+    const merged: Array<{ rowId: string; orderKey: string }> = []
+    let i = 0
+    let j = 0
+    while (merged.length < options.limit && (i < s1.length || j < s2.length)) {
+      if (i >= s1.length) {
+        merged.push(s2[j++]!)
+        continue
+      }
+      if (j >= s2.length) {
+        merged.push(s1[i++]!)
+        continue
+      }
+      const left = s1[i]!
+      const right = s2[j]!
+      const keyCmp = compareBinaryStrings(left.orderKey, right.orderKey)
+      const ord =
+        keyCmp !== 0 ? keyCmp : compareBinaryStrings(left.rowId, right.rowId)
+      const takeLeft = dir === "asc" ? ord <= 0 : ord >= 0
+      if (takeLeft) {
+        merged.push(left)
+        i += 1
+      } else {
+        merged.push(right)
+        j += 1
+      }
+    }
+    return merged
   }
 
   private formulaCalendarParams(
@@ -4606,9 +4907,10 @@ export class EidosFileRuntime {
     source: {
       fields: EidosFileFieldInfo[]
       externalInstants: boolean
+      manualOrderKeyAlias?: string
     } & FormulaSqlScope,
     query: EidosFileRowQuery,
-    context: { referenceInstant?: string },
+    context: { referenceInstant?: string; manualOrderActive?: boolean },
     includeFormulaBinding = true
   ) {
     const queryFields = this.requiredQueryFieldKeys(source.fields, query)
@@ -4623,8 +4925,11 @@ export class EidosFileRuntime {
         `Field ${unavailable.name} requires a newer Eidos version`
       )
     const compiled = compileEidosFileRowQuery(source.fields, query, {
-      ...context,
+      referenceInstant: context.referenceInstant,
       externalInstants: source.externalInstants,
+      manualOrderKeyAlias: context.manualOrderActive
+        ? source.manualOrderKeyAlias
+        : undefined,
     })
     return includeFormulaBinding && source.usesToday
       ? {
@@ -4740,9 +5045,16 @@ export class EidosFileRuntime {
               tableId,
               query: page.querySignature,
               offset: nextOffset,
-              values: page.sorts.map(({ field }) =>
-                encodeCursorSqlValue(cursorSortValue(lastRawRow, field))
-              ),
+              values:
+                page.manualOrderActive && page.manualOrderKeyAlias
+                  ? [
+                      encodeCursorSqlValue(
+                        lastRawRow[page.manualOrderKeyAlias]!
+                      ),
+                    ]
+                  : page.sorts.map(({ field }) =>
+                      encodeCursorSqlValue(cursorSortValue(lastRawRow, field))
+                    ),
               lastId: String(lastRawRow.__base_rowid),
               direction: "forward",
               referenceInstant: page.referenceInstant,
@@ -4777,6 +5089,8 @@ export class EidosFileRuntime {
       throw new EidosFileError("query-limit", "Invalid Eidos File page bounds")
     }
     const compatibleQuery = this.compatibilityQuery(tableId, query)
+    const manualOrder = this.resolveManualOrderView(tableId, compatibleQuery)
+    const manualOrderActive = Boolean(manualOrder?.hasExplicitRows)
     const fields = this.listFields(tableId)
     const requested = projection
       ? new Set([
@@ -4790,7 +5104,8 @@ export class EidosFileRuntime {
       requested,
       projection?.includeRecordLabel !== false,
       projection?.includeRelationDisplays !== false,
-      this.querySearchFragmentFieldIds(fields, compatibleQuery)
+      this.querySearchFragmentFieldIds(fields, compatibleQuery),
+      manualOrderActive ? manualOrder!.viewId : undefined
     )
     const querySignature = canonicalizeEidosFileJson(compatibleQuery)
     const sorts = uniqueSortFields(source.fields, compatibleQuery.sorts)
@@ -4798,6 +5113,7 @@ export class EidosFileRuntime {
     let effectiveOffset = offset
     let cursorWhere = ""
     let cursorParams: EidosFileSqlPrimitive[] = []
+    let parsedManualCursor: { orderKey: string; rowId: string } | undefined
     let referenceInstant = compatibleQuery.referenceInstant ?? this.nowInstant()
     if (cursor) {
       try {
@@ -4829,13 +5145,31 @@ export class EidosFileRuntime {
             "Cursor reference instant"
           )
         }
-        const keyset = compileKeysetAfter(
-          sorts,
-          payload.values.map(decodeCursorSqlValue),
-          payload.lastId
-        )
-        cursorWhere = keyset.sql
-        cursorParams = keyset.params
+        if (manualOrderActive) {
+          const decoded = payload.values.map(decodeCursorSqlValue)
+          if (decoded.length !== 1 || typeof decoded[0] !== "string") {
+            throw new Error("invalid manual order cursor")
+          }
+          const dir = manualOrder!.direction
+          const cmp = dir === "desc" ? "<" : ">"
+          const boundaryId = assertCursorRowId(payload.lastId, "Cursor Row ID")
+          const keyCol = quoteIdentifier(source.manualOrderKeyAlias!)
+          parsedManualCursor = { orderKey: decoded[0], rowId: boundaryId }
+          cursorWhere = `(${keyCol} ${cmp} ? OR (${keyCol} = ? AND "__base_rowid" ${cmp} ?))`
+          cursorParams = [decoded[0], decoded[0], boundaryId]
+        } else if (manualOrder && manualOrder.direction === "desc") {
+          const boundaryId = assertCursorRowId(payload.lastId, "Cursor Row ID")
+          cursorWhere = '"__base_rowid" < ?'
+          cursorParams = [boundaryId]
+        } else {
+          const keyset = compileKeysetAfter(
+            sorts,
+            payload.values.map(decodeCursorSqlValue),
+            payload.lastId
+          )
+          cursorWhere = keyset.sql
+          cursorParams = keyset.params
+        }
       } catch {
         throw new EidosFileError(
           "invalid-query",
@@ -4845,26 +5179,80 @@ export class EidosFileRuntime {
     }
     const compiled = this.compileRowQuery(source, compatibleQuery, {
       referenceInstant,
+      manualOrderActive,
     })
-    const whereSql = cursorWhere
-      ? compiled.whereSql
-        ? `${compiled.whereSql} AND ${cursorWhere}`
-        : `WHERE ${cursorWhere}`
-      : compiled.whereSql
-    const rawRows = this.connection.query<
-      Record<string, EidosFileSqlPrimitive>
-    >(
-      `WITH logical AS (${source.sql})
-         SELECT * FROM logical ${whereSql} ${compiled.orderSql}
-         LIMIT ?${cursor ? "" : " OFFSET ?"}`,
-      cursor
-        ? [...compiled.params, ...cursorParams, limit]
-        : [...compiled.params, limit, effectiveOffset]
-    )
+    const effectiveOrderSql =
+      !manualOrderActive && manualOrder?.direction === "desc" && sorts.length === 0
+        ? 'ORDER BY "__base_rowid" DESC'
+        : compiled.orderSql
+
+    let rawRows: Array<Record<string, EidosFileSqlPrimitive>>
+    const canUseDualStreamFastPath =
+      manualOrderActive &&
+      !compatibleQuery.filter &&
+      (!compatibleQuery.search || compatibleQuery.search === "") &&
+      sorts.length === 0 &&
+      (Boolean(cursor) || effectiveOffset === 0)
+
+    if (canUseDualStreamFastPath) {
+      const merged = this.scanManualOrderDualStream(
+        tableId,
+        manualOrder!.viewId,
+        {
+          direction: manualOrder!.direction,
+          limit,
+          cursor: parsedManualCursor,
+        }
+      )
+      if (merged.length === 0) {
+        rawRows = []
+      } else {
+        const ids = merged.map((entry) => entry.rowId)
+        const formulaParams = this.formulaCalendarParams(
+          source,
+          compatibleQuery.calendar,
+          referenceInstant
+        )
+        const fetched = this.connection.query<
+          Record<string, EidosFileSqlPrimitive>
+        >(
+          `WITH logical AS (${source.sql})
+             SELECT * FROM logical
+              WHERE "__base_rowid" IN (${ids.map(() => "?").join(", ")})`,
+          [...formulaParams, ...ids]
+        )
+        const byId = new Map(
+          fetched.map((row) => [String(row.__base_rowid), row])
+        )
+        rawRows = merged.flatMap((entry) => {
+          const row = byId.get(entry.rowId)
+          return row ? [row] : []
+        })
+      }
+    } else {
+      const whereSql = cursorWhere
+        ? compiled.whereSql
+          ? `${compiled.whereSql} AND ${cursorWhere}`
+          : `WHERE ${cursorWhere}`
+        : compiled.whereSql
+      rawRows = this.connection.query<Record<string, EidosFileSqlPrimitive>>(
+        `WITH logical AS (${source.sql})
+           SELECT * FROM logical ${whereSql} ${effectiveOrderSql}
+           LIMIT ?${cursor ? "" : " OFFSET ?"}`,
+        cursor
+          ? [...compiled.params, ...cursorParams, limit]
+          : [...compiled.params, limit, effectiveOffset]
+      )
+    }
+    const manualOrderKeyAlias = manualOrderActive
+      ? source.manualOrderKeyAlias
+      : undefined
     const rows = rawRows.map((row) => {
       const mapped: EidosFileRow = {}
       for (const [key, value] of Object.entries(row)) {
-        if (key !== "__base_rowid") mapped[key] = rowValue(value)
+        if (key !== "__base_rowid" && key !== manualOrderKeyAlias) {
+          mapped[key] = rowValue(value)
+        }
       }
       if (!projection) return mapped
       const preserved = new Set(["_id", ...(projection.preservedColumns ?? [])])
@@ -4902,6 +5290,8 @@ export class EidosFileRuntime {
       revision,
       querySignature,
       sorts,
+      manualOrderActive,
+      manualOrderKeyAlias,
     }
   }
 
@@ -4923,16 +5313,20 @@ export class EidosFileRuntime {
   ): string | null {
     const id = this.assertRowId(tableId, rowId, "Row ID")
     const compatibleQuery = this.compatibilityQuery(tableId, query)
+    const manualOrder = this.resolveManualOrderView(tableId, compatibleQuery)
+    const manualOrderActive = Boolean(manualOrder?.hasExplicitRows)
     const fields = this.listFields(tableId)
     const source = this.logicalSource(
       tableId,
       this.requiredQueryFieldKeys(fields, compatibleQuery),
       false,
       false,
-      this.querySearchFragmentFieldIds(fields, compatibleQuery)
+      this.querySearchFragmentFieldIds(fields, compatibleQuery),
+      manualOrderActive ? manualOrder!.viewId : undefined
     )
     const compiled = this.compileRowQuery(source, compatibleQuery, {
       referenceInstant: query.referenceInstant ?? this.nowInstant(),
+      manualOrderActive,
     })
     const sorts = uniqueSortFields(source.fields, compatibleQuery.sorts)
     const targetWhere = compiled.whereSql
@@ -4945,11 +5339,20 @@ export class EidosFileRuntime {
     )
     if (!target) return null
 
-    const before = compileKeysetBefore(
-      sorts,
-      sorts.map(({ field }) => cursorSortValue(target, field)),
-      id
-    )
+    const before = manualOrderActive
+      ? (() => {
+          const keyCol = quoteIdentifier(source.manualOrderKeyAlias!)
+          const targetKey = String(target[source.manualOrderKeyAlias!])
+          return {
+            sql: `(${keyCol} < ? OR (${keyCol} = ? AND "__base_rowid" < ?))`,
+            params: [targetKey, targetKey, id] as EidosFileSqlPrimitive[],
+          }
+        })()
+      : compileKeysetBefore(
+          sorts,
+          sorts.map(({ field }) => cursorSortValue(target, field)),
+          id
+        )
     const beforeWhere = compiled.whereSql
       ? `${compiled.whereSql} AND ${before.sql}`
       : `WHERE ${before.sql}`
@@ -4968,16 +5371,20 @@ export class EidosFileRuntime {
   ): RecordNeighbors {
     const id = this.assertRowId(tableId, rowId, "Row ID")
     const compatibleQuery = this.compatibilityQuery(tableId, query)
+    const manualOrder = this.resolveManualOrderView(tableId, compatibleQuery)
+    const manualOrderActive = Boolean(manualOrder?.hasExplicitRows)
     const fields = this.listFields(tableId)
     const source = this.logicalSource(
       tableId,
       this.requiredQueryFieldKeys(fields, compatibleQuery),
       false,
       false,
-      this.querySearchFragmentFieldIds(fields, compatibleQuery)
+      this.querySearchFragmentFieldIds(fields, compatibleQuery),
+      manualOrderActive ? manualOrder!.viewId : undefined
     )
     const compiled = this.compileRowQuery(source, compatibleQuery, {
       referenceInstant: query.referenceInstant ?? this.nowInstant(),
+      manualOrderActive,
     })
     const targetWhere = compiled.whereSql
       ? `${compiled.whereSql} AND "__base_rowid" = ?`
@@ -4987,6 +5394,28 @@ export class EidosFileRuntime {
       [...compiled.params, id]
     )
     if (!target) return { found: false }
+    if (manualOrderActive) {
+      const keyCol = quoteIdentifier(source.manualOrderKeyAlias!)
+      const targetKey = String(target[source.manualOrderKeyAlias!])
+      const neighbor = (previous: boolean): string | null => {
+        const cmp = previous ? "<" : ">"
+        const dir = previous ? "DESC" : "ASC"
+        const boundarySql = `(${keyCol} ${cmp} ? OR (${keyCol} = ? AND "__base_rowid" ${cmp} ?))`
+        const where = compiled.whereSql
+          ? `${compiled.whereSql} AND ${boundarySql}`
+          : `WHERE ${boundarySql}`
+        const row = this.connection.get<{ id: string }>(
+          `WITH logical AS (${source.sql}) SELECT "__base_rowid" AS id FROM logical ${where} ORDER BY ${keyCol} ${dir}, "__base_rowid" ${dir} LIMIT 1`,
+          [...compiled.params, targetKey, targetKey, id]
+        )
+        return row?.id ?? null
+      }
+      return {
+        found: true,
+        previousId: neighbor(true),
+        nextId: neighbor(false),
+      }
+    }
     const sorts = uniqueSortFields(source.fields, compatibleQuery.sorts)
     const values = sorts.map(({ field }) => cursorSortValue(target, field))
     const reverseOrder = [
@@ -5342,17 +5771,28 @@ export class EidosFileRuntime {
         )
     }
     const compatibleQuery = this.compatibilityQuery(tableId, query)
+    const manualOrder = this.resolveManualOrderView(tableId, compatibleQuery)
+    const manualOrderActive = Boolean(manualOrder?.hasExplicitRows)
     const fields = this.listFields(tableId)
     const source = this.logicalSource(
       tableId,
       [...fieldIds, ...this.requiredQueryFieldKeys(fields, compatibleQuery)],
       false,
       false,
-      this.querySearchFragmentFieldIds(fields, compatibleQuery)
+      this.querySearchFragmentFieldIds(fields, compatibleQuery),
+      manualOrderActive ? manualOrder!.viewId : undefined
     )
     const compiled = this.compileRowQuery(source, compatibleQuery, {
       referenceInstant: query.referenceInstant ?? this.nowInstant(),
+      manualOrderActive,
     })
+    const sorts = uniqueSortFields(source.fields, compatibleQuery.sorts)
+    const effectiveOrderSql =
+      !manualOrderActive &&
+      manualOrder?.direction === "desc" &&
+      sorts.length === 0
+        ? 'ORDER BY "__base_rowid" DESC'
+        : compiled.orderSql
     const selectedFields = fieldIds.map((fieldId) =>
       this.fieldByKey(tableId, fieldId)
     )
@@ -5366,7 +5806,7 @@ export class EidosFileRuntime {
     })
     const payload = this.connection.get<{ payload: string }>(
       `WITH logical AS (${source.sql}), ordered AS (
-         SELECT * FROM logical ${compiled.whereSql} ${compiled.orderSql}
+         SELECT * FROM logical ${compiled.whereSql} ${effectiveOrderSql}
          LIMIT -1
        )
        SELECT coalesce(
@@ -5472,12 +5912,15 @@ export class EidosFileRuntime {
     row: EidosFileLogicalRow
   ): string {
     const compatibleQuery = this.compatibilityQuery(tableId, query)
+    const manualOrder = this.resolveManualOrderView(tableId, compatibleQuery)
     const fields = this.listFields(tableId)
     const sorts = uniqueSortFields(fields, compatibleQuery.sorts)
-    const values = sorts.map(({ field }) => {
-      const value = row.fields[field.id!] ?? null
-      return typeof value === "boolean" ? (value ? 1 : 0) : value
-    })
+    const values = manualOrder?.hasExplicitRows
+      ? [this.effectiveViewRowOrderKey(manualOrder.viewId, row.id)]
+      : sorts.map(({ field }) => {
+          const value = row.fields[field.id!] ?? null
+          return typeof value === "boolean" ? (value ? 1 : 0) : value
+        })
     if (
       values.some(
         (value) =>
@@ -6581,6 +7024,31 @@ export class EidosFileRuntime {
       }
     }
 
+    const viewRowOrders: DeletedViewRowOrderState[] =
+      ids.length > 0 && hasViewRowOrdersTable(this.connection)
+        ? this.connection
+            .query<{
+              view_id: string
+              row_id: string
+              order_key: string
+              updated_at: string
+            }>(
+              `SELECT o.view_id, o.row_id, o.order_key, o.updated_at
+                 FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} o
+                 INNER JOIN ${EIDOS_FILE_VIEWS_TABLE} v ON v.id = o.view_id
+                WHERE v.table_id = ?
+                  AND o.row_id IN (${ids.map(() => "?").join(", ")})
+                ORDER BY o.view_id, o.row_id`,
+              [tableId, ...ids]
+            )
+            .map((row) => ({
+              viewId: row.view_id,
+              rowId: row.row_id,
+              orderKey: row.order_key,
+              updatedAt: row.updated_at,
+            }))
+        : []
+
     return {
       tableId,
       rowIds: ids,
@@ -6590,6 +7058,7 @@ export class EidosFileRuntime {
         row: rawById.get(rowId)!,
       })),
       detachedRelations,
+      viewRowOrders,
     }
   }
 
@@ -6758,6 +7227,29 @@ export class EidosFileRuntime {
           )
         }
       }
+      if (
+        state.viewRowOrders.length > 0 &&
+        hasViewRowOrdersTable(this.connection)
+      ) {
+        const existingViews = new Set(
+          this.connection
+            .query<{ id: string }>(
+              `SELECT id FROM ${EIDOS_FILE_VIEWS_TABLE} WHERE table_id = ?`,
+              [state.tableId]
+            )
+            .map((view) => view.id)
+        )
+        const now = this.operationInstant()
+        for (const order of state.viewRowOrders) {
+          if (!existingViews.has(order.viewId)) continue
+          this.connection.run(
+            `INSERT INTO ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} (view_id, row_id, order_key, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(view_id, row_id) DO UPDATE SET order_key = excluded.order_key, updated_at = excluded.updated_at`,
+            [order.viewId, order.rowId, order.orderKey, now]
+          )
+        }
+      }
       return [
         ...state.rows.map((entry) => ({
           tableId: entry.tableId,
@@ -6850,6 +7342,25 @@ export class EidosFileRuntime {
         undoToken: this.commitRowMutationUndo(preparedUndo, undoToken),
       }
     }
+    if (entry.kind === "undo-reorder" || entry.kind === "redo-reorder") {
+      const undo = entry.kind === "undo-reorder"
+      const nextEntry: RowMutationUndoEntry = {
+        kind: undo ? "redo-reorder" : "undo-reorder",
+        state: entry.state,
+      }
+      const preparedUndo = this.prepareRowMutationUndo(nextEntry)
+      const affected = this.applyViewRowOrderUndoState(
+        entry.state,
+        undo,
+        expectedRevision
+      )
+      return {
+        revision: this.info().revision ?? 0,
+        affected,
+        rowCount: this.countRows(entry.state.tableId),
+        undoToken: this.commitRowMutationUndo(preparedUndo, undoToken),
+      }
+    }
     this.assertRepeatRowDeletionApplicable(entry.state)
     const result = this.deleteRowsReversible(
       entry.state.tableId,
@@ -6862,6 +7373,581 @@ export class EidosFileRuntime {
       affected: result.affected,
       rowCount: result.rowCount,
       undoToken: result.undoToken,
+    }
+  }
+
+  private applyViewRowOrderUndoState(
+    state: ViewRowOrderUndoState,
+    undo: boolean,
+    expectedRevision?: number | bigint
+  ): Array<{ tableId: string; rowId: string }> {
+    return this.mutate(() => {
+      const view = this.connection.get<{ id: string; table_id: string }>(
+        `SELECT id, table_id FROM ${EIDOS_FILE_VIEWS_TABLE} WHERE id = ?`,
+        [state.viewId]
+      )
+      if (!view || view.table_id !== state.tableId) {
+        throw new EidosFileError(
+          "file-conflict",
+          "The View changed after this reorder"
+        )
+      }
+      const table = this.connection.get<{ physical_name: string }>(
+        `SELECT physical_name FROM ${EIDOS_FILE_TABLES_TABLE} WHERE id = ?`,
+        [state.tableId]
+      )
+      if (!table) {
+        throw new EidosFileError(
+          "file-conflict",
+          "The Table no longer exists for this reorder"
+        )
+      }
+      if (!hasViewRowOrdersTable(this.connection)) {
+        throw new EidosFileError(
+          "file-conflict",
+          "View row order table is unavailable"
+        )
+      }
+      if (state.changes.length > 0) {
+        const uniqueRowIds = Array.from(
+          new Set(state.changes.map((c) => c.rowId))
+        )
+        const ph = uniqueRowIds.map(() => "?").join(", ")
+        const tableQ = quoteIdentifier(table.physical_name)
+        const existingCount = Number(
+          this.connection.get<{ cnt: number | bigint }>(
+            `SELECT count(*) AS cnt FROM ${tableQ} WHERE "_id" IN (${ph})`,
+            uniqueRowIds
+          )?.cnt ?? 0
+        )
+        if (existingCount !== uniqueRowIds.length) {
+          throw new EidosFileError(
+            "file-conflict",
+            "Reordered row no longer exists"
+          )
+        }
+        const currentRows = this.connection.query<{
+          row_id: string
+          order_key: string
+        }>(
+          `SELECT row_id, order_key FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE}
+            WHERE view_id = ? AND row_id IN (${ph})`,
+          [state.viewId, ...uniqueRowIds]
+        )
+        const currentMap = new Map(
+          currentRows.map((row) => [row.row_id, row.order_key])
+        )
+        for (const change of state.changes) {
+          const expectedCurrentKey = undo ? change.afterKey : change.beforeKey
+          const actualCurrentKey = currentMap.get(change.rowId) ?? null
+          if (actualCurrentKey !== expectedCurrentKey) {
+            throw new EidosFileError(
+              "file-conflict",
+              "View row order changed after this operation"
+            )
+          }
+        }
+      }
+      const now = this.operationInstant()
+      const affected: Array<{ tableId: string; rowId: string }> = []
+      for (const change of state.changes) {
+        const targetKey = undo ? change.beforeKey : change.afterKey
+        if (targetKey === null) {
+          this.connection.run(
+            `DELETE FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} WHERE view_id = ? AND row_id = ?`,
+            [state.viewId, change.rowId]
+          )
+        } else {
+          this.connection.run(
+            `INSERT INTO ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} (view_id, row_id, order_key, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(view_id, row_id) DO UPDATE SET order_key = excluded.order_key, updated_at = excluded.updated_at`,
+            [state.viewId, change.rowId, targetKey, now]
+          )
+        }
+        affected.push({ tableId: state.tableId, rowId: change.rowId })
+      }
+      return affected
+    }, expectedRevision)
+  }
+
+  private assertValidViewRowPlacement(
+    placement: EidosFileViewRowPlacement
+  ): void {
+    if (!placement || typeof placement !== "object") {
+      throw new EidosFileError(
+        "invalid-value",
+        "View row placement must be an object"
+      )
+    }
+    if (placement.position === "start" || placement.position === "end") return
+    if (placement.position === "before" || placement.position === "after") {
+      assertEidosFileUuid(placement.anchorRowId, "Anchor Row ID")
+      return
+    }
+    throw new EidosFileError(
+      "invalid-value",
+      "Invalid view row placement position"
+    )
+  }
+
+  private enableViewRowOrderInTransaction(): void {
+    const schema = this.allSchema()
+    const tables = Array.from(schema.tables.values()).map((table) => {
+      const settings = parseEidosFileJson(table.settings_json) as Record<
+        string,
+        unknown
+      >
+      return {
+        id: table.id,
+        physicalName: table.physical_name,
+        isVirtual:
+          settings.tableType === "virtual" ||
+          typeof settings.vtabModule === "string",
+      }
+    })
+    enableViewRowOrderFeature(this.connection, tables)
+  }
+
+  /**
+   * Computes and persists manual row order entries inside an open write transaction.
+   * Returns the exact undo diff and whether any order row changed.
+   */
+  private placeViewRowsInTransaction(
+    tableId: string,
+    viewId: string,
+    rowIds: string[],
+    placement: EidosFileViewRowPlacement,
+    operationInstant: string,
+    skipEndIfAlreadyAtTail = false
+  ): {
+    changed: boolean
+    affectedRowIds: string[]
+    undoChanges: ViewRowOrderUndoChange[]
+  } {
+    this.assertValidViewRowPlacement(placement)
+    if (rowIds.length === 0) {
+      return { changed: false, affectedRowIds: [], undoChanges: [] }
+    }
+    if (rowIds.length > VIEW_ROW_ORDER_REORDER_ROWS_MAX) {
+      throw new EidosFileError(
+        "resource-limit",
+        `Cannot reorder more than ${VIEW_ROW_ORDER_REORDER_ROWS_MAX} rows at once`
+      )
+    }
+    const table = this.getTable(tableId)
+    if (this.isVirtualTable(tableId)) {
+      throw new EidosFileError(
+        "table-mutation-not-supported",
+        "Virtual tables do not support manual view row ordering"
+      )
+    }
+    const view = this.connection.get<{ id: string; table_id: string }>(
+      `SELECT id, table_id FROM ${EIDOS_FILE_VIEWS_TABLE} WHERE id = ?`,
+      [viewId]
+    )
+    if (!view) {
+      throw new EidosFileError("view-not-found", `View not found: ${viewId}`)
+    }
+    if (view.table_id !== tableId) {
+      throw new EidosFileError(
+        "invalid-value",
+        `View ${viewId} does not belong to Table ${tableId}`
+      )
+    }
+    const physicalTable = quoteIdentifier(table.physicalName ?? table.rawTableName)
+    const canonicalRowIds = rowIds.map((id) =>
+      assertEidosFileUuid(id, "Row ID")
+    )
+    const moveSet = new Set(canonicalRowIds)
+    if (moveSet.size !== canonicalRowIds.length) {
+      throw new EidosFileError(
+        "invalid-value",
+        "Duplicate Row IDs in reorder request"
+      )
+    }
+    const existingRows = new Set(
+      this.connection
+        .query<{ _id: string }>(
+          `SELECT "_id" FROM ${physicalTable} WHERE "_id" IN (${canonicalRowIds.map(() => "?").join(", ")})`,
+          canonicalRowIds
+        )
+        .map((row) => row._id)
+    )
+    for (const rowId of canonicalRowIds) {
+      if (!existingRows.has(rowId)) {
+        throw new EidosFileError("row-not-found", `Row not found: ${rowId}`)
+      }
+    }
+    let anchorRowId: string | undefined
+    if (placement.position === "before" || placement.position === "after") {
+      anchorRowId = assertEidosFileUuid(placement.anchorRowId, "Anchor Row ID")
+      if (moveSet.has(anchorRowId)) {
+        throw new EidosFileError(
+          "invalid-value",
+          "Anchor Row ID cannot be one of the moved rows"
+        )
+      }
+      const anchorExists = this.connection.get<{ ok: number }>(
+        `SELECT 1 AS ok FROM ${physicalTable} WHERE "_id" = ?`,
+        [anchorRowId]
+      )
+      if (!anchorExists) {
+        throw new EidosFileError(
+          "row-not-found",
+          `Anchor Row not found: ${anchorRowId}`
+        )
+      }
+    }
+
+    // Resolve target gap boundaries among all non-moved rows in the view.
+    let lowerEntry: { rowId: string; orderKey: string } | null = null
+    let upperEntry: { rowId: string; orderKey: string } | null = null
+
+    if (placement.position === "start") {
+      const first = this.scanManualOrderDualStream(tableId, viewId, {
+        direction: "asc",
+        limit: 1,
+        excludeRowIds: moveSet,
+      })[0]
+      upperEntry = first ?? null
+    } else if (placement.position === "end") {
+      const last = this.scanManualOrderDualStream(tableId, viewId, {
+        direction: "desc",
+        limit: 1,
+        excludeRowIds: moveSet,
+      })[0]
+      lowerEntry = last ?? null
+      // For newly created rows with placement="end", skip writing an order row
+      // ONLY if the new row's baseline key is already strictly greater than the
+      // view's actual current tail key (do not assume UUIDv7 monotonicity).
+      if (
+        skipEndIfAlreadyAtTail &&
+        canonicalRowIds.length === 1 &&
+        (!lowerEntry ||
+          compareBinaryStrings(
+            lowerEntry.orderKey,
+            baselineViewRowOrderKey(canonicalRowIds[0]!)
+          ) < 0)
+      ) {
+        return { changed: false, affectedRowIds: [], undoChanges: [] }
+      }
+    } else if (placement.position === "before") {
+      const anchorKey = this.effectiveViewRowOrderKey(viewId, anchorRowId!)
+      upperEntry = { rowId: anchorRowId!, orderKey: anchorKey }
+      const prev = this.scanManualOrderDualStream(tableId, viewId, {
+        direction: "desc",
+        limit: 1,
+        cursor: { orderKey: anchorKey, rowId: anchorRowId! },
+        excludeRowIds: moveSet,
+      })[0]
+      lowerEntry = prev ?? null
+    } else {
+      const anchorKey = this.effectiveViewRowOrderKey(viewId, anchorRowId!)
+      lowerEntry = { rowId: anchorRowId!, orderKey: anchorKey }
+      const next = this.scanManualOrderDualStream(tableId, viewId, {
+        direction: "asc",
+        limit: 1,
+        cursor: { orderKey: anchorKey, rowId: anchorRowId! },
+        excludeRowIds: moveSet,
+      })[0]
+      upperEntry = next ?? null
+    }
+
+    // Fast no-op detection: check whether moving rows already occupy this exact
+    // contiguous slot in the exact requested order.
+    if (!skipEndIfAlreadyAtTail) {
+      const between = this.scanManualOrderDualStream(tableId, viewId, {
+        direction: "asc",
+        limit: canonicalRowIds.length + 1,
+        cursor: lowerEntry
+          ? { orderKey: lowerEntry.orderKey, rowId: lowerEntry.rowId }
+          : undefined,
+      })
+      const slotRows: string[] = []
+      for (const entry of between) {
+        if (
+          upperEntry &&
+          entry.rowId === upperEntry.rowId &&
+          entry.orderKey === upperEntry.orderKey
+        ) {
+          break
+        }
+        slotRows.push(entry.rowId)
+      }
+      if (
+        slotRows.length === canonicalRowIds.length &&
+        slotRows.every((id, index) => id === canonicalRowIds[index])
+      ) {
+        return { changed: false, affectedRowIds: [], undoChanges: [] }
+      }
+    }
+
+    // Lazily install eidos:view-row-order@1 + table + index + delete triggers.
+    this.enableViewRowOrderInTransaction()
+
+    // Try O(k) fast path first within the soft byte threshold.
+    const fastKeys = orderKeysBetween(
+      lowerEntry?.orderKey ?? null,
+      upperEntry?.orderKey ?? null,
+      canonicalRowIds.length,
+      VIEW_ROW_ORDER_KEY_SOFT_BYTES
+    )
+
+    let writes: Array<{ rowId: string; orderKey: string }> | null = null
+    if (fastKeys !== null) {
+      writes = canonicalRowIds.map((rowId, index) => ({
+        rowId,
+        orderKey: fastKeys[index]!,
+      }))
+    } else {
+      // Doubling-window local rebalance (handles equal-rank collisions & soft-length overflow).
+      const windowSizes = [16, 64, 256, 1024, VIEW_ROW_ORDER_REBALANCE_MAX_ROWS]
+      for (const windowCap of windowSizes) {
+        const half = Math.max(1, Math.floor(windowCap / 2))
+        const leftBatchDesc = lowerEntry
+          ? [
+              lowerEntry,
+              ...this.scanManualOrderDualStream(tableId, viewId, {
+                direction: "desc",
+                limit: half,
+                cursor: {
+                  orderKey: lowerEntry.orderKey,
+                  rowId: lowerEntry.rowId,
+                },
+                excludeRowIds: moveSet,
+              }),
+            ]
+          : []
+        const rightBatchAsc = upperEntry
+          ? [
+              upperEntry,
+              ...this.scanManualOrderDualStream(tableId, viewId, {
+                direction: "asc",
+                limit: half,
+                cursor: {
+                  orderKey: upperEntry.orderKey,
+                  rowId: upperEntry.rowId,
+                },
+                excludeRowIds: moveSet,
+              }),
+            ]
+          : []
+
+        // Find the minimal clean cut on each side where outer boundary key is strictly distinct.
+        let leftCount = leftBatchDesc.length
+        let outerLower: string | null = null
+        if (leftBatchDesc.length > 0) {
+          // Ensure we do not split an equal-key group at the outer left edge.
+          let cut = leftBatchDesc.length - 1
+          while (
+            cut > 0 &&
+            leftBatchDesc[cut]!.orderKey === leftBatchDesc[cut - 1]!.orderKey
+          ) {
+            cut -= 1
+          }
+          if (cut > 0) {
+            // leftBatchDesc[cut] serves as the strict outer lower boundary.
+            leftCount = cut
+            outerLower = leftBatchDesc[cut]!.orderKey
+          } else {
+            // Either reached the very start of the view, or every row in leftBatchDesc shares one key.
+            const beyondLeft = this.scanManualOrderDualStream(tableId, viewId, {
+              direction: "desc",
+              limit: 1,
+              cursor: {
+                orderKey: leftBatchDesc[leftBatchDesc.length - 1]!.orderKey,
+                rowId: leftBatchDesc[leftBatchDesc.length - 1]!.rowId,
+              },
+              excludeRowIds: moveSet,
+            })[0]
+            if (!beyondLeft) {
+              outerLower = null
+            } else if (
+              beyondLeft.orderKey <
+              leftBatchDesc[leftBatchDesc.length - 1]!.orderKey
+            ) {
+              outerLower = beyondLeft.orderKey
+            } else {
+              // Equal-key group extends beyond this window; expand window!
+              continue
+            }
+          }
+        }
+
+        let rightCount = rightBatchAsc.length
+        let outerUpper: string | null = null
+        if (rightBatchAsc.length > 0) {
+          let cut = rightBatchAsc.length - 1
+          while (
+            cut > 0 &&
+            rightBatchAsc[cut]!.orderKey === rightBatchAsc[cut - 1]!.orderKey
+          ) {
+            cut -= 1
+          }
+          if (cut > 0) {
+            rightCount = cut
+            outerUpper = rightBatchAsc[cut]!.orderKey
+          } else {
+            const beyondRight = this.scanManualOrderDualStream(
+              tableId,
+              viewId,
+              {
+                direction: "asc",
+                limit: 1,
+                cursor: {
+                  orderKey: rightBatchAsc[rightBatchAsc.length - 1]!.orderKey,
+                  rowId: rightBatchAsc[rightBatchAsc.length - 1]!.rowId,
+                },
+                excludeRowIds: moveSet,
+              }
+            )[0]
+            if (!beyondRight) {
+              outerUpper = null
+            } else if (
+              beyondRight.orderKey >
+              rightBatchAsc[rightBatchAsc.length - 1]!.orderKey
+            ) {
+              outerUpper = beyondRight.orderKey
+            } else {
+              continue
+            }
+          }
+        }
+
+        const leftRows = leftBatchDesc
+          .slice(0, leftCount)
+          .reverse()
+          .map((entry) => entry.rowId)
+        const rightRows = rightBatchAsc
+          .slice(0, rightCount)
+          .map((entry) => entry.rowId)
+        const combined = [...leftRows, ...canonicalRowIds, ...rightRows]
+        if (combined.length > VIEW_ROW_ORDER_REBALANCE_MAX_ROWS) {
+          break
+        }
+        const byteCap =
+          windowCap === VIEW_ROW_ORDER_REBALANCE_MAX_ROWS
+            ? VIEW_ROW_ORDER_KEY_MAX_BYTES
+            : VIEW_ROW_ORDER_KEY_SOFT_BYTES
+        const rebalanced = orderKeysBetween(
+          outerLower,
+          outerUpper,
+          combined.length,
+          byteCap
+        )
+        if (rebalanced !== null) {
+          writes = combined.map((rowId, index) => ({
+            rowId,
+            orderKey: rebalanced[index]!,
+          }))
+          break
+        }
+      }
+      if (!writes) {
+        throw new EidosFileError(
+          "resource-limit",
+          "View row order rebalance exceeded maximum window or key byte limit"
+        )
+      }
+    }
+
+    const writeIds = writes.map((entry) => entry.rowId)
+    const priorRows = new Map(
+      this.connection
+        .query<{ row_id: string; order_key: string; updated_at: string }>(
+          `SELECT row_id, order_key, updated_at
+             FROM ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE}
+            WHERE view_id = ? AND row_id IN (${writeIds.map(() => "?").join(", ")})`,
+          [viewId, ...writeIds]
+        )
+        .map((row) => [row.row_id, row] as const)
+    )
+
+    const undoChanges: ViewRowOrderUndoChange[] = []
+    for (const entry of writes) {
+      const prior = priorRows.get(entry.rowId)
+      this.connection.run(
+        `INSERT INTO ${EIDOS_FILE_VIEW_ROW_ORDERS_TABLE} (view_id, row_id, order_key, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(view_id, row_id) DO UPDATE SET order_key = excluded.order_key, updated_at = excluded.updated_at`,
+        [viewId, entry.rowId, entry.orderKey, operationInstant]
+      )
+      undoChanges.push({
+        rowId: entry.rowId,
+        beforeKey: prior?.order_key ?? null,
+        beforeUpdatedAt: prior?.updated_at ?? null,
+        afterKey: entry.orderKey,
+        afterUpdatedAt: operationInstant,
+      })
+    }
+
+    return {
+      changed: true,
+      affectedRowIds: writeIds,
+      undoChanges,
+    }
+  }
+
+  reorderViewRows(input: {
+    viewId: string
+    rowIds: string[]
+    placement: EidosFileViewRowPlacement
+    expectedRevision?: number | bigint
+  }): {
+    tableId: string
+    viewId: string
+    revision: number | bigint
+    changed: boolean
+    affectedRowIds: string[]
+    undoToken?: string
+  } {
+    const viewId = assertEidosFileUuid(input.viewId, "View ID")
+    const view = this.connection.get<{ id: string; table_id: string }>(
+      `SELECT id, table_id FROM ${EIDOS_FILE_VIEWS_TABLE} WHERE id = ?`,
+      [viewId]
+    )
+    if (!view) {
+      throw new EidosFileError("view-not-found", `View not found: ${viewId}`)
+    }
+    const tableId = view.table_id
+    let undoChanges: ViewRowOrderUndoChange[] = []
+    let changed = false
+    let affectedRowIds: string[] = []
+    const revision = this.mutate(() => {
+      const operationInstant = this.operationInstant()
+      const outcome = this.placeViewRowsInTransaction(
+        tableId,
+        viewId,
+        input.rowIds,
+        input.placement,
+        operationInstant,
+        false
+      )
+      changed = outcome.changed
+      affectedRowIds = outcome.affectedRowIds
+      undoChanges = outcome.undoChanges
+      return outcome.changed
+    }, input.expectedRevision)
+    let undoToken: string | undefined
+    if (changed && undoChanges.length > 0) {
+      const prepared = this.prepareRowMutationUndo({
+        kind: "undo-reorder",
+        state: {
+          tableId,
+          viewId,
+          changes: undoChanges,
+        },
+      })
+      undoToken = this.commitRowMutationUndo(prepared)
+    }
+    return {
+      tableId,
+      viewId,
+      revision: this.info().revision ?? (typeof revision === "boolean" ? 0 : revision),
+      changed,
+      affectedRowIds,
+      ...(undoToken ? { undoToken } : {}),
     }
   }
 
@@ -7324,8 +8410,8 @@ export class EidosFileRuntime {
         }
       }
 
-      const inserted = (input.insert ?? []).map((row) =>
-        this.insertRowInTransaction(
+      const inserted = (input.insert ?? []).map((row) => {
+        const createdId = this.insertRowInTransaction(
           input.tableId,
           this.logicalMutationFields(input.tableId, row.fields, row.id),
           false,
@@ -7333,7 +8419,18 @@ export class EidosFileRuntime {
           input.creationContext,
           input.creationQuery
         )
-      )
+        if (row.placement) {
+          this.placeViewRowsInTransaction(
+            input.tableId,
+            assertEidosFileUuid(row.placement.viewId, "View ID"),
+            [createdId],
+            row.placement,
+            operationInstant,
+            row.placement.position === "end"
+          )
+        }
+        return createdId
+      })
       const changedUpdates: string[] = []
       for (const { rowId, changes } of preparedUpdates) {
         if (changes.length === 0) continue

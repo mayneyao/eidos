@@ -1382,6 +1382,27 @@ revision 的事务内安装该精确声明。持久化新语法缺失声明属�
 复制／合并保留、拒绝不支持的 reader 及不自动降级要求与上述相同。临时 window
 不安装 feature。Calendar-period 原义不变，完整上／下周期不是滚动日期范围。
 
+### Required view row order feature（视图行序必需特性）
+
+一等特性 `(name="eidos:view-row-order", version="1")` 要求 `required=1` 且
+`config_json='{}'`。它授权通过规范表 `eidos__view_row_orders`、覆盖索引
+`eidos__view_row_orders_by_order(view_id, order_key COLLATE BINARY, row_id
+COLLATE BINARY)` 以及每张非虚拟用户表上的删行清理触发器
+`eidos__view_row_order_delete__<table-id-hex>` 实现视图级手动记录排序：
+
+- `eidos__view_row_orders(view_id, row_id, order_key, updated_at)` 为 `STRICT,
+  WITHOUT ROWID`，主键为 `(view_id, row_id)`，并带 `FOREIGN KEY(view_id)
+  REFERENCES eidos__views(id) ON DELETE CASCADE`。
+- `order_key` 为 1..256 字节 ASCII Base62（`0-9A-Za-z`），按 `COLLATE BINARY`
+  排序且不得以 `'0'` 结尾。同一视图内允许存在相同的 `order_key`，由 `row_id
+  COLLATE BINARY` 确定性决胜。
+- 首次持久化视图手动行序时，必须在同一修订号检查事务中原子安装该特性声明、位置表、
+  覆盖索引和所有非虚拟用户表的删行触发器。打开、读取或无关写入不得安装。安装后，清空
+  位置表或删除最后一个排序视图不会移除声明或对象。
+- 未声明该特性却存在上述对象，或已声明特性但缺少表、索引或触发器，均属结构错误；指向
+  已不存在业务行的孤立 `row_id` 报内容警告。不支持此特性的读写器必须在暴露规范数据或
+  写入前拒绝文件。
+
 ## 21. Media type registration template
 
 这是 registration template，不表示 vendor media type 已经完成 IANA registration：

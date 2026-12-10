@@ -58,6 +58,8 @@ pub enum RowChange {
     Create {
         client_key: String,
         values: serde_json::Map<String, JsonValue>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placement: Option<crate::view_row_order::RowViewPlacement>,
     },
     #[serde(rename = "update")]
     Update {
@@ -457,7 +459,9 @@ pub fn mutate_rows_at(
     let mut deletes: Vec<String> = Vec::new();
     for change in &mutation.changes {
         match change {
-            RowChange::Create { client_key, values } => {
+            RowChange::Create {
+                client_key, values, ..
+            } => {
                 let mut columns = Vec::with_capacity(values.len());
                 for (key, value) in values {
                     let field = ctx.resolve_writable(key)?;

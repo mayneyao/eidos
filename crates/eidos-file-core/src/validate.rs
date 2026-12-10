@@ -25,6 +25,30 @@ use crate::query::{ReadRowsOptions, RowQuery, read_rows};
 use crate::relation;
 
 const TEMPORAL_DEFAULTS_FEATURE: &str = "eidos:temporal-defaults";
+const VIEW_ROW_ORDER_FEATURE: &str = "eidos:view-row-order";
+const VIEW_ROW_ORDERS_TABLE: &str = "eidos__view_row_orders";
+const VIEW_ROW_ORDERS_INDEX: &str = "eidos__view_row_orders_by_order";
+
+#[derive(Debug, Clone, Copy, Default)]
+struct IdentityFeatures {
+    temporal_defaults: bool,
+    view_row_order: bool,
+}
+
+fn is_valid_view_row_order_key(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 256
+        && bytes.iter().all(|byte| byte.is_ascii_alphanumeric())
+        && bytes.last() != Some(&b'0')
+}
+
+fn view_row_order_delete_trigger_name(table_id: &str) -> String {
+    format!(
+        "eidos__view_row_order_delete__{}",
+        table_id.replace('-', "")
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -75,7 +99,10 @@ fn diagnostic(
     });
 }
 
-fn validate_identity(conn: &Connection, diagnostics: &mut Vec<Diagnostic>) -> Option<bool> {
+fn validate_identity(
+    conn: &Connection,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<IdentityFeatures> {
     let application_id: i64 = match conn.query_row("PRAGMA application_id", [], |row| row.get(0)) {
         Ok(value) => value,
         Err(error) => {
@@ -170,6 +197,7 @@ fn validate_identity(conn: &Connection, diagnostics: &mut Vec<Diagnostic>) -> Op
     let mut calendar_feature = false;
     let mut window_feature = false;
     let mut temporal_defaults_feature = false;
+    let mut view_row_order_feature = false;
     match required_features {
         Ok(features) => {
             for (name, version, required, config) in features {
@@ -197,10 +225,19 @@ fn validate_identity(conn: &Connection, diagnostics: &mut Vec<Diagnostic>) -> Op
                     temporal_defaults_feature = true;
                     continue;
                 }
+                if name == VIEW_ROW_ORDER_FEATURE
+                    && version == "1"
+                    && required == 1
+                    && config == "{}"
+                {
+                    view_row_order_feature = true;
+                    continue;
+                }
                 if required != 1
                     && name != "eidos:calendar-query"
                     && name != "eidos:calendar-window"
                     && name != TEMPORAL_DEFAULTS_FEATURE
+                    && name != VIEW_ROW_ORDER_FEATURE
                 {
                     continue;
                 }
@@ -278,7 +315,10 @@ fn validate_identity(conn: &Connection, diagnostics: &mut Vec<Diagnostic>) -> Op
     (!diagnostics
         .iter()
         .any(|item| item.severity <= Severity::Error))
-    .then_some(temporal_defaults_feature)
+    .then_some(IdentityFeatures {
+        temporal_defaults: temporal_defaults_feature,
+        view_row_order: view_row_order_feature,
+    })
 }
 
 fn has_calendar_period(value: &JsonValue) -> bool {
@@ -398,8 +438,10 @@ fn validate_view_layout_field_references(
 fn validate_structural(
     conn: &Connection,
     diagnostics: &mut Vec<Diagnostic>,
-    temporal_defaults_feature: bool,
+    features: IdentityFeatures,
 ) -> bool {
+    let temporal_defaults_feature = features.temporal_defaults;
+    let view_row_order_feature = features.view_row_order;
     let tables = match load_tables(conn) {
         Ok(tables) => tables,
         Err(error) => {
@@ -827,12 +869,107 @@ fn validate_structural(
             }
         }
     }
+    if view_row_order_feature {
+        let table_flags: Option<(i64, i64)> = conn
+            .query_row(
+                "SELECT wr,strict FROM pragma_table_list WHERE name=? AND schema='main'",
+                [VIEW_ROW_ORDERS_TABLE],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .unwrap_or(None);
+        if table_flags != Some((1, 1)) {
+            diagnostic(
+                diagnostics,
+                Severity::Error,
+                "file-core-object-invalid",
+                "eidos__view_row_orders must exist as STRICT, WITHOUT ROWID",
+                "/eidos__view_row_orders",
+            );
+        } else {
+            let columns: HashSet<String> = conn
+                .prepare("SELECT name FROM pragma_table_xinfo(?)")
+                .and_then(|mut statement| {
+                    let rows = statement
+                        .query_map([VIEW_ROW_ORDERS_TABLE], |row| row.get::<_, String>(0))?;
+                    rows.collect::<rusqlite::Result<HashSet<_>>>()
+                })
+                .unwrap_or_default();
+            for column in ["view_id", "row_id", "order_key", "updated_at"] {
+                if !columns.contains(column) {
+                    diagnostic(
+                        diagnostics,
+                        Severity::Error,
+                        "file-core-object-invalid",
+                        format!("eidos__view_row_orders is missing column {column}"),
+                        format!("/eidos__view_row_orders/{column}"),
+                    );
+                }
+            }
+        }
+        let has_index: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index' AND name=?)",
+                [VIEW_ROW_ORDERS_INDEX],
+                |row| row.get(0),
+            )
+            .unwrap_or(false);
+        if !has_index {
+            diagnostic(
+                diagnostics,
+                Severity::Error,
+                "file-index-invalid",
+                "Missing required eidos__view_row_orders_by_order index",
+                "/eidos__view_row_orders_by_order",
+            );
+        }
+        for table in &tables {
+            let trigger_name = view_row_order_delete_trigger_name(&table.id);
+            let exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name=?)",
+                    [trigger_name.as_str()],
+                    |row| row.get(0),
+                )
+                .unwrap_or(false);
+            if !exists {
+                diagnostic(
+                    diagnostics,
+                    Severity::Error,
+                    "file-trigger-invalid",
+                    "Missing view row order delete cleanup trigger",
+                    format!("/tables/{}/triggers", table.id),
+                );
+            }
+        }
+    } else {
+        let has_undeclared: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name=? OR name=? OR name LIKE 'eidos__view_row_order_delete__%')",
+                [VIEW_ROW_ORDERS_TABLE, VIEW_ROW_ORDERS_INDEX],
+                |row| row.get(0),
+            )
+            .unwrap_or(false);
+        if has_undeclared {
+            diagnostic(
+                diagnostics,
+                Severity::Error,
+                "file-core-object-invalid",
+                "View row order objects require the eidos:view-row-order feature",
+                "/eidos__view_row_orders",
+            );
+        }
+    }
     !diagnostics
         .iter()
         .any(|item| item.severity <= Severity::Error)
 }
 
-fn validate_content(conn: &Connection, diagnostics: &mut Vec<Diagnostic>) {
+fn validate_content(
+    conn: &Connection,
+    diagnostics: &mut Vec<Diagnostic>,
+    view_row_order_feature: bool,
+) {
     let quick_check: String = conn
         .query_row("PRAGMA quick_check", [], |row| row.get(0))
         .unwrap_or_else(|error| error.to_string());
@@ -909,6 +1046,89 @@ fn validate_content(conn: &Connection, diagnostics: &mut Vec<Diagnostic>) {
             );
         }
     }
+    if view_row_order_feature {
+        let views = load_views(conn).unwrap_or_default();
+        let view_tables: HashMap<&str, &str> = views
+            .iter()
+            .map(|view| (view.id.as_str(), view.table_id.as_str()))
+            .collect();
+        let table_physical: HashMap<&str, &str> = tables
+            .iter()
+            .map(|table| (table.id.as_str(), table.physical_name.as_str()))
+            .collect();
+        if let Ok(mut statement) = conn.prepare(
+            "SELECT view_id, row_id, order_key, updated_at FROM eidos__view_row_orders ORDER BY view_id, row_id",
+        ) && let Ok(rows) = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        }) {
+            for entry in rows.flatten() {
+                let (view_id, row_id, order_key, updated_at) = entry;
+                if !is_valid_uuidv7(&view_id) || !view_tables.contains_key(view_id.as_str()) {
+                    diagnostic(
+                        diagnostics,
+                        Severity::Error,
+                        "file-reference-invalid",
+                        "view row order references an unknown View ID",
+                        format!("/eidos__view_row_orders/{view_id}/{row_id}"),
+                    );
+                    continue;
+                }
+                if !is_valid_uuidv7(&row_id) {
+                    diagnostic(
+                        diagnostics,
+                        Severity::Error,
+                        "file-metadata-invalid",
+                        "view row order row_id is not a canonical UUIDv7",
+                        format!("/eidos__view_row_orders/{view_id}/{row_id}"),
+                    );
+                    continue;
+                }
+                if !is_valid_view_row_order_key(&order_key) {
+                    diagnostic(
+                        diagnostics,
+                        Severity::Error,
+                        "file-metadata-invalid",
+                        "view row order key is invalid",
+                        format!("/eidos__view_row_orders/{view_id}/{row_id}"),
+                    );
+                }
+                if crate::time::assert_instant(&updated_at, "updated_at").is_err() {
+                    diagnostic(
+                        diagnostics,
+                        Severity::Error,
+                        "file-metadata-invalid",
+                        "view row order updated_at is not a canonical UTC instant",
+                        format!("/eidos__view_row_orders/{view_id}/{row_id}"),
+                    );
+                }
+                if let Some(table_id) = view_tables.get(view_id.as_str())
+                    && let Some(physical_name) = table_physical.get(table_id)
+                {
+                    let sql = format!(
+                        "SELECT EXISTS(SELECT 1 FROM \"{}\" WHERE \"_id\"=?)",
+                        physical_name.replace('"', "\"\"")
+                    );
+                    let exists: bool = conn
+                        .query_row(&sql, [row_id.as_str()], |row| row.get(0))
+                        .unwrap_or(false);
+                    if !exists {
+                        diagnostic(
+                            diagnostics,
+                            Severity::Warning,
+                            "file-reference-invalid",
+                            "view row order references a missing Row ID",
+                            format!("/eidos__view_row_orders/{view_id}/{row_id}"),
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 pub fn validate(
@@ -922,18 +1142,21 @@ pub fn validate(
         ));
     }
     let mut diagnostics = Vec::new();
-    let structural_valid =
-        validate_identity(conn, &mut diagnostics).is_some_and(|temporal_defaults_feature| {
-            level < ValidationLevel::Structural
-                || validate_structural(conn, &mut diagnostics, temporal_defaults_feature)
-        });
+    let identity_features = validate_identity(conn, &mut diagnostics);
+    let structural_valid = identity_features.is_some_and(|features| {
+        level < ValidationLevel::Structural || validate_structural(conn, &mut diagnostics, features)
+    });
     if structural_valid
         && matches!(
             level,
             ValidationLevel::Content | ValidationLevel::Semantic | ValidationLevel::Full
         )
     {
-        validate_content(conn, &mut diagnostics);
+        validate_content(
+            conn,
+            &mut diagnostics,
+            identity_features.is_some_and(|features| features.view_row_order),
+        );
     }
     diagnostics.sort_by(|left, right| {
         (left.severity, &left.code, &left.path).cmp(&(right.severity, &right.code, &right.path))
@@ -1123,6 +1346,84 @@ mod tests {
             item.code == "file-reference-invalid"
                 && item.path == format!("/views/{}/query", view.id)
                 && item.message == "View filter references an unknown Field ID"
+        }));
+    }
+
+    #[test]
+    fn validates_view_row_order_feature_and_objects() {
+        let (_dir, conn, table_id, _field_id) = file_with_view();
+        let view = load_views(&conn).unwrap().remove(0);
+        let row_id = generate_uuidv7();
+        conn.execute(
+            r#"INSERT INTO "Tasks" ("_id", "_created_at", "_updated_at", "Title") VALUES (?, ?, ?, ?)"#,
+            [
+                row_id.as_str(),
+                "2026-09-01T00:00:00.000Z",
+                "2026-09-01T00:00:00.000Z",
+                "Task 1",
+            ],
+        )
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO eidos__features (name, version, required, config_json) VALUES ('eidos:view-row-order', '1', 1, '{}')",
+            [],
+        )
+        .unwrap();
+
+        // Missing table/index/trigger fails structural validation
+        let missing = validate(&conn, ValidationLevel::Structural, 100).unwrap();
+        assert!(!missing.valid);
+        assert!(
+            missing
+                .diagnostics
+                .iter()
+                .any(|d| d.path == "/eidos__view_row_orders")
+        );
+
+        // Install canonical table, index, and per-table delete trigger
+        let trigger_name = view_row_order_delete_trigger_name(&table_id);
+        conn.execute_batch(&format!(
+            r#"
+            CREATE TABLE eidos__view_row_orders(
+              view_id TEXT NOT NULL COLLATE BINARY REFERENCES eidos__views(id) ON DELETE CASCADE,
+              row_id TEXT NOT NULL COLLATE BINARY,
+              order_key TEXT NOT NULL COLLATE BINARY,
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY(view_id, row_id)
+            ) STRICT, WITHOUT ROWID;
+            CREATE INDEX eidos__view_row_orders_by_order
+              ON eidos__view_row_orders(view_id, order_key COLLATE BINARY, row_id COLLATE BINARY);
+            CREATE TRIGGER "{trigger_name}"
+            AFTER DELETE ON "Tasks"
+            BEGIN
+              DELETE FROM eidos__view_row_orders
+              WHERE row_id = OLD."_id"
+                AND view_id IN (SELECT id FROM eidos__views WHERE table_id = '{table_id}');
+            END;
+            "#
+        ))
+        .unwrap();
+        conn.execute(
+            "INSERT INTO eidos__view_row_orders (view_id, row_id, order_key, updated_at) VALUES (?, ?, ?, ?)",
+            [view.id.as_str(), row_id.as_str(), "V1", "2026-09-01T00:00:01.000Z"],
+        )
+        .unwrap();
+
+        let ok = validate(&conn, ValidationLevel::Full, 100).unwrap();
+        assert!(ok.valid, "{:?}", ok.diagnostics);
+
+        // Removing feature while keeping table fails structural validation
+        conn.execute(
+            "DELETE FROM eidos__features WHERE name = 'eidos:view-row-order'",
+            [],
+        )
+        .unwrap();
+        let undeclared = validate(&conn, ValidationLevel::Structural, 100).unwrap();
+        assert!(!undeclared.valid);
+        assert!(undeclared.diagnostics.iter().any(|d| {
+            d.code == "file-core-object-invalid"
+                && d.message == "View row order objects require the eidos:view-row-order feature"
         }));
     }
 }

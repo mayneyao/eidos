@@ -56,6 +56,17 @@ export type {
 } from "./host"
 export type * from "./types"
 export {
+  EIDOS_FILE_VIEW_ROW_ORDER_FEATURE,
+  VIEW_ROW_ORDER_KEY_MAX_BYTES,
+  VIEW_ROW_ORDER_KEY_SOFT_BYTES,
+  VIEW_ROW_ORDER_REBALANCE_MAX_ROWS,
+  VIEW_ROW_ORDER_REORDER_ROWS_MAX,
+  baselineViewRowOrderKey,
+  isValidViewRowOrderKey,
+  orderKeyBetween,
+  orderKeysBetween,
+} from "./view-row-order"
+export {
   assertEidosFileTemporalDefault,
   eidosFileTemporalDefaultValue,
   type EidosFileCreationContext,

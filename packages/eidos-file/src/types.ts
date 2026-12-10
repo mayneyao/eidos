@@ -445,9 +445,20 @@ export interface EidosFileResolvedRelationValue {
   label: EidosFileLogicalValue
 }
 
+export type EidosFileViewRowPlacement =
+  | { position: "start" }
+  | { position: "end" }
+  | { position: "before"; anchorRowId: string }
+  | { position: "after"; anchorRowId: string }
+
+export type EidosFileRowViewPlacement = {
+  viewId: string
+} & EidosFileViewRowPlacement
+
 export interface EidosFileLogicalRowDraft {
   id?: string
   fields: Record<string, EidosFileLogicalValue>
+  placement?: EidosFileRowViewPlacement
 }
 
 export interface EidosFileLogicalRowUpdate {
@@ -559,6 +570,10 @@ export interface EidosFileRowQuery {
   searchFields?: string[]
   filter?: EidosFileFilterGroup | null
   sorts?: EidosFileSort[]
+  /** View ID whose manual row order applies when `sorts` is empty. */
+  manualOrderViewId?: string
+  /** @internal Traversal direction for manual order keyset paging (`asc` default). */
+  manualOrderDirection?: "asc" | "desc"
 }
 
 export interface EidosFileRowPageProjection {
@@ -616,10 +631,21 @@ export interface EidosFileValidationResult {
 export interface EidosFileTableSnapshot {
   /** Negotiated Runtime capability, never persisted in Table settings. */
   temporalDefaultsVersion?: 1
+  /** Negotiated Runtime capability for per-View manual row ordering. */
+  viewRowOrderVersion?: 1
   table: EidosFileTableInfo
   fields: EidosFileFieldInfo[]
   views: EidosFileViewInfo[]
   rowCount: number
+}
+
+export interface EidosFileViewRowsReorderResult {
+  tableId: string
+  viewId: string
+  revision: number | bigint
+  changed: boolean
+  affectedRowIds: string[]
+  undoToken?: string
 }
 
 export interface EidosFileRowPage {

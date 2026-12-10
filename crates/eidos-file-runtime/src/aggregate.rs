@@ -94,6 +94,7 @@ pub(crate) fn compile_predicates(
         filter: query.filter.clone(),
         search: query.search.clone(),
         sort: None,
+        manual_order_view_id: None,
     };
     if predicate.filter.is_none() && predicate.search.is_none() {
         return compile_query(table, fields, &predicate).map_err(RuntimeErrorPayload::from_core);

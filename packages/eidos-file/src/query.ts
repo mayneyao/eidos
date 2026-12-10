@@ -97,6 +97,26 @@ export function assertEidosFileRowQuery(value: unknown): void {
       "Search text exceeds the 1000-character limit"
     )
   }
+  if (
+    query.manualOrderViewId !== undefined &&
+    (typeof query.manualOrderViewId !== "string" ||
+      query.manualOrderViewId.length === 0)
+  ) {
+    throw new EidosFileError(
+      "invalid-query",
+      "manualOrderViewId must be a non-empty View ID"
+    )
+  }
+  if (
+    query.manualOrderDirection !== undefined &&
+    query.manualOrderDirection !== "asc" &&
+    query.manualOrderDirection !== "desc"
+  ) {
+    throw new EidosFileError(
+      "invalid-query",
+      "manualOrderDirection must be asc or desc"
+    )
+  }
   if (query.sorts !== undefined) {
     if (!Array.isArray(query.sorts) || query.sorts.length > MAX_QUERY_SORTS) {
       throw new EidosFileError(
@@ -376,6 +396,14 @@ export function normalizeEidosFileRowQuery(value: unknown): EidosFileRowQuery {
       : {}),
     filter: normalizeEidosFileFilter(candidate.filter),
     sorts: normalizeEidosFileSorts(candidate.sorts),
+    ...(typeof candidate.manualOrderViewId === "string" &&
+    candidate.manualOrderViewId.length > 0
+      ? { manualOrderViewId: candidate.manualOrderViewId }
+      : {}),
+    ...(candidate.manualOrderDirection === "desc" ||
+    candidate.manualOrderDirection === "asc"
+      ? { manualOrderDirection: candidate.manualOrderDirection }
+      : {}),
   }
 }
 
@@ -968,7 +996,8 @@ export function eidosFileSortExpression(field: EidosFileFieldInfo): string {
 
 function compileSorts(
   sorts: EidosFileSort[] | undefined,
-  fields: Map<string, EidosFileFieldInfo>
+  fields: Map<string, EidosFileFieldInfo>,
+  manualOrder?: { keyAlias?: string; direction: "asc" | "desc" }
 ): string {
   const seen = new Set<string>()
   const clauses: string[] = []
@@ -996,6 +1025,12 @@ function compileSorts(
       } NULLS ${sort.nulls === "first" ? "FIRST" : "LAST"}`
     )
   }
+  if (uniqueSorts.length === 0 && manualOrder?.keyAlias) {
+    const dir = manualOrder.direction === "desc" ? "DESC" : "ASC"
+    clauses.push(`${quoteIdentifier(manualOrder.keyAlias)} ${dir}`)
+    clauses.push(`"__base_rowid" ${dir}`)
+    return `ORDER BY ${clauses.join(", ")}`
+  }
   clauses.push('"__base_rowid" ASC')
   return `ORDER BY ${clauses.join(", ")}`
 }
@@ -1008,6 +1043,8 @@ export function compileEidosFileRowQuery(
     calendar?: EidosFileCalendarContext
     /** External virtual sources may retain fractional precision beyond storage values. */
     externalInstants?: boolean
+    /** When set, this collision-free internal alias is projected on the logical source. */
+    manualOrderKeyAlias?: string
   } = {}
 ): CompiledEidosFileRowQuery {
   assertEidosFileRowQuery(query)
@@ -1039,7 +1076,10 @@ export function compileEidosFileRowQuery(
   }
   return {
     whereSql: where.length > 0 ? `WHERE ${where.join(" AND ")}` : "",
-    orderSql: compileSorts(query.sorts, byColumn),
+    orderSql: compileSorts(query.sorts, byColumn, {
+      keyAlias: context.manualOrderKeyAlias,
+      direction: query.manualOrderDirection ?? "asc",
+    }),
     params,
   }
 }

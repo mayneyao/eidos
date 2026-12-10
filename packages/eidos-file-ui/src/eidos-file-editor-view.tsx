@@ -386,10 +386,12 @@ export function EidosFileEditorView({
   )
   const query = useMemo(
     () => ({
-      ...eidosFileViewRowQuery(view, search),
+      ...eidosFileViewRowQuery(view, search, {
+        manualOrder: table.viewRowOrderVersion === 1,
+      }),
       ...(calendar ? { calendar } : {}),
     }),
-    [search, view, calendar]
+    [search, view, calendar, table.viewRowOrderVersion]
   )
   const props: EidosFileViewRendererProps = {
     source: history.source,

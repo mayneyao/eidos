@@ -610,6 +610,11 @@ fn create_table(
         &table_id,
         &table_physical,
     )?)?;
+    crate::view_row_order::ensure_view_row_order_trigger_for_table(
+        conn,
+        &table_id,
+        &table_physical,
+    )?;
     let mut created = vec![CreatedSchemaObject {
         id: table_id,
         object: CreatedObjectKind::Table,
@@ -895,6 +900,11 @@ fn rename_table(conn: &Connection, table_id: &str, name: &str, instant: &str) ->
         "UPDATE eidos__tables SET name=?,physical_name=?,updated_at=? WHERE id=?",
         rusqlite::params![name, physical, instant, table_id],
     )?;
+    if physical != table.physical_name {
+        crate::view_row_order::recreate_view_row_order_trigger_for_table(
+            conn, table_id, &physical,
+        )?;
+    }
     Ok(true)
 }
 

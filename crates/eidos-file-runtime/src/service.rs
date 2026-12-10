@@ -39,12 +39,12 @@ use crate::contract::{
     FormulaPreviewRow, GetRecordNeighborsRequest, GetRowsByIdRequest, GetSchemaPageRequest,
     GetSnapshotRequest, GroupBucket, GroupPage, GroupRequest, GroupRowPage, GroupRowsRequest,
     MutationResult, NegotiateRequest, NegotiateResponse, ProjectedRow, ProjectionSpec,
-    QueryRowPagesRequest, QueryRowsRequest, RecordNeighbors, ResolvedRelationColumn,
-    RevertMutationRequest, RowBatch, RowMutationRequest, RowPage, RuntimeDiagnostic,
-    RuntimeErrorPayload, RuntimeLimits, RuntimeResult, RuntimeSnapshot, SchemaCounts,
-    SchemaDependency, SchemaDependencyPage, SchemaDependencyPageRequest, SchemaMutationRequest,
-    SchemaMutationResult, SchemaPage, SchemaPreflightRequest, SchemaPreflightResult,
-    ValidationReportWire, ValidationRequest,
+    QueryRowPagesRequest, QueryRowsRequest, RecordNeighbors, ReorderViewRowsRequest,
+    ReorderViewRowsResult, ResolvedRelationColumn, RevertMutationRequest, RowBatch,
+    RowMutationRequest, RowPage, RuntimeDiagnostic, RuntimeErrorPayload, RuntimeLimits,
+    RuntimeResult, RuntimeSnapshot, SchemaCounts, SchemaDependency, SchemaDependencyPage,
+    SchemaDependencyPageRequest, SchemaMutationRequest, SchemaMutationResult, SchemaPage,
+    SchemaPreflightRequest, SchemaPreflightResult, ValidationReportWire, ValidationRequest,
 };
 use crate::conversion::{ConversionPreflight, apply_field_conversion, preflight_field_conversion};
 use crate::csv_io::{escape_csv_cell, logical_value_to_csv, parse_csv};
@@ -52,6 +52,10 @@ use crate::cursor::{BoundaryValue, CursorKey, PageCursor, SortKey, seek};
 use crate::formula::{FORMULA_CALENDAR_CTE, coerce_formula_sql_value, compile_formula_expression};
 use crate::lookup::{lookup_value_type_json, populate_virtual_columns_inner};
 use crate::undo::{DeletedRowSnapshot, RowDeletionUndoState, UndoEntry, UndoStore};
+use crate::view_row_order::{
+    apply_undo_reorder, capture_deleted_row_orders, manual_order_key_expr, place_view_rows_in_tx,
+    restore_deleted_row_orders, scan_manual_order_dual_stream, view_has_explicit_orders,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenMode {
@@ -125,13 +129,16 @@ fn row_sort_keys(
     table_fields: &[FieldMeta],
     schema: &CachedSchema,
     table: &TableMeta,
+    manual_order_view_id: Option<&str>,
     uses_today: &mut bool,
 ) -> RuntimeResult<Vec<SortKey>> {
     let field_by_id: HashMap<&str, &FieldMeta> =
         table_fields.iter().map(|f| (f.id.as_str(), f)).collect();
     let mut keys = Vec::new();
+    let mut has_explicit_sorts = false;
     if let Some(sorts) = &query.sort {
         for s in sorts {
+            has_explicit_sorts = true;
             let field = *field_by_id.get(s.field_id.as_str()).ok_or_else(|| {
                 RuntimeErrorPayload::new(
                     "invalid-query",
@@ -146,6 +153,15 @@ fn row_sort_keys(
                 nulls_first: s.nulls == Some(eidos_file_core::query::NullsOrder::First),
             });
         }
+    }
+    if !has_explicit_sorts && let Some(view_id) = manual_order_view_id {
+        let table_sql =
+            quote_identifier(&table.physical_name).map_err(RuntimeErrorPayload::from_core)?;
+        keys.push(SortKey {
+            expr: manual_order_key_expr(&table_sql, view_id),
+            descending: false,
+            nulls_first: false,
+        });
     }
     keys.push(SortKey {
         expr: "\"_id\"".into(),
@@ -838,6 +854,7 @@ impl RustRuntimeService {
             capabilities: json!({
                 "temporalDefaultsVersion": 1,
                 "viewCreationDefaultsVersion": 1,
+                "viewRowOrderVersion": 1,
                 "readRows": true,
                 "schemaPaging": true,
                 "cursorPaging": true,
@@ -1408,11 +1425,14 @@ impl RustRuntimeService {
             &mut uses_today,
         )?;
 
+        let manual_order_view_id =
+            self.resolve_manual_order_view(&req.table_id, &effective_query)?;
         let keys = row_sort_keys(
             &effective_query,
             &table_fields,
             self.ensure_schema()?,
             &table,
+            manual_order_view_id.as_deref(),
             &mut uses_today,
         )?;
         let order_terms: Vec<_> = keys.iter().map(|key| key.order(backward)).collect();
@@ -1474,77 +1494,173 @@ impl RustRuntimeService {
             None
         };
 
-        params.extend(compiled_where.params);
-        if let Some(cursor) = &cursor {
-            let predicate = seek(&keys, &cursor.boundary, backward, &mut params)?;
-            where_sql.push_str(if where_sql.is_empty() {
-                " WHERE "
-            } else {
-                " AND "
-            });
-            where_sql.push_str(&predicate);
-        }
-
         let fetch_limit = limit + 1;
-        let sql = format!(
-            "{cte}SELECT {} FROM {table_sql}{where_sql} ORDER BY {} LIMIT {fetch_limit} OFFSET {offset}",
-            select_exprs.join(", "),
-            order_terms.join(", ")
-        );
-
-        let mut stmt = self
-            .conn
-            .prepare(&sql)
-            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-        let mut raw_rows = stmt
-            .query(params_from_iter(params.iter()))
-            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+        let can_use_dual_stream = manual_order_view_id.is_some()
+            && effective_query.filter.is_none()
+            && effective_query.search.is_none()
+            && offset == 0
+            && keys.len() == 2;
 
         let mut rows: Vec<ProjectedRow> = Vec::with_capacity(limit);
         let mut boundaries = Vec::new();
         let mut has_more = false;
-        while let Some(r) = raw_rows
-            .next()
-            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
-        {
-            if rows.len() == limit {
+
+        if can_use_dual_stream {
+            let vid = manual_order_view_id.as_deref().unwrap();
+            let cursor_pair = match cursor.as_ref() {
+                Some(c) => match c.boundary.as_slice() {
+                    [BoundaryValue::Text(k), BoundaryValue::Text(id)] => {
+                        Some((k.as_str(), id.as_str()))
+                    }
+                    _ => {
+                        return Err(RuntimeErrorPayload::new(
+                            "invalid-query",
+                            "Invalid manual order cursor",
+                        ));
+                    }
+                },
+                None => None,
+            };
+            let merged = scan_manual_order_dual_stream(
+                &self.conn,
+                &table.physical_name,
+                vid,
+                fetch_limit,
+                backward,
+                cursor_pair,
+            )?;
+            let take = if merged.len() > limit {
                 has_more = true;
-                break;
-            }
-            let row_id: String = r
-                .get(0)
-                .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-            let mut vals = Vec::with_capacity(selected_fields.len());
-            for (i, field) in selected_fields.iter().enumerate() {
-                let raw = r
-                    .get::<_, SqlValue>(i + 1)
+                limit
+            } else {
+                merged.len()
+            };
+            let selected_entries = &merged[..take];
+            if !selected_entries.is_empty() {
+                let ph = vec!["?"; selected_entries.len()].join(", ");
+                let mut fetch_params = params.clone();
+                for entry in selected_entries {
+                    fetch_params.push(SqlValue::Text(entry.row_id.clone()));
+                }
+                let proj_exprs = &select_exprs[..1 + selected_fields.len()];
+                let sql = format!(
+                    "{cte}SELECT {} FROM {table_sql} WHERE \"_id\" IN ({ph})",
+                    proj_exprs.join(", ")
+                );
+                let mut stmt = self
+                    .conn
+                    .prepare(&sql)
                     .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-                if field.field_type == FieldType::Formula {
-                    let res_type = formulas
-                        .get(&field.id)
-                        .map(|d| d.result_type.as_str())
-                        .unwrap_or("text");
-                    vals.push(coerce_formula_sql_value(raw, res_type)?);
-                } else {
-                    vals.push(self.read_cell(raw, field)?);
+                let mut raw_rows = stmt
+                    .query(params_from_iter(fetch_params.iter()))
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                let mut by_id: HashMap<String, Vec<JsonValue>> =
+                    HashMap::with_capacity(selected_entries.len());
+                while let Some(r) = raw_rows
+                    .next()
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
+                {
+                    let row_id: String = r
+                        .get(0)
+                        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                    let mut vals = Vec::with_capacity(selected_fields.len());
+                    for (i, field) in selected_fields.iter().enumerate() {
+                        let raw = r.get::<_, SqlValue>(i + 1).map_err(|e| {
+                            RuntimeErrorPayload::new("adapter-error", e.to_string())
+                        })?;
+                        if field.field_type == FieldType::Formula {
+                            let res_type = formulas
+                                .get(&field.id)
+                                .map(|d| d.result_type.as_str())
+                                .unwrap_or("text");
+                            vals.push(coerce_formula_sql_value(raw, res_type)?);
+                        } else {
+                            vals.push(self.read_cell(raw, field)?);
+                        }
+                    }
+                    by_id.insert(row_id, vals);
+                }
+                for entry in selected_entries {
+                    if let Some(vals) = by_id.remove(&entry.row_id) {
+                        boundaries.push(vec![
+                            BoundaryValue::Text(entry.order_key.clone()),
+                            BoundaryValue::Text(entry.row_id.clone()),
+                        ]);
+                        rows.push(ProjectedRow {
+                            id: entry.row_id.clone(),
+                            values: vals,
+                            resolved_relations: None,
+                        });
+                    }
                 }
             }
-            let boundary = (0..keys.len())
-                .map(|i| {
-                    r.get::<_, SqlValue>(1 + selected_fields.len() + i)
-                        .map(BoundaryValue::from)
-                })
-                .collect::<rusqlite::Result<Vec<_>>>()
+        } else {
+            params.extend(compiled_where.params);
+            if let Some(cursor) = &cursor {
+                let predicate = seek(&keys, &cursor.boundary, backward, &mut params)?;
+                where_sql.push_str(if where_sql.is_empty() {
+                    " WHERE "
+                } else {
+                    " AND "
+                });
+                where_sql.push_str(&predicate);
+            }
+
+            let sql = format!(
+                "{cte}SELECT {} FROM {table_sql}{where_sql} ORDER BY {} LIMIT {fetch_limit} OFFSET {offset}",
+                select_exprs.join(", "),
+                order_terms.join(", ")
+            );
+
+            let mut stmt = self
+                .conn
+                .prepare(&sql)
                 .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-            boundaries.push(boundary);
-            rows.push(ProjectedRow {
-                id: row_id,
-                values: vals,
-                resolved_relations: None,
-            });
+            let mut raw_rows = stmt
+                .query(params_from_iter(params.iter()))
+                .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+
+            while let Some(r) = raw_rows
+                .next()
+                .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
+            {
+                if rows.len() == limit {
+                    has_more = true;
+                    break;
+                }
+                let row_id: String = r
+                    .get(0)
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                let mut vals = Vec::with_capacity(selected_fields.len());
+                for (i, field) in selected_fields.iter().enumerate() {
+                    let raw = r
+                        .get::<_, SqlValue>(i + 1)
+                        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                    if field.field_type == FieldType::Formula {
+                        let res_type = formulas
+                            .get(&field.id)
+                            .map(|d| d.result_type.as_str())
+                            .unwrap_or("text");
+                        vals.push(coerce_formula_sql_value(raw, res_type)?);
+                    } else {
+                        vals.push(self.read_cell(raw, field)?);
+                    }
+                }
+                let boundary = (0..keys.len())
+                    .map(|i| {
+                        r.get::<_, SqlValue>(1 + selected_fields.len() + i)
+                            .map(BoundaryValue::from)
+                    })
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                boundaries.push(boundary);
+                rows.push(ProjectedRow {
+                    id: row_id,
+                    values: vals,
+                    resolved_relations: None,
+                });
+            }
         }
-        drop(raw_rows);
-        drop(stmt);
 
         // Populate virtual inverse-relation and lookup columns in batch before relation label resolution
         if !rows.is_empty() {
@@ -2046,8 +2162,24 @@ impl RustRuntimeService {
             .collect();
         let mut query =
             rewrite_calendar_query(&req.query, &fields, req.calendar.as_ref(), &instant)?;
+        let manual_order_view_id = self.resolve_manual_order_view(&req.table_id, &query)?;
+        let schema = self.schema_cache.as_ref().unwrap();
+        let table = schema
+            .tables
+            .iter()
+            .find(|table| table.id == req.table_id)
+            .ok_or_else(|| {
+                RuntimeErrorPayload::new("not-found", format!("Table {}", req.table_id))
+            })?;
         let mut uses_today = false;
-        let keys = row_sort_keys(&query, &fields, schema, table, &mut uses_today)?;
+        let keys = row_sort_keys(
+            &query,
+            &fields,
+            schema,
+            table,
+            manual_order_view_id.as_deref(),
+            &mut uses_today,
+        )?;
         query.sort = None;
         let compiled =
             compile_predicates(&self.conn, table, &fields, schema, &query, &mut uses_today)?;
@@ -2480,6 +2612,7 @@ impl RustRuntimeService {
                 }),
                 search: effective_query.search.clone(),
                 sort: effective_query.sort.clone(),
+                manual_order_view_id: effective_query.manual_order_view_id.clone(),
             };
 
             let bucket_aggs = if !req.aggregates.is_empty() {
@@ -2958,9 +3091,80 @@ impl RustRuntimeService {
             &self.conn,
             &core_req,
             undo_snapshot.as_mut().map(|s| &mut s.detached),
-            instant,
+            instant.clone(),
         )
         .map_err(RuntimeErrorPayload::from_core)?;
+
+        // Apply any optional view-row placement on created rows inside the same transaction
+        let has_placements = req.changes.iter().any(|c| {
+            matches!(
+                c,
+                RowChange::Create {
+                    placement: Some(_),
+                    ..
+                }
+            )
+        });
+        if has_placements {
+            let (physical_table, views_for_table): (String, HashSet<String>) = {
+                let schema = self.ensure_schema()?;
+                let table = schema
+                    .tables
+                    .iter()
+                    .find(|t| t.id == req.table_id)
+                    .ok_or_else(|| {
+                        RuntimeErrorPayload::new("not-found", format!("Table {}", req.table_id))
+                    })?;
+                let views = schema
+                    .views
+                    .iter()
+                    .filter(|v| v.table_id == req.table_id)
+                    .map(|v| v.id.clone())
+                    .collect();
+                (table.physical_name.clone(), views)
+            };
+            let created_by_key: HashMap<&str, &str> = core_res
+                .created
+                .iter()
+                .map(|c| (c.client_key.as_str(), c.row_id.as_str()))
+                .collect();
+            for change in &req.changes {
+                if let RowChange::Create {
+                    client_key,
+                    placement: Some(row_placement),
+                    ..
+                } = change
+                {
+                    if !is_valid_uuidv7(&row_placement.view_id) {
+                        return Err(RuntimeErrorPayload::new(
+                            "invalid-value",
+                            format!("Invalid View ID: {}", row_placement.view_id),
+                        ));
+                    }
+                    if !views_for_table.contains(&row_placement.view_id) {
+                        return Err(RuntimeErrorPayload::new(
+                            "not-found",
+                            format!(
+                                "View {} does not belong to Table {}",
+                                row_placement.view_id, req.table_id
+                            ),
+                        ));
+                    }
+                    if let Some(row_id) = created_by_key.get(client_key.as_str()) {
+                        place_view_rows_in_tx(
+                            &self.conn,
+                            &req.table_id,
+                            &physical_table,
+                            &row_placement.view_id,
+                            &[(*row_id).to_string()],
+                            &row_placement.placement,
+                            &instant,
+                            true,
+                        )?;
+                    }
+                }
+            }
+        }
         self.invalidate_cache();
 
         let returned_rows = self.returning_rows(req, &core_res.created)?;
@@ -3236,12 +3440,14 @@ impl RustRuntimeService {
                 values: vals,
             });
         }
+        let view_row_orders = capture_deleted_row_orders(&self.conn, &table.id, &row_ids)?;
         Ok(RowDeletionUndoState {
             table_id: table.id,
             physical_table: table.physical_name,
             rows: snapshots,
             forward_columns,
             detached: Vec::new(),
+            view_row_orders,
         })
     }
 
@@ -3341,6 +3547,7 @@ impl RustRuntimeService {
                         affected.push(row);
                     }
                 }
+                restore_deleted_row_orders(&tx, &state.view_row_orders, &instant)?;
                 let new_rev = ddl::increment_revision(&tx, &instant)
                     .map_err(RuntimeErrorPayload::from_core)?;
                 let count: i64 = tx
@@ -3415,7 +3622,196 @@ impl RustRuntimeService {
                     .put_with_token(req.undo_token.clone(), UndoEntry::RestoreDelete(state));
                 Ok(res)
             }
+            UndoEntry::ReorderViewRows {
+                table_id,
+                view_id,
+                changes,
+            } => {
+                let instant = now_instant();
+                let tx = self
+                    .conn
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                ensure_revision(&tx, &req.expected_revision)
+                    .map_err(RuntimeErrorPayload::from_core)?;
+                let inverse = apply_undo_reorder(&tx, &table_id, &view_id, &changes, &instant)?;
+                let new_rev = ddl::increment_revision(&tx, &instant)
+                    .map_err(RuntimeErrorPayload::from_core)?;
+                tx.commit()
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                self.invalidate_cache();
+
+                let affected: Vec<AffectedRow> = changes
+                    .iter()
+                    .map(|c| AffectedRow {
+                        table_id: table_id.clone(),
+                        row_id: c.row_id.clone(),
+                    })
+                    .collect();
+                self.undo.put_with_token(
+                    req.undo_token.clone(),
+                    UndoEntry::ReorderViewRows {
+                        table_id,
+                        view_id,
+                        changes: inverse,
+                    },
+                );
+
+                Ok(MutationResult {
+                    file_id,
+                    revision: new_rev.to_string(),
+                    changed: true,
+                    created: Vec::new(),
+                    affected_rows: affected,
+                    returned_rows: None,
+                    undo_token: Some(req.undo_token.clone()),
+                    evicted_undo_tokens: None,
+                    row_count: None,
+                })
+            }
         }
+    }
+
+    fn resolve_manual_order_view(
+        &mut self,
+        table_id: &str,
+        query: &RowQuery,
+    ) -> RuntimeResult<Option<String>> {
+        let Some(view_id) = query.manual_order_view_id.as_deref() else {
+            return Ok(None);
+        };
+        if !is_valid_uuidv7(view_id) {
+            return Err(RuntimeErrorPayload::new(
+                "invalid-query",
+                format!("Invalid manualOrderViewId: {view_id}"),
+            ));
+        }
+        let schema = self.ensure_schema()?;
+        let view = schema
+            .views
+            .iter()
+            .find(|v| v.id == view_id)
+            .ok_or_else(|| RuntimeErrorPayload::new("not-found", format!("View {view_id}")))?;
+        if view.table_id != table_id {
+            return Err(RuntimeErrorPayload::new(
+                "invalid-query",
+                format!("View {view_id} does not belong to Table {table_id}"),
+            ));
+        }
+        if query.sort.as_ref().is_some_and(|s| !s.is_empty()) {
+            return Ok(None);
+        }
+        if view_has_explicit_orders(&self.conn, view_id)? {
+            Ok(Some(view_id.to_string()))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn reorder_view_rows(
+        &mut self,
+        req: &ReorderViewRowsRequest,
+    ) -> RuntimeResult<ReorderViewRowsResult> {
+        self.ensure_writable()?;
+        if !is_valid_uuidv7(&req.view_id) {
+            return Err(RuntimeErrorPayload::new(
+                "invalid-value",
+                format!("Invalid View ID: {}", req.view_id),
+            ));
+        }
+        let (file_id, table_id, physical_table, is_virtual) = {
+            let schema = self.ensure_schema()?;
+            let view = schema
+                .views
+                .iter()
+                .find(|v| v.id == req.view_id)
+                .ok_or_else(|| {
+                    RuntimeErrorPayload::new("not-found", format!("View {}", req.view_id))
+                })?;
+            let table = schema
+                .tables
+                .iter()
+                .find(|t| t.id == view.table_id)
+                .ok_or_else(|| {
+                    RuntimeErrorPayload::new("not-found", format!("Table {}", view.table_id))
+                })?;
+            let settings: JsonValue =
+                serde_json::from_str(&table.settings_json).unwrap_or_else(|_| json!({}));
+            let is_virtual = settings.get("tableType").and_then(JsonValue::as_str)
+                == Some("virtual")
+                || settings
+                    .get("vtabModule")
+                    .and_then(JsonValue::as_str)
+                    .is_some();
+            (
+                schema.meta.file_id.clone(),
+                table.id.clone(),
+                table.physical_name.clone(),
+                is_virtual,
+            )
+        };
+        if is_virtual {
+            return Err(RuntimeErrorPayload::new(
+                "table-mutation-not-supported",
+                "Virtual tables do not support manual view row ordering",
+            ));
+        }
+        let instant = now_instant();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+        ensure_revision(&tx, &req.expected_revision).map_err(RuntimeErrorPayload::from_core)?;
+        let placed = place_view_rows_in_tx(
+            &tx,
+            &table_id,
+            &physical_table,
+            &req.view_id,
+            &req.row_ids,
+            &req.placement,
+            &instant,
+            false,
+        )?;
+        let revision = if placed.changed {
+            ddl::increment_revision(&tx, &instant)
+                .map_err(RuntimeErrorPayload::from_core)?
+                .to_string()
+        } else {
+            req.expected_revision.clone()
+        };
+        tx.commit()
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+        if placed.changed || placed.feature_installed {
+            self.invalidate_cache();
+        }
+        let (undo_token, evicted_undo_tokens) = if placed.changed && !placed.undo_changes.is_empty()
+        {
+            let (token, evicted) = self.undo.push(UndoEntry::ReorderViewRows {
+                table_id: table_id.clone(),
+                view_id: req.view_id.clone(),
+                changes: placed.undo_changes,
+            });
+            (
+                Some(token),
+                if evicted.is_empty() {
+                    None
+                } else {
+                    Some(evicted)
+                },
+            )
+        } else {
+            (None, None)
+        };
+        Ok(ReorderViewRowsResult {
+            file_id,
+            table_id,
+            view_id: req.view_id.clone(),
+            revision,
+            changed: placed.changed,
+            affected_row_ids: placed.affected_row_ids,
+            undo_token,
+            evicted_undo_tokens,
+        })
     }
 
     pub fn mutate_view(&mut self, req: &ViewMutationRequest) -> RuntimeResult<ViewMutationResult> {
@@ -5135,6 +5531,7 @@ impl RustRuntimeService {
             changes.push(RowChange::Create {
                 client_key: (idx + usize::from(req.has_header)).to_string(),
                 values: map,
+                placement: None,
             });
         }
 
@@ -5270,6 +5667,10 @@ impl RustRuntimeService {
             "mutateView" => ser(
                 method,
                 &self.mutate_view(&serde_json::from_str(request_json).map_err(parse_err)?)?,
+            ),
+            "reorderViewRows" => ser(
+                method,
+                &self.reorder_view_rows(&serde_json::from_str(request_json).map_err(parse_err)?)?,
             ),
             "preflightSchema" => ser(
                 method,

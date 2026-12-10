@@ -58,12 +58,15 @@ export function inspectEidosMergeTables(
         names.add(table.physicalName ?? table.rawTableName)
       if (includeColumns) {
         for (const name of [...EIDOS_SYSTEM_METADATA_TABLES, ...names]) {
-          columns[name] = connection
+          const tableColumns = connection
             .query<{ name: string }>(
               "SELECT name FROM pragma_table_info(?) ORDER BY cid",
               [name]
             )
             .map((column) => column.name)
+          if (tableColumns.length > 0) {
+            columns[name] = tableColumns
+          }
         }
       }
     } finally {
