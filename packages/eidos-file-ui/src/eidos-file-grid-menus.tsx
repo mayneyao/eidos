@@ -629,7 +629,7 @@ export function EidosFileCellMenu({
               },
             ]
           : []),
-        ...(selectionCount > 1 && bulkFields?.length && onBulkEdit
+        ...(selectionCount > 0 && bulkFields?.length && onBulkEdit
           ? [
               {
                 id: "core/bulk-edit",

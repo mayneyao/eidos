@@ -892,7 +892,7 @@ declare function orderedEidosFileFields(fields: EidosFileFieldInfo[], view?: Eid
 declare function eidosFileViewFreezeColumns(view: EidosFileViewInfo | undefined, fieldCount: number): number;
 declare function nextEidosFileFieldSorts(sorts: EidosFileSort[], field: string, direction: EidosFileSortDirection | null): EidosFileSort[];
 declare function rowSelectionRanges(selection: GridSelection): EidosFileRowRange[];
-declare function contextRowRanges(selection: GridSelection | undefined, rowIndex: number): EidosFileRowRange[];
+declare function contextRowRanges(selection: GridSelection | undefined, rowIndex: number, fieldIndex?: number): EidosFileRowRange[];
 declare function rowRangeCount(ranges: EidosFileRowRange[]): number;
 //#endregion
 //#region src/eidos-file-view-query.d.ts

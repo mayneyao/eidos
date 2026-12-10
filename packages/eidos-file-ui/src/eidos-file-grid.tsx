@@ -3346,6 +3346,30 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       const row = rowsRef.current.get(rowIndex)
       if (!field || !row) return
       cellMenuRestoreFocusRef.current = openedFromKeyboard
+      const ranges = contextRowRanges(
+        history.gridSelection ?? undefined,
+        rowIndex,
+        fieldIndex
+      )
+        .map((range) => ({
+          ...range,
+          endIndex: Math.min(range.endIndex, rowCountRef.current),
+        }))
+        .filter((range) => range.endIndex > range.startIndex)
+      if (!ranges.length) return
+      if (interactionMode !== "mobile" && rangeWrites?.edit) {
+        let rows = CompactSelection.empty()
+        for (const { startIndex, endIndex } of ranges)
+          rows = rows.add([startIndex, endIndex])
+        // Glide selects an out-of-range cell after its context-menu callback.
+        // Apply the record selection once that synchronous update has finished.
+        queueMicrotask(() =>
+          handleGridSelectionChangeWithDraftRelease({
+            rows,
+            columns: CompactSelection.empty(),
+          })
+        )
+      }
       setMobileCell(null)
       setFieldMenu(null)
       setCellMenu({
@@ -3358,13 +3382,16 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         },
         row,
         rowIndex,
-        rowRanges: contextRowRanges(
-          history.gridSelection ?? undefined,
-          rowIndex
-        ),
+        rowRanges: ranges,
       })
     },
-    [fields, history.gridSelection]
+    [
+      fields,
+      history.gridSelection,
+      interactionMode,
+      rangeWrites?.edit,
+      handleGridSelectionChangeWithDraftRelease,
+    ]
   )
 
   const onCellContextMenu = useCallback<
@@ -3927,7 +3954,9 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         />
         <EidosFileCellMenu
           state={cellMenu}
-          bulkFields={bulkLocked ? undefined : bulkFields}
+          bulkFields={
+            bulkLocked || interactionMode === "mobile" ? undefined : bulkFields
+          }
           onBulkEdit={(field) => {
             if (cellMenu)
               editSelectedField(field, cellMenu.rowRanges, cellMenu.point)
