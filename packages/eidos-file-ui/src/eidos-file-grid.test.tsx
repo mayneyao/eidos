@@ -487,7 +487,6 @@ describe("EidosFileGrid", () => {
     expect(trigger.isConnected).toBe(true)
     await act(async () => field!.click())
     await editInspectorTitle(document.body, "Shared")
-    await clickText("Apply")
     expect(source.updateRow.mock.calls.map((call) => call[1])).toEqual([
       "row_0",
       "row_249",

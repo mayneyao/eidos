@@ -6,7 +6,6 @@ import {
   useContext,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -76,7 +75,7 @@ import {
   eidosFileAssetResolutionAllowed,
 } from "./eidos-file-asset-lease"
 import { useEidosFileGridThemeForElement } from "./theme-internal"
-import { Button, Popover, PopoverAnchor, PopoverContent } from "./ui/primitives"
+import { Button } from "./ui/primitives"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "./ui/dialog"
 import { EidosFileRecordPropertyEditor } from "./eidos-file-record-property-editor"
 import {
@@ -884,10 +883,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       }
     | null
   >(null)
-  const [bulkDraft, setBulkDraft] = useState<EidosFileRow>({})
-  const bulkTitleId = useId()
-  const bulkInteractedOutside = useRef(false)
-  const rangeContent = useRef<HTMLDivElement>(null)
   const rangeCancel = useRef<HTMLButtonElement>(null)
   const [rangeError, setRangeError] = useState("")
   const [pastePreview, setPastePreview] = useState<{
@@ -3885,8 +3880,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             void runRangeCommand(async () => {
               const rows = await captureRows(cellMenu.rowRanges)
               if (activeRangeScope.current !== rangeScope) return
-              setBulkDraft({ ...rows[0] })
-              bulkInteractedOutside.current = false
               setRangeDialog({
                 kind: "edit",
                 field,
@@ -3961,95 +3954,32 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           </div>
         )}
         {rangeDialog?.kind === "edit" && (
-          <Popover
-            open
-            modal={false}
-            onOpenChange={(open) => {
-              if (!open) setRangeDialog(null)
+          <EidosFileRecordPropertyEditor
+            field={rangeDialog.field}
+            row={rangeDialog.rows[0]!}
+            disabled={gridWriteLocked}
+            overlay={{
+              point: rangeDialog.point,
+              label: t("Edit {field} in {count} records", {
+                field: rangeDialog.field.name,
+                count: rangeDialog.rows.length,
+              }),
+              onClose: () => setRangeDialog(null),
+              restoreFocus: () => {
+                if (activeRangeScope.current === rangeScope) restoreGridFocus()
+              },
             }}
-          >
-            <PopoverAnchor asChild>
-              <span
-                className="pointer-events-none fixed h-px w-px"
-                style={{ left: rangeDialog.point.x, top: rangeDialog.point.y }}
-              />
-            </PopoverAnchor>
-            <PopoverContent
-              ref={rangeContent}
-              align="start"
-              side="bottom"
-              collisionPadding={8}
-              className="grid max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-1rem)] gap-3 overflow-y-auto p-3"
-              aria-labelledby={bulkTitleId}
-              onInteractOutside={() => {
-                bulkInteractedOutside.current = true
-              }}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault()
-                if (
-                  !bulkInteractedOutside.current &&
-                  activeRangeScope.current === rangeScope
+            onChange={async (value) => {
+              if (rangeWrites && activeRangeScope.current === rangeScope)
+                await runRangeCommand(() =>
+                  rangeWrites.edit(rangeDialog.field, rangeDialog.rows, value)
                 )
-                  restoreGridFocus()
-              }}
-            >
-              <h3 id={bulkTitleId} className="text-xs font-medium">
-                {t("Edit {field} in {count} records", {
-                  field: rangeDialog.field.name,
-                  count: rangeDialog.rows.length,
-                })}
-              </h3>
-              <EidosFileRecordPropertyEditor
-                field={rangeDialog.field}
-                row={bulkDraft}
-                disabled={gridWriteLocked}
-                onChange={async (value) =>
-                  setBulkDraft((current) => ({
-                    ...current,
-                    [rangeDialog.field.tableColumnName]: value,
-                  }))
-                }
-                onSearchRelation={onSearchRelation}
-                onImportFiles={onImportFiles}
-                onImportDroppedFiles={onImportDroppedFiles}
-                onError={onError}
-              />
-              <div className="flex justify-end gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setRangeDialog(null)}
-                >
-                  {t("Cancel")}
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={gridWriteLocked}
-                  onClick={() => {
-                    if (
-                      !rangeWrites ||
-                      rangeContent.current?.querySelector(
-                        '[aria-invalid="true"]'
-                      )
-                    )
-                      return
-                    setRangeDialog(null)
-                    void runRangeCommand(() =>
-                      rangeWrites.edit(
-                        rangeDialog.field,
-                        rangeDialog.rows,
-                        bulkDraft[
-                          rangeDialog.field.tableColumnName
-                        ] as EidosFileSqlPrimitive
-                      )
-                    )
-                  }}
-                >
-                  {t("Apply")}
-                </Button>
-              </div>
-            </PopoverContent>
-          </Popover>
+            }}
+            onSearchRelation={onSearchRelation}
+            onImportFiles={onImportFiles}
+            onImportDroppedFiles={onImportDroppedFiles}
+            onError={onError}
+          />
         )}
         {rangeDialog?.kind === "paste" && (
           <Dialog

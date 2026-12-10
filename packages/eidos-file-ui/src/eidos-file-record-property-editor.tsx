@@ -36,7 +36,7 @@ import { eidosFileRecordFieldText } from "./eidos-file-record-format"
 import { EidosFileInlineRecordFieldEditor } from "./eidos-file-record-field-editor"
 import { useEidosFileGridThemeForElement } from "./theme-internal"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
-import { Button, Popover } from "./ui/primitives"
+import { Button, Popover, PopoverAnchor, PopoverContent } from "./ui/primitives"
 import {
   EidosFileValueEditorHost,
   EidosFileValueEditorTrigger,
@@ -83,6 +83,12 @@ function RecordTypeEditor({
 }
 
 interface RecordPropertyEditorProps {
+  overlay?: {
+    point: { x: number; y: number }
+    label: string
+    onClose(): void
+    restoreFocus(): void
+  }
   field: EidosFileFieldInfo
   row: EidosFileRow
   isNewRecord?: boolean
@@ -118,6 +124,8 @@ export function EidosFileRecordPropertyEditor(
     case "url":
     case "rating":
     case "checkbox":
+      if (props.overlay)
+        return <InlineFieldOverlay {...props} overlay={props.overlay} />
       return (
         <EidosFileInlineRecordFieldEditor
           key={`${field.id}:${field.type}`}
@@ -148,7 +156,95 @@ export function EidosFileRecordPropertyEditor(
   }
 }
 
+function InlineFieldOverlay({
+  field,
+  row,
+  disabled,
+  readOnly,
+  onChange,
+  onError,
+  overlay,
+}: RecordPropertyEditorProps & {
+  overlay: NonNullable<RecordPropertyEditorProps["overlay"]>
+}) {
+  const commit = useRef<((explicit?: boolean) => boolean) | null>(null)
+  const closed = useRef(false)
+  const outside = useRef(false)
+  const close = () => {
+    if (closed.current) return
+    closed.current = true
+    overlay.onClose()
+  }
+  return (
+    <Popover
+      open
+      onOpenChange={(open) => {
+        if (!open) close()
+      }}
+    >
+      <PopoverAnchor asChild>
+        <span
+          className="pointer-events-none fixed size-px"
+          style={{ left: overlay.point.x, top: overlay.point.y }}
+        />
+      </PopoverAnchor>
+      <PopoverContent
+        align="start"
+        collisionPadding={8}
+        aria-label={overlay.label}
+        className="w-64 max-w-[calc(100vw-1rem)] p-0"
+        onEscapeKeyDown={(event) => {
+          event.preventDefault()
+          close()
+        }}
+        onInteractOutside={(event) => {
+          outside.current = true
+          if (commit.current?.() === false) {
+            outside.current = false
+            event.preventDefault()
+            return
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          if (!outside.current) overlay.restoreFocus()
+        }}
+        onKeyDownCapture={(event) => {
+          if (
+            !commit.current ||
+            event.nativeEvent.isComposing ||
+            event.keyCode === 229 ||
+            !(
+              event.target instanceof HTMLInputElement ||
+              event.target instanceof HTMLTextAreaElement
+            ) ||
+            (event.key !== "Tab" && (event.key !== "Enter" || event.shiftKey))
+          )
+            return
+          event.preventDefault()
+          event.stopPropagation()
+          if (commit.current(true)) close()
+        }}
+      >
+        <EidosFileInlineRecordFieldEditor
+          field={field}
+          row={row}
+          disabled={disabled}
+          readOnly={readOnly}
+          commitRef={commit}
+          onChange={async (value) => {
+            if (closed.current) return
+            close()
+            await onChange(value).catch(onError)
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 function RecordPropertyPicker({
+  overlay,
   field,
   row,
   disabled,
@@ -198,6 +294,7 @@ function RecordPropertyPicker({
   useEidosFilePendingEdit(session !== null)
   useEffect(() => {
     setSession(null)
+    if (overlay && !begin()) overlay.onClose()
   }, [identity])
 
   const value = row[field.tableColumnName]
@@ -220,17 +317,23 @@ function RecordPropertyPicker({
     setSession(null)
     sessionRef.current = null
     closeFocus.current = restoreFocus
-    if (restoreFocus) control.current?.focus()
+    if (overlay) overlay.onClose()
+    else if (restoreFocus) control.current?.focus()
     if (next) {
       const value = gridCellToEidosFileValue(field, next as EditableGridCell)
       const original = gridCellToEidosFileValue(
         field,
         active.originalCell as EditableGridCell
       )
-      if (!Object.is(original, value)) void onChange(value).catch(onError)
+      if ((overlay && restoreFocus) || !Object.is(original, value))
+        void onChange(value).catch(onError)
     }
   }
   const finishAndTab = (commit: () => void, reverse: boolean) => {
+    if (overlay) {
+      commit()
+      return
+    }
     const controls = [
       ...(control.current
         ?.closest('[data-eidos-file-detail-panel="record"]')
@@ -253,7 +356,7 @@ function RecordPropertyPicker({
         field.type === "relation" &&
         !onSearchRelation)
     )
-      return
+      return false
     closeFocus.current = true
     const token = ++sessionToken.current
     let initial = cell
@@ -305,7 +408,7 @@ function RecordPropertyPicker({
       }
     }
     const provider = eidosFileValueEditor(initial)
-    if (!provider) return
+    if (!provider) return false
     const Editor = typeof provider === "object" ? provider.editor : provider
     const kind =
       initial.kind === GridCellKind.Custom
@@ -324,6 +427,7 @@ function RecordPropertyPicker({
         "eidos-file-relation-cell",
       ].includes(kind ?? ""),
     })
+    return true
   }
 
   if (!cell.allowOverlay)
@@ -362,7 +466,16 @@ function RecordPropertyPicker({
             typeof value === "string" ? value : null
           )
         : []
-  const trigger = (
+  const trigger = overlay ? (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={overlay.label}
+      ref={control}
+      className="pointer-events-none fixed size-px opacity-0"
+      style={{ left: overlay.point.x, top: overlay.point.y }}
+    />
+  ) : (
     <Button
       ref={control}
       type="button"
@@ -494,10 +607,14 @@ function RecordPropertyPicker({
           },
           onEscapeKeyDown: () => {
             closeFocus.current = true
+            if (overlay) finish()
           },
           onCloseAutoFocus: (event) => {
             event.preventDefault()
-            if (closeFocus.current) control.current?.focus()
+            if (closeFocus.current) {
+              if (overlay) overlay.restoreFocus()
+              else control.current?.focus()
+            }
           },
         }}
       >

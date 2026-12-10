@@ -192,6 +192,37 @@ describe("record property type editing", () => {
     expect(save).toHaveBeenLastCalledWith(null)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
+  it("opens a bulk select picker directly and commits the existing option", async () => {
+    const save = vi.fn(async () => {})
+    const close = vi.fn()
+    await act(async () =>
+      root.render(
+        <EidosFileRecordPropertyEditor
+          field={{
+            ...field("select"),
+            property: { options: [{ name: "Todo", color: "blue" }] },
+          }}
+          row={{ _id: "A", value: "Todo" }}
+          disabled={false}
+          readOnly={false}
+          overlay={{
+            point: { x: 32, y: 48 },
+            label: "Edit Value in 2 records",
+            onClose: close,
+            restoreFocus: vi.fn(),
+          }}
+          onChange={save}
+        />
+      )
+    )
+    const option = Array.from(
+      document.querySelectorAll<HTMLElement>("[cmdk-item]")
+    ).find((element) => element.textContent?.trim() === "Todo")
+    expect(option).toBeDefined()
+    await act(async () => option!.click())
+    expect(save).toHaveBeenCalledExactlyOnceWith("Todo")
+    expect(close).toHaveBeenCalledOnce()
+  })
   it.each(["select", "multi-select"] as const)(
     "guards creation inside an already-open shared %s editor without losing its query",
     async (type) => {
