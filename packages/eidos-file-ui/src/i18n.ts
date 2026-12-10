@@ -17,6 +17,7 @@ const en: EidosFileUIMessageOverrides = {
 const zh: EidosFileUIMessageOverrides = {
   "Edit selected records": "批量编辑",
   "{count} selected": "已选 {count} 条",
+  "More fields": "更多字段",
   "Clear selection": "清除选择",
   "Pasted {count} of {total} rows. {error}":
     "已粘贴 {count}/{total} 行。{error}",

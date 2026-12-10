@@ -2,6 +2,7 @@
   "Pasted {count} of {total} rows. {error}": "{total} 行中 {count} 行を貼り付けました。{error}",
   "Edit selected records": "選択したレコードを一括編集",
   "{count} selected": "{count} 件選択中",
+  "More fields": "その他のフィールド",
   "Clear selection": "選択を解除",
   "Paste into {table}": "「{table}」に貼り付け",
   "{rows} rows × {columns} columns. Existing records: {existing}. New records: {added}.": "{rows} 行 × {columns} 列。既存のレコード {existing} 件、新規レコード {added} 件。",

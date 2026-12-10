@@ -2,6 +2,7 @@
   "Pasted {count} of {total} rows. {error}": "{count} de {total} registros colados. {error}",
   "Edit selected records": "Editar registros selecionados",
   "{count} selected": "{count} selecionados",
+  "More fields": "Mais campos",
   "Clear selection": "Limpar seleção",
   "Paste into {table}": "Colar em {table}",
   "{rows} rows × {columns} columns. Existing records: {existing}. New records: {added}.": "{rows} linhas × {columns} colunas. Registros existentes: {existing}. Novos registros: {added}.",

@@ -51,7 +51,7 @@ import DataEditor, {
   type Theme,
 } from "@glideapps/glide-data-grid"
 import { Plus, Trash2, X } from "lucide-react"
-import { eidosFileFieldTypeIcon } from "./eidos-file-field-type-picker"
+import { GridBulkFieldButtons } from "./grid-bulk-field-buttons"
 import {
   eidosFileValueEditor,
   eidosFileValueRenderers,
@@ -3558,9 +3558,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     cellMenu.row[cellMenu.field.tableColumnName] === undefined ||
     cellMenu.row[cellMenu.field.tableColumnName] === ""
   const selectedCount = history.gridSelection?.rows.length ?? 0
-  const bulkFields = rangeWrites?.edit
-    ? fields.filter(isEidosFileFieldWritable)
-    : []
+  const bulkFields = useMemo(
+    () => (rangeWrites?.edit ? fields.filter(isEidosFileFieldWritable) : []),
+    [rangeWrites?.edit, fields]
+  )
   const bulkLocked =
     gridWriteLocked || mutationInFlight || Boolean(pendingRowCreateCount)
   const toolbarHost =
@@ -3596,38 +3597,17 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               <span className="shrink-0 whitespace-nowrap px-1.5 font-medium text-primary">
                 {t("{count} selected", { count: selectedCount })}
               </span>
-              <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto border-l pl-1 [scrollbar-width:thin]">
-                {bulkFields.map((field) => {
-                  const Icon = eidosFileFieldTypeIcon(field.type)
-                  return (
-                    <Button
-                      key={field.id}
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      title={field.name}
-                      className="h-6 shrink-0 gap-1 px-1.5 text-xs"
-                      disabled={bulkLocked}
-                      onClick={(event) => {
-                        const rect = event.currentTarget.getBoundingClientRect()
-                        editSelectedField(
-                          field,
-                          rowSelectionRanges(history.gridSelection!),
-                          { x: rect.left, y: rect.bottom }
-                        )
-                      }}
-                    >
-                      {Icon && (
-                        <Icon
-                          aria-hidden="true"
-                          className="size-3.5 text-muted-foreground"
-                        />
-                      )}
-                      <span className="max-w-36 truncate">{field.name}</span>
-                    </Button>
+              <GridBulkFieldButtons
+                fields={bulkFields}
+                disabled={bulkLocked}
+                onEdit={(field, rect) =>
+                  editSelectedField(
+                    field,
+                    rowSelectionRanges(history.gridSelection!),
+                    { x: rect.left, y: rect.bottom }
                   )
-                })}
-              </div>
+                }
+              />
               {canDeleteRow && onRequestDeleteRows && (
                 <Button
                   type="button"
