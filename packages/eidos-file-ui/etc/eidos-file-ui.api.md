@@ -483,6 +483,7 @@ declare function EidosFileFieldMenu({
   onEditProperty,
   statType,
   onCalculate,
+  onStatChange,
   onSort,
   onInsert,
   onToggleFreeze,
@@ -501,6 +502,7 @@ declare function EidosFileFieldMenu({
   onOpenChange: (open: boolean) => void;
   onEditProperty?: (field: EidosFileFieldInfo) => void;
   statType?: EidosFileColumnStatType;
+  onStatChange?: (field: EidosFileFieldInfo, type: EidosFileColumnStatType | null) => void;
   onCalculate?: (state: EidosFileFieldMenuState) => void;
   onSort: (field: EidosFileFieldInfo, direction: EidosFileSortDirection | null) => void;
   onInsert: (index: number) => void;
@@ -611,7 +613,7 @@ type FieldEditorProps = {
   onChange: (value: EidosFileSqlPrimitive) => Promise<void>; /** The host creates the catalog option and selects it for this record. */
   onCreateOption?: (name: string) => Promise<void>;
   onEnter?: () => void;
-  commitRef?: MutableRefObject<(() => boolean) | null>;
+  commitRef?: MutableRefObject<((explicit?: boolean) => boolean) | null>;
 };
 /** Compact is a shared form presentation, independent of host or feature. */
 declare function EidosFileRecordFieldEditor(props: FieldEditorProps): _$react_jsx_runtime0.JSX.Element;

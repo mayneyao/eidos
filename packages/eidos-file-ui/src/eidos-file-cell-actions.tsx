@@ -6,7 +6,7 @@ import {
   type ReactNode,
   type ReactElement,
 } from "react"
-import { ChevronRight, GripVertical, RotateCcw } from "lucide-react"
+import { Check, ChevronRight, GripVertical, RotateCcw } from "lucide-react"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { useEidosFileUI } from "./context"
@@ -31,12 +31,17 @@ export interface EidosFileCellAction {
 }
 const EMPTY_ORDER: readonly string[] = []
 
-function ActionSubmenu({
-  item,
+export function ActionSubmenu({
+  title,
+  getOptions,
   disabled,
   children,
 }: {
-  item: EidosFileCellAction
+  title: string
+  getOptions: () => (Pick<
+    EidosFileCellAction,
+    "id" | "title" | "icon" | "disabled" | "run"
+  > & { checked?: boolean })[]
   disabled: boolean
   children: ReactElement
 }) {
@@ -55,7 +60,7 @@ function ActionSubmenu({
   useEffect(() => {
     if (!open) setSearch("")
   }, [open])
-  const options = open && !disabled ? (item.children?.() ?? []) : []
+  const options = open && !disabled ? getOptions() : []
   const searchable = options.length > 10
   const query = search.trim().toLocaleLowerCase()
   const filtered = options.filter((option) =>
@@ -101,7 +106,7 @@ function ActionSubmenu({
         align="start"
         sideOffset={4}
         collisionPadding={8}
-        aria-label={item.title}
+        aria-label={title}
         className="flex w-56 flex-col overflow-hidden"
         style={{
           maxHeight:
@@ -147,7 +152,7 @@ function ActionSubmenu({
                 const items = event.currentTarget
                   .closest('[role="menu"]')
                   ?.querySelectorAll<HTMLElement>(
-                    '[role="menuitem"]:not([data-disabled])'
+                    '[role^="menuitem"]:not([data-disabled])'
                   )
                 const target =
                   event.key === "ArrowDown"
@@ -165,12 +170,15 @@ function ActionSubmenu({
           {filtered.map((child) => (
             <DropdownMenuItem
               key={child.id}
+              role={child.checked === undefined ? "menuitem" : "menuitemradio"}
+              aria-checked={child.checked}
               disabled={child.disabled}
               onSelect={child.run}
               className="h-7 text-xs"
             >
               {child.icon}
               {child.title}
+              {child.checked && <Check className="ml-auto size-3.5" />}
             </DropdownMenuItem>
           ))}
           {filtered.length === 0 ? (
@@ -258,7 +266,11 @@ function ActionRow({
           <GripVertical className="h-3.5 w-3.5" />
         </button>
         {item.children ? (
-          <ActionSubmenu item={item} disabled={!!item.disabled || editing}>
+          <ActionSubmenu
+            title={item.title}
+            getOptions={item.children}
+            disabled={!!item.disabled || editing}
+          >
             {actionButton}
           </ActionSubmenu>
         ) : (

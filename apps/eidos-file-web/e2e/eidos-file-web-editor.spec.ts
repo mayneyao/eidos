@@ -2622,8 +2622,11 @@ test("calculates Grid column summaries through the browser runtime", async ({
   const estimateHeaderX = bounds.x + 44 + 280 + 180 + 90
   await page.mouse.click(estimateHeaderX, bounds.y + 18, { button: "right" })
   await page.getByRole("menu", { name: "Actions for Estimate" }).waitFor()
-  await page.getByRole("menuitem", { name: "Calculate" }).click()
-  await page.getByRole("menu", { name: "Calculate Estimate" }).waitFor()
+  await page.getByRole("menuitem", { name: "Calculate" }).hover()
+  await page.getByRole("menu", { name: "Calculate", exact: true }).waitFor()
+  await expect(
+    page.getByRole("menu", { name: "Actions for Estimate" })
+  ).toBeVisible()
   await page.getByRole("menuitemradio", { name: "Sum" }).click()
 
   await expect
@@ -2673,6 +2676,10 @@ test("calculates Grid column summaries through the browser runtime", async ({
   await expect(
     page.getByRole("menuitem", { name: "Calculate · Sum" })
   ).toBeVisible()
+  await page.getByRole("menuitem", { name: "Calculate · Sum" }).hover()
+  await expect(
+    page.getByRole("menuitemradio", { name: "Sum", exact: true })
+  ).toBeChecked()
 
   page.once("dialog", (dialog) => dialog.accept())
   await page.locator("input[type=file]").setInputFiles(featureLabFixturePath)

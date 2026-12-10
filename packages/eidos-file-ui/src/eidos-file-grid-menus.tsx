@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes } from "react"
+import {
+  forwardRef,
+  useEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+} from "react"
 import type {
   EidosFileColumnStatType,
   EidosFileFieldInfo,
@@ -22,6 +28,7 @@ import {
   Calculator,
   Check,
   ChevronLeft,
+  ChevronRight,
   Pencil,
   Copy,
   ExternalLink,
@@ -40,6 +47,7 @@ import { useEidosFileTableActions } from "./table-actions"
 import type { EidosFileEditorDataSource } from "./data-source"
 import { EidosFileFieldFilterEditor } from "./eidos-file-query-toolbar"
 import {
+  ActionSubmenu,
   EidosFileCellActions,
   eidosFileMenuKeyDown,
   type EidosFileCellAction,
@@ -76,15 +84,15 @@ export interface EidosFileCellMenuState {
 const menuItemClassName =
   "flex h-7 w-full items-center gap-2 rounded-[3px] px-2 text-left text-xs text-popover-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-45"
 
-function MenuItem({
-  destructive = false,
-  className,
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
-  destructive?: boolean
-}) {
+const MenuItem = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & {
+    destructive?: boolean
+  }
+>(function MenuItem({ destructive = false, className, ...props }, ref) {
   return (
     <button
+      ref={ref}
       type="button"
       role="menuitem"
       className={cn(
@@ -95,7 +103,7 @@ function MenuItem({
       {...props}
     />
   )
-}
+})
 
 export function EidosFileFieldMenu({
   state,
@@ -111,6 +119,7 @@ export function EidosFileFieldMenu({
   onEditProperty,
   statType,
   onCalculate,
+  onStatChange,
   onSort,
   onInsert,
   onToggleFreeze,
@@ -129,6 +138,10 @@ export function EidosFileFieldMenu({
   onOpenChange: (open: boolean) => void
   onEditProperty?: (field: EidosFileFieldInfo) => void
   statType?: EidosFileColumnStatType
+  onStatChange?: (
+    field: EidosFileFieldInfo,
+    type: EidosFileColumnStatType | null
+  ) => void
   onCalculate?: (state: EidosFileFieldMenuState) => void
   onSort: (
     field: EidosFileFieldInfo,
@@ -336,7 +349,44 @@ export function EidosFileFieldMenu({
               <EyeOff className="h-3.5 w-3.5" />
               {t("Hide field")}
             </MenuItem>
-            {onCalculate ? (
+            {onStatChange ? (
+              <ActionSubmenu
+                key={state.field.id}
+                title={t("Calculate")}
+                disabled={!canUpdateView}
+                getOptions={() =>
+                  [null, ...eidosFileColumnStatTypesForField(state.field)].map(
+                    (type) => ({
+                      id: type ?? "none",
+                      title: type
+                        ? t(eidosFileColumnStatLabel(type))
+                        : t("None"),
+                      icon: (
+                        <span
+                          aria-hidden="true"
+                          className="w-3.5 text-center text-muted-foreground"
+                        >
+                          {columnStatSymbol(type)}
+                        </span>
+                      ),
+                      checked: type === (statType ?? null),
+                      run: () => run(() => onStatChange(state.field, type)),
+                    })
+                  )
+                }
+              >
+                <MenuItem disabled={!canUpdateView}>
+                  <Calculator className="size-3.5" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {t("Calculate")}
+                    {statType
+                      ? ` · ${t(eidosFileColumnStatLabel(statType))}`
+                      : ""}
+                  </span>
+                  <ChevronRight className="size-3.5" />
+                </MenuItem>
+              </ActionSubmenu>
+            ) : onCalculate ? (
               <MenuItem
                 disabled={!canUpdateView}
                 onClick={() => run(() => onCalculate(state))}
@@ -368,6 +418,13 @@ export function EidosFileFieldMenu({
       </PopoverContent>
     </Popover>
   )
+}
+
+function columnStatSymbol(type: EidosFileColumnStatType | null) {
+  if (!type) return "—"
+  if (type === "sum") return "Σ"
+  if (type === "average") return "μ"
+  return type.startsWith("percent-") ? "%" : "#"
 }
 
 export function EidosFileColumnStatMenu({
@@ -459,13 +516,7 @@ export function EidosFileColumnStatMenu({
                   onClick={() => choose(type)}
                 >
                   <span className="w-3.5 text-center text-[11px] text-muted-foreground">
-                    {type === "sum"
-                      ? "Σ"
-                      : type === "average"
-                        ? "μ"
-                        : type.startsWith("percent-")
-                          ? "%"
-                          : "#"}
+                    {columnStatSymbol(type)}
                   </span>
                   {t(eidosFileColumnStatLabel(type))}
                   {value === type ? (

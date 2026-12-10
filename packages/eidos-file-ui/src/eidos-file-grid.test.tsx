@@ -3844,8 +3844,29 @@ describe("EidosFileGrid", () => {
     })
 
     openDoneMenu()
-    clickMenuItem("Calculate")
-    clickMenuItem("Count non-null")
+    const calculate = [
+      ...document.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((button) => button.textContent === "Calculate")!
+    await act(async () => {
+      calculate.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })
+      )
+    })
+    expect(calculate.isConnected).toBe(true)
+    expect(calculate.getAttribute("aria-expanded")).toBe("true")
+    const options = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    ]
+    expect(
+      options
+        .find((option) => option.textContent?.includes("None"))
+        ?.getAttribute("aria-checked")
+    ).toBe("true")
+    await act(async () =>
+      options
+        .find((option) => option.textContent?.includes("Count non-null"))!
+        .click()
+    )
     expect(onViewUpdate).toHaveBeenLastCalledWith({
       properties: {
         columnStats: {

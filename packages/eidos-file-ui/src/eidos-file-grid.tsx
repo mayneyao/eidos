@@ -111,7 +111,6 @@ import { encodeEidosFileValues } from "@eidos.space/eidos-file"
 
 import {
   EidosFileCellMenu,
-  EidosFileColumnStatMenu,
   EidosFileFieldMenu,
   type EidosFileCellMenuState,
   type EidosFileFieldMenuState,
@@ -693,8 +692,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   const [fieldMenu, setFieldMenu] = useState<EidosFileFieldMenuState | null>(
     null
   )
-  const [columnStatMenu, setColumnStatMenu] =
-    useState<EidosFileFieldMenuState | null>(null)
   const [cellMenu, setCellMenu] = useState<EidosFileCellMenuState | null>(null)
   const cellMenuRestoreFocusRef = useRef(false)
   const [inspectedRowIndex, setInspectedRowIndex] = useState<number | null>(
@@ -1650,7 +1647,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       setRowCount(tableRowCountRef.current)
       onSelectedRowsChangeRef.current?.([])
       setFieldMenu(null)
-      setColumnStatMenu(null)
       setCellMenu(null)
       selectInspectedRowIndex(null)
     }
@@ -3327,7 +3323,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       if (!field) return
       event.preventDefault()
       setCellMenu(null)
-      setColumnStatMenu(null)
       setFieldMenu({
         field,
         fieldIndex: columnIndex,
@@ -3352,7 +3347,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       cellMenuRestoreFocusRef.current = openedFromKeyboard
       setMobileCell(null)
       setFieldMenu(null)
-      setColumnStatMenu(null)
       setCellMenu({
         bounds,
         field,
@@ -3531,11 +3525,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   const fieldStatType = fieldMenu
     ? columnStatConfigs.find(
         (config) => config.fieldId === eidosFileFieldKey(fieldMenu.field)
-      )?.type
-    : undefined
-  const columnStatMenuValue = columnStatMenu
-    ? columnStatConfigs.find(
-        (config) => config.fieldId === eidosFileFieldKey(columnStatMenu.field)
       )?.type
     : undefined
   const cellText = cellMenu
@@ -3845,25 +3834,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               ],
             })
           }
-          onCalculate={setColumnStatMenu}
+          onStatChange={updateColumnStat}
           onDelete={(field) => onDeleteField?.(field)}
-        />
-        <EidosFileColumnStatMenu
-          state={columnStatMenu}
-          open={columnStatMenu !== null}
-          value={columnStatMenuValue}
-          disabled={gridWriteLocked || !view || !onViewUpdate}
-          onOpenChange={(open) => {
-            if (!open) setColumnStatMenu(null)
-          }}
-          onBack={() => {
-            const state = columnStatMenu
-            setColumnStatMenu(null)
-            if (state) setFieldMenu(state)
-          }}
-          onChange={(type) => {
-            if (columnStatMenu) updateColumnStat(columnStatMenu.field, type)
-          }}
         />
         <EidosFileCellMenu
           state={cellMenu}
