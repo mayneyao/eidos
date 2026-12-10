@@ -87,10 +87,7 @@ import {
   readClipboardFields,
   type GridPaste,
 } from "./grid-range-writes"
-import {
-  EIDOS_FILE_FIELD_TYPE_OPTIONS,
-  EidosFileFieldTypeIcon,
-} from "./eidos-file-field-type-picker"
+import { PasteColumnComparison } from "./paste-column-comparison"
 import { useGlideDataGridPortal } from "./use-glide-data-grid-portal"
 import { eidosFileKeyboardEventMatchesBinding } from "./use-eidos-file-tab-strip"
 import type { EidosFileFormulaEditorAnchor } from "./eidos-file-derived-field-editor"
@@ -883,6 +880,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   >(null)
   const [bulkDraft, setBulkDraft] = useState<EidosFileRow>({})
   const rangeContent = useRef<HTMLDivElement>(null)
+  const rangeCancel = useRef<HTMLButtonElement>(null)
   const [rangeError, setRangeError] = useState("")
   const [pastePreview, setPastePreview] = useState<{
     start: number
@@ -3951,10 +3949,16 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               ref={rangeContent}
               className={
                 rangeDialog.kind === "paste"
-                  ? "w-[calc(100%-2rem)] max-w-xl grid-cols-[minmax(0,1fr)]"
+                  ? `w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] ${rangeDialog.fields.length === 1 ? "max-w-sm" : "max-w-xl"}`
                   : "max-w-sm"
               }
               aria-describedby={undefined}
+              onOpenAutoFocus={(event) => {
+                if (rangeDialog.kind === "paste" && rangeCancel.current) {
+                  event.preventDefault()
+                  rangeCancel.current.focus()
+                }
+              }}
             >
               <DialogTitle>
                 {rangeDialog.kind === "paste"
@@ -3965,81 +3969,12 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                     })}
               </DialogTitle>
               {rangeDialog.kind === "paste" && (
-                <div className="grid min-w-0 gap-2">
-                  <div className="flex items-baseline justify-between gap-2 text-sm">
-                    <strong>
-                      {t("Fields to create ({count})", {
-                        count: rangeDialog.fields.length,
-                      })}
-                    </strong>
-                    {rangeDialog.rowTotal > rangeDialog.samples.length && (
-                      <span className="text-xs text-muted-foreground">
-                        {t("Preview")} · 1–{rangeDialog.samples.length} /{" "}
-                        {rangeDialog.rowTotal}
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className="overflow-auto rounded-md border"
-                    tabIndex={0}
-                    role="region"
-                    aria-label={t("Field preview")}
-                  >
-                    <table
-                      className="w-full border-collapse text-left text-sm"
-                      aria-label={t("Field preview")}
-                    >
-                      <thead className="bg-muted">
-                        <tr>
-                          {rangeDialog.fields.map((field) => (
-                            <th
-                              key={field.name}
-                              scope="col"
-                              className="min-w-32 border-r px-3 py-2 align-top font-medium last:border-r-0"
-                            >
-                              <div
-                                className="max-w-56 truncate"
-                                title={field.name}
-                              >
-                                {field.name}
-                              </div>
-                              <div className="mt-1 flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
-                                <EidosFileFieldTypeIcon
-                                  type={field.type}
-                                  className="size-3.5 shrink-0"
-                                />
-                                {t(
-                                  EIDOS_FILE_FIELD_TYPE_OPTIONS.find(
-                                    (option) => option.value === field.type
-                                  )?.label ?? field.type
-                                )}
-                              </div>
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rangeDialog.samples.map((row, i) => (
-                          <tr key={i}>
-                            {rangeDialog.fields.map((field, j) => (
-                              <td
-                                key={field.name}
-                                className="h-8 border-t border-r px-3 last:border-r-0"
-                              >
-                                <div
-                                  className="max-w-56 truncate"
-                                  title={row[j]}
-                                >
-                                  {row[j]}
-                                </div>
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                <PasteColumnComparison
+                  existing={fields}
+                  added={rangeDialog.fields}
+                  samples={rangeDialog.samples}
+                  total={rangeDialog.rowTotal}
+                />
               )}
               {rangeDialog.kind === "edit" && (
                 <EidosFileRecordPropertyEditor
@@ -4059,7 +3994,11 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                 />
               )}
               <DialogFooter>
-                <Button variant="outline" onClick={() => setRangeDialog(null)}>
+                <Button
+                  ref={rangeCancel}
+                  variant="outline"
+                  onClick={() => setRangeDialog(null)}
+                >
                   {t("Cancel")}
                 </Button>
                 <Button
