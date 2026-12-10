@@ -299,10 +299,17 @@ describe("EidosFileGrid", () => {
       ["Existing", "true", "extra"],
       ["New", "false", "more"],
     ]
-    await pasteAt(0, 249, data)
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      "Fields to create (1)"
-    )
+    await pasteAt(0, 249, [
+      ["Existing", "true", "extra", "201"],
+      ["New", "false", "more", "202"],
+      ["Next", "true", "third", "203"],
+      ["Last", "false", "fourth", "204"],
+    ])
+    const dialog = document.querySelector('[role="dialog"]')
+    expect(dialog?.textContent).toContain("Fields to create (2)")
+    expect(
+      Array.from(dialog!.querySelectorAll("td"), (cell) => cell.textContent)
+    ).toEqual(["extra", "201", "more", "202", "third", "203"])
     await clickText("Cancel")
     expect(source.updateRow).not.toHaveBeenCalled()
     expect(source.insertRow).not.toHaveBeenCalled()
@@ -340,6 +347,7 @@ describe("EidosFileGrid", () => {
       )
     )
     await pasteAt(0, 250, [["A"], ["B"]])
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(source.insertRow).toHaveBeenCalledTimes(2)
     expect(source.addField).not.toHaveBeenCalled()
     expect(source.updateRow).not.toHaveBeenCalled()

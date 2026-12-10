@@ -874,9 +874,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     | {
         kind: "paste"
         fields: GridPaste["newFields"]
-        existing: number
-        added: number
-        width: number
+        samples: string[][]
+        rowTotal: number
         apply: () => Promise<void>
       }
     | { kind: "edit"; field: EidosFileFieldInfo; rows: EidosFileRow[] }
@@ -1043,9 +1042,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         setRangeDialog({
           kind: "paste",
           fields: newFields,
-          existing: existing.length,
-          added: values.length - existing.length,
-          width: targetFields.length + extraFields,
+          samples: values
+            .slice(0, 3)
+            .map((row) => row.slice(targetFields.length)),
+          rowTotal: values.length,
           apply,
         })
       else await apply()
@@ -3949,7 +3949,11 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           >
             <DialogContent
               ref={rangeContent}
-              className="max-w-sm"
+              className={
+                rangeDialog.kind === "paste"
+                  ? "w-[calc(100%-2rem)] max-w-xl grid-cols-[minmax(0,1fr)]"
+                  : "max-w-sm"
+              }
               aria-describedby={undefined}
             >
               <DialogTitle>
@@ -3961,44 +3965,80 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                     })}
               </DialogTitle>
               {rangeDialog.kind === "paste" && (
-                <div className="grid gap-2 text-sm">
-                  <p>
-                    {t(
-                      "{rows} rows × {columns} columns. Existing records: {existing}. New records: {added}.",
-                      {
-                        rows: rangeDialog.existing + rangeDialog.added,
-                        columns: rangeDialog.width,
-                        existing: rangeDialog.existing,
-                        added: rangeDialog.added,
-                      }
+                <div className="grid min-w-0 gap-2">
+                  <div className="flex items-baseline justify-between gap-2 text-sm">
+                    <strong>
+                      {t("Fields to create ({count})", {
+                        count: rangeDialog.fields.length,
+                      })}
+                    </strong>
+                    {rangeDialog.rowTotal > rangeDialog.samples.length && (
+                      <span className="text-xs text-muted-foreground">
+                        {t("Preview")} · 1–{rangeDialog.samples.length} /{" "}
+                        {rangeDialog.rowTotal}
+                      </span>
                     )}
-                  </p>
-                  <strong>
-                    {t("Fields to create ({count})", {
-                      count: rangeDialog.fields.length,
-                    })}
-                  </strong>
-                  <ul className="max-h-60 overflow-auto">
-                    {rangeDialog.fields.map((field) => (
-                      <li
-                        key={field.name}
-                        className="flex items-center gap-2 py-1"
-                      >
-                        <EidosFileFieldTypeIcon
-                          type={field.type}
-                          className="size-4 shrink-0"
-                        />
-                        <span className="break-all">{field.name}</span>
-                        <span className="ml-auto text-muted-foreground">
-                          {t(
-                            EIDOS_FILE_FIELD_TYPE_OPTIONS.find(
-                              (option) => option.value === field.type
-                            )?.label ?? field.type
-                          )}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  </div>
+                  <div
+                    className="overflow-auto rounded-md border"
+                    tabIndex={0}
+                    role="region"
+                    aria-label={t("Field preview")}
+                  >
+                    <table
+                      className="w-full border-collapse text-left text-sm"
+                      aria-label={t("Field preview")}
+                    >
+                      <thead className="bg-muted">
+                        <tr>
+                          {rangeDialog.fields.map((field) => (
+                            <th
+                              key={field.name}
+                              scope="col"
+                              className="min-w-32 border-r px-3 py-2 align-top font-medium last:border-r-0"
+                            >
+                              <div
+                                className="max-w-56 truncate"
+                                title={field.name}
+                              >
+                                {field.name}
+                              </div>
+                              <div className="mt-1 flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+                                <EidosFileFieldTypeIcon
+                                  type={field.type}
+                                  className="size-3.5 shrink-0"
+                                />
+                                {t(
+                                  EIDOS_FILE_FIELD_TYPE_OPTIONS.find(
+                                    (option) => option.value === field.type
+                                  )?.label ?? field.type
+                                )}
+                              </div>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rangeDialog.samples.map((row, i) => (
+                          <tr key={i}>
+                            {rangeDialog.fields.map((field, j) => (
+                              <td
+                                key={field.name}
+                                className="h-8 border-t border-r px-3 last:border-r-0"
+                              >
+                                <div
+                                  className="max-w-56 truncate"
+                                  title={row[j]}
+                                >
+                                  {row[j]}
+                                </div>
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
               {rangeDialog.kind === "edit" && (

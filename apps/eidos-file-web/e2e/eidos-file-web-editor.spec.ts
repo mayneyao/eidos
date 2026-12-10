@@ -168,12 +168,10 @@ test("expands a pasted rectangle and bulk edits its records", async ({
     "true"
   )
   await page.keyboard.press("ControlOrMeta+v")
-  await expect(page.getByRole("dialog")).toContainText(
-    "2 rows × 2 columns. Existing records: 1. New records: 1."
-  )
-  await expect(page.getByRole("dialog").getByRole("listitem")).toContainText(
-    "Number"
-  )
+  const preview = page.getByRole("table", { name: "Field preview" })
+  await expect(preview.getByRole("columnheader")).toHaveCount(1)
+  await expect(preview.getByRole("columnheader")).toContainText("Number")
+  await expect(preview.getByRole("cell")).toHaveText(["201", "202"])
   await page.getByRole("button", { name: "Create and paste" }).click()
   await expect(page.getByTestId("glide-cell-2-1")).toHaveText("202")
   await expect(page.getByTestId("glide-cell-1-0")).toHaveText("First")
@@ -193,12 +191,8 @@ test("expands a pasted rectangle and bulk edits its records", async ({
   await page.keyboard.press("ControlOrMeta+c")
   await page.mouse.click(bounds.x + 375, bounds.y + 90)
   await page.keyboard.press("ControlOrMeta+v")
-  await expect(page.getByRole("dialog").getByRole("listitem")).toContainText(
-    "Field 1 (2)"
-  )
-  await expect(page.getByRole("dialog").getByRole("listitem")).toContainText(
-    "Number"
-  )
+  await expect(preview.getByRole("columnheader")).toContainText("Field 1 (2)")
+  await expect(preview.getByRole("columnheader")).toContainText("Number")
   await page.getByRole("button", { name: "Cancel", exact: true }).click()
 })
 
