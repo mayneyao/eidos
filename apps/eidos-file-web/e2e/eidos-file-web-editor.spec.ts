@@ -2977,6 +2977,67 @@ test("calculates Grid column summaries through the browser runtime", async ({
   await expect(pageErrors).toEqual([])
 })
 
+test("persists Gallery and grouped Kanban card order independently", async ({
+  page,
+}) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  for (const gallery of [true, false]) {
+    const name = gallery ? "Project cards" : "By status"
+    const tab = page.getByRole("tab", { name, exact: true })
+    await tab.click()
+    const list = gallery
+      ? page.locator("[data-eidos-file-gallery-scroll]")
+      : page.getByRole("region", { name: /Backlog, [1-9]/ })
+    const cards = list.locator("[data-eidos-file-row-id]")
+    await expect(cards.nth(1)).toBeVisible()
+    const ids = await cards.evaluateAll((items) =>
+      items.slice(0, 2).map((el) => el.getAttribute("data-eidos-file-row-id")!)
+    )
+    const handle = gallery
+      ? cards.nth(1).getByRole("button", { name: /Drag to reorder/ })
+      : list.locator("[data-draggable-id]").nth(1)
+    await handle.hover()
+    const start = (await handle.boundingBox())!
+    const dest = (await cards.first().boundingBox())!
+    await page.mouse.move(start.x + (gallery ? 10 : 4), start.y + 12)
+    await page.mouse.down()
+    await page.mouse.move(start.x + 14, start.y + 20, { steps: 5 })
+    await page.mouse.move(dest.x + 12, dest.y + 12, { steps: 12 })
+    await page.mouse.up()
+    await expect(cards.first()).toHaveAttribute(
+      "data-eidos-file-row-id",
+      ids[1]!
+    )
+    await page.getByRole("tab", { name: "Grid", exact: true }).click()
+    await expect(page.getByTestId("glide-cell-1-0")).toHaveText(
+      "Ship Eidos File Web Editor"
+    )
+    await tab.click()
+    await expect(cards.first()).toHaveAttribute(
+      "data-eidos-file-row-id",
+      ids[1]!
+    )
+    const firstHandle = gallery
+      ? cards.first().getByRole("button", { name: /Drag to reorder/ })
+      : list.locator("[data-draggable-id]").first()
+    await firstHandle.press("Alt+ArrowDown")
+    await expect(cards.first()).toHaveAttribute(
+      "data-eidos-file-row-id",
+      ids[0]!
+    )
+    await expect(
+      list.locator(`[data-card-order-handle="${ids[1]}"]`)
+    ).toBeFocused()
+    await page.keyboard.press("Alt+ArrowUp")
+    await expect(cards.first()).toHaveAttribute(
+      "data-eidos-file-row-id",
+      ids[1]!
+    )
+  }
+})
+
 test("uses the shared Gallery and Kanban renderers for the sample", async ({
   page,
   browserName,

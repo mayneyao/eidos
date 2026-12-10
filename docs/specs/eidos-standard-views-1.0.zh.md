@@ -191,6 +191,8 @@ Esc 关闭预览。Gallery 必须通过 bounded
 Runtime page 保持交互，不得 materialize 全部 row set；仅封面 page 的 projection
 SHOULD 省略次要 Field。
 
+支持 `viewRowOrderVersion: 1` 时，未设置排序条件的 Gallery 可通过 `reorderViewRows` 将卡片放到另一张卡片前后。后续分页按同一视图 ID 读取手动顺序。显式排序优先。
+
 ## 7. Kanban
 
 ### 7.1 Layout
@@ -214,7 +216,7 @@ group value 时，Kanban 才能移动。移动是 `expectedRevision` 下的一�
 `mutateRows` update；UI 绝不能把 display label 写成 group value。
 
 Formula、Lookup、inverse Relation、list 与 read-only group 不能接受移动。Card 顺序
-来自 Runtime query。Version 1 没有 manual row-order key，所以组内拖动只是 ephemeral。
+来自 Runtime query。支持 `viewRowOrderVersion: 1` 时，未设置排序条件的 Kanban 可通过 `reorderViewRows` 调整组内顺序，读取时沿用分组筛选。操作更新该视图的记录顺序，保留分组字段值。显式排序优先。
 
 ## 8. Calendar
 

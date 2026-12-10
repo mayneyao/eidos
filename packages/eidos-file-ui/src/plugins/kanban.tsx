@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from "react"
+import { CardOrderContext, useCardOrder } from "../card-row-order"
 import type {
   EidosFileFieldInfo,
   EidosFileRow,
@@ -20,6 +21,7 @@ import { defineEidosFilePlugin } from "../plugin"
 import { useEidosFileCreationContext } from "../eidos-file-temporal-defaults"
 
 function EidosFileKanbanRenderer(props: EidosFileViewRendererProps) {
+  const { order, revision } = useCardOrder(props)
   const creationContext = useEidosFileCreationContext()
   const {
     source,
@@ -139,51 +141,53 @@ function EidosFileKanbanRenderer(props: EidosFileViewRendererProps) {
     )
   }
   return (
-    <EidosFileKanbanView
-      onOpenRecord={
-        props.onOpenRecord || props.onInspectedRowChange
-          ? (row) =>
-              (props.onOpenRecord ?? props.onInspectedRowChange)?.(
-                String(row._id)
-              )
-          : undefined
-      }
-      table={table}
-      undoableDelete={props.canUndoDelete}
-      view={view}
-      disabled={disabled}
-      reloadToken={reloadToken}
-      searchResultIndex={props.searchResultIndex}
-      recordFocus={props.recordFocus}
-      locateRow={locateRow}
-      loadGroupCounts={loadGroupCounts}
-      loadGroupPage={loadGroupPage}
-      loadRow={loadRow}
-      onCellEdit={editCell}
-      onImportFiles={props.onImportFiles}
-      onImportDroppedFiles={props.onImportDroppedFiles}
-      onAddRow={addRow}
-      onDeleteRow={onDeleteRow}
-      onSearchRelation={searchRelation}
-      onRowCountChange={props.onSearchResultCountChange}
-      onError={onError}
-      sidePanel={
-        props.propertyField ? (
-          <EidosFileRendererFieldPropertyPanel
-            source={source}
-            table={table}
-            tables={props.tables}
-            field={props.propertyField}
-            disabled={disabled}
-            onSnapshot={props.onSnapshot}
-            onClose={props.onFieldClose}
-            onEditFormula={props.onEditFormula}
-            onEditLookup={props.onEditLookup}
-            onError={onError}
-          />
-        ) : undefined
-      }
-    />
+    <CardOrderContext.Provider value={order}>
+      <EidosFileKanbanView
+        onOpenRecord={
+          props.onOpenRecord || props.onInspectedRowChange
+            ? (row) =>
+                (props.onOpenRecord ?? props.onInspectedRowChange)?.(
+                  String(row._id)
+                )
+            : undefined
+        }
+        table={table}
+        undoableDelete={props.canUndoDelete}
+        view={view}
+        disabled={disabled}
+        reloadToken={reloadToken + revision}
+        searchResultIndex={props.searchResultIndex}
+        recordFocus={props.recordFocus}
+        locateRow={locateRow}
+        loadGroupCounts={loadGroupCounts}
+        loadGroupPage={loadGroupPage}
+        loadRow={loadRow}
+        onCellEdit={editCell}
+        onImportFiles={props.onImportFiles}
+        onImportDroppedFiles={props.onImportDroppedFiles}
+        onAddRow={addRow}
+        onDeleteRow={onDeleteRow}
+        onSearchRelation={searchRelation}
+        onRowCountChange={props.onSearchResultCountChange}
+        onError={onError}
+        sidePanel={
+          props.propertyField ? (
+            <EidosFileRendererFieldPropertyPanel
+              source={source}
+              table={table}
+              tables={props.tables}
+              field={props.propertyField}
+              disabled={disabled}
+              onSnapshot={props.onSnapshot}
+              onClose={props.onFieldClose}
+              onEditFormula={props.onEditFormula}
+              onEditLookup={props.onEditLookup}
+              onError={onError}
+            />
+          ) : undefined
+        }
+      />
+    </CardOrderContext.Provider>
   )
 }
 

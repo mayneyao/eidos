@@ -2,6 +2,7 @@ import type { EidosFileRecordFocus } from "./eidos-file-record-focus"
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -26,6 +27,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { ChevronLeft, ChevronRight, LoaderCircle, Plus } from "lucide-react"
 
 import { useEidosFileUI } from "./context"
+import { CardOrderContext, useCardOrderKey } from "./card-row-order"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import { cn } from "./lib/cn"
 import { Button, Input } from "./ui/primitives"
@@ -286,8 +288,10 @@ const EidosFileKanbanCardItem = memo(function EidosFileKanbanCardItem({
   }>
   onMove: (row: EidosFileRow, targetGroupKey: string) => void
 }) {
+  const onOrderKeyDown = useCardOrderKey(row, disabled ? undefined : index)
   return (
     <KanbanCard
+      onOrderKeyDown={onOrderKeyDown}
       id={String(row._id)}
       name={eidosFileRecordTitle(row, table.fields)}
       index={index}
@@ -1717,8 +1721,10 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     [disabled, groupField, onCellEdit, onError, view.sorts]
   )
 
+  const order = useContext(CardOrderContext)
   const dragEnd = (event: DragEndEvent) => {
     setDragging(false)
+    if (order?.drop(event)) return
     if (!event.over) {
       setMoveAnnouncement("Record move cancelled.")
       return

@@ -60,6 +60,8 @@ export class EidosFileMutationHistory {
       get: (target, key) => {
         if (key === "updateRow") return this.updateRow
         if (key === "insertRow") return this.insertRow
+        if (key === "reorderViewRows" && target.reorderViewRows)
+          return this.reorderViewRows
         if (key === "pasteRows" && target.pasteRows) return this.pasteRows
         if (methods.has(key)) return methods.get(key)
         const value: unknown = Reflect.get(target, key, target)
@@ -114,7 +116,7 @@ export class EidosFileMutationHistory {
     this.publish()
   }
 
-  private deletionCommand(tableId: string, token: string): Command {
+  private receiptCommand(tableId: string, token: string): Command {
     return {
       apply: async () => {
         if (!this.raw.revertRowMutation)
@@ -122,7 +124,7 @@ export class EidosFileMutationHistory {
         const inverse = await this.raw.revertRowMutation(tableId, token)
         if (!inverse.undoToken)
           throw new Error("The Runtime did not return a redo receipt")
-        return this.deletionCommand(tableId, inverse.undoToken)
+        return this.receiptCommand(tableId, inverse.undoToken)
       },
     }
   }
@@ -140,7 +142,7 @@ export class EidosFileMutationHistory {
         (!result.undoToken || !this.receipts.has(result.undoToken))
       ) {
         if (result.undoToken && this.raw.revertRowMutation)
-          this.record(this.deletionCommand(result.tableId, result.undoToken))
+          this.record(this.receiptCommand(result.tableId, result.undoToken))
         else this.barrier()
         if (result.undoToken) {
           this.receipts.add(result.undoToken)
@@ -167,6 +169,19 @@ export class EidosFileMutationHistory {
     this.enqueue(async () => {
       const result = await this.raw.pasteRows!(...args)
       this.barrier()
+      return result
+    })
+
+  private reorderViewRows: NonNullable<
+    EidosFileEditorDataSource["reorderViewRows"]
+  > = (...args) =>
+    this.enqueue(async () => {
+      const result = await this.raw.reorderViewRows!(...args)
+      if (result.changed) {
+        if (result.undoToken && this.raw.revertRowMutation)
+          this.record(this.receiptCommand(result.tableId, result.undoToken))
+        else this.barrier()
+      }
       return result
     })
 

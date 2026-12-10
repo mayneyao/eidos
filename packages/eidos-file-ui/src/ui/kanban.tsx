@@ -14,6 +14,8 @@ import {
   KeyboardSensor,
   PointerSensor,
   rectIntersection,
+  pointerWithin,
+  type CollisionDetection,
   useDraggable,
   useDroppable,
   useSensor,
@@ -78,6 +80,7 @@ export type KanbanCardProps = {
   children?: ReactNode
   className?: string
   disabled?: boolean
+  onOrderKeyDown?: React.KeyboardEventHandler<HTMLDivElement>
 }
 
 interface KanbanFeedbackStore {
@@ -129,6 +132,7 @@ export const KanbanCard = ({
   children,
   className,
   disabled = false,
+  onOrderKeyDown,
 }: KanbanCardProps) => {
   const { interactionMode } = useEidosFileUI()
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
@@ -164,12 +168,14 @@ export const KanbanCard = ({
         className
       )}
       data-draggable-id={id}
+      data-card-order-handle={id}
       onPointerDownCapture={(event) => {
         if (isNestedInteractiveTarget(event.target, event.currentTarget)) {
           event.stopPropagation()
         }
       }}
       onKeyDownCapture={(event) => {
+        if (event.target === event.currentTarget) onOrderKeyDown?.(event)
         if (isNestedInteractiveTarget(event.target, event.currentTarget)) {
           event.stopPropagation()
         }
@@ -229,6 +235,23 @@ export type KanbanProviderProps = {
   className?: string
 }
 
+const cardCollision: CollisionDetection = (args) => {
+  const hits = args.pointerCoordinates
+    ? pointerWithin(args)
+    : rectIntersection(args)
+  const edge = hits.find(
+    (hit) => hit.data?.droppableContainer.data.current?.cardEdge
+  )
+  return edge
+    ? [edge]
+    : rectIntersection({
+        ...args,
+        droppableContainers: args.droppableContainers.filter(
+          (c) => !c.data.current?.cardEdge
+        ),
+      })
+}
+
 export const KanbanProvider = ({
   children,
   onDragEnd,
@@ -274,7 +297,7 @@ export const KanbanProvider = ({
 
   return (
     <DndContext
-      collisionDetection={rectIntersection}
+      collisionDetection={cardCollision}
       sensors={sensors}
       onDragEnd={(event) => {
         setActiveLabel(null)
