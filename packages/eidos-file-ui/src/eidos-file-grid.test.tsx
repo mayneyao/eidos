@@ -2949,6 +2949,8 @@ describe("EidosFileGrid", () => {
       ])
       expect(mocks.props?.rows).toBe(249)
 
+      expect(mocks.props?.gridSelection?.rows.length).toBe(0)
+      expect(mocks.props?.gridSelection?.current).toBeUndefined()
       expect(document.activeElement).toBe(gridElement)
 
       // Inputs, menus/dialogs and composition retain keyboard ownership even

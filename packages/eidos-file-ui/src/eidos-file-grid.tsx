@@ -2699,13 +2699,23 @@ export const EidosFileGrid = memo(function EidosFileGrid({
 
   const refreshAfterRowCommand = useCallback(
     (nextRowCount: number) => {
+      const empty = {
+        rows: CompactSelection.empty(),
+        columns: CompactSelection.empty(),
+      }
+      history.onGridSelectionChange(empty)
+      releaseDraftRowPins(empty)
       rowCountRef.current = nextRowCount
       setRowCount(nextRowCount)
       onRowCountChangeRef.current?.(nextRowCount)
       selectInspectedRowIndex(null)
       setRefreshToken((token) => token + 1)
     },
-    [selectInspectedRowIndex]
+    [
+      history.onGridSelectionChange,
+      releaseDraftRowPins,
+      selectInspectedRowIndex,
+    ]
   )
 
   const rowHistoryCommand = useCallback(

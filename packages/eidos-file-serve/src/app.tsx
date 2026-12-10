@@ -947,6 +947,7 @@ export function ServeApp() {
           : currentSnapshot
       )
       setViewReloadToken((token) => token + 1)
+      return result
     },
     [activeTable]
   )

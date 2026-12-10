@@ -2041,6 +2041,7 @@ export function App() {
       )
       setViewReloadToken((current) => current + 1)
       markCommitted()
+      return result
     },
     [activeTable, markCommitted, t]
   )

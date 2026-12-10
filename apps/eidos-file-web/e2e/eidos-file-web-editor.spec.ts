@@ -267,6 +267,22 @@ test("expands a pasted rectangle and bulk edits its records", async ({
   await expect(newColumn).toContainText("Field 1 (2)")
   await expect(newColumn).toContainText("Number")
   await page.getByRole("button", { name: "Cancel", exact: true }).click()
+  await page.mouse.click(bounds.x + 15, bounds.y + 54)
+  const deleteSelected = bulkBar.getByRole("button", {
+    name: "Delete 1 records",
+  })
+  await Promise.all([
+    page.waitForEvent("dialog").then((dialog) => dialog.dismiss()),
+    deleteSelected.click(),
+  ])
+  await expect(bulkBar).toContainText("1 selected")
+  await expect(page.getByTestId("glide-cell-1-0")).toHaveText("First")
+  await Promise.all([
+    page.waitForEvent("dialog").then((dialog) => dialog.accept()),
+    deleteSelected.click(),
+  ])
+  await expect(page.getByTestId("glide-cell-1-0")).toHaveText("Second")
+  await expect(bulkBar).toBeHidden()
 })
 
 test("bulk edits typed fields on the selected records", async ({
