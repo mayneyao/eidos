@@ -69,9 +69,9 @@ class PeerAddressReproductionTest {
         android.util.Log.i("Issue348", "$host: reproduced local-network rejection in pairing UI")
     }
 
-    @Test fun rejectsLinkLocalAddress() = rejectsAddress("169.254.12.34")
-    @Test fun rejectsSharedAddress() = rejectsAddress("100.64.1.2")
-    @Test fun rejectsTunAddress() = rejectsAddress("198.18.0.1")
+    @Test fun rejectsUnspecifiedAddress() = rejectsAddress("0.0.0.0")
+    @Test fun rejectsMulticastAddress() = rejectsAddress("224.0.0.1")
+    @Test fun rejectsBroadcastAddress() = rejectsAddress("255.255.255.255")
 
     @Test fun rejectsMismatchedCertificate() = runBlocking {
         val fixture = File(compose.activity.cacheDir, "issue348-invitation.txt")

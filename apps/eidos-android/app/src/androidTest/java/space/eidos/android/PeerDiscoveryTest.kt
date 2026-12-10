@@ -64,22 +64,22 @@ class PeerDiscoveryTest {
     }
 
     @Test
-    fun discoveryRequiresMatchingDeviceSpaceAndPrivateAddress() {
+    fun discoveryRequiresMatchingDeviceSpaceAndUnicastAddress() {
         val service =
             NsdServiceInfo().apply {
-                host = InetAddress.getByName("192.168.1.20")
+                host = InetAddress.getByName("50.0.1.20")
                 port = 4567
                 setAttribute("v", "1")
                 setAttribute("fingerprint", "a".repeat(64))
                 setAttribute("space", "project")
             }
         assertEquals(
-            "https://192.168.1.20:4567",
+            "https://50.0.1.20:4567",
             PeerDiscovery.endpoint(service, "a".repeat(64), "project"),
         )
         assertNull(PeerDiscovery.endpoint(service, "b".repeat(64), "project"))
         assertNull(PeerDiscovery.endpoint(service, "a".repeat(64), "other-project"))
-        service.host = InetAddress.getByName("8.8.8.8")
+        service.host = InetAddress.getByName("224.0.0.1")
         assertNull(PeerDiscovery.endpoint(service, "a".repeat(64), null))
         service.host = InetAddress.getByName("192.168.1.21")
         service.setAttribute("v", "2")

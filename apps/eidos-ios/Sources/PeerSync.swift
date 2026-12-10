@@ -131,8 +131,7 @@ final class PeerTunnel {
             !part.isEmpty && part.allSatisfy { $0 >= "0" && $0 <= "9" } &&
                 (part.count == 1 || part.first != "0") && UInt8(part) != nil
         }) else { throw LocalError.message(tr("设备同步仅支持局域网 IPv4 地址")) }
-        let bytes = parts.compactMap { UInt8($0) }
-        guard bytes.count == 4, bytes[0] == 10 || bytes[0] == 127 || (bytes[0] == 192 && bytes[1] == 168) || (bytes[0] == 172 && (16...31).contains(bytes[1])) else { throw LocalError.message(tr("设备同步仅支持局域网 IPv4 地址")) }
+        guard let first = UInt8(parts[0]), (1...223).contains(first) else { throw LocalError.message(tr("设备同步仅支持局域网 IPv4 地址")) }
         return (host, port)
     }
 

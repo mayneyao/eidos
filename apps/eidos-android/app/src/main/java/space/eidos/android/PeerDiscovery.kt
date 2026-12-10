@@ -26,9 +26,9 @@ internal object PeerDiscovery {
         )
             return null
         val host = service.host ?: return null
-        if (host !is Inet4Address || !host.isSiteLocalAddress || service.port !in 1..65535)
-            return null
-        return "https://${host.hostAddress}:${service.port}"
+        if (host !is Inet4Address || host.isLoopbackAddress || service.port !in 1..65535) return null
+        val address = host.hostAddress ?: return null
+        return if (isPeerLanHost(address)) "https://$address:${service.port}" else null
     }
 
     @Suppress("DEPRECATION")

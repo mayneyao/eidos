@@ -12,27 +12,34 @@ const entry = (address: string): NetworkInterfaceInfo => ({
 })
 
 describe("mobile-compatible LAN addresses", () => {
-  it("ignores unsupported adapters and prefers Wi-Fi over private virtual networks", () => {
+  it("prefers assigned physical addresses over link-local and virtual alternatives", () => {
     expect(
       peerLanAddresses({
         "Disconnected Ethernet": [entry("169.254.12.34")],
         Tailscale: [entry("100.64.1.2")],
         TUN: [entry("198.18.0.1")],
         "vEthernet (WSL)": [entry("172.28.0.1")],
-        "Wi-Fi": [entry("192.168.1.20")],
+        "Wi-Fi": [entry("50.0.1.20")],
         Ethernet: [entry("10.0.0.2")],
       })
-    ).toEqual(["192.168.1.20", "10.0.0.2", "172.28.0.1"])
+    ).toEqual([
+      "50.0.1.20",
+      "10.0.0.2",
+      "169.254.12.34",
+      "100.64.1.2",
+      "198.18.0.1",
+      "172.28.0.1",
+    ])
   })
-  it("rejects public, loopback, IPv6, malformed and out-of-range private addresses", () => {
+  it("rejects non-unicast, loopback, IPv6 and malformed addresses", () => {
     expect(
       peerLanAddresses({
         bad: [
-          "8.8.8.8",
+          "0.0.0.0",
           "127.0.0.1",
-          "172.15.1.1",
-          "172.32.1.1",
-          "192.169.0.1",
+          "224.0.0.1",
+          "240.0.0.1",
+          "255.255.255.255",
           "192.168.1.999",
           "::1",
         ].map(entry),
