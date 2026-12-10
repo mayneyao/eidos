@@ -60,6 +60,7 @@ export class EidosFileMutationHistory {
       get: (target, key) => {
         if (key === "updateRow") return this.updateRow
         if (key === "insertRow") return this.insertRow
+        if (key === "pasteRows" && target.pasteRows) return this.pasteRows
         if (methods.has(key)) return methods.get(key)
         const value: unknown = Reflect.get(target, key, target)
         if (typeof value !== "function") return value
@@ -156,6 +157,15 @@ export class EidosFileMutationHistory {
   private insertRow: EidosFileEditorDataSource["insertRow"] = (...args) =>
     this.enqueue(async () => {
       const result = await this.raw.insertRow(...args)
+      this.barrier()
+      return result
+    })
+
+  private pasteRows: NonNullable<EidosFileEditorDataSource["pasteRows"]> = (
+    ...args
+  ) =>
+    this.enqueue(async () => {
+      const result = await this.raw.pasteRows!(...args)
       this.barrier()
       return result
     })

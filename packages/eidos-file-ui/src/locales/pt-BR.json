@@ -1,8 +1,9 @@
 {
   "Pasted {count} of {total} rows. {error}": "{count} de {total} registros colados. {error}",
   "Edit selected records": "Editar registros selecionados",
-  "Create one text field and paste?": "Criar um campo de texto e colar?",
-  "Create {count} text fields and paste?": "Criar {count} campos de texto e colar?",
+  "Paste into {table}": "Colar em {table}",
+  "{rows} rows × {columns} columns. Existing records: {existing}. New records: {added}.": "{rows} linhas × {columns} colunas. Registros existentes: {existing}. Novos registros: {added}.",
+  "Fields to create ({count})": "Campos a criar ({count})",
   "Edit {field} in {count} records": "Editar {field} em {count} registros",
   "Create and paste": "Criar e colar",
   "This table does not allow the rows or fields required for this paste.": "Esta tabela não permite criar os registros ou campos necessários para colar.",

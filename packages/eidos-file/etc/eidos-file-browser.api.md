@@ -2444,6 +2444,9 @@ export class IndexedDbEidosFileRecoveryStore implements EidosFileRecoveryStore {
 }
 
 // @public (undocumented)
+export function inferEidosFileColumnType(values: readonly string[]): EidosFileCsvFieldType;
+
+// @public (undocumented)
 export interface InverseRelationDefinition {
     // (undocumented)
     cardinality: "many";

@@ -165,6 +165,7 @@ declare class EidosFileMutationHistory {
    * exact result is registered here rather than copied into a View's stack. */
   delete: <T extends EidosFileRowsDeleteResult | void>(operation: () => Promise<T>) => Promise<T>;
   private insertRow;
+  private pasteRows;
   private updateCommand;
   private pick;
   updateRows: (tableId: string, updates: EidosFileHistoryRowUpdate[]) => Promise<EidosFileRowMutationResult[]>;
@@ -943,6 +944,10 @@ declare class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource 
   calculateColumnStats(tableId: string, configs: EidosFileColumnStatConfig[], query: EidosFileRowQuery): Promise<EidosFileColumnStatResult[]>;
   aggregateTable(tableId: string, options: EidosFileTableAggregateOptions, query: EidosFileRowQuery): Promise<EidosFileTableAggregateResult>;
   previewFormula(tableId: string, input: EidosFileFormulaPreviewInput): Promise<EidosFileFormulaPreview>;
+  pasteRows(tableId: string, rows: {
+    rowId?: string;
+    fields: Record<string, EidosFileLogicalValue>;
+  }[], creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
   insertRow(tableId: string, fields: Record<string, EidosFileLogicalValue>, creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
   updateRow(tableId: string, rowId: string, fields: Record<string, EidosFileLogicalValue>, query?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
   deleteRows(tableId: string, rowIds: string[]): Promise<EidosFileRowsDeleteResult>;

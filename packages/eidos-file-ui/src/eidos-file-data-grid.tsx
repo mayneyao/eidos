@@ -470,18 +470,10 @@ export function EidosFileDataGrid({
       paste: (plan: GridPaste) =>
         enqueueRowWrite(async () => {
           const fields = [...plan.fields]
-          const names = new Set(
-            table.fields.map((field) => field.name.toLowerCase())
-          )
-          let suffix = 0
-          for (let i = 0; i < plan.extraFields; i++) {
-            let name: string
-            do {
-              name = t("Field {index}", { index: ++suffix })
-            } while (names.has(name.toLowerCase()))
+          for (const [i, field] of plan.newFields.entries()) {
             const snapshot = await source.addField(
               tableId,
-              { type: "text", name },
+              field,
               view
                 ? { viewId: view.id, index: plan.appendFieldIndex + i }
                 : undefined
@@ -489,20 +481,67 @@ export function EidosFileDataGrid({
             onSnapshot?.(snapshot)
             const added = snapshot.tables
               .find((entry) => entry.table.id === tableId)
-              ?.fields.find((field) => field.name === name)
+              ?.fields.find((candidate) => candidate.name === field.name)
             if (!added) throw new Error("The new field is unavailable")
             fields.push(added)
-            names.add(name.toLowerCase())
           }
-          const values = plan.values.map((row, i) =>
+          const readValues = (i: number) =>
             valuesForPastedRow(
               fields,
-              row,
+              plan.values[i]!,
               plan.existing[i],
               creationContext.timeZone,
               creationContext.timeZoneData
             )
-          )
+          if (source.pasteRows) {
+            const maxRows = Math.max(
+              1,
+              Math.min(100, Math.floor(25000 / Math.max(fields.length, 1)))
+            )
+            for (let index = 0; index < plan.values.length; ) {
+              const offset = index
+              const rows = []
+              let size = 0
+              while (index < plan.values.length && index - offset < maxRows) {
+                // Leave room for escaping, field IDs and the Runtime envelope.
+                const nextSize = plan.values[index]!.reduce(
+                  (sum, value) => sum + value.length * 6 + 128,
+                  0
+                )
+                if (index > offset && size + nextSize > 4 * 1024 * 1024) break
+                size += nextSize
+                const existing = plan.existing[index]
+                const fields = readValues(index++)
+                if (!existing || Object.keys(fields).length)
+                  rows.push({
+                    fields,
+                    ...(existing ? { rowId: String(existing._id) } : {}),
+                  })
+              }
+              if (!rows.length) continue
+              try {
+                const result = await source.pasteRows(
+                  tableId,
+                  rows,
+                  creationContext,
+                  query
+                )
+                onMutation?.(result)
+              } catch (error) {
+                throw new Error(
+                  t("Pasted {count} of {total} rows. {error}", {
+                    count: offset,
+                    total: plan.values.length,
+                    error:
+                      error instanceof Error ? error.message : String(error),
+                  }),
+                  { cause: error }
+                )
+              }
+            }
+            return
+          }
+          const values = plan.values.map((_, index) => readValues(index))
           await update(
             plan.existing.flatMap((row, i) =>
               Object.keys(values[i]!).length

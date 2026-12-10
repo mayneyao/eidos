@@ -78,7 +78,19 @@ import { useEidosFileGridThemeForElement } from "./theme-internal"
 import { Button } from "./ui/primitives"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "./ui/dialog"
 import { EidosFileRecordPropertyEditor } from "./eidos-file-record-property-editor"
-import { GridRangeWrites, captureGridRows } from "./grid-range-writes"
+import {
+  GridRangeWrites,
+  captureGridRows,
+  clipboardField,
+  GRID_FIELD_CLIPBOARD,
+  planPasteFields,
+  readClipboardFields,
+  type GridPaste,
+} from "./grid-range-writes"
+import {
+  EIDOS_FILE_FIELD_TYPE_OPTIONS,
+  EidosFileFieldTypeIcon,
+} from "./eidos-file-field-type-picker"
 import { useGlideDataGridPortal } from "./use-glide-data-grid-portal"
 import { eidosFileKeyboardEventMatchesBinding } from "./use-eidos-file-tab-strip"
 import type { EidosFileFormulaEditorAnchor } from "./eidos-file-derived-field-editor"
@@ -859,13 +871,70 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       ?.alterSchema !== false
   const rangeWrites = useContext(GridRangeWrites)
   const [rangeDialog, setRangeDialog] = useState<
-    | { kind: "paste"; count: number; apply: () => Promise<void> }
+    | {
+        kind: "paste"
+        fields: GridPaste["newFields"]
+        existing: number
+        added: number
+        width: number
+        apply: () => Promise<void>
+      }
     | { kind: "edit"; field: EidosFileFieldInfo; rows: EidosFileRow[] }
     | null
   >(null)
   const [bulkDraft, setBulkDraft] = useState<EidosFileRow>({})
   const rangeContent = useRef<HTMLDivElement>(null)
   const [rangeError, setRangeError] = useState("")
+  const [pastePreview, setPastePreview] = useState<{
+    start: number
+    firstNew: number
+    column: number
+    values: GridPaste["values"]
+  } | null>(null)
+  const previewSettledAt = useRef<number | null>(null)
+  const pastedFields = useRef<GridPaste["newFields"]>([])
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const doc = container.ownerDocument
+    const inGrid = () =>
+      doc.activeElement instanceof Element &&
+      container.contains(doc.activeElement) &&
+      !!doc.activeElement.closest("canvas,.dvn-scroller")
+    const copy = (event: ClipboardEvent) => {
+      if (!inGrid() || !event.clipboardData) return
+      const selection = gridSelectionRef.current
+      if (!selection) return
+      const range = selection.current?.range
+      const columns = range
+        ? fields.slice(range.x, range.x + range.width)
+        : selection.rows.length
+          ? fields
+          : Array.from(selection.columns)
+              .map((index) => fields[index]!)
+              .filter(Boolean)
+      if (columns.length)
+        event.clipboardData.setData(
+          GRID_FIELD_CLIPBOARD,
+          JSON.stringify(columns.map(clipboardField))
+        )
+    }
+    const paste = (event: ClipboardEvent) => {
+      pastedFields.current = inGrid()
+        ? readClipboardFields(
+            event.clipboardData?.getData(GRID_FIELD_CLIPBOARD) ?? ""
+          )
+        : []
+    }
+    for (const name of ["copy", "cut"])
+      doc.addEventListener(name, copy as EventListener, true)
+    doc.addEventListener("paste", paste, true)
+    return () => {
+      for (const name of ["copy", "cut"])
+        doc.removeEventListener(name, copy as EventListener, true)
+      doc.removeEventListener("paste", paste, true)
+    }
+  }, [fields])
   const rangeScope = useMemo(
     () => ({}),
     [table.table.id, recordScope, view?.id, historyScopeKey]
@@ -875,6 +944,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     activeRangeScope.current = rangeScope
     setRangeDialog(null)
     setRangeError("")
+    setPastePreview(null)
+    previewSettledAt.current = null
     return () => {
       activeRangeScope.current = {}
     }
@@ -889,6 +960,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       await operation()
     } catch (error) {
       if (activeRangeScope.current === rangeScope) {
+        setPastePreview(null)
         setRangeError(error instanceof Error ? error.message : String(error))
         onErrorRef.current?.(error)
       }
@@ -905,6 +977,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   const onGridPaste: NonNullable<
     Exclude<DataEditorProps["onPaste"], boolean>
   > = ([column, start], values) => {
+    const copied = pastedFields.current
+    pastedFields.current = []
     if (gridWriteLocked) return false
     const targetFields = fields.slice(column)
     const extraFields = values.reduce(
@@ -928,6 +1002,11 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     )
       return false
     void runRangeCommand(async () => {
+      const preview = () => {
+        previewSettledAt.current = null
+        setPastePreview({ start, firstNew: rowCount, column, values })
+      }
+      if (extraRows && !extraFields) preview()
       const existing = await captureRows([
         {
           startIndex: start,
@@ -935,16 +1014,40 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         },
       ])
       if (activeRangeScope.current !== rangeScope) return
-      const apply = () =>
-        rangeWrites.paste({
-          fields: targetFields,
-          extraFields,
-          appendFieldIndex: fields.length,
-          values,
-          existing,
-        })
+      const newFields = planPasteFields(
+        values,
+        targetFields.length,
+        extraFields,
+        copied,
+        table.fields.map((field) => field.name),
+        (index) => t("Field {index}", { index })
+      )
+      const apply = async () => {
+        if (extraRows && extraFields) preview()
+        try {
+          await rangeWrites.paste({
+            fields: targetFields,
+            newFields,
+            appendFieldIndex: fields.length,
+            values,
+            existing,
+          })
+          if (extraRows && activeRangeScope.current === rangeScope)
+            previewSettledAt.current = generationRef.current
+        } catch (error) {
+          if (activeRangeScope.current === rangeScope) setPastePreview(null)
+          throw error
+        }
+      }
       if (extraFields)
-        setRangeDialog({ kind: "paste", count: extraFields, apply })
+        setRangeDialog({
+          kind: "paste",
+          fields: newFields,
+          existing: existing.length,
+          added: values.length - existing.length,
+          width: targetFields.length + extraFields,
+          apply,
+        })
       else await apply()
     }, extraFields === 0)
     return false
@@ -1379,6 +1482,13 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           draftRowPinLimit(draftRowPinsRef.current)
         )
         setRowCount(nextRowCount)
+        if (
+          previewSettledAt.current !== null &&
+          generation > previewSettledAt.current
+        ) {
+          previewSettledAt.current = null
+          setPastePreview(null)
+        }
         onRowCountChangeRef.current?.(nextRowCount)
         setCacheRevision((current) => current + 1)
         return true
@@ -1386,6 +1496,13 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         if (generation === generationRef.current) {
           prefetchReadStateRef.current.paused = true
           prefetchReadStateRef.current.fastReads = 0
+          if (
+            previewSettledAt.current !== null &&
+            generation > previewSettledAt.current
+          ) {
+            previewSettledAt.current = null
+            setPastePreview(null)
+          }
           onErrorRef.current?.(error)
         }
         return false
@@ -1751,6 +1868,24 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     ([columnIndex, rowIndex]) => {
       const field = fields[columnIndex]
       const row = rowsRef.current.get(rowIndex)
+      if (
+        !row &&
+        pastePreview &&
+        rowIndex >= pastePreview.firstNew &&
+        rowIndex < pastePreview.start + pastePreview.values.length
+      ) {
+        const data =
+          pastePreview.values[rowIndex - pastePreview.start]?.[
+            columnIndex - pastePreview.column
+          ] ?? ""
+        return {
+          kind: GridCellKind.Text,
+          data,
+          displayData: data,
+          readonly: true,
+          allowOverlay: false,
+        }
+      }
       if (!field || !row) {
         return {
           kind: GridCellKind.Loading,
@@ -1899,6 +2034,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       activateUrl,
       cacheRevision,
       codeFontFamily,
+      pastePreview,
       displayLocale,
       fields,
       gridWriteLocked,
@@ -3440,7 +3576,14 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           ref={gridRef}
           theme={theme}
           columns={columns}
-          rows={rowCount}
+          rows={
+            pastePreview
+              ? Math.max(
+                  rowCount,
+                  pastePreview.start + pastePreview.values.length
+                )
+              : rowCount
+          }
           rowHeight={
             interactionMode === "mobile"
               ? Math.max(48, viewRowHeight(view))
@@ -3811,16 +3954,53 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             >
               <DialogTitle>
                 {rangeDialog.kind === "paste"
-                  ? rangeDialog.count === 1
-                    ? t("Create one text field and paste?")
-                    : t("Create {count} text fields and paste?", {
-                        count: rangeDialog.count,
-                      })
+                  ? t("Paste into {table}", { table: table.table.name })
                   : t("Edit {field} in {count} records", {
                       field: rangeDialog.field.name,
                       count: rangeDialog.rows.length,
                     })}
               </DialogTitle>
+              {rangeDialog.kind === "paste" && (
+                <div className="grid gap-2 text-sm">
+                  <p>
+                    {t(
+                      "{rows} rows × {columns} columns. Existing records: {existing}. New records: {added}.",
+                      {
+                        rows: rangeDialog.existing + rangeDialog.added,
+                        columns: rangeDialog.width,
+                        existing: rangeDialog.existing,
+                        added: rangeDialog.added,
+                      }
+                    )}
+                  </p>
+                  <strong>
+                    {t("Fields to create ({count})", {
+                      count: rangeDialog.fields.length,
+                    })}
+                  </strong>
+                  <ul className="max-h-60 overflow-auto">
+                    {rangeDialog.fields.map((field) => (
+                      <li
+                        key={field.name}
+                        className="flex items-center gap-2 py-1"
+                      >
+                        <EidosFileFieldTypeIcon
+                          type={field.type}
+                          className="size-4 shrink-0"
+                        />
+                        <span className="break-all">{field.name}</span>
+                        <span className="ml-auto text-muted-foreground">
+                          {t(
+                            EIDOS_FILE_FIELD_TYPE_OPTIONS.find(
+                              (option) => option.value === field.type
+                            )?.label ?? field.type
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {rangeDialog.kind === "edit" && (
                 <EidosFileRecordPropertyEditor
                   field={rangeDialog.field}

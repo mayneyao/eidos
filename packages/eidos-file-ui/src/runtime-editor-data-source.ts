@@ -879,14 +879,13 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
     }
   }
 
-  async insertRow(
+  async pasteRows(
     tableId: string,
-    fields: Record<string, EidosFileLogicalValue>,
+    rows: { rowId?: string; fields: Record<string, EidosFileLogicalValue> }[],
     creationContext?: EidosFileCreationContext,
     creationQuery?: EidosFileRowQuery
   ): Promise<EidosFileRowMutationResult> {
-    const clientKey = this.id("row")
-    const projection = this.projection(this.fieldsByTable.get(tableId) ?? [])
+    if (!rows.length) throw new Error("No records to paste")
     if (
       creationQuery?.filter &&
       this.runtimeCapabilities?.viewCreationDefaultsVersion !== 1
@@ -909,23 +908,25 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
           ? { creationContext }
           : {}),
         expectedRevision: this.revision(),
-        returning: projection,
-        changes: [
-          {
-            kind: "create",
-            clientKey,
-            values: this.runtimeValues(tableId, fields),
-          },
-        ],
+        ...(rows.length === 1
+          ? {
+              returning: this.projection(this.fieldsByTable.get(tableId) ?? []),
+            }
+          : {}),
+        changes: rows.map(({ rowId, fields }) => {
+          const values = this.runtimeValues(tableId, fields)
+          return rowId === undefined
+            ? { kind: "create", clientKey: this.id("row"), values }
+            : { kind: "update", rowId, values }
+        }),
       },
       this.context("insert-row")
     )
     this.acceptRevision(result.revision)
-    const rowId = result.created.find(
-      (entry) => entry.clientKey === clientKey
-    )?.rowId
+    const rowId = rows.at(-1)?.rowId ?? result.created.at(-1)?.rowId
     const row = result.returnedRows?.rows[0]
-    const loaded = !row && rowId ? await this.getRow(tableId, rowId) : null
+    const loaded =
+      !row && rowId ? await this.getRow(tableId, rowId, creationQuery) : null
     const returned = result.returnedRows
       ? (
           await this.editorRows(
@@ -939,6 +940,15 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
       returned ?? loaded ?? { _id: rowId ?? "" },
       result.revision
     )
+  }
+
+  insertRow(
+    tableId: string,
+    fields: Record<string, EidosFileLogicalValue>,
+    creationContext?: EidosFileCreationContext,
+    creationQuery?: EidosFileRowQuery
+  ) {
+    return this.pasteRows(tableId, [{ fields }], creationContext, creationQuery)
   }
 
   async updateRow(

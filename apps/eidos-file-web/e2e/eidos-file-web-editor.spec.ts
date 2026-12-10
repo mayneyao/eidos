@@ -168,6 +168,12 @@ test("expands a pasted rectangle and bulk edits its records", async ({
     "true"
   )
   await page.keyboard.press("ControlOrMeta+v")
+  await expect(page.getByRole("dialog")).toContainText(
+    "2 rows × 2 columns. Existing records: 1. New records: 1."
+  )
+  await expect(page.getByRole("dialog").getByRole("listitem")).toContainText(
+    "Number"
+  )
   await page.getByRole("button", { name: "Create and paste" }).click()
   await expect(page.getByTestId("glide-cell-2-1")).toHaveText("202")
   await expect(page.getByTestId("glide-cell-1-0")).toHaveText("First")
@@ -178,10 +184,22 @@ test("expands a pasted rectangle and bulk edits its records", async ({
   await page.mouse.click(bounds.x + 15, bounds.y + 54, { button: "right" })
   await page.getByRole("menuitem", { name: /Edit selected records/ }).click()
   await page.getByRole("menuitem", { name: "Field 1", exact: true }).click()
-  await page.getByRole("dialog").getByRole("textbox").fill("Both")
+  await page.getByRole("dialog").locator("input").fill("303")
   await page.getByRole("button", { name: "Apply", exact: true }).click()
-  await expect(page.getByTestId("glide-cell-2-0")).toHaveText("Both")
-  await expect(page.getByTestId("glide-cell-2-1")).toHaveText("Both")
+  await expect(page.getByTestId("glide-cell-2-0")).toHaveText("303")
+  await expect(page.getByTestId("glide-cell-2-1")).toHaveText("303")
+  await page.mouse.click(bounds.x + 100, bounds.y + 54)
+  await page.keyboard.press("Shift+ArrowRight")
+  await page.keyboard.press("ControlOrMeta+c")
+  await page.mouse.click(bounds.x + 375, bounds.y + 90)
+  await page.keyboard.press("ControlOrMeta+v")
+  await expect(page.getByRole("dialog").getByRole("listitem")).toContainText(
+    "Field 1 (2)"
+  )
+  await expect(page.getByRole("dialog").getByRole("listitem")).toContainText(
+    "Number"
+  )
+  await page.getByRole("button", { name: "Cancel", exact: true }).click()
 })
 
 test("keeps the appended record editor aligned with its cell", async ({

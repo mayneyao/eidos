@@ -1,8 +1,9 @@
 {
   "Pasted {count} of {total} rows. {error}": "{total}개 행 중 {count}개를 붙여넣었습니다. {error}",
   "Edit selected records": "선택한 레코드 일괄 편집",
-  "Create one text field and paste?": "텍스트 필드 하나를 만들고 붙여넣을까요?",
-  "Create {count} text fields and paste?": "텍스트 필드 {count}개를 만들고 붙여넣을까요?",
+  "Paste into {table}": "{table}에 붙여넣기",
+  "{rows} rows × {columns} columns. Existing records: {existing}. New records: {added}.": "{rows}행 × {columns}열. 기존 레코드 {existing}개, 새 레코드 {added}개.",
+  "Fields to create ({count})": "생성할 필드 ({count}개)",
   "Edit {field} in {count} records": "레코드 {count}개의 {field} 편집",
   "Create and paste": "만들고 붙여넣기",
   "This table does not allow the rows or fields required for this paste.": "이 표에서는 붙여넣기에 필요한 레코드나 필드를 만들 수 없습니다.",

@@ -1771,6 +1771,14 @@ export interface EidosLiteUrlImageResolution {
 }
 
 interface RuntimeCustomCalls {
+  pasteRows: {
+    args: Parameters<
+      NonNullable<
+        import("@eidos.space/eidos-file-ui").EidosFileEditorDataSource["pasteRows"]
+      >
+    >
+    result: Awaited<ReturnType<EidosFileDataSource["insertRow"]>>
+  }
   readContentLinkDocuments: {
     args: []
     result: ContentLinkSnapshot
@@ -1884,6 +1892,7 @@ export const RUNTIME_MUTATION_METHODS = [
   "writeTableActionRow",
   "undoTableActionRow",
   "insertRow",
+  "pasteRows",
   "updateRow",
   "deleteRowRanges",
   "deleteRows",

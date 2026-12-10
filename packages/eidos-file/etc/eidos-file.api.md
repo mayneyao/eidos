@@ -3818,6 +3818,9 @@ export interface ImportEidosFileFieldInput {
 export function incrementEidosFileRevision(connection: EidosFileConnection, updatedAt?: string): number;
 
 // @public (undocumented)
+export function inferEidosFileColumnType(values: readonly string[]): EidosFileCsvFieldType;
+
+// @public (undocumented)
 export function initializeEidosFileSchema(connection: EidosFileConnection, options?: CreateEidosFileOptions, transaction?: boolean): void;
 
 // @public (undocumented)

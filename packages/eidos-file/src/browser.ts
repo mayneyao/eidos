@@ -55,6 +55,7 @@ export type {
   EidosFileWriteOptions,
 } from "./host"
 export type * from "./types"
+export { inferEidosFileColumnType } from "./csv"
 export {
   assertEidosFileTemporalDefault,
   eidosFileTemporalDefaultValue,

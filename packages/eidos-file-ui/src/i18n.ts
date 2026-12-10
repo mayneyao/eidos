@@ -18,8 +18,10 @@ const zh: EidosFileUIMessageOverrides = {
   "Edit selected records": "批量编辑",
   "Pasted {count} of {total} rows. {error}":
     "已粘贴 {count}/{total} 行。{error}",
-  "Create one text field and paste?": "创建一个文本字段并粘贴？",
-  "Create {count} text fields and paste?": "创建 {count} 个文本字段并粘贴？",
+  "Paste into {table}": "粘贴到「{table}」",
+  "{rows} rows × {columns} columns. Existing records: {existing}. New records: {added}.":
+    "{rows} 行 × {columns} 列。涉及已有记录 {existing} 条，新增记录 {added} 条。",
+  "Fields to create ({count})": "将创建的字段（{count} 个）",
   "Edit {field} in {count} records": "修改 {count} 条记录的「{field}」",
   "Create and paste": "创建并粘贴",
   "This table does not allow the rows or fields required for this paste.":

@@ -301,7 +301,7 @@ describe("EidosFileGrid", () => {
     ]
     await pasteAt(0, 249, data)
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      "Create one text field"
+      "Fields to create (1)"
     )
     await clickText("Cancel")
     expect(source.updateRow).not.toHaveBeenCalled()
@@ -343,6 +343,43 @@ describe("EidosFileGrid", () => {
     expect(source.insertRow).toHaveBeenCalledTimes(2)
     expect(source.addField).not.toHaveBeenCalled()
     expect(source.updateRow).not.toHaveBeenCalled()
+  })
+  it("shows pasted rows before the first write settles and commits 250 records in three host calls", async () => {
+    const pending = deferredRecord<EidosFileRowMutationResult>()
+    const pasteRows = vi.fn(
+      async (
+        ..._args: Parameters<
+          NonNullable<EidosFileEditorDataSource["pasteRows"]>
+        >
+      ) => pending.promise
+    )
+    const source = { ...rangeSource(), pasteRows }
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={table}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    await pasteAt(
+      0,
+      250,
+      Array.from({ length: 250 }, (_, index) => [`Record ${index}`])
+    )
+    expect(mocks.props?.rows).toBe(500)
+    expect(mocks.props?.getCellContent([0, 499])).toMatchObject({
+      data: "Record 249",
+      readonly: true,
+    })
+    expect(pasteRows).toHaveBeenCalledTimes(1)
+    await act(async () =>
+      pending.resolve({ tableId: "tasks", rowCount: 500, row: { _id: "last" } })
+    )
+    expect(pasteRows.mock.calls.map((call) => call[1].length)).toEqual([
+      100, 100, 50,
+    ])
+    expect(source.insertRow).not.toHaveBeenCalled()
   })
   it("leaves existing records untouched when a paste requires a forbidden field", async () => {
     const source = rangeSource()

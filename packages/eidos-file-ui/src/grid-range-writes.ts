@@ -7,12 +7,15 @@ import {
   type EditableGridCell,
 } from "@glideapps/glide-data-grid"
 import type {
+  CreateEidosFileSourceFieldInput,
   EidosFileFieldInfo,
   EidosFileRow,
   EidosFileRowPage,
   EidosFileRowRange,
   EidosFileSqlPrimitive,
 } from "@eidos.space/eidos-file"
+import { inferEidosFileColumnType } from "@eidos.space/eidos-file"
+import { eidosFileSelectOptions } from "./eidos-file-field-properties"
 import {
   eidosFileFieldKey,
   isEidosFileFieldWritable,
@@ -25,10 +28,116 @@ import { eidosFileValueRenderers } from "./eidos-file-value-editor"
 
 export interface GridPaste {
   fields: EidosFileFieldInfo[]
-  extraFields: number
+  newFields: CreateEidosFileSourceFieldInput[]
   appendFieldIndex: number
   values: readonly (readonly string[])[]
   existing: EidosFileRow[]
+}
+
+export const GRID_FIELD_CLIPBOARD = "application/x-eidos-grid-fields-v1"
+const portableTypes = new Set([
+  "text",
+  "number",
+  "integer",
+  "url",
+  "checkbox",
+  "date",
+  "datetime",
+  "rating",
+  "select",
+  "multi-select",
+  "file",
+])
+
+export function clipboardField(
+  field: EidosFileFieldInfo
+): CreateEidosFileSourceFieldInput {
+  const type = field.type
+  if (
+    field.systemRole ||
+    field.valueKind !== "source" ||
+    !portableTypes.has(type)
+  )
+    return { name: field.name, type: "text" }
+  return {
+    name: field.name,
+    type: type as CreateEidosFileSourceFieldInput["type"],
+    ...(type === "select" || type === "multi-select"
+      ? {
+          property: {
+            options: eidosFileSelectOptions(field).map(({ name, color }) => ({
+              name,
+              color,
+            })),
+          },
+        }
+      : {}),
+  }
+}
+
+export function readClipboardFields(
+  raw: string
+): CreateEidosFileSourceFieldInput[] {
+  if (!raw) return []
+  try {
+    const fields: unknown = JSON.parse(raw)
+    if (!Array.isArray(fields)) return []
+    return fields.map((field) => {
+      if (
+        !field ||
+        typeof field.name !== "string" ||
+        !field.name.trim() ||
+        !portableTypes.has(field.type)
+      )
+        throw new Error("Invalid clipboard field")
+      const options: unknown = field.property?.options
+      const property =
+        (field.type === "select" || field.type === "multi-select") &&
+        Array.isArray(options)
+          ? {
+              options: options.flatMap((option) =>
+                option &&
+                typeof option.name === "string" &&
+                typeof option.color === "string"
+                  ? [{ name: option.name, color: option.color }]
+                  : []
+              ),
+            }
+          : undefined
+      return {
+        name: field.name.trim(),
+        type: field.type,
+        ...(property ? { property } : {}),
+      }
+    })
+  } catch {
+    return []
+  }
+}
+
+export function planPasteFields(
+  values: GridPaste["values"],
+  offset: number,
+  count: number,
+  copied: readonly CreateEidosFileSourceFieldInput[],
+  existingNames: readonly string[],
+  defaultName: (index: number) => string
+) {
+  const used = new Set(existingNames.map((name) => name.toLowerCase()))
+  let next = 1
+  return Array.from({ length: count }, (_, i) => {
+    const index = offset + i
+    const source = copied[index]
+    let name = source?.name ?? defaultName(next++)
+    let suffix = 2
+    while (used.has(name.toLowerCase()))
+      name = source ? `${source.name} (${suffix++})` : defaultName(next++)
+    used.add(name.toLowerCase())
+    const type =
+      source?.type ??
+      inferEidosFileColumnType(values.map((row) => row[index] ?? ""))
+    return { ...source, name, type }
+  })
 }
 
 export const GridRangeWrites = createContext<{

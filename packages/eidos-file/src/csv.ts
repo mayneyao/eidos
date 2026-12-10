@@ -188,7 +188,9 @@ function isUrl(value: string): boolean {
   }
 }
 
-function inferType(values: string[]): EidosFileCsvFieldType {
+export function inferEidosFileColumnType(
+  values: readonly string[]
+): EidosFileCsvFieldType {
   const populated = values.map((value) => value.trim()).filter(Boolean)
   if (populated.length === 0) return "text"
   if (populated.every((value) => /^(?:true|false)$/i.test(value))) {
@@ -281,7 +283,7 @@ function buildColumns(
     const values = rows
       .slice(0, EIDOS_FILE_CSV_INFERENCE_ROW_COUNT)
       .map((row) => row[sourceIndex] ?? "")
-    const type = inferType(values)
+    const type = inferEidosFileColumnType(values)
     const settings = imageUrlDisplaySettings(sourceName, values, type)
     return {
       sourceIndex,
