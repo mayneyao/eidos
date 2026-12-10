@@ -333,5 +333,10 @@ export function useEidosFileGallerySelection({
     }
   }, [enabled, horizontalBoard, scrollRef])
 
-  return { selectedIds, marquee, clear, remove }
+  const selectOnly = (id: string) => {
+    const next = new Set([id])
+    selectedRef.current = next
+    setSelectedIds(next)
+  }
+  return { selectedIds, marquee, clear, remove, selectOnly }
 }

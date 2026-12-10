@@ -343,6 +343,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
   setSize,
   focused = false,
   selected = false,
+  dragPlaceholder = false,
 }: {
   row: EidosFileRow
   fields: EidosFileFieldInfo[]
@@ -369,6 +370,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
   focused?: boolean
   /** Gallery multi-selection, independent of the record opened in the sidebar. */
   selected?: boolean
+  dragPlaceholder?: boolean
 }) {
   const layout =
     providedLayout ?? createEidosFileRecordCardLayout(fields, view, compact)
@@ -468,11 +470,13 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
   const gallery = view.type === "gallery"
   const orderControls = order?.viewId === view.id && !moveDisabled && (
     <>
-      <CardDropEdges
-        id={String(row._id)}
-        parent={gallery ? "gallery" : disabledMoveOptionId!}
-        horizontal={gallery}
-      />
+      {!gallery && (
+        <CardDropEdges
+          id={String(row._id)}
+          parent={disabledMoveOptionId!}
+          horizontal={false}
+        />
+      )}
       {gallery && positionInSet !== undefined && (
         <GalleryOrderHandle row={row} index={positionInSet - 1} title={title} />
       )}
@@ -542,6 +546,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
         data-eidos-file-card-surface="cover-only"
         className={cn(
           "group/card relative min-w-0 overflow-hidden rounded-sm",
+          dragPlaceholder && "opacity-25",
           selected && "ring-2 ring-ring ring-offset-2 ring-offset-background",
           focused && "ring-2 ring-ring/45 ring-offset-2 ring-offset-background"
         )}
@@ -599,6 +604,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
         quietKanbanSurface
           ? "rounded-md border-border/50 shadow-none hover:border-border"
           : "rounded-lg shadow-xs hover:shadow-sm",
+        dragPlaceholder && "opacity-25",
         role === "listitem" && "cursor-pointer",
         focused &&
           (quietKanbanSurface

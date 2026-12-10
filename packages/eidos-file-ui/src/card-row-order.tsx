@@ -28,6 +28,7 @@ type Position = "before" | "after"
 interface CardOrder {
   viewId: string
   drop(event: DragEndEvent): boolean
+  place(id: string, placement: EidosFileViewRowPlacement): Promise<boolean>
   step(
     row: EidosFileRow,
     index: number,
@@ -86,11 +87,11 @@ export function useCardOrder(props: EidosFileViewRendererProps) {
       id: string,
       anchor: () => Promise<EidosFileViewRowPlacement | undefined>
     ) => {
-      if (busy.current) return
+      if (busy.current) return false
       busy.current = true
       try {
         const placement = await anchor()
-        if (!placement || activeScope.current !== scope) return
+        if (!placement || activeScope.current !== scope) return false
         const result = await source.reorderViewRows!(view.id, [id], placement)
         if (result.changed && activeScope.current === scope) {
           if (onSnapshot) {
@@ -99,14 +100,17 @@ export function useCardOrder(props: EidosFileViewRendererProps) {
           }
           if (activeScope.current === scope) refresh((value) => value + 1)
         }
+        return result.changed && activeScope.current === scope
       } catch (error) {
         onError?.(error)
+        return false
       } finally {
         busy.current = false
       }
     }
     return {
       viewId: view.id,
+      place: (id, placement) => write(id, async () => placement),
       drop({ active, over }) {
         const target = over?.data.current
         if (!target?.cardEdge || target.parent !== active.data.current?.parent)

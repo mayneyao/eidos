@@ -3056,6 +3056,56 @@ test("marquee-selects Kanban cards and places the selection at the cross-group l
   )
 })
 
+test("previews Gallery moves across rows, cancels them, and selects the saved landing", async ({
+  page,
+}) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  await page.getByRole("tab", { name: "Project cards" }).click()
+  const gallery = page.locator("[data-eidos-file-gallery-scroll]")
+  const cards = gallery.locator("[data-eidos-file-row-id]")
+  await expect(cards.nth(1)).toBeVisible()
+  const index = Number(
+    await gallery.getAttribute("data-eidos-file-column-count")
+  )
+  const id = (await cards.first().getAttribute("data-eidos-file-row-id"))!
+  for (const cancel of [true, false]) {
+    const handle = cards
+      .first()
+      .getByRole("button", { name: /Drag to reorder/ })
+    await handle.hover()
+    const start = (await handle.boundingBox())!
+    const target = (await cards.nth(index).boundingBox())!
+    await page.mouse.move(start.x + 8, start.y + 8)
+    await page.mouse.down()
+    await page.mouse.move(start.x + 17, start.y + 12, { steps: 4 })
+    await page.mouse.move(target.x + 16, target.y + 15, { steps: 16 })
+    await expect(cards.nth(index)).toHaveAttribute("data-eidos-file-row-id", id)
+    if (cancel) await page.keyboard.press("Escape")
+    await page.mouse.up()
+    if (cancel) {
+      await expect(cards.first()).toHaveAttribute("data-eidos-file-row-id", id)
+      await expect(gallery).toHaveAttribute(
+        "data-eidos-file-selection-count",
+        "0"
+      )
+    } else {
+      await expect(gallery).toHaveAttribute("aria-busy", "false")
+      await expect(cards.nth(index)).toHaveAttribute(
+        "data-eidos-file-selected",
+        "true"
+      )
+      await page.getByRole("tab", { name: "Grid", exact: true }).click()
+      await page.getByRole("tab", { name: "Project cards" }).click()
+      await expect(cards.nth(index)).toHaveAttribute(
+        "data-eidos-file-row-id",
+        id
+      )
+    }
+  }
+})
+
 test("persists Gallery and grouped Kanban card order independently", async ({
   page,
 }) => {
@@ -3084,7 +3134,22 @@ test("persists Gallery and grouped Kanban card order independently", async ({
     await page.mouse.down()
     await page.mouse.move(start.x + 14, start.y + 20, { steps: 5 })
     await page.mouse.move(dest.x + 12, dest.y + 12, { steps: 12 })
+    if (gallery) {
+      await expect(cards.first()).toHaveAttribute(
+        "data-eidos-file-row-id",
+        ids[1]!
+      )
+      await expect(cards.nth(1)).toHaveAttribute(
+        "data-eidos-file-row-id",
+        ids[0]!
+      )
+    }
     await page.mouse.up()
+    if (gallery)
+      await expect(cards.first()).toHaveAttribute(
+        "data-eidos-file-selected",
+        "true"
+      )
     await expect(cards.first()).toHaveAttribute(
       "data-eidos-file-row-id",
       ids[1]!
