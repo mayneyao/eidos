@@ -194,6 +194,14 @@ test("expands a pasted rectangle and bulk edits its records", async ({
     name: "Edit selected records",
     exact: true,
   })
+  const recordMenu = page.getByRole("menu", { name: "Record actions" })
+  const menuBounds = (await recordMenu.boundingBox())!
+  const actionNames = await recordMenu.getByRole("menuitem").allTextContents()
+  expect(actionNames.slice(0, 3)).toEqual([
+    "Open record",
+    "Edit selected records",
+    "Copy cell",
+  ])
   await editRecords.hover()
   await editRecords.click()
   await expect(bulkBar).toContainText("2 selected")
@@ -216,8 +224,8 @@ test("expands a pasted rectangle and bulk edits its records", async ({
     name: "Edit Field 1 in 2 records",
   })
   const editorBounds = await bulkEditor.boundingBox()
-  expect(Math.abs(editorBounds!.x - (bounds.x + 15))).toBeLessThan(12)
-  expect(Math.abs(editorBounds!.y - (bounds.y + 54))).toBeLessThan(12)
+  expect(Math.abs(editorBounds!.x - menuBounds.x)).toBeLessThan(2)
+  expect(Math.abs(editorBounds!.y - menuBounds.y)).toBeLessThan(2)
   await bulkEditor.locator("input").fill("999")
   await page.keyboard.press("Escape")
   await expect(bulkEditor).toBeHidden()
@@ -229,9 +237,7 @@ test("expands a pasted rectangle and bulk edits its records", async ({
   const buttonBounds = (await button.boundingBox())!
   const fieldBounds = (await bulkEditor.boundingBox())!
   expect(Math.abs(fieldBounds.x - buttonBounds.x)).toBeLessThan(12)
-  expect(
-    Math.abs(fieldBounds.y - buttonBounds.y - buttonBounds.height)
-  ).toBeLessThan(12)
+  expect(Math.abs(fieldBounds.y - buttonBounds.y)).toBeLessThan(12)
   await bulkEditor.locator("input").fill("303")
   await expect(bulkEditor.getByRole("button", { name: "Apply" })).toHaveCount(0)
   await bulkEditor.locator("input").press("Enter")

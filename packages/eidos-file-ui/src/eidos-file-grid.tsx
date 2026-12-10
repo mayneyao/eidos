@@ -3641,7 +3641,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                   editSelectedField(
                     field,
                     rowSelectionRanges(history.gridSelection!),
-                    { x: rect.left, y: rect.bottom }
+                    { x: rect.left, y: rect.top }
                   )
                 }
               />
@@ -3967,9 +3967,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           bulkFields={
             bulkLocked || interactionMode === "mobile" ? undefined : bulkFields
           }
-          onBulkEdit={(field) => {
-            if (cellMenu)
-              editSelectedField(field, cellMenu.rowRanges, cellMenu.point)
+          onBulkEdit={(field, point) => {
+            if (cellMenu) editSelectedField(field, cellMenu.rowRanges, point)
           }}
           open={cellMenu !== null}
           selectionCount={cellMenu ? rowRangeCount(cellMenu.rowRanges) : 0}

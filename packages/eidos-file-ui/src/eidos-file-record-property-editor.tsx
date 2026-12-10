@@ -190,7 +190,8 @@ function InlineFieldOverlay({
       </PopoverAnchor>
       <PopoverContent
         align="start"
-        collisionPadding={8}
+        sideOffset={0}
+        collisionPadding={12}
         aria-label={overlay.label}
         className="w-64 max-w-[calc(100vw-1rem)] p-0"
         onEscapeKeyDown={(event) => {

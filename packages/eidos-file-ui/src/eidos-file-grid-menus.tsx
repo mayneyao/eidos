@@ -559,7 +559,10 @@ export function EidosFileCellMenu({
   onCopyCell: (text: string) => void
   onCopyRecordId: (id: string) => void
   bulkFields?: readonly EidosFileFieldInfo[]
-  onBulkEdit?: (field: EidosFileFieldInfo) => void
+  onBulkEdit?: (
+    field: EidosFileFieldInfo,
+    point: { x: number; y: number }
+  ) => void
   onOpenUrl?: (url: string) => void
   onOpenFile?: () => void
   onDeleteRows: (ranges: EidosFileRowRange[]) => void
@@ -629,6 +632,7 @@ export function EidosFileCellMenu({
               },
             ]
           : []),
+        openRecord,
         ...(selectionCount > 0 && bulkFields?.length && onBulkEdit
           ? [
               {
@@ -649,14 +653,23 @@ export function EidosFileCellMenu({
                         />
                       ) : null,
                       group: "record" as const,
-                      run: () => run(() => onBulkEdit(field)),
+                      run: () => {
+                        const anchor = menuRef.current?.getBoundingClientRect()
+                        run(() =>
+                          onBulkEdit(
+                            field,
+                            anchor
+                              ? { x: anchor.left, y: anchor.top }
+                              : state.point
+                          )
+                        )
+                      },
                     }
                   }),
                 run: () => {},
               },
             ]
           : []),
-        openRecord,
         {
           id: "core/copy-cell",
           title: t("Copy cell"),
