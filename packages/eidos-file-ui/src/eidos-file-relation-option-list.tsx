@@ -3,27 +3,6 @@ import { Check, ExternalLink } from "lucide-react"
 
 import { useEidosFileUI } from "./context"
 import { cn } from "./lib/cn"
-import type { EidosFileRelationCandidate } from "./eidos-file-relation-search"
-
-function RelationOptionLabel({
-  option,
-}: {
-  option: EidosFileRelationCandidate
-}) {
-  return (
-    <span className="min-w-0 flex-1">
-      <span className="block truncate">{option.title}</span>
-      {option.detail ? (
-        <span
-          className="block truncate text-xs text-muted-foreground"
-          title={option.detail}
-        >
-          {option.detail}
-        </span>
-      ) : null}
-    </span>
-  )
-}
 
 export function EidosFileRelationOptionList({
   accessibleName,
@@ -43,14 +22,14 @@ export function EidosFileRelationOptionList({
 }: {
   accessibleName: string
   activeOptionId: string | null
-  availableValues: EidosFileRelationCandidate[]
+  availableValues: EidosFileRelationValue[]
   disabled?: boolean
   readOnly?: boolean
   listboxId: string
   multiple: boolean
   optionId: (index: number) => string
   query: string
-  selectedValues: EidosFileRelationCandidate[]
+  selectedValues: EidosFileRelationValue[]
   targetTableId?: string
   onActiveOptionChange: (optionId: string) => void
   onOpenRecord?: () => void
@@ -81,7 +60,7 @@ export function EidosFileRelationOptionList({
               key={option.id}
               className={cn(
                 "group flex w-full items-center rounded-sm hover:bg-accent",
-                mobile ? "min-h-12 text-base" : "min-h-8 text-xs",
+                mobile ? "min-h-12 text-base" : "h-8 text-xs",
                 activeOptionId === option.id && "bg-accent"
               )}
               onMouseEnter={() => onActiveOptionChange(option.id)}
@@ -100,7 +79,7 @@ export function EidosFileRelationOptionList({
                 <span className="flex h-4 w-4 items-center justify-center rounded-[3px] bg-foreground text-background">
                   <Check className="h-3 w-3" />
                 </span>
-                <RelationOptionLabel option={option} />
+                <span className="min-w-0 flex-1 truncate">{option.title}</span>
               </button>
               {openRelationRecord && targetTableId ? (
                 <button
@@ -144,7 +123,7 @@ export function EidosFileRelationOptionList({
             tabIndex={-1}
             className={cn(
               "flex w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent disabled:opacity-50",
-              mobile ? "min-h-12 text-base" : "min-h-8 text-xs",
+              mobile ? "min-h-12 text-base" : "h-8 text-xs",
               activeOptionId === option.id && "bg-accent"
             )}
             disabled={disabled}
@@ -153,7 +132,7 @@ export function EidosFileRelationOptionList({
             onClick={() => onToggle(option)}
           >
             <span className="h-4 w-4 rounded-[3px] border" />
-            <RelationOptionLabel option={option} />
+            <span className="min-w-0 flex-1 truncate">{option.title}</span>
           </button>
         ))}
       </div>

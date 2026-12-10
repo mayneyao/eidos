@@ -419,18 +419,13 @@ describe("EidosFileDataGrid", () => {
     expect(onMutation).toHaveBeenCalledWith(committed)
   })
 
-  it("projects distinguishing details when searching same-name relation targets", async () => {
+  it("searches relation targets through the public data source contract", async () => {
     const getPage = vi.fn().mockResolvedValue({
       tableId: "people",
       offset: 0,
       limit: 50,
-      total: 4,
-      rows: [
-        { _id: "person_1", Name: "Alex Lee", Email: "alex.lee@example.com" },
-        { _id: "person_2", Name: "Alex Lee", Email: "alee@example.org" },
-        { _id: "person_3", Name: "Alex Lee", Email: null },
-        { _id: "person_4", Name: "Alex Lee", Email: null },
-      ],
+      total: 1,
+      rows: [{ _id: "person_1", Name: "Ada Lovelace" }],
     })
     const source = {
       getPage,
@@ -453,7 +448,7 @@ describe("EidosFileDataGrid", () => {
       getSnapshot: vi.fn().mockResolvedValue({
         tables: [
           {
-            table: { id: "people", contentFieldId: "notes" },
+            table: { id: "people" },
             fields: [
               {
                 ...table.fields[0],
@@ -464,14 +459,6 @@ describe("EidosFileDataGrid", () => {
                 valueKind: "source",
                 isRecordLabel: true,
               },
-              { ...titleField, id: "notes", tableColumnName: "Notes" },
-              {
-                ...titleField,
-                id: "hidden",
-                tableColumnName: "Internal",
-                isHidden: true,
-              },
-              { ...titleField, id: "email", tableColumnName: "Email" },
             ],
             views: [],
             rowCount: 1,
@@ -492,27 +479,22 @@ describe("EidosFileDataGrid", () => {
         field: EidosFileFieldInfo,
         query: string
       ) => Promise<Array<{ id: string; title: string }>>
-    )(relationField, "Alex")
+    )(relationField, "Ada")
 
     expect(getPage).toHaveBeenCalledWith(
       "people",
       0,
       50,
-      { search: "Alex" },
+      { search: "Ada" },
       undefined,
       undefined,
       {
-        columns: ["Name", "Email"],
+        columns: ["Name"],
         preservedColumns: ["_id"],
-        fieldLimit: 2,
+        fieldLimit: 1,
       }
     )
-    expect(result).toEqual([
-      { id: "person_1", title: "Alex Lee", detail: "alex.lee@example.com" },
-      { id: "person_2", title: "Alex Lee", detail: "alee@example.org" },
-      { id: "person_3", title: "Alex Lee", detail: "person_3" },
-      { id: "person_4", title: "Alex Lee", detail: "person_4" },
-    ])
+    expect(result).toEqual([{ id: "person_1", title: "Ada Lovelace" }])
   })
 
   it("requires explicit confirmation before deleting a field", async () => {
