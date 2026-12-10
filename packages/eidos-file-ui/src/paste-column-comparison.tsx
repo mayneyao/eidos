@@ -88,7 +88,7 @@ export function PasteColumnComparison({
                 <th
                   key={field.name}
                   scope="col"
-                  className="border border-primary/30 bg-primary/10 px-2 py-2 text-left align-top font-medium"
+                  className="border border-(--success-border) bg-[color-mix(in_oklab,var(--success)_18%,var(--popover))] px-2 py-2 text-left align-top font-medium text-(--success)"
                 >
                   <div className="flex w-32 items-center gap-1">
                     <Plus className="size-3.5 shrink-0" aria-hidden="true" />
@@ -130,7 +130,10 @@ export function PasteColumnComparison({
                   </th>
                 )}
                 {added.map((field, j) => (
-                  <td key={field.name} className="border px-2 py-1">
+                  <td
+                    key={field.name}
+                    className="border border-(--success-border) bg-(--success-surface) px-2 py-1"
+                  >
                     <div className="w-32 truncate" title={row[j]}>
                       {row[j]}
                     </div>
