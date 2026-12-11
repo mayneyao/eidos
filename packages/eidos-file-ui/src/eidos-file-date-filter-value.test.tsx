@@ -226,12 +226,12 @@ it("opens an incomplete compact value on validation and blocks invalid portalled
   ).toHaveLength(2)
   await clickDay("17")
   await clickDay("19")
-  expect(changed).toHaveBeenLastCalledWith(["2026-11-17", "2026-11-19"])
+  expect(changed).toHaveBeenLastCalledWith(["2026-12-17", "2026-12-19"])
   expect(focusInvalidDateFilter(host)).toBe(false)
   const ending = document.querySelector<HTMLInputElement>(
     'input[aria-label="Ending date"]'
   )!
-  await fill(ending, "2026-11-16")
+  await fill(ending, "2026-12-16")
   await act(async () => expect(focusInvalidDateFilter(host)).toBe(true))
   expect(changed).toHaveBeenCalledTimes(1)
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(
@@ -331,7 +331,7 @@ const operators: EidosFileFilterOperator[] = [
   "is-between",
 ]
 it.each(operators)(
-  "renders a calendar for the existing %s operator and preserves Apply/Cancel",
+  "saves the calendar value immediately for the existing %s operator",
   async (operator) => {
     const changed = vi.fn(),
       close = vi.fn()
@@ -361,11 +361,6 @@ it.each(operators)(
     )
     expect(host.querySelector(".rdp")).not.toBeNull()
     await clickDay("17")
-    expect(changed).not.toHaveBeenCalled()
-    const apply = Array.from(
-      host.querySelectorAll<HTMLButtonElement>("button")
-    ).find((button) => button.textContent === "Apply")!
-    await act(async () => apply.click())
     expect(changed).toHaveBeenCalledWith({
       ...filter,
       children: [
@@ -383,7 +378,7 @@ it.each(operators)(
   }
 )
 
-it("blocks an invalid Apply and Cancel leaves the saved condition unchanged", async () => {
+it("does not save an invalid date and keeps the editor open", async () => {
   const changed = vi.fn(),
     close = vi.fn()
   const filter: EidosFileFilterGroup = {
@@ -403,18 +398,27 @@ it("blocks an invalid Apply and Cancel leaves the saved condition unchanged", as
     />
   )
   await fill(host.querySelector("input")!, "")
-  await act(async () =>
-    Array.from(host.querySelectorAll<HTMLButtonElement>("button"))
-      .find((b) => b.textContent === "Apply")!
-      .click()
-  )
   expect(changed).not.toHaveBeenCalled()
   await act(async () =>
     Array.from(host.querySelectorAll<HTMLButtonElement>("button"))
-      .find((b) => b.textContent === "Cancel")!
+      .find((b) => b.textContent === "Done")!
       .click()
   )
   expect(changed).not.toHaveBeenCalled()
+  expect(close).not.toHaveBeenCalled()
+  await fill(host.querySelector("input")!, "2026-11-18")
+  expect(changed).toHaveBeenCalledWith({
+    type: "group",
+    conjunction: "and",
+    children: [
+      { type: "rule", field: "day", operator: "equals", value: "2026-11-18" },
+    ],
+  })
+  await act(async () =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>("button"))
+      .find((b) => b.textContent === "Done")!
+      .click()
+  )
   expect(close).toHaveBeenCalledOnce()
   expect(filter.children[0]).toMatchObject({ value: "2026-11-16" })
 })

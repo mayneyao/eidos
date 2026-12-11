@@ -194,7 +194,6 @@ describe("shared EidosFileQueryToolbar", () => {
       document.body.querySelectorAll<HTMLElement>('[role="option"]')
     ).find((option) => option.textContent?.trim() === "Unchecked")!
     await act(async () => unchecked.click())
-    await act(async () => button("Apply")?.click())
     expect(onFilterChange).toHaveBeenCalledWith({
       type: "group",
       conjunction: "and",
@@ -329,7 +328,19 @@ describe("shared EidosFileQueryToolbar", () => {
     await act(async () =>
       document.querySelector<HTMLElement>("[cmdk-item]")?.click()
     )
-    await act(async () => button("Apply")?.click())
+    expect(button("Apply")).toBeUndefined()
+    expect(onFilterChange).not.toHaveBeenCalled()
+    const valueInput = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Value"]'
+    )!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(valueInput, "Task")
+      valueInput.dispatchEvent(new Event("input", { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 180))
+    })
     expect(onFilterChange).toHaveBeenCalledWith({
       type: "group",
       conjunction: "and",
@@ -338,13 +349,13 @@ describe("shared EidosFileQueryToolbar", () => {
           type: "rule",
           field: fields[0].id,
           operator: "equals",
-          value: "",
+          value: "Task",
         },
       ],
     })
   })
 
-  it("creates a group from the empty state only after its first field is chosen", async () => {
+  it("keeps an incomplete filter group local until it has a value", async () => {
     await act(async () => button("Filter")?.click())
     await act(async () =>
       Array.from(document.querySelectorAll<HTMLElement>("[cmdk-item]"))
@@ -359,22 +370,37 @@ describe("shared EidosFileQueryToolbar", () => {
     await act(async () =>
       document.querySelector<HTMLElement>("[cmdk-item]")?.click()
     )
-    await act(async () => button("Apply")?.click())
+    expect(onFilterChange).not.toHaveBeenCalled()
+  })
+
+  it("does not persist a new Created time filter before choosing a date", async () => {
+    await act(async () => button("Filter")?.click())
+    await act(async () =>
+      Array.from(document.body.querySelectorAll<HTMLElement>("[cmdk-item]"))
+        .find((item) => item.textContent?.trim() === "Created at")
+        ?.click()
+    )
+    expect(onFilterChange).not.toHaveBeenCalled()
+
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Filter operator"]')
+        ?.click()
+    )
+    await act(async () =>
+      Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]'))
+        .find((option) => option.textContent?.trim() === "is empty")
+        ?.click()
+    )
     expect(onFilterChange).toHaveBeenCalledWith({
       type: "group",
       conjunction: "and",
       children: [
         {
-          type: "group",
-          conjunction: "and",
-          children: [
-            {
-              type: "rule",
-              field: fields[0].id,
-              operator: "equals",
-              value: "",
-            },
-          ],
+          type: "rule",
+          field: fields[3].id,
+          operator: "is-empty",
+          value: undefined,
         },
       ],
     })
@@ -485,7 +511,6 @@ describe("shared EidosFileQueryToolbar", () => {
       )
     ).toEqual(expect.arrayContaining(["has any of", "has all of"]))
 
-    await act(async () => button("Cancel")?.click())
     await act(async () => button("Sort")?.click())
     await act(async () => button("Add sort")?.click())
     const sortField = Array.from(
@@ -592,7 +617,6 @@ describe("shared EidosFileQueryToolbar", () => {
     expect(recordOption("Grace Hopper")).toBeTruthy()
     await act(async () => recordOption("Ada Lovelace")?.click())
     await act(async () => recordOption("Grace Hopper")?.click())
-    await act(async () => button("Apply")?.click())
 
     expect(onFilterChange).toHaveBeenCalledWith({
       type: "group",
@@ -744,7 +768,6 @@ describe("shared EidosFileQueryToolbar", () => {
       )
     ).toBe(true)
 
-    await act(async () => button("Cancel")?.click())
     await act(async () => button("Sort")?.click())
     await act(async () => button("Add sort")?.click())
     const sortFields = Array.from(
@@ -785,7 +808,7 @@ describe("shared EidosFileQueryToolbar", () => {
       document.querySelector("[data-eidos-file-date-range-help]")
     ).toBeNull()
     expect(document.body.textContent).not.toContain("inclusive rolling windows")
-    await act(async () => button("Apply")?.click())
+    expect(button("Apply")).toBeUndefined()
 
     expect(onFilterChange).toHaveBeenCalledWith({
       type: "group",
@@ -804,9 +827,46 @@ describe("shared EidosFileQueryToolbar", () => {
   it("builds multi-field sort state in an anchored popover", async () => {
     await act(async () => button("Sort")?.click())
     await act(async () => button("Add sort")?.click())
-    await act(async () => button("Apply")?.click())
+    expect(button("Apply")).toBeUndefined()
     expect(onSortsChange).toHaveBeenCalledWith([
       { field: fields[0].id, direction: "asc" },
+    ])
+  })
+
+  it("serializes rapid sort edits and persists the latest state", async () => {
+    let finishFirstSave!: () => void
+    onSortsChange.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirstSave = resolve
+        })
+    )
+    await act(async () => button("Sort")?.click())
+    await act(async () => button("Add sort")?.click())
+    expect(onSortsChange).toHaveBeenCalledOnce()
+    expect(onSortsChange).toHaveBeenLastCalledWith([
+      { field: fields[0].id, direction: "asc" },
+    ])
+
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Sort direction 1"]')
+        ?.click()
+    )
+    await act(async () =>
+      Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]'))
+        .find((option) => option.textContent?.trim() === "Descending")
+        ?.click()
+    )
+    expect(onSortsChange).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      finishFirstSave()
+      await Promise.resolve()
+    })
+    expect(onSortsChange).toHaveBeenCalledTimes(2)
+    expect(onSortsChange).toHaveBeenLastCalledWith([
+      { field: fields[0].id, direction: "desc" },
     ])
   })
 
@@ -842,7 +902,6 @@ describe("shared EidosFileQueryToolbar", () => {
       setter?.call(valueInput, "2026-08-07T10:30:15")
       valueInput.dispatchEvent(new Event("input", { bubbles: true }))
     })
-    await act(async () => button("Apply")?.click())
 
     expect(onFilterChange).toHaveBeenCalledWith({
       type: "group",
@@ -935,9 +994,16 @@ describe("shared EidosFileQueryToolbar", () => {
     await act(async () =>
       document.querySelector<HTMLElement>("[cmdk-item]")?.click()
     )
+    const valueInput = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Value"]'
+    )!
     await act(async () => {
-      button("Apply")?.click()
-      await Promise.resolve()
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(valueInput, "Preserved")
+      valueInput.dispatchEvent(new Event("input", { bubbles: true }))
+      await new Promise((resolve) => setTimeout(resolve, 180))
     })
 
     expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(
@@ -946,16 +1012,16 @@ describe("shared EidosFileQueryToolbar", () => {
     expect(
       document.body.querySelector('[aria-label="Remove filter"]')
     ).not.toBeNull()
-    expect(button("Apply")).not.toBeUndefined()
+    expect(button("Apply")).toBeUndefined()
 
     await act(async () => {
-      button("Apply")?.click()
+      button("Retry")?.click()
       await Promise.resolve()
     })
 
     expect(onFilterChange).toHaveBeenCalledTimes(2)
     expect(document.body.querySelector('[role="alert"]')).toBeNull()
-    expect(button("Apply")).toBeUndefined()
+    expect(button("Retry")).toBeUndefined()
   })
 
   it("keeps the sort workspace open when clearing persisted sorts fails", async () => {
@@ -986,13 +1052,12 @@ describe("shared EidosFileQueryToolbar", () => {
     expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(
       "Unable to write Eidos File"
     )
-    expect(button("Clear")).not.toBeUndefined()
-    expect(
-      document.body.querySelector('[aria-label="Sort field 1"]')
-    ).not.toBeNull()
-    expect(
-      document.body.querySelector('[aria-label="Sort direction 1"]')
-    ).not.toBeNull()
+    expect(button("Retry")).not.toBeUndefined()
+    expect(button("Apply")).toBeUndefined()
+
+    await act(async () => button("Retry")?.click())
+    expect(onSortsChange).toHaveBeenCalledTimes(2)
+    expect(onSortsChange).toHaveBeenLastCalledWith([])
   })
 })
 
@@ -1071,7 +1136,7 @@ describe("EidosFileFieldFilterEditor", () => {
     container.remove()
   })
 
-  it("selects extension mp4 in a focused field-bound draft before applying", async () => {
+  it("saves extension mp4 immediately in a focused field-bound editor", async () => {
     renderEditor()
     const valueTrigger = container.querySelector<HTMLButtonElement>(
       '[data-eidos-file-filter-value] button[role="combobox"]'
@@ -1081,13 +1146,6 @@ describe("EidosFileFieldFilterEditor", () => {
       2
     )
     await selectOption("mp4")
-    expect(onChange).not.toHaveBeenCalled()
-    expect(
-      valueTrigger?.querySelector('[data-eidos-file-option-color="orange"]')
-    ).not.toBeNull()
-
-    await act(async () => button("Apply")?.click())
-
     expect(onChange).toHaveBeenCalledWith({
       type: "group",
       conjunction: "and",
@@ -1095,8 +1153,12 @@ describe("EidosFileFieldFilterEditor", () => {
         { type: "rule", field: extension.id, operator: "equals", value: "mp4" },
       ],
     })
+    expect(
+      valueTrigger?.querySelector('[data-eidos-file-option-color="orange"]')
+    ).not.toBeNull()
+    expect(button("Apply")).toBeUndefined()
+    await act(async () => button("Done")?.click())
     expect(onClose).toHaveBeenCalledOnce()
-    expect(onPendingChange.mock.calls).toEqual([[true], [false]])
   })
 
   it.each([
@@ -1123,9 +1185,11 @@ describe("EidosFileFieldFilterEditor", () => {
       expect(controls).toHaveLength(1)
       expect(controls[0]!.getAttribute("aria-label")).toBe("Checkbox condition")
       expect(document.activeElement).toBe(controls[0])
+      if (label === "Checked") {
+        await selectOption("Unchecked")
+        onChange.mockClear()
+      }
       await selectOption(label)
-      expect(onChange).not.toHaveBeenCalled()
-      await act(async () => button("Apply")?.click())
       expect(onChange).toHaveBeenCalledWith({
         type: "group",
         conjunction: "and",
@@ -1179,7 +1243,18 @@ describe("EidosFileFieldFilterEditor", () => {
       "Checked or empty",
     ])
     expect(hasNullValues).toHaveBeenCalledTimes(2)
-    expect(onChange).not.toHaveBeenCalled()
+    expect(onChange).toHaveBeenCalledWith({
+      type: "group",
+      conjunction: "and",
+      children: [
+        {
+          type: "rule",
+          field: checkbox.id,
+          operator: "equals",
+          value: false,
+        },
+      ],
+    })
   })
 
   it("uses unfiltered column statistics for sources without a null-presence probe", async () => {
@@ -1248,7 +1323,7 @@ describe("EidosFileFieldFilterEditor", () => {
   })
 
   it.each([true, false])(
-    "preserves a saved negative Checkbox filter (value=%s)",
+    "preserves a saved negative Checkbox filter without rewriting it (value=%s)",
     async (value) => {
       const checkbox: EidosFileFieldInfo = {
         ...fields[0],
@@ -1292,8 +1367,7 @@ describe("EidosFileFieldFilterEditor", () => {
           )!
           .click()
       )
-      await act(async () => button("Apply")?.click())
-      expect(onChange).toHaveBeenCalledWith(saved)
+      expect(onChange).not.toHaveBeenCalled()
     }
   )
 
@@ -1319,7 +1393,6 @@ describe("EidosFileFieldFilterEditor", () => {
     }
     renderEditor(value)
     await selectOption("mp4")
-    await act(async () => button("Apply")?.click())
 
     expect(onChange).toHaveBeenCalledWith({
       type: "group",
@@ -1358,7 +1431,6 @@ describe("EidosFileFieldFilterEditor", () => {
       container.querySelector("[data-eidos-file-filter-value]")?.textContent
     ).toBe("mp4")
     await selectOption("png")
-    await act(async () => button("Apply")?.click())
 
     const next = onChange.mock.calls[0][0] as EidosFileFilterGroup
     expect(next).toEqual({
@@ -1373,7 +1445,7 @@ describe("EidosFileFieldFilterEditor", () => {
     expect(next.children[2]).toBe(value.children[2])
   })
 
-  it("keeps a rejected draft and reports pending while preventing navigation", async () => {
+  it("keeps a rejected draft available for a direct retry", async () => {
     let rejectSave: ((reason: Error) => void) | undefined
     onChange.mockImplementationOnce(
       () =>
@@ -1383,17 +1455,16 @@ describe("EidosFileFieldFilterEditor", () => {
     )
     renderEditor()
     await selectOption("mp4")
-    await act(async () => button("Apply")?.click())
     expect(onPendingChange.mock.calls).toEqual([[true]])
     const back = container.querySelector<HTMLButtonElement>(
       '[aria-label="Back"]'
     )
     expect(back?.matches(":disabled")).toBe(true)
-    expect(button("Cancel")?.matches(":disabled")).toBe(true)
+    expect(button("Done")?.matches(":disabled")).toBe(true)
     await act(async () => {
       back?.click()
-      button("Cancel")?.click()
-      button("Applying…")?.click()
+      button("Done")?.click()
+      button("Retry")?.click()
     })
     expect(onChange).toHaveBeenCalledOnce()
     expect(onBack).not.toHaveBeenCalled()
@@ -1410,13 +1481,18 @@ describe("EidosFileFieldFilterEditor", () => {
     expect(onClose).not.toHaveBeenCalled()
     expect(back?.matches(":disabled")).toBe(false)
 
-    await act(async () => button("Apply")?.click())
+    await act(async () => {
+      button("Retry")?.click()
+      await Promise.resolve()
+    })
     expect(onChange).toHaveBeenCalledTimes(2)
     expect(onChange.mock.calls[1][0]).toEqual(onChange.mock.calls[0][0])
+    expect(button("Retry")).toBeUndefined()
+    await act(async () => button("Done")?.click())
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it("locks editing and Apply after becoming disabled while keeping navigation usable", async () => {
+  it("locks editing after becoming disabled while keeping navigation usable", async () => {
     renderEditor()
     await selectOption("mp4")
     const valueTrigger = container.querySelector<HTMLButtonElement>(
@@ -1424,6 +1500,7 @@ describe("EidosFileFieldFilterEditor", () => {
     )
     await act(async () => valueTrigger?.click())
     expect(document.body.querySelector('[role="option"]')).not.toBeNull()
+    onChange.mockClear()
 
     renderEditor(null, true)
     expect(document.body.querySelector('[role="option"]')).toBeNull()
@@ -1433,37 +1510,37 @@ describe("EidosFileFieldFilterEditor", () => {
     expect([...controls].every((control) => control.matches(":disabled"))).toBe(
       true
     )
-    expect(button("Apply")?.matches(":disabled")).toBe(true)
+    expect(button("Done")?.matches(":disabled")).toBe(true)
+    expect(button("Apply")).toBeUndefined()
     const back = container.querySelector<HTMLButtonElement>(
       '[aria-label="Back"]'
     )
     expect(back?.matches(":disabled")).toBe(false)
-    expect(button("Cancel")?.matches(":disabled")).toBe(false)
+    expect(button("Done")?.matches(":disabled")).toBe(true)
     await act(async () => {
-      button("Apply")?.click()
       controls[0]?.click()
       controls[1]?.click()
       back?.click()
-      button("Cancel")?.click()
+      button("Done")?.click()
     })
     expect(onChange).not.toHaveBeenCalled()
     expect(onPendingChange).not.toHaveBeenCalled()
     expect(onBack).toHaveBeenCalledOnce()
-    expect(onClose).toHaveBeenCalledOnce()
+    expect(onClose).not.toHaveBeenCalled()
 
     renderEditor()
-    await act(async () => button("Apply")?.click())
+    await selectOption("png")
     expect(onChange).toHaveBeenCalledWith({
       type: "group",
       conjunction: "and",
       children: [
-        { type: "rule", field: extension.id, operator: "equals", value: "mp4" },
+        { type: "rule", field: extension.id, operator: "equals", value: "png" },
       ],
     })
   })
 
   it.each(["resolves", "rejects"])(
-    "clears pending on unmount and ignores a stale save that %s",
+    "clears pending on unmount and isolates a stale save that %s",
     async (outcome) => {
       let finishOldSave: (() => void) | undefined
       let finishNewSave: (() => void) | undefined
@@ -1485,30 +1562,30 @@ describe("EidosFileFieldFilterEditor", () => {
         )
       renderEditor()
       await selectOption("mp4")
-      await act(async () => button("Apply")?.click())
       expect(onPendingChange.mock.calls).toEqual([[true]])
 
       act(() => root.render(<p>Another panel</p>))
       expect(onPendingChange.mock.calls).toEqual([[true], [false]])
       renderEditor()
       await selectOption("png")
-      await act(async () => button("Apply")?.click())
       expect(onPendingChange.mock.calls).toEqual([[true], [false], [true]])
 
       await act(async () => finishOldSave?.())
       expect(onClose).not.toHaveBeenCalled()
       expect(container.querySelector('[role="alert"]')).toBeNull()
-      expect(button("Applying…")?.matches(":disabled")).toBe(true)
+      expect(button("Done")?.matches(":disabled")).toBe(true)
       expect(onPendingChange.mock.calls).toEqual([[true], [false], [true]])
 
       await act(async () => finishNewSave?.())
-      expect(onClose).toHaveBeenCalledOnce()
+      expect(onClose).not.toHaveBeenCalled()
       expect(onPendingChange.mock.calls).toEqual([
         [true],
         [false],
         [true],
         [false],
       ])
+      await act(async () => button("Done")?.click())
+      expect(onClose).toHaveBeenCalledOnce()
     }
   )
 })

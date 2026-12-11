@@ -1249,7 +1249,7 @@ const rendererProbe = `
   )
   const csvExportAction = await waitFor(
     () => [...document.querySelectorAll('[role="menuitem"]')].find(
-      (item) => item.textContent?.includes("Export current view as CSV")
+      (item) => item.textContent?.trim() === "Export as CSV"
     ),
     "canonical CSV export action"
   )

@@ -2446,6 +2446,11 @@ export function App() {
             <EidosFileViewFieldsPopover
               fields={activeTable.fields}
               view={activeView}
+              tables={snapshot.tables}
+              source={editorSource}
+              onSnapshot={onStructureSnapshot}
+              onEditFormula={readOnly ? undefined : openFormulaEditor}
+              onEditLookup={readOnly ? undefined : setLookupTarget}
               disabled={saveState.phase === "saving"}
               onUpdate={updateActiveView}
               onFieldOpen={setPropertyField}

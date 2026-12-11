@@ -85,7 +85,7 @@ export function EidosFileNumberPropertiesEditor({
             update({ format: format as EidosFileNumberProperty["format"] })
           }
         >
-          <SelectTrigger className="eidos-field-property-control h-7 text-xs">
+          <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-auto max-w-full justify-end text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -150,7 +150,7 @@ export function EidosFileNumberPropertiesEditor({
               disabled={disabled}
               onValueChange={(color) => update({ color })}
             >
-              <SelectTrigger className="eidos-field-property-control h-7 text-xs">
+              <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-auto max-w-full justify-end text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

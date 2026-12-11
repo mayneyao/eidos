@@ -15,6 +15,129 @@
   border-radius: 6px;
 }
 
+.eidos-view-action-menu {
+  --eidos-view-menu-surface: color-mix(
+    in oklab,
+    var(--popover) 97%,
+    oklch(0.96 0.012 80)
+  );
+  --eidos-view-menu-foreground: color-mix(
+    in oklab,
+    var(--popover-foreground) 90%,
+    oklch(0.32 0.022 70)
+  );
+  --eidos-view-menu-muted: color-mix(
+    in oklab,
+    var(--eidos-view-menu-foreground) 62%,
+    transparent
+  );
+  --eidos-view-menu-hover: color-mix(
+    in oklab,
+    var(--eidos-view-menu-foreground) 7%,
+    transparent
+  );
+  --eidos-view-menu-border: color-mix(
+    in oklab,
+    var(--eidos-view-menu-foreground) 10%,
+    transparent
+  );
+  overflow: hidden;
+  border: 1px solid var(--eidos-view-menu-border);
+  border-radius: 8px;
+  background: var(--eidos-view-menu-surface);
+  color: var(--eidos-view-menu-foreground);
+  box-shadow: 0 12px 32px
+    color-mix(in oklab, var(--eidos-view-menu-foreground) 13%, transparent);
+}
+
+[data-theme="dark"] .eidos-view-action-menu {
+  --eidos-view-menu-foreground: color-mix(
+    in oklab,
+    var(--popover-foreground) 92%,
+    oklch(0.85 0.018 80)
+  );
+  box-shadow: 0 12px 32px
+    color-mix(in oklab, oklch(0.03 0.008 80) 72%, transparent);
+}
+
+.eidos-view-action-menu-item {
+  display: flex;
+  width: 100%;
+  min-height: 28px;
+  align-items: center;
+  gap: 8px;
+  border-radius: 5px;
+  padding: 2px 8px;
+  color: var(--eidos-view-menu-foreground);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.eidos-view-action-menu-item > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--eidos-view-menu-muted);
+  stroke-width: 1.75;
+}
+
+.eidos-view-action-menu-item:hover,
+.eidos-view-action-menu-item:focus-visible {
+  background: var(--eidos-view-menu-hover);
+  color: var(--eidos-view-menu-foreground);
+}
+
+.eidos-view-action-menu-item:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.eidos-view-action-menu-item[data-tone="destructive"]:hover {
+  color: var(--destructive);
+}
+
+.eidos-view-action-menu-item:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.eidos-view-settings-select-trigger {
+  width: auto;
+  max-width: 100%;
+  justify-content: flex-end;
+  gap: 6px;
+  border-color: transparent;
+  background: transparent;
+  padding-inline: 4px;
+  border-radius: 4px;
+}
+
+.eidos-view-settings-select-trigger:hover {
+  background: transparent;
+  color: var(--foreground);
+}
+
+.eidos-view-settings-select-trigger:focus {
+  box-shadow: none;
+}
+
+.eidos-view-settings-select-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.eidos-view-settings-select-trigger > svg {
+  margin-left: 0;
+  transition: opacity 120ms ease;
+}
+
+.eidos-view-settings-select-trigger:hover > svg {
+  opacity: 0.8;
+}
+
 .eidos-config-row {
   display: grid;
   grid-template-columns: minmax(6rem, 32%) minmax(0, 1fr);
@@ -67,11 +190,11 @@
   background: color-mix(in srgb, var(--primary) 9%, var(--background));
 }
 .eidos-field-property-row {
-  display: grid;
-  grid-template-columns: 5.25rem minmax(0, 1fr);
+  display: flex;
+  min-width: 0;
   align-items: center;
-  column-gap: 0.5rem;
-  row-gap: 0.125rem;
+  justify-content: space-between;
+  gap: 0.125rem 0.5rem;
 }
 
 .eidos-field-property-row > * {
@@ -79,16 +202,16 @@
 }
 
 .eidos-field-property-label {
-  grid-column: 1;
+  flex: 0 0 auto;
   color: var(--muted-foreground);
   font-weight: 400;
   line-height: 1.75rem;
   white-space: nowrap;
 }
 
-.eidos-field-property-row
-  > :not(.eidos-field-property-label):nth-child(n + 2) {
-  grid-column: 2;
+.eidos-field-property-row > :not(.eidos-field-property-label):nth-child(n + 2) {
+  flex: 0 1 auto;
+  margin-left: auto;
   min-width: 0;
 }
 
@@ -112,6 +235,52 @@
 .eidos-field-property-control:focus-visible {
   border-color: var(--ring);
   background: var(--background);
+}
+
+.eidos-field-property-select-trigger {
+  width: auto;
+  max-width: 100%;
+  justify-content: flex-end;
+  gap: 0.375rem;
+  padding-inline: 0.25rem;
+}
+
+.eidos-field-property-select-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eidos-field-property-row-stacked {
+  flex-wrap: wrap;
+}
+
+.eidos-field-property-description {
+  flex-basis: 100%;
+  margin-left: 0;
+  text-align: right;
+}
+
+.eidos-field-inline-config .eidos-field-property-row {
+  display: flex;
+  min-height: 1.75rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.eidos-field-inline-config .eidos-field-property-label {
+  flex: 0 0 auto;
+  line-height: 1.5rem;
+  font-weight: 500;
+}
+
+.eidos-field-inline-config
+  .eidos-field-property-row
+  > :not(.eidos-field-property-label):nth-child(n + 2) {
+  min-width: 0;
+  flex: 1 1 10rem;
 }
 
 .eidos-options-editor [data-eidos-file-option-row] {

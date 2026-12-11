@@ -1,25 +1,34 @@
-import { useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   EIDOS_FILE_FORM_INPUT_FIELD_TYPES,
   isEidosFileFormInputField,
   type CreateEidosFileFieldInput,
   type EidosFileFieldInfo,
+  type EidosFileSnapshot,
+  type EidosFileTableSnapshot,
   type EidosFileViewInfo,
+  type UpdateEidosFileFieldInput,
   type UpdateEidosFileViewInput,
 } from "@eidos.space/eidos-file"
 import {
+  ArrowLeft,
   Check,
   ChevronRight,
   Columns3,
   GripVertical,
+  LoaderCircle,
   Plus,
   Search,
   Settings2,
+  Trash2,
 } from "lucide-react"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 
 import { useEidosFileUI } from "./context"
+import type { EidosFileEditorDataSource } from "./data-source"
+import { EidosFileFieldDeleteDialog } from "./eidos-file-field-delete-dialog"
+import { useEidosFileFieldPropertyControls } from "./eidos-file-field-property-panel"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import { useViewLayoutUpdates } from "./use-view-layout-updates"
 import {
@@ -108,6 +117,136 @@ function SortableFieldRow({
   )
 }
 
+export function EidosFileFieldSettingsContent({
+  field,
+  tables,
+  disabled,
+  onUpdate,
+  onDelete,
+  deleteWithConfirmation = true,
+  onBack,
+  onEditFormula,
+  onEditLookup,
+}: {
+  field: EidosFileFieldInfo
+  tables: readonly EidosFileTableSnapshot[]
+  disabled: boolean
+  onUpdate: (
+    field: EidosFileFieldInfo,
+    changes: UpdateEidosFileFieldInput
+  ) => Promise<void> | void
+  onDelete: (field: EidosFileFieldInfo) => Promise<void> | void
+  deleteWithConfirmation?: boolean
+  onBack: () => void
+  onEditFormula?: (field: EidosFileFieldInfo) => void
+  onEditLookup?: (field: EidosFileFieldInfo) => void
+}) {
+  const { translate: t } = useEidosFileUI()
+  const [deleteTarget, setDeleteTarget] = useState<EidosFileFieldInfo | null>(
+    null
+  )
+  const controls = useEidosFileFieldPropertyControls({
+    field,
+    tables,
+    disabled,
+    onUpdate,
+    onEditFormula,
+    onEditLookup,
+  })
+  const FieldTypeIcon = eidosFileFieldTypeIcon(field.type) ?? Columns3
+  const fieldTypeLabel =
+    eidosFileFieldTypeLabel(field.type) ?? field.type.replace(/-/g, " ")
+  const hasSpecificSettings =
+    field.type === "select" ||
+    field.type === "multi-select" ||
+    field.type === "date" ||
+    field.type === "datetime" ||
+    field.type === "number" ||
+    field.type === "url" ||
+    field.type === "formula" ||
+    field.type === "lookup" ||
+    field.type === "relation"
+
+  return (
+    <>
+      <header className="flex min-h-10 items-center gap-2 px-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-1.5 text-xs"
+          disabled={controls.busy}
+          onClick={onBack}
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t("Back")}
+        </Button>
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <FieldTypeIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate text-sm font-medium">{field.name}</span>
+          <span className="shrink-0 text-[10px] text-muted-foreground">
+            {t(fieldTypeLabel)}
+          </span>
+        </div>
+        {controls.busy ? (
+          <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
+        ) : null}
+      </header>
+      {controls.error ? (
+        <p
+          className="border-y bg-destructive/5 px-3 py-2 text-xs leading-4 text-destructive"
+          role="alert"
+        >
+          {controls.error}
+        </p>
+      ) : null}
+      <div className="eidos-field-inline-config grid gap-1.5 p-2">
+        {controls.nameControl}
+        {controls.typeControl}
+        {hasSpecificSettings ? (
+          <div role="separator" className="mx-1 my-0.5 h-px bg-border/70" />
+        ) : null}
+        {controls.optionsControl}
+        {controls.settingsControl}
+      </div>
+      {!controls.isRecordLabel &&
+      field.valueKind !== "system" &&
+      field.settings?.isSystem !== true ? (
+        <footer className="border-t p-1.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 w-full justify-start gap-2 px-2 text-xs text-muted-foreground hover:text-destructive focus-visible:text-destructive"
+            disabled={controls.busy}
+            onClick={() => {
+              if (deleteWithConfirmation) setDeleteTarget(field)
+              else void onDelete(field)
+            }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {t("Delete field")}
+          </Button>
+        </footer>
+      ) : null}
+      {deleteWithConfirmation ? (
+        <EidosFileFieldDeleteDialog
+          field={deleteTarget}
+          disabled={controls.busy}
+          onOpenChange={(open) => {
+            if (!open) setDeleteTarget(null)
+          }}
+          onDelete={async (target) => {
+            await onDelete(target)
+            setDeleteTarget(null)
+            onBack()
+          }}
+        />
+      ) : null}
+    </>
+  )
+}
+
 /**
  * Shared saved-View field visibility and ordering control. Form Views expose
  * only writable input fields; other Views retain every configurable field.
@@ -121,6 +260,11 @@ export function EidosFileViewFieldsPopover({
   onUpdate,
   onFieldOpen,
   onFieldAdd,
+  tables,
+  source,
+  onSnapshot,
+  onEditFormula,
+  onEditLookup,
   embedded = false,
   title,
 }: {
@@ -130,6 +274,12 @@ export function EidosFileViewFieldsPopover({
   className?: string
   onUpdate: (changes: UpdateEidosFileViewInput) => Promise<void> | void
   onFieldOpen?: (field: EidosFileFieldInfo) => void
+  tables?: readonly EidosFileTableSnapshot[]
+  /** Enables in-popover field editing when supplied by a desktop Host. */
+  source?: EidosFileEditorDataSource
+  onSnapshot?: (snapshot: EidosFileSnapshot) => void
+  onEditFormula?: (field: EidosFileFieldInfo) => void
+  onEditLookup?: (field: EidosFileFieldInfo) => void
   /** Render the same field list inside a host-owned mobile sheet. */
   embedded?: boolean
   title?: string
@@ -140,6 +290,7 @@ export function EidosFileViewFieldsPopover({
   const { translate: t } = useEidosFileUI()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
+  const [selectedFieldKey, setSelectedFieldKey] = useState<string | null>(null)
   const { view, busy, error, enqueue, settle, clearError } =
     useViewLayoutUpdates(
       savedView,
@@ -168,11 +319,18 @@ export function EidosFileViewFieldsPopover({
           .includes(normalizedSearch)
       )
     : orderedFields
+  const selectedField = selectedFieldKey
+    ? fields.find((field) => eidosFileFieldKey(field) === selectedFieldKey)
+    : undefined
   const visibleCount = orderedFields.filter((field) =>
     fieldIsVisible(field, hiddenFields, visibleSystemFields)
   ).length
   const allHidden = visibleCount === 0
   const allVisible = visibleCount === orderedFields.length
+
+  useEffect(() => {
+    if (selectedFieldKey && !selectedField) setSelectedFieldKey(null)
+  }, [selectedField, selectedFieldKey])
 
   const toggleField = (field: EidosFileFieldInfo, visible: boolean) => {
     const fieldId = eidosFileFieldKey(field)
@@ -255,11 +413,11 @@ export function EidosFileViewFieldsPopover({
     })
   }
 
-  const content = (
+  const listContent = (
     <>
       <div className="flex items-center justify-between gap-3 px-3 pt-3">
         <div>
-          <p className="text-sm font-medium">{title ?? t("Properties")}</p>
+          <p className="text-sm font-medium">{title ?? t("Fields")}</p>
           <p className="text-[11px] text-muted-foreground">
             {t("{visible} of {total} visible", {
               visible: visibleCount,
@@ -390,11 +548,15 @@ export function EidosFileViewFieldsPopover({
                       data-eidos-file-field-properties={fieldId}
                       onClick={async () => {
                         if (!(await settle())) return
+                        clearError()
+                        if (!embedded && source && onSnapshot) {
+                          setSelectedFieldKey(fieldId)
+                          return
+                        }
                         if (!embedded) {
                           setOpen(false)
                           setSearch("")
                         }
-                        clearError()
                         onFieldOpen(field)
                       }}
                     >
@@ -464,6 +626,34 @@ export function EidosFileViewFieldsPopover({
       ) : null}
     </>
   )
+  const content =
+    !embedded && selectedField && source && onSnapshot ? (
+      <EidosFileFieldSettingsContent
+        field={selectedField}
+        tables={tables ?? []}
+        disabled={disabled}
+        onUpdate={async (target, changes) => {
+          const next = await source.updateField(
+            target.tableId,
+            eidosFileFieldKey(target),
+            changes
+          )
+          onSnapshot(next)
+        }}
+        onDelete={async (target) => {
+          const next = await source.deleteField(
+            target.tableId,
+            eidosFileFieldKey(target)
+          )
+          onSnapshot(next)
+        }}
+        onBack={() => setSelectedFieldKey(null)}
+        onEditFormula={onEditFormula}
+        onEditLookup={onEditLookup}
+      />
+    ) : (
+      listContent
+    )
   if (embedded) return content
 
   return (
@@ -473,6 +663,7 @@ export function EidosFileViewFieldsPopover({
         setOpen(nextOpen)
         if (!nextOpen) {
           setSearch("")
+          setSelectedFieldKey(null)
           clearError()
         }
       }}
@@ -486,21 +677,19 @@ export function EidosFileViewFieldsPopover({
             "eidos-file-workbar-action h-7 gap-1 px-2 text-xs",
             className
           )}
-          aria-label={t("Manage properties")}
-          title={t("Settings")}
+          aria-label={t("Manage fields")}
+          title={t("Fields")}
           disabled={disabled}
           data-eidos-file-settings-trigger
           data-eidos-file-view-fields-trigger
         >
           <Settings2 className="h-3.5 w-3.5" />
-          <span className="eidos-file-workbar-action-label">
-            {t("Settings")}
-          </span>
+          <span className="eidos-file-workbar-action-label">{t("Fields")}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-80 p-0"
+        className="max-h-[min(42rem,calc(100vh-2rem))] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto p-0"
         onCloseAutoFocus={(event) => {
           if (!handingOffFocusRef.current) return
           event.preventDefault()

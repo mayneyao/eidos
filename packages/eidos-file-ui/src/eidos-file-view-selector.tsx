@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -15,13 +16,19 @@ import {
   type UpdateEidosFileViewInput,
 } from "@eidos.space/eidos-file"
 import {
+  ArrowUpDown,
   ArrowLeft,
   Check,
   ChevronDown,
   ChevronRight,
   Copy,
+  FileDown,
+  Filter,
   GripVertical,
+  Info,
   MoreHorizontal,
+  Pencil,
+  Settings2,
   Plus,
   Puzzle,
   Trash2,
@@ -31,12 +38,14 @@ import { CSS } from "@dnd-kit/utilities"
 
 import { EidosFileViewTypeIcon } from "./eidos-file-editor-chrome"
 import {
+  eidosFileFieldDisplayName,
   eidosFileFieldKey,
   eidosFileViewVisibleSystemFields,
   isEidosFileRecordLabelField,
   visibleEidosFileFields,
 } from "./eidos-file-field-visibility"
 import { useEidosFileUI } from "./context"
+import type { EidosFileViewPluginContribution as EidosFilePluginViewDefinition } from "./plugin"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import { cn } from "./lib/cn"
 import {
@@ -52,6 +61,7 @@ import {
   SelectTrigger,
   SelectValue,
   Switch,
+  Tooltip,
 } from "./ui/primitives"
 import { SortableContainer } from "./ui/sortable"
 import {
@@ -75,12 +85,13 @@ export interface EidosFilePluginViewContribution {
   packageId?: string
   contentDigest?: string
   permissionHash?: string
+  settings?: EidosFilePluginViewDefinition["settings"]
 }
 
 /** @deprecated Use `EidosFilePluginViewContribution`. */
 export type EidosFileExternalViewContribution = EidosFilePluginViewContribution
 
-type Panel = "list" | "create" | "manage" | "delete" | "card"
+type Panel = "actions" | "rename" | "list" | "create" | "manage" | "delete"
 type FormStartMode = "existing" | "empty"
 
 export interface EidosFileViewCreateOptions {
@@ -90,7 +101,7 @@ export interface EidosFileViewCreateOptions {
 export interface EidosFileViewSelectorRequest {
   anchorRect: Pick<DOMRect, "height" | "left" | "top" | "width">
   focusName?: boolean
-  panel: Extract<Panel, "manage" | "delete">
+  panel: Extract<Panel, "actions" | "manage" | "delete">
   requestId: number
   viewId: string
 }
@@ -167,7 +178,57 @@ export function isEidosFileBuiltInViewType(
   )
 }
 
-function EidosFileViewLayoutPicker({
+function EidosFileViewSettingRow({
+  children,
+  description,
+  htmlFor,
+  label,
+}: {
+  children: ReactNode
+  description?: string
+  htmlFor?: string
+  label: string
+}) {
+  const { translate: t } = useEidosFileUI()
+  return (
+    <div className="eidos-view-setting-row flex min-h-7 items-center justify-between gap-2 px-1.5 text-xs">
+      <div className="flex min-w-0 shrink items-center gap-1">
+        <div className="min-w-0">
+          {htmlFor ? (
+            <label
+              className="font-medium text-muted-foreground"
+              htmlFor={htmlFor}
+            >
+              {label}
+            </label>
+          ) : (
+            <span className="font-medium text-muted-foreground">{label}</span>
+          )}
+        </div>
+        {description ? (
+          <Tooltip content={description}>
+            <button
+              type="button"
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 outline-none transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+              aria-label={t("More information")}
+            >
+              <Info className="size-3.5" strokeWidth={1.75} />
+            </button>
+          </Tooltip>
+        ) : null}
+      </div>
+      <div className="flex min-w-0 flex-1 justify-end text-right">
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function EidosFileViewSettingsDivider() {
+  return <div role="separator" className="mx-1.5 my-1 h-px bg-border/70" />
+}
+
+function EidosFileViewCreateTypePicker({
   value,
   disabled,
   hasSelectField,
@@ -296,6 +357,8 @@ export function EidosFileViewSelector({
   onDelete,
   onReorder,
   onUpdate,
+  onExportView,
+  exportingView = false,
   viewAction,
   triggerMode = "current",
   request,
@@ -318,6 +381,8 @@ export function EidosFileViewSelector({
   onDelete: (viewId: string) => Promise<void>
   onReorder: (viewIds: string[]) => Promise<void>
   onUpdate: (viewId: string, changes: UpdateEidosFileViewInput) => Promise<void>
+  onExportView?: () => Promise<void> | void
+  exportingView?: boolean
   viewAction?: ReactNode
   triggerMode?: "current" | "create" | "manage" | "context"
   request?: EidosFileViewSelectorRequest | null
@@ -330,9 +395,12 @@ export function EidosFileViewSelector({
   const [isDefaultName, setIsDefaultName] = useState(false)
   const [createType, setCreateType] = useState<string>("grid")
   const [formStartMode, setFormStartMode] = useState<FormStartMode>("existing")
+  const [cardFieldsExpanded, setCardFieldsExpanded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
-  useEidosFilePendingEdit((open && panel !== "list") || busy)
+  useEidosFilePendingEdit(
+    (open && panel !== "list" && panel !== "actions") || busy
+  )
   const fitImageId = useId()
   const hideEmptyFieldsId = useId()
   const showEmptyGroupsId = useId()
@@ -340,6 +408,7 @@ export function EidosFileViewSelector({
   const showVerticalLinesId = useId()
   const formExistingFieldsId = useId()
   const formEmptyId = useId()
+  const cardFieldsId = useId()
   const handledRequestIdRef = useRef<number | null>(null)
   const managedView = useMemo(
     () => views.find((view) => view.id === managedViewId),
@@ -350,6 +419,12 @@ export function EidosFileViewSelector({
   const dateFields = eidosFileCalendarDateFields(fields)
   const formFields = fields.filter(isEidosFileFormInputField)
   const availablePluginViews = pluginViews ?? extensionViews ?? []
+  const ManagedPluginSettings = managedView
+    ? availablePluginViews.find(
+        (candidate) =>
+          candidate.id === eidosFilePluginContributionId(managedView.type)
+      )?.settings
+    : undefined
   const visibleFieldIds = new Set(
     visibleEidosFileFields(
       fields,
@@ -386,6 +461,27 @@ export function EidosFileViewSelector({
     (fieldId) =>
       !cardCandidateFields.some((field) => eidosFileFieldKey(field) === fieldId)
   )
+  const cardSize =
+    managedView?.properties?.cardSize === "small" ||
+    managedView?.properties?.cardSize === "large"
+      ? managedView.properties.cardSize
+      : "medium"
+  const formTitle =
+    typeof managedView?.properties?.title === "string"
+      ? managedView.properties.title
+      : (managedView?.name ?? t("Form"))
+  const formDescription =
+    typeof managedView?.properties?.description === "string"
+      ? managedView.properties.description
+      : ""
+  const formSubmitLabel =
+    typeof managedView?.properties?.submitLabel === "string"
+      ? managedView.properties.submitLabel
+      : "Submit"
+  const formSuccessMessage =
+    typeof managedView?.properties?.successMessage === "string"
+      ? managedView.properties.successMessage
+      : "Response recorded."
   const selectedCardFields = cardFieldIds.flatMap((fieldId) => {
     const field = cardCandidateFields.find(
       (candidate) => eidosFileFieldKey(candidate) === fieldId
@@ -395,6 +491,16 @@ export function EidosFileViewSelector({
   const unselectedCardFields = cardCandidateFields.filter(
     (field) => !cardFieldIds.includes(eidosFileFieldKey(field))
   )
+  const reset = useCallback(() => {
+    setPanel("list")
+    setManagedViewId(null)
+    setName("")
+    setIsDefaultName(false)
+    setCreateType("grid")
+    setFormStartMode("existing")
+    setCardFieldsExpanded(false)
+    setLocalError(null)
+  }, [])
   useEffect(() => {
     if (managedView) setName(managedView.name)
   }, [managedView])
@@ -417,6 +523,43 @@ export function EidosFileViewSelector({
     setOpen(true)
   }, [request, triggerMode, views])
 
+  useEffect(() => {
+    if (!open) return
+    let closed = false
+    let frame = 0
+    let previousActiveElement = document.activeElement
+    const close = () => {
+      if (closed) return
+      closed = true
+      setOpen(false)
+      reset()
+    }
+    const closeForIframe = (event: FocusEvent) => {
+      if (event.target instanceof HTMLIFrameElement) close()
+    }
+    const checkActiveElement = () => {
+      const activeElement = document.activeElement
+      if (
+        activeElement instanceof HTMLIFrameElement &&
+        activeElement !== previousActiveElement
+      ) {
+        close()
+        return
+      }
+      previousActiveElement = activeElement
+      frame = window.requestAnimationFrame(checkActiveElement)
+    }
+
+    window.addEventListener("blur", close)
+    document.addEventListener("focusin", closeForIframe)
+    frame = window.requestAnimationFrame(checkActiveElement)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.removeEventListener("blur", close)
+      document.removeEventListener("focusin", closeForIframe)
+    }
+  }, [open, reset])
+
   const contextAnchorStyle = useMemo<CSSProperties | undefined>(() => {
     if (triggerMode !== "context" || !request) return undefined
     return {
@@ -430,15 +573,6 @@ export function EidosFileViewSelector({
     }
   }, [request, triggerMode])
 
-  const reset = () => {
-    setPanel("list")
-    setManagedViewId(null)
-    setName("")
-    setIsDefaultName(false)
-    setCreateType("grid")
-    setFormStartMode("existing")
-    setLocalError(null)
-  }
   const prepareCreate = () => {
     setName(defaultViewName("grid", views, t))
     setIsDefaultName(true)
@@ -462,9 +596,20 @@ export function EidosFileViewSelector({
       setBusy(false)
     }
   }
+  const saveSettings = async (operation: () => Promise<void>) => {
+    setLocalError(null)
+    try {
+      await operation()
+    } catch (error) {
+      setLocalError(
+        error instanceof Error ? error.message : t("Unable to update view")
+      )
+    }
+  }
   const openManage = (view: EidosFileViewInfo) => {
     setManagedViewId(view.id)
     setName(view.name)
+    setCardFieldsExpanded(false)
     setLocalError(null)
     setPanel("manage")
   }
@@ -496,14 +641,30 @@ export function EidosFileViewSelector({
   }
   const saveName = () => {
     const nextName = name.trim()
-    if (!managedView || !nextName || nextName === managedView.name) return
-    void run(() => onRename(managedView.id, nextName))
-  }
-  const updateProperties = (changes: Record<string, unknown>) => {
     if (!managedView) return
-    void run(() =>
+    if (!nextName || nextName === managedView.name) {
+      setName(managedView.name)
+      return
+    }
+    void saveSettings(() => onRename(managedView.id, nextName))
+  }
+  const openQueryControl = (kind: "filter" | "sort") => {
+    setOpen(false)
+    reset()
+    window.setTimeout(() => {
+      document
+        .querySelector<HTMLButtonElement>(
+          `[data-eidos-file-query-${kind}-trigger]`
+        )
+        ?.click()
+    }, 0)
+  }
+  const updateProperties = async (changes: Record<string, unknown>) => {
+    if (!managedView) return
+    const nextProperties = { ...(managedView.properties ?? {}), ...changes }
+    await saveSettings(() =>
       onUpdate(managedView.id, {
-        properties: { ...(managedView.properties ?? {}), ...changes },
+        properties: nextProperties,
       })
     )
   }
@@ -524,7 +685,7 @@ export function EidosFileViewSelector({
       return
     }
     if (type !== "kanban" && type !== "calendar") {
-      void run(() =>
+      void saveSettings(() =>
         onUpdate(
           managedView.id,
           type === "form"
@@ -558,7 +719,7 @@ export function EidosFileViewSelector({
             ? eidosFileFieldKey(dateFields[0])
             : undefined
       if (!dateField) return
-      void run(() =>
+      void saveSettings(() =>
         onUpdate(managedView.id, {
           type,
           properties: {
@@ -581,7 +742,7 @@ export function EidosFileViewSelector({
           ? eidosFileFieldKey(selectFields[0])
           : undefined
     if (!groupField) return
-    void run(() =>
+    void saveSettings(() =>
       onUpdate(managedView.id, {
         type,
         properties: {
@@ -656,10 +817,154 @@ export function EidosFileViewSelector({
       <PopoverContent
         align={triggerMode === "current" ? "end" : "start"}
         className={cn(
-          "eidos-settings-popover max-h-[min(42rem,calc(100vh-2rem))] max-w-[calc(100vw-1rem)] overflow-y-auto p-1",
-          panel === "manage" || panel === "card" ? "w-96" : "w-72"
+          "max-h-[min(42rem,calc(100vh-2rem))] max-w-[calc(100vw-1rem)] overflow-y-auto",
+          panel === "actions"
+            ? "eidos-view-action-menu p-1"
+            : "eidos-settings-popover p-0.5",
+          panel === "manage"
+            ? "w-72"
+            : panel === "rename"
+              ? "w-72"
+              : panel === "actions"
+                ? "w-[13.75rem]"
+                : "w-72"
         )}
       >
+        {panel === "actions" && managedView ? (
+          <div
+            role="menu"
+            aria-label={managedView.name}
+            className="grid"
+            onKeyDown={(event) => {
+              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
+                return
+              event.preventDefault()
+              const items = Array.from(
+                event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                  "button:enabled"
+                )
+              )
+              const index = items.indexOf(
+                document.activeElement as HTMLButtonElement
+              )
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? items.length - 1
+                    : (index +
+                        (event.key === "ArrowDown" ? 1 : -1) +
+                        items.length) %
+                      items.length
+              items[next]?.focus()
+            }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              disabled={disabled || busy}
+              aria-disabled={disabled || busy || undefined}
+              data-disabled={disabled || busy ? "" : undefined}
+              className="eidos-view-action-menu-item"
+              onClick={() => setPanel("rename")}
+            >
+              <Pencil />
+              {t("Rename")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={disabled || busy}
+              aria-disabled={disabled || busy || undefined}
+              data-disabled={disabled || busy ? "" : undefined}
+              className="eidos-view-action-menu-item"
+              onClick={() => setPanel("manage")}
+            >
+              <Settings2 />
+              {t("Edit")}
+              <ChevronRight className="ml-auto" />
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={disabled || busy}
+              aria-disabled={disabled || busy || undefined}
+              data-disabled={disabled || busy ? "" : undefined}
+              className="eidos-view-action-menu-item"
+              onClick={() =>
+                void run(
+                  () => onDuplicate(managedView.id),
+                  () => {
+                    setOpen(false)
+                    reset()
+                  }
+                )
+              }
+            >
+              <Copy />
+              {t("Duplicate")}
+            </button>
+            {onExportView ? (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={disabled || busy || exportingView}
+                aria-disabled={disabled || busy || exportingView || undefined}
+                data-disabled={
+                  disabled || busy || exportingView ? "" : undefined
+                }
+                className="eidos-view-action-menu-item"
+                onClick={() => {
+                  setOpen(false)
+                  reset()
+                  void onExportView()
+                }}
+              >
+                <FileDown />
+                {exportingView ? t("Exporting CSV…") : t("Export as CSV")}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              role="menuitem"
+              disabled={
+                disabled ||
+                busy ||
+                views.length <= 1 ||
+                (managedView.type === "grid" && gridViewCount <= 1)
+              }
+              aria-disabled={
+                disabled ||
+                busy ||
+                views.length <= 1 ||
+                (managedView.type === "grid" && gridViewCount <= 1)
+                  ? true
+                  : undefined
+              }
+              data-disabled={
+                disabled ||
+                busy ||
+                views.length <= 1 ||
+                (managedView.type === "grid" && gridViewCount <= 1)
+                  ? ""
+                  : undefined
+              }
+              title={
+                managedView.type === "grid" && gridViewCount <= 1
+                  ? t("A table must keep one Grid view")
+                  : views.length <= 1
+                    ? t("A table must keep one view")
+                    : undefined
+              }
+              className="eidos-view-action-menu-item"
+              data-tone="destructive"
+              onClick={() => setPanel("delete")}
+            >
+              <Trash2 />
+              {t("Delete")}
+            </button>
+          </div>
+        ) : null}
         {panel === "list" ? (
           <>
             <div className="px-2 py-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -741,7 +1046,9 @@ export function EidosFileViewSelector({
             <button
               type="button"
               className="mb-3 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => setPanel("list")}
+              onClick={() =>
+                setPanel(triggerMode === "context" ? "actions" : "list")
+              }
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               {t("Views")}
@@ -767,7 +1074,7 @@ export function EidosFileViewSelector({
             />
             <div className="mt-3 grid gap-1.5">
               <p className="text-xs font-medium">{t("Layout")}</p>
-              <EidosFileViewLayoutPicker
+              <EidosFileViewCreateTypePicker
                 value={
                   isEidosFileBuiltInViewType(createType) ? createType : null
                 }
@@ -914,250 +1221,615 @@ export function EidosFileViewSelector({
           </div>
         ) : null}
 
-        {panel === "manage" && managedView ? (
-          <div className="eidos-view-config p-1.5">
-            <button
-              type="button"
-              className="mb-2 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => setPanel("list")}
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              {t("Views")}
-            </button>
-            <div className="eidos-config-row">
-              <label
-                className="text-xs font-medium"
-                htmlFor="eidos-file-managed-view-name"
+        {(panel === "manage" || panel === "rename") && managedView ? (
+          <div className="eidos-view-settings">
+            <div className="sticky top-0 z-10 flex min-h-9 items-center gap-1.5 bg-popover px-1">
+              <button
+                type="button"
+                className="flex h-7 items-center gap-1 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+                onClick={() =>
+                  setPanel(triggerMode === "context" ? "actions" : "list")
+                }
               >
-                {t("View name")}
-              </label>
-              <div className="flex min-w-0 gap-1">
-                <Input
-                  id="eidos-file-managed-view-name"
-                  autoFocus={Boolean(request?.focusName)}
-                  className="h-7 min-w-0 text-xs"
-                  value={name}
-                  disabled={busy}
-                  onChange={(event) => setName(event.target.value)}
-                  onFocus={(event) => {
-                    if (request?.focusName) event.currentTarget.select()
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") saveName()
-                  }}
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {t("Back")}
+              </button>
+              <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium">
+                <EidosFileViewTypeIcon
+                  type={managedView.type}
+                  className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
                 />
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-7 px-2.5 text-xs"
-                  disabled={
-                    busy || !name.trim() || name.trim() === managedView.name
-                  }
-                  onClick={saveName}
-                >
-                  {t("Save")}
-                </Button>
-              </div>
+                <span className="truncate">{managedView.name}</span>
+              </span>
             </div>
-            {isEidosFileBuiltInViewType(managedView.type) ? (
-              <div className="eidos-config-row mt-2 border-t pt-2">
-                <p className="text-xs font-medium">{t("Layout")}</p>
-                <EidosFileViewLayoutPicker
-                  value={managedView.type}
-                  disabled={busy}
-                  hasSelectField={selectFields.length > 0}
-                  hasDateField={dateFields.length > 0}
-                  hasFormField={formFields.length > 0}
-                  onChange={changeManagedLayout}
-                />
-              </div>
-            ) : (
-              <p className="mt-1.5 text-[11px] capitalize text-muted-foreground">
-                {managedView.type} layout
-              </p>
-            )}
-            {managedView.type === "grid" ? (
-              <div className="eidos-config-row mt-2 border-t pt-2">
-                <p className="text-xs font-medium">{t("Row density")}</p>
-                <Select
-                  value={
-                    typeof managedView.properties?.rowDensity === "string"
-                      ? managedView.properties.rowDensity
-                      : "standard"
-                  }
-                  disabled={busy}
-                  onValueChange={(rowDensity) =>
-                    updateProperties({ rowDensity })
-                  }
-                >
-                  <SelectTrigger
-                    className="h-7 text-xs"
-                    aria-label={t("Grid row density")}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="compact">{t("Compact")}</SelectItem>
-                    <SelectItem value="standard">{t("Standard")}</SelectItem>
-                    <SelectItem value="comfortable">
-                      {t("Comfortable")}
-                    </SelectItem>
-                    <SelectItem value="huge">{t("Huge")}</SelectItem>
-                  </SelectContent>
-                </Select>
-                <label
-                  className="mt-1 flex items-center justify-between gap-3 text-xs"
-                  htmlFor={wrapTextId}
-                >
-                  <span>{t("Wrap text")}</span>
-                  <Switch
-                    id={wrapTextId}
-                    aria-label={t("Wrap text")}
-                    checked={managedView.properties?.textWrapping === true}
-                    disabled={busy}
-                    onCheckedChange={(textWrapping) =>
-                      updateProperties({ textWrapping })
-                    }
-                  />
-                </label>
-                <label
-                  className="mt-1 flex items-center justify-between gap-3 text-xs"
-                  htmlFor={showVerticalLinesId}
-                >
-                  <span>{t("Show vertical lines")}</span>
-                  <Switch
-                    id={showVerticalLinesId}
-                    aria-label={t("Show vertical lines")}
-                    checked={
-                      managedView.properties?.showVerticalLines !== false
-                    }
-                    disabled={busy}
-                    onCheckedChange={(showVerticalLines) =>
-                      updateProperties({ showVerticalLines })
-                    }
-                  />
-                </label>
-              </div>
-            ) : null}
-            {managedView.type === "kanban" ? (
-              <div className="eidos-config-row mt-2 border-t pt-2">
-                <p className="text-xs font-medium">{t("Group by")}</p>
-                <Select
-                  value={
-                    typeof managedView.properties?.groupField === "string"
-                      ? managedView.properties.groupField
-                      : undefined
-                  }
-                  disabled={busy || selectFields.length === 0}
-                  onValueChange={(groupField) =>
-                    updateProperties({ groupField })
-                  }
-                >
-                  <SelectTrigger
-                    className="h-7 text-xs"
-                    aria-label={t("Kanban group field")}
-                  >
-                    <SelectValue placeholder={t("Choose a Select field")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {selectFields.map((field) => (
-                      <SelectItem
-                        key={eidosFileFieldKey(field)}
-                        value={eidosFileFieldKey(field)}
+
+            <EidosFileViewSettingRow
+              htmlFor="eidos-file-managed-view-name"
+              label={t("Name")}
+            >
+              <Input
+                id="eidos-file-managed-view-name"
+                autoFocus={panel === "rename" || Boolean(request?.focusName)}
+                className="h-7 w-full min-w-0 text-xs"
+                value={name}
+                disabled={busy}
+                onChange={(event) => setName(event.target.value)}
+                onBlur={saveName}
+                onFocus={(event) => {
+                  if (panel === "rename" || request?.focusName)
+                    event.currentTarget.select()
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur()
+                }}
+              />
+            </EidosFileViewSettingRow>
+
+            {panel === "manage" ? (
+              <>
+                <EidosFileViewSettingRow label={t("Layout")}>
+                  {isEidosFileBuiltInViewType(managedView.type) ? (
+                    <Select
+                      value={managedView.type}
+                      disabled={busy}
+                      onValueChange={(type) => {
+                        if (isEidosFileBuiltInViewType(type))
+                          changeManagedLayout(type)
+                      }}
+                    >
+                      <SelectTrigger
+                        className="eidos-view-settings-select-trigger h-7 w-full min-w-0 text-xs"
+                        aria-label={t("View layout")}
                       >
-                        {field.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {selectFields.length === 0 ? (
-                  <p className="text-[11px] leading-4 text-muted-foreground">
-                    {t("Add a Select field before configuring this Kanban.")}
-                  </p>
-                ) : null}
-                <label
-                  className="mt-1 flex items-center justify-between gap-3 text-xs"
-                  htmlFor={showEmptyGroupsId}
-                >
-                  <span>{t("Show empty groups")}</span>
-                  <Switch
-                    id={showEmptyGroupsId}
-                    aria-label={t("Show empty groups")}
-                    checked={managedView.properties?.showEmptyGroups !== false}
-                    disabled={busy}
-                    onCheckedChange={(showEmptyGroups) =>
-                      updateProperties({ showEmptyGroups })
-                    }
-                  />
-                </label>
-              </div>
-            ) : null}
-            {managedView.type === "calendar" ? (
-              <div className="eidos-config-row mt-2 border-t pt-2">
-                <p className="text-xs font-medium">{t("Calendar layout")}</p>
-                <Select
-                  value={eidosFileCalendarLayout(
-                    managedView.properties?.calendarLayout
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {VIEW_TYPES.map((candidate) => (
+                          <SelectItem
+                            key={candidate.type}
+                            value={candidate.type}
+                            disabled={
+                              (candidate.type === "kanban" &&
+                                selectFields.length === 0) ||
+                              (candidate.type === "calendar" &&
+                                dateFields.length === 0) ||
+                              (candidate.type === "form" &&
+                                formFields.length === 0)
+                            }
+                          >
+                            <span className="flex items-center gap-2">
+                              <EidosFileViewTypeIcon
+                                type={candidate.type}
+                                className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                              />
+                              {t(candidate.label)}
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <span className="truncate capitalize text-muted-foreground">
+                      {managedView.type}
+                    </span>
                   )}
-                  disabled={busy}
-                  onValueChange={(calendarLayout) =>
-                    updateProperties({
-                      calendarLayout: eidosFileCalendarLayout(calendarLayout),
-                    })
-                  }
-                >
-                  <SelectTrigger
-                    className="h-7 text-xs"
-                    aria-label={t("Calendar layout")}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="month">{t("Month")}</SelectItem>
-                    <SelectItem value="week">{t("Week")}</SelectItem>
-                  </SelectContent>
-                </Select>
-                <p className="text-xs font-medium">{t("Date field")}</p>
-                <Select
-                  value={
-                    typeof managedView.properties?.dateField === "string"
-                      ? managedView.properties.dateField
-                      : dateFields[0]
-                        ? eidosFileFieldKey(dateFields[0])
-                        : undefined
-                  }
-                  disabled={busy || dateFields.length === 0}
-                  onValueChange={(dateField) => updateProperties({ dateField })}
-                >
-                  <SelectTrigger
-                    className="h-7 text-xs"
-                    aria-label={t("Calendar date field")}
-                  >
-                    <SelectValue placeholder={t("Choose a date field")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {dateFields.map((field) => (
-                      <SelectItem
-                        key={eidosFileFieldKey(field)}
-                        value={eidosFileFieldKey(field)}
+                </EidosFileViewSettingRow>
+
+                {managedView.type !== "form" ? (
+                  <>
+                    <EidosFileViewSettingRow label={t("Sort")}>
+                      <button
+                        type="button"
+                        className="flex h-7 w-full items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                        aria-label={t("Sort")}
+                        disabled={
+                          disabled ||
+                          busy ||
+                          managedView.queryStatus === "unsupported"
+                        }
+                        onClick={() => openQueryControl("sort")}
                       >
-                        {field.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {dateFields.length === 0 ? (
-                  <p className="text-[11px] leading-4 text-muted-foreground">
-                    {t(
-                      "Add a Date or Date & time field before configuring this Calendar."
-                    )}
-                  </p>
+                        <ArrowUpDown className="h-3.5 w-3.5" />
+                        <span>
+                          {managedView.sorts.length
+                            ? managedView.sorts.length
+                            : null}
+                        </span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </EidosFileViewSettingRow>
+                    <EidosFileViewSettingRow label={t("Filter")}>
+                      <button
+                        type="button"
+                        className="flex h-7 w-full items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                        aria-label={t("Filter")}
+                        disabled={
+                          disabled ||
+                          busy ||
+                          managedView.queryStatus === "unsupported"
+                        }
+                        onClick={() => openQueryControl("filter")}
+                      >
+                        <Filter className="h-3.5 w-3.5" />
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </EidosFileViewSettingRow>
+                  </>
                 ) : null}
-              </div>
+
+                <EidosFileViewSettingsDivider />
+
+                {ManagedPluginSettings ? (
+                  <div className="eidos-plugin-view-settings px-1.5 py-1">
+                    <ManagedPluginSettings
+                      fields={fields}
+                      view={managedView}
+                      disabled={Boolean(disabled || busy)}
+                      inline
+                      onUpdate={(plugin) => updateProperties({ plugin })}
+                    />
+                  </div>
+                ) : null}
+
+                {managedView.type === "grid" ? (
+                  <>
+                    <EidosFileViewSettingRow label={t("Row density")}>
+                      <Select
+                        value={
+                          typeof managedView.properties?.rowDensity === "string"
+                            ? managedView.properties.rowDensity
+                            : "standard"
+                        }
+                        disabled={busy}
+                        onValueChange={(rowDensity) =>
+                          updateProperties({ rowDensity })
+                        }
+                      >
+                        <SelectTrigger
+                          className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                          aria-label={t("Grid row density")}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="compact">
+                            {t("Compact")}
+                          </SelectItem>
+                          <SelectItem value="standard">
+                            {t("Standard")}
+                          </SelectItem>
+                          <SelectItem value="comfortable">
+                            {t("Comfortable")}
+                          </SelectItem>
+                          <SelectItem value="huge">{t("Huge")}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </EidosFileViewSettingRow>
+                    <EidosFileViewSettingRow
+                      htmlFor={wrapTextId}
+                      label={t("Wrap text")}
+                    >
+                      <Switch
+                        id={wrapTextId}
+                        aria-label={t("Wrap text")}
+                        checked={managedView.properties?.textWrapping === true}
+                        disabled={busy}
+                        onCheckedChange={(textWrapping) =>
+                          updateProperties({ textWrapping })
+                        }
+                      />
+                    </EidosFileViewSettingRow>
+                    <EidosFileViewSettingRow
+                      htmlFor={showVerticalLinesId}
+                      label={t("Show vertical lines")}
+                    >
+                      <Switch
+                        id={showVerticalLinesId}
+                        aria-label={t("Show vertical lines")}
+                        checked={
+                          managedView.properties?.showVerticalLines !== false
+                        }
+                        disabled={busy}
+                        onCheckedChange={(showVerticalLines) =>
+                          updateProperties({ showVerticalLines })
+                        }
+                      />
+                    </EidosFileViewSettingRow>
+                  </>
+                ) : null}
+
+                {managedView.type === "kanban" ? (
+                  <>
+                    <EidosFileViewSettingRow
+                      description={
+                        selectFields.length === 0
+                          ? t(
+                              "Add a Select field before configuring this Kanban."
+                            )
+                          : undefined
+                      }
+                      label={t("Group by")}
+                    >
+                      <Select
+                        value={
+                          typeof managedView.properties?.groupField === "string"
+                            ? managedView.properties.groupField
+                            : undefined
+                        }
+                        disabled={busy || selectFields.length === 0}
+                        onValueChange={(groupField) =>
+                          updateProperties({ groupField })
+                        }
+                      >
+                        <SelectTrigger
+                          className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                          aria-label={t("Kanban group field")}
+                        >
+                          <SelectValue
+                            placeholder={t("Choose a Select field")}
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {selectFields.map((field) => (
+                            <SelectItem
+                              key={eidosFileFieldKey(field)}
+                              value={eidosFileFieldKey(field)}
+                            >
+                              {field.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </EidosFileViewSettingRow>
+                    <EidosFileViewSettingRow
+                      htmlFor={showEmptyGroupsId}
+                      label={t("Show empty groups")}
+                    >
+                      <Switch
+                        id={showEmptyGroupsId}
+                        aria-label={t("Show empty groups")}
+                        checked={
+                          managedView.properties?.showEmptyGroups !== false
+                        }
+                        disabled={busy}
+                        onCheckedChange={(showEmptyGroups) =>
+                          updateProperties({ showEmptyGroups })
+                        }
+                      />
+                    </EidosFileViewSettingRow>
+
+                    <EidosFileViewSettingsDivider />
+                  </>
+                ) : null}
+
+                {managedView.type === "calendar" ? (
+                  <>
+                    <EidosFileViewSettingRow label={t("Calendar layout")}>
+                      <Select
+                        value={eidosFileCalendarLayout(
+                          managedView.properties?.calendarLayout
+                        )}
+                        disabled={busy}
+                        onValueChange={(calendarLayout) =>
+                          updateProperties({
+                            calendarLayout:
+                              eidosFileCalendarLayout(calendarLayout),
+                          })
+                        }
+                      >
+                        <SelectTrigger
+                          className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                          aria-label={t("Calendar layout")}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="month">{t("Month")}</SelectItem>
+                          <SelectItem value="week">{t("Week")}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </EidosFileViewSettingRow>
+                    <EidosFileViewSettingRow
+                      description={
+                        dateFields.length === 0
+                          ? t(
+                              "Add a Date or Date & time field before configuring this Calendar."
+                            )
+                          : undefined
+                      }
+                      label={t("Date field")}
+                    >
+                      <Select
+                        value={
+                          typeof managedView.properties?.dateField === "string"
+                            ? managedView.properties.dateField
+                            : dateFields[0]
+                              ? eidosFileFieldKey(dateFields[0])
+                              : undefined
+                        }
+                        disabled={busy || dateFields.length === 0}
+                        onValueChange={(dateField) =>
+                          updateProperties({ dateField })
+                        }
+                      >
+                        <SelectTrigger
+                          className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                          aria-label={t("Calendar date field")}
+                        >
+                          <SelectValue placeholder={t("Choose a date field")} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {dateFields.map((field) => (
+                            <SelectItem
+                              key={eidosFileFieldKey(field)}
+                              value={eidosFileFieldKey(field)}
+                            >
+                              {eidosFileFieldDisplayName(field)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </EidosFileViewSettingRow>
+                  </>
+                ) : null}
+
+                {managedView.type === "form" ? (
+                  <>
+                    <EidosFileViewSettingRow
+                      htmlFor="eidos-file-form-title"
+                      label={t("Form title")}
+                    >
+                      <Input
+                        key={`${managedView.id}-form-title`}
+                        id="eidos-file-form-title"
+                        className="h-7 w-full text-xs"
+                        defaultValue={formTitle}
+                        disabled={busy}
+                        onBlur={(event) => {
+                          const title = event.currentTarget.value.trim()
+                          if (title && title !== formTitle)
+                            updateProperties({ title })
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") event.currentTarget.blur()
+                        }}
+                      />
+                    </EidosFileViewSettingRow>
+                    <EidosFileViewSettingRow
+                      htmlFor="eidos-file-form-description"
+                      label={t("Description")}
+                    >
+                      <Input
+                        key={`${managedView.id}-form-description`}
+                        id="eidos-file-form-description"
+                        className="h-7 w-full text-xs"
+                        defaultValue={formDescription}
+                        disabled={busy}
+                        onBlur={(event) => {
+                          const description = event.currentTarget.value.trim()
+                          if (description !== formDescription)
+                            updateProperties({
+                              description: description || null,
+                            })
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") event.currentTarget.blur()
+                        }}
+                      />
+                    </EidosFileViewSettingRow>
+
+                    <EidosFileViewSettingsDivider />
+
+                    <EidosFileViewSettingRow
+                      htmlFor="eidos-file-form-submit-label"
+                      label={t("Submit label")}
+                    >
+                      <Input
+                        key={`${managedView.id}-form-submit-label`}
+                        id="eidos-file-form-submit-label"
+                        className="h-7 w-full text-xs"
+                        defaultValue={formSubmitLabel}
+                        disabled={busy}
+                        onBlur={(event) => {
+                          const submitLabel = event.currentTarget.value.trim()
+                          if (submitLabel && submitLabel !== formSubmitLabel)
+                            updateProperties({ submitLabel })
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") event.currentTarget.blur()
+                        }}
+                      />
+                    </EidosFileViewSettingRow>
+                    <EidosFileViewSettingRow
+                      htmlFor="eidos-file-form-success-message"
+                      label={t("Success message")}
+                    >
+                      <Input
+                        key={`${managedView.id}-form-success-message`}
+                        id="eidos-file-form-success-message"
+                        className="h-7 w-full text-xs"
+                        defaultValue={formSuccessMessage}
+                        disabled={busy}
+                        onBlur={(event) => {
+                          const successMessage =
+                            event.currentTarget.value.trim()
+                          if (
+                            successMessage &&
+                            successMessage !== formSuccessMessage
+                          )
+                            updateProperties({ successMessage })
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") event.currentTarget.blur()
+                        }}
+                      />
+                    </EidosFileViewSettingRow>
+                  </>
+                ) : null}
+
+                {triggerMode !== "context" ? (
+                  <>
+                    <EidosFileViewSettingsDivider />
+                    <EidosFileViewSettingRow label={t("Actions")}>
+                      <div className="grid w-full gap-1">
+                        <button
+                          type="button"
+                          className="flex h-7 items-center justify-end gap-1 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(
+                              () => onDuplicate(managedView.id),
+                              () => {
+                                setOpen(false)
+                                reset()
+                              }
+                            )
+                          }
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          {t("Duplicate")}
+                        </button>
+                        <button
+                          type="button"
+                          className="flex h-7 items-center justify-end gap-1 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
+                          disabled={
+                            busy ||
+                            views.length <= 1 ||
+                            (managedView.type === "grid" && gridViewCount <= 1)
+                          }
+                          title={
+                            managedView.type === "grid" && gridViewCount <= 1
+                              ? t("A table must keep one Grid view")
+                              : undefined
+                          }
+                          onClick={() => setPanel("delete")}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {t("Delete")}
+                        </button>
+                      </div>
+                    </EidosFileViewSettingRow>
+                  </>
+                ) : null}
+              </>
             ) : null}
+          </div>
+        ) : null}
+
+        {panel === "manage" &&
+        managedView &&
+        (managedView.type === "gallery" || managedView.type === "kanban") ? (
+          <div>
+            <EidosFileViewSettingRow label={t("Card fields")}>
+              <button
+                type="button"
+                className="flex h-7 items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+                aria-label={t("Card fields")}
+                aria-expanded={cardFieldsExpanded}
+                aria-controls={cardFieldsId}
+                onClick={() => setCardFieldsExpanded((expanded) => !expanded)}
+              >
+                {selectedCardFields.length}/{cardCandidateFields.length}
+                <ChevronRight
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform",
+                    cardFieldsExpanded && "rotate-90"
+                  )}
+                />
+              </button>
+            </EidosFileViewSettingRow>
+            <div
+              id={cardFieldsId}
+              hidden={!cardFieldsExpanded}
+              className="mx-1.5 my-1 max-h-48 overflow-x-hidden overflow-y-auto"
+            >
+              {cardCandidateFields.length > 0 ? (
+                <>
+                  <SortableContainer
+                    items={selectedCardFields.map((field) => ({
+                      id: eidosFileFieldKey(field),
+                      field,
+                    }))}
+                    optimistic={false}
+                    disabled={busy}
+                    onReorder={(next) =>
+                      updateProperties({
+                        cardFields: [
+                          ...next.map(({ id }) => id),
+                          ...unavailableCardFieldIds,
+                        ],
+                      })
+                    }
+                    className="grid gap-0.5"
+                    renderItem={({ id: fieldId, field }) => (
+                      <SortableSelectorRow
+                        id={fieldId}
+                        label={t("Reorder {field}", {
+                          field: field.name,
+                        })}
+                        disabled={busy}
+                      >
+                        <label className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-1 text-xs">
+                          <input
+                            type="checkbox"
+                            className="accent-primary"
+                            checked
+                            disabled={busy}
+                            aria-label={t("Show {field} on cards", {
+                              field: field.name,
+                            })}
+                            onChange={(event) =>
+                              toggleCardField(
+                                fieldId,
+                                event.currentTarget.checked
+                              )
+                            }
+                          />
+                          <span className="truncate">{field.name}</span>
+                        </label>
+                      </SortableSelectorRow>
+                    )}
+                  />
+                  {unselectedCardFields.map((field) => {
+                    const fieldId = eidosFileFieldKey(field)
+                    return (
+                      <div
+                        key={fieldId}
+                        className="flex h-7 items-center rounded px-1.5 hover:bg-accent"
+                      >
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs">
+                          <input
+                            type="checkbox"
+                            className="accent-primary"
+                            checked={false}
+                            disabled={busy}
+                            aria-label={t("Show {field} on cards", {
+                              field: field.name,
+                            })}
+                            onChange={(event) =>
+                              toggleCardField(
+                                fieldId,
+                                event.currentTarget.checked
+                              )
+                            }
+                          />
+                          <span className="truncate">{field.name}</span>
+                        </label>
+                      </div>
+                    )
+                  })}
+                </>
+              ) : (
+                <p className="px-1.5 py-3 text-[11px] text-muted-foreground">
+                  {t("No fields are available for cards.")}
+                </p>
+              )}
+            </div>
+
+            <EidosFileViewSettingsDivider />
+
             {managedView.type === "gallery" ? (
-              <label className="eidos-config-row mt-1 border-t pt-1.5 text-xs">
-                <span>{t("Cover only")}</span>
+              <EidosFileViewSettingRow label={t("Cover only")}>
                 <Switch
                   aria-label={t("Cover only")}
                   checked={managedView.properties?.cardDisplay === "cover-only"}
@@ -1173,164 +1845,19 @@ export function EidosFileViewSelector({
                     })
                   }
                 />
-              </label>
+              </EidosFileViewSettingRow>
             ) : null}
-            {managedView.type === "gallery" || managedView.type === "kanban" ? (
-              <button
-                type="button"
-                className="mt-1 flex h-7 w-full items-center justify-between gap-2 border-t px-1 text-left text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={busy}
-                onClick={() => setPanel("card")}
-              >
-                <span className="font-medium">{t("Card appearance")}</span>
-                <ChevronRight
-                  className="h-3.5 w-3.5 text-muted-foreground"
-                  aria-hidden
-                />
-              </button>
-            ) : null}
-            <div className="mt-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 w-full justify-start gap-1.5 border-t px-1 text-xs text-muted-foreground hover:text-foreground"
-                disabled={busy}
-                onClick={() =>
-                  void run(
-                    () => onDuplicate(managedView.id),
-                    () => {
-                      setOpen(false)
-                      reset()
-                    }
-                  )
-                }
-              >
-                <Copy className="h-3.5 w-3.5" />
-                {t("Duplicate view")}
-              </Button>
-            </div>
-            <button
-              type="button"
-              className="mt-1 flex h-7 w-full items-center gap-2 border-t px-1 text-left text-xs text-muted-foreground hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={
-                busy ||
-                views.length <= 1 ||
-                (managedView.type === "grid" && gridViewCount <= 1)
-              }
-              title={
-                managedView.type === "grid" && gridViewCount <= 1
-                  ? t("A table must keep one Grid view")
+
+            <EidosFileViewSettingRow
+              description={
+                coverFields.length === 0
+                  ? t(
+                      "Add a File field or set a URL field's Display to Image to use card covers."
+                    )
                   : undefined
               }
-              onClick={() => setPanel("delete")}
+              label={t("Card cover")}
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              {t("Delete view")}
-            </button>
-          </div>
-        ) : null}
-
-        {panel === "card" &&
-        managedView &&
-        (managedView.type === "gallery" || managedView.type === "kanban") ? (
-          <div className="eidos-view-config p-1.5">
-            <button
-              type="button"
-              className="mb-2 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => setPanel("manage")}
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              {managedView.name}
-            </button>
-            <div className="grid gap-1.5">
-              <p className="text-xs font-medium">{t("Card content")}</p>
-              <div className="max-h-44 overflow-x-hidden overflow-y-auto rounded-md border border-border/70 p-1">
-                {cardCandidateFields.length > 0 ? (
-                  <>
-                    <SortableContainer
-                      items={selectedCardFields.map((field) => ({
-                        id: eidosFileFieldKey(field),
-                        field,
-                      }))}
-                      optimistic={false}
-                      disabled={busy}
-                      onReorder={(next) =>
-                        updateProperties({
-                          cardFields: [
-                            ...next.map(({ id }) => id),
-                            ...unavailableCardFieldIds,
-                          ],
-                        })
-                      }
-                      className="grid gap-0.5"
-                      renderItem={({ id: fieldId, field }) => (
-                        <SortableSelectorRow
-                          id={fieldId}
-                          label={t("Reorder {field}", {
-                            field: field.name,
-                          })}
-                          disabled={busy}
-                        >
-                          <label className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 px-1 text-xs">
-                            <input
-                              type="checkbox"
-                              className="accent-primary"
-                              checked
-                              disabled={busy}
-                              aria-label={t("Show {field} on cards", {
-                                field: field.name,
-                              })}
-                              onChange={(event) =>
-                                toggleCardField(
-                                  fieldId,
-                                  event.currentTarget.checked
-                                )
-                              }
-                            />
-                            <span className="truncate">{field.name}</span>
-                          </label>
-                        </SortableSelectorRow>
-                      )}
-                    />
-                    {unselectedCardFields.map((field) => {
-                      const fieldId = eidosFileFieldKey(field)
-                      return (
-                        <div
-                          key={fieldId}
-                          className="flex h-8 items-center rounded px-1.5 hover:bg-accent"
-                        >
-                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs">
-                            <input
-                              type="checkbox"
-                              className="accent-primary"
-                              checked={false}
-                              disabled={busy}
-                              aria-label={t("Show {field} on cards", {
-                                field: field.name,
-                              })}
-                              onChange={(event) =>
-                                toggleCardField(
-                                  fieldId,
-                                  event.currentTarget.checked
-                                )
-                              }
-                            />
-                            <span className="truncate">{field.name}</span>
-                          </label>
-                        </div>
-                      )
-                    })}
-                  </>
-                ) : (
-                  <p className="px-2 py-3 text-[11px] text-muted-foreground">
-                    {t("No fields are available for cards.")}
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="eidos-config-row mt-2 border-t pt-2">
-              <p className="text-xs font-medium">{t("Card cover")}</p>
               <Select
                 value={
                   typeof managedView.properties?.coverField === "string"
@@ -1345,7 +1872,7 @@ export function EidosFileViewSelector({
                 }
               >
                 <SelectTrigger
-                  className="h-7 text-xs"
+                  className="eidos-view-settings-select-trigger h-7 w-full text-xs"
                   aria-label={t("{view} card cover", {
                     view:
                       managedView.type === "kanban"
@@ -1367,71 +1894,64 @@ export function EidosFileViewSelector({
                   ))}
                 </SelectContent>
               </Select>
-              {coverFields.length === 0 ? (
-                <p className="text-[11px] leading-4 text-muted-foreground">
-                  {t(
-                    "Add a File field or set a URL field's Display to Image to use card covers."
-                  )}
-                </p>
-              ) : null}
-              {managedView.properties?.coverField ? (
-                <label
-                  className="flex items-center justify-between gap-3 text-xs"
-                  htmlFor={fitImageId}
-                >
-                  <span>{t("Fit image")}</span>
-                  <Switch
-                    id={fitImageId}
-                    aria-label={t("Fit image")}
-                    checked={
-                      createEidosFileRecordCardLayout(fields, managedView)
-                        .fitContent
-                    }
-                    disabled={busy}
-                    onCheckedChange={(fitImage) =>
-                      updateProperties({
-                        coverFit: fitImage ? "contain" : "cover",
-                      })
-                    }
-                  />
-                </label>
-              ) : null}
-            </div>
-            <div className="eidos-config-row mt-2 border-t pt-2">
-              <p className="text-xs font-medium">{t("Card size")}</p>
-              <div
-                className="grid grid-cols-3 rounded-md border p-0.5"
-                role="group"
-                aria-label={t("Card size")}
+            </EidosFileViewSettingRow>
+
+            {managedView.properties?.coverField ? (
+              <EidosFileViewSettingRow
+                htmlFor={fitImageId}
+                label={t("Fit image")}
               >
-                {(["small", "medium", "large"] as const).map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    className={cn(
-                      "h-7 rounded-[3px] text-[11px] capitalize hover:text-foreground",
-                      (managedView.properties?.cardSize ?? "medium") === size
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground"
-                    )}
-                    disabled={busy}
-                    aria-pressed={
-                      (managedView.properties?.cardSize ?? "medium") === size
-                    }
-                    onClick={() => updateProperties({ cardSize: size })}
-                  >
-                    {t(size)}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="mt-3 flex items-center justify-between gap-3 border-t pt-3">
-              <label htmlFor={hideEmptyFieldsId}>
-                <p className="text-xs font-medium">{t("Hide empty fields")}</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {t("Keep cards focused on populated properties.")}
-                </p>
-              </label>
+                <Switch
+                  id={fitImageId}
+                  aria-label={t("Fit image")}
+                  checked={
+                    createEidosFileRecordCardLayout(fields, managedView)
+                      .fitContent
+                  }
+                  disabled={busy}
+                  onCheckedChange={(fitImage) =>
+                    updateProperties({
+                      coverFit: fitImage ? "contain" : "cover",
+                    })
+                  }
+                />
+              </EidosFileViewSettingRow>
+            ) : null}
+
+            <EidosFileViewSettingRow label={t("Card size")}>
+              <Select
+                value={cardSize}
+                disabled={busy}
+                onValueChange={(cardSize) =>
+                  updateProperties({
+                    cardSize:
+                      cardSize === "small" ||
+                      cardSize === "large" ||
+                      cardSize === "medium"
+                        ? cardSize
+                        : "medium",
+                  })
+                }
+              >
+                <SelectTrigger
+                  className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                  aria-label={t("Card size")}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="small">{t("small")}</SelectItem>
+                  <SelectItem value="medium">{t("medium")}</SelectItem>
+                  <SelectItem value="large">{t("large")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </EidosFileViewSettingRow>
+
+            <EidosFileViewSettingRow
+              description={t("Keep cards focused on populated properties.")}
+              htmlFor={hideEmptyFieldsId}
+              label={t("Hide empty fields")}
+            >
               <Switch
                 id={hideEmptyFieldsId}
                 aria-label={t("Hide empty fields")}
@@ -1441,7 +1961,7 @@ export function EidosFileViewSelector({
                   updateProperties({ hideEmptyFields })
                 }
               />
-            </div>
+            </EidosFileViewSettingRow>
           </div>
         ) : null}
 
@@ -1462,7 +1982,9 @@ export function EidosFileViewSelector({
                 size="sm"
                 className="h-7 text-xs"
                 disabled={busy}
-                onClick={() => setPanel("manage")}
+                onClick={() =>
+                  setPanel(triggerMode === "context" ? "actions" : "manage")
+                }
               >
                 {t("Cancel")}
               </Button>

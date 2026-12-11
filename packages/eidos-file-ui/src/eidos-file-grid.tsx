@@ -4427,6 +4427,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           canEditStructure={!gridWriteLocked && canAlterSchema}
           filter={view?.filter ?? null}
           source={filterSource}
+          tables={tables}
           onFilterChange={(filter) => onViewUpdate?.({ filter })}
           statType={fieldStatType}
           onOpenChange={(open) => {
@@ -4441,6 +4442,11 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                 }
               : undefined
           }
+          onFieldUpdate={
+            canAlterSchema && onFieldUpdate ? onFieldUpdate : undefined
+          }
+          onEditFormula={onEditFormula}
+          onEditLookup={onEditLookup}
           onSort={(field, direction) =>
             updateView({
               sorts: nextEidosFileFieldSorts(

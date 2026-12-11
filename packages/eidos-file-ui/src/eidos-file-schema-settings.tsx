@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react"
-import { Settings2 } from "lucide-react"
+import { Info, Settings2 } from "lucide-react"
 import { MobileLayoutChoice } from "./mobile-view-layout"
 import type { EidosFileFieldInfo } from "@eidos.space/eidos-file"
 import {
@@ -8,7 +8,13 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Switch,
+  Tooltip,
 } from "./ui/primitives"
 
 type Property = { title: string; description?: string; "x-field"?: true } & (
@@ -17,6 +23,12 @@ type Property = { title: string; description?: string; "x-field"?: true } & (
   | { type: "boolean"; default: boolean }
 )
 
+const EMPTY_SELECT_VALUE = "__eidos-file-empty-plugin-setting__"
+
+function pluginSettingSelectValue(value: string): string {
+  return value === "" ? EMPTY_SELECT_VALUE : value
+}
+
 /** Small declarative form shared by hosts; it has no plugin execution authority. */
 export function EidosFileSchemaSettings({
   schema,
@@ -24,6 +36,7 @@ export function EidosFileSchemaSettings({
   values,
   disabled,
   onUpdate,
+  inline = false,
   inlineMobile = false,
 }: {
   schema: { type: "object"; properties: Record<string, Property> }
@@ -31,6 +44,7 @@ export function EidosFileSchemaSettings({
   values: Record<string, unknown>
   disabled: boolean
   onUpdate: (values: Record<string, unknown>) => Promise<void>
+  inline?: boolean
   inlineMobile?: boolean
 }) {
   const id = useId()
@@ -145,6 +159,115 @@ export function EidosFileSchemaSettings({
             </div>
           )
         }
+        if (inline) {
+          const selectedValue = pluginSettingSelectValue(String(value))
+          const hasSelectedOption = options?.some(
+            (option) => option.value === String(value)
+          )
+          return (
+            <div
+              key={key}
+              className="eidos-view-setting-row flex min-h-7 items-center justify-between gap-2 px-0.5 text-xs"
+              data-plugin-setting-kind={property.type}
+            >
+              <div className="flex min-w-0 shrink items-center gap-1">
+                <label
+                  htmlFor={inputId}
+                  className="font-medium text-muted-foreground"
+                >
+                  {property.title}
+                </label>
+                {property.description ? (
+                  <Tooltip content={property.description}>
+                    <button
+                      type="button"
+                      className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 outline-none transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+                      aria-label={`${property.title} information`}
+                    >
+                      <Info className="size-3.5" strokeWidth={1.75} />
+                    </button>
+                  </Tooltip>
+                ) : null}
+              </div>
+              <div className="flex min-w-0 flex-1 justify-end text-right">
+                {options ? (
+                  <Select
+                    value={selectedValue}
+                    disabled={blocked}
+                    onValueChange={(nextValue) =>
+                      void update(
+                        key,
+                        nextValue === EMPTY_SELECT_VALUE ? "" : nextValue
+                      )
+                    }
+                  >
+                    <SelectTrigger
+                      id={inputId}
+                      className="eidos-view-settings-select-trigger h-7 w-auto min-w-0 max-w-full text-xs"
+                      aria-label={property.title}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {!hasSelectedOption && (
+                        <SelectItem value={selectedValue} disabled>
+                          Unavailable field
+                        </SelectItem>
+                      )}
+                      {options.map((option) => (
+                        <SelectItem
+                          key={option.value}
+                          value={pluginSettingSelectValue(option.value)}
+                        >
+                          {option.label || "None"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : property.type === "boolean" ? (
+                  <Switch
+                    id={inputId}
+                    aria-label={property.title}
+                    checked={Boolean(value)}
+                    disabled={blocked}
+                    onCheckedChange={(nextValue) => void update(key, nextValue)}
+                  />
+                ) : (
+                  <Input
+                    key={String(value)}
+                    id={inputId}
+                    className="h-7 min-w-0 text-xs"
+                    type={property.type === "number" ? "number" : "text"}
+                    defaultValue={String(value)}
+                    disabled={blocked}
+                    min={
+                      property.type === "number" ? property.minimum : undefined
+                    }
+                    max={
+                      property.type === "number" ? property.maximum : undefined
+                    }
+                    step="any"
+                    onBlur={(event) => {
+                      if (
+                        event.target.checkValidity() &&
+                        event.target.value !== String(value)
+                      )
+                        void update(
+                          key,
+                          property.type === "number"
+                            ? Number(event.target.value)
+                            : event.target.value
+                        )
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur()
+                    }}
+                  />
+                )}
+              </div>
+            </div>
+          )
+        }
         return (
           <div
             key={key}
@@ -222,7 +345,7 @@ export function EidosFileSchemaSettings({
       )}
     </div>
   )
-  if (inlineMobile) return form
+  if (inlineMobile || inline) return form
   return (
     <Popover>
       <PopoverTrigger asChild>

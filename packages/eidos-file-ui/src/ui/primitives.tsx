@@ -7,6 +7,7 @@ import {
   Select as SelectPrimitive,
   Slot as SlotPrimitive,
   Switch as SwitchPrimitive,
+  Tooltip as TooltipPrimitive,
 } from "radix-ui"
 import { cva, type VariantProps } from "class-variance-authority"
 import {
@@ -172,6 +173,34 @@ export const Switch = React.forwardRef<
   </SwitchPrimitive.Root>
 ))
 Switch.displayName = "Switch"
+
+export function Tooltip({
+  children,
+  content,
+}: {
+  children: React.ReactElement
+  content: React.ReactNode
+}) {
+  const { themeName } = useEidosFileUI()
+  return (
+    <TooltipPrimitive.Provider delayDuration={250}>
+      <TooltipPrimitive.Root>
+        <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+        <TooltipPrimitive.Portal>
+          <TooltipPrimitive.Content
+            sideOffset={5}
+            className="eidos-file-tooltip eidos-file-root z-[70] max-w-64 rounded-md border border-border/70 bg-popover px-2.5 py-1.5 text-xs leading-4 text-popover-foreground [box-shadow:var(--floating-surface-shadow)] outline-none"
+            data-eidos-file-root=""
+            data-theme={themeName}
+          >
+            {content}
+            <TooltipPrimitive.Arrow className="fill-popover" />
+          </TooltipPrimitive.Content>
+        </TooltipPrimitive.Portal>
+      </TooltipPrimitive.Root>
+    </TooltipPrimitive.Provider>
+  )
+}
 
 export const Select = SelectPrimitive.Root
 export const SelectValue = SelectPrimitive.Value

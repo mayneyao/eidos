@@ -20,11 +20,24 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { Check, ChevronsUpDown, GripVertical, Plus, Trash2 } from "lucide-react"
+import {
+  Check,
+  ChevronsUpDown,
+  GripVertical,
+  Info,
+  Plus,
+  Trash2,
+} from "lucide-react"
 import { useEidosFileUI } from "./context"
 import { EidosFileCommandCombobox } from "./eidos-file-command-combobox"
 import { cn } from "./lib/cn"
-import { Button, CommandGroup, CommandItem, Input } from "./ui/primitives"
+import {
+  Button,
+  CommandGroup,
+  CommandItem,
+  Input,
+  Tooltip,
+} from "./ui/primitives"
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/adaptive-popover"
 import { SelectOptionItem } from "./ui/select-option-item"
 
@@ -75,7 +88,7 @@ function OptionRow({
       ref={setNodeRef}
       data-eidos-file-option-row=""
       className={cn(
-        "group/option flex min-h-7 items-center gap-1 rounded px-1 hover:bg-muted/60",
+        "group/option flex min-h-8 items-center gap-1 rounded-md px-1 transition-colors hover:bg-accent/70",
         isDragging && "relative z-10 bg-background opacity-70 shadow-sm"
       )}
       style={{ transform: CSS.Transform.toString(transform) }}
@@ -99,15 +112,15 @@ function OptionRow({
           <button
             type="button"
             className={cn(
-              "flex shrink-0 items-center justify-center rounded-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              mobile ? "h-11 w-11" : "h-4 w-4"
+              "flex shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              mobile ? "h-11 w-11" : "h-7 w-7"
             )}
             aria-label={t("Change {option} color", { option: option.value })}
             disabled={disabled}
           >
             <span
               aria-hidden="true"
-              className="h-4 w-4 rounded-[3px]"
+              className="size-3.5 rounded-[4px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)]"
               style={{
                 backgroundColor: eidosFileOptionColor(option.color, theme),
               }}
@@ -149,11 +162,8 @@ function OptionRow({
       <Input
         value={value}
         disabled={disabled || !allowRename}
-        style={{
-          backgroundColor: eidosFileOptionColor(option.color, theme),
-        }}
         className={cn(
-          "h-6 w-auto min-w-10 max-w-full flex-none rounded border-transparent px-1.5 text-xs font-medium shadow-none [field-sizing:content] hover:border-transparent focus-visible:border-ring focus-visible:ring-1",
+          "h-7 min-w-0 flex-1 rounded-md border-transparent bg-transparent px-1.5 text-xs font-medium shadow-none hover:border-transparent hover:bg-transparent focus-visible:border-transparent focus-visible:bg-background focus-visible:ring-1",
           !allowRename &&
             "cursor-default select-none hover:border-transparent focus-visible:ring-0 text-muted-foreground"
         )}
@@ -285,13 +295,63 @@ export function EidosFileOptionsEditor({
       className={cn("eidos-options-editor grid gap-1.5", className)}
       data-eidos-file-options-editor=""
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center gap-1.5">
         <h3 className="text-xs font-medium">{t("Options")}</h3>
-        <span className="text-[11px] text-muted-foreground">
+        <span className="rounded-full bg-muted px-1.5 text-[10px] leading-4 text-muted-foreground">
           {options.length}
         </span>
       </div>
-      <div>
+      <div
+        className="eidos-option-create flex min-h-8 items-center gap-1 rounded-md bg-muted/35 p-0.5 focus-within:bg-background focus-within:ring-1 focus-within:ring-ring"
+        data-eidos-file-option-create=""
+      >
+        <Plus
+          aria-hidden="true"
+          className="ml-1.5 size-3.5 shrink-0 text-muted-foreground"
+        />
+        <Input
+          value={newName}
+          disabled={disabled}
+          className={cn(
+            "h-7 min-w-0 flex-1 border-transparent bg-transparent px-1 text-xs shadow-none focus-visible:border-transparent focus-visible:bg-transparent",
+            newNameUnavailable && "text-destructive"
+          )}
+          placeholder={t("New option")}
+          aria-label={t("New option value")}
+          aria-invalid={newNameUnavailable || undefined}
+          onChange={(event) => setNewName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault()
+              addOption()
+            }
+          }}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={cn(
+            "shrink-0 rounded-md text-muted-foreground transition-opacity",
+            !newName.trim() && "opacity-0",
+            interactionMode === "mobile" ? "h-10 w-10" : "h-7 w-7"
+          )}
+          aria-label={t("Add option")}
+          disabled={disabled || !newName.trim() || newNameUnavailable}
+          onClick={addOption}
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+      {newNameUnavailable ? (
+        <p className="px-2 text-[11px] text-destructive" role="status">
+          {t("Option values must be unique.")}
+        </p>
+      ) : null}
+      <div
+        className="max-h-56 min-w-0 overflow-y-auto overscroll-contain"
+        data-eidos-file-option-list=""
+      >
         {options.length > 0 ? (
           <DndContext
             sensors={sensors}
@@ -350,45 +410,9 @@ export function EidosFileOptionsEditor({
           </DndContext>
         ) : (
           <p className="px-2 py-3 text-center text-xs text-muted-foreground">
-            {t("Add the first option below.")}
+            {t("No options")}
           </p>
         )}
-        <div className="mt-0.5 ml-11 flex items-center gap-1 rounded bg-muted/25 px-0.5">
-          <Input
-            value={newName}
-            disabled={disabled}
-            className={cn(
-              "h-7 flex-1 border-transparent bg-transparent text-xs shadow-none focus-visible:border-ring focus-visible:bg-background",
-              newNameUnavailable && "border-destructive"
-            )}
-            placeholder={t("New option")}
-            aria-label={t("New option value")}
-            aria-invalid={newNameUnavailable || undefined}
-            onChange={(event) => setNewName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault()
-                addOption()
-              }
-            }}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className={interactionMode === "mobile" ? "h-11 w-11" : "h-7 w-7"}
-            aria-label={t("Add option")}
-            disabled={disabled || !newName.trim() || newNameUnavailable}
-            onClick={addOption}
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </Button>
-        </div>
-        {newNameUnavailable ? (
-          <p className="px-2 py-1 text-[11px] text-destructive" role="status">
-            {t("Option values must be unique.")}
-          </p>
-        ) : null}
       </div>
     </section>
   )
@@ -473,9 +497,18 @@ export function EidosFileSelectOptionsEditor({
         onChange={save}
       />
       {field.type === "select" && !systemReadOnly ? (
-        <div className="eidos-field-property-row mt-2 text-xs">
-          <span className="eidos-field-property-label">
-            {t("Default option")}
+        <div className="eidos-field-property-row mt-1 text-xs">
+          <span className="eidos-field-property-label inline-flex items-center gap-1">
+            <span>{t("Default option")}</span>
+            <Tooltip content={t("Applied when a new record omits this field.")}>
+              <button
+                type="button"
+                className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 outline-none transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+                aria-label={t("More information")}
+              >
+                <Info className="size-3.5" strokeWidth={1.75} />
+              </button>
+            </Tooltip>
           </span>
           <EidosFileCommandCombobox
             open={defaultOptionsOpen}
@@ -491,7 +524,7 @@ export function EidosFileSelectOptionsEditor({
                 aria-label={t("Default option for new records")}
                 disabled={disabled}
                 className={cn(
-                  "eidos-field-property-control flex h-7 w-full min-w-0 items-center justify-between gap-1 px-2 text-xs shadow-none outline-none",
+                  "eidos-field-property-control eidos-field-property-select-trigger flex h-7 w-auto max-w-full min-w-0 items-center justify-end gap-1 px-1 text-xs shadow-none outline-none",
                   "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
                   !selectedDefaultOption && "text-muted-foreground"
                 )}
@@ -536,9 +569,6 @@ export function EidosFileSelectOptionsEditor({
               ))}
             </CommandGroup>
           </EidosFileCommandCombobox>
-          <span className="text-[11px] text-muted-foreground">
-            {t("Applied when a new record omits this field.")}
-          </span>
         </div>
       ) : null}
     </div>

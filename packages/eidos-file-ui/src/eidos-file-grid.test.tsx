@@ -3735,6 +3735,51 @@ describe("EidosFileGrid", () => {
     expect(onPropertyFieldOpen).toHaveBeenCalledWith(table.fields[0])
   })
 
+  it("edits a column header field in place with Name and Change type", async () => {
+    const onPropertyFieldOpen = vi.fn()
+    const onFieldUpdate = vi.fn()
+    await act(async () => {
+      root.render(
+        <EidosFileGrid
+          table={table}
+          loadPage={createLoadPage()}
+          onAddRow={vi.fn()}
+          onCellEdit={createCellEdit()}
+          onPropertyFieldOpen={onPropertyFieldOpen}
+          onFieldUpdate={onFieldUpdate}
+        />
+      )
+      await Promise.resolve()
+    })
+
+    act(() => {
+      mocks.props?.onHeaderClicked?.(0, {
+        bounds: { x: 40, y: 20, width: 180, height: 36 },
+        preventDefault: vi.fn(),
+      } as never)
+    })
+    const editProperty = [...document.body.querySelectorAll("button")].find(
+      (button) => button.textContent?.includes("Edit property")
+    )
+    await act(async () => {
+      editProperty?.click()
+      await Promise.resolve()
+    })
+
+    expect(onPropertyFieldOpen).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain("Name")
+    expect(document.body.textContent).toContain("Change type")
+    const back = [...document.body.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Back"
+    )
+    expect(back).toBeTruthy()
+    await act(async () => {
+      back?.click()
+      await Promise.resolve()
+    })
+    expect(document.body.textContent).toContain("Filter by this field")
+  })
+
   it("keeps visible system fields read-only in the field menu", async () => {
     const onCellEdit = createCellEdit()
     const systemTable: EidosFileTableSnapshot = {
@@ -3963,7 +4008,7 @@ describe("EidosFileGrid", () => {
     })
   })
 
-  it("filters from the column header and keeps the editor open until the view is saved", async () => {
+  it("filters from the column header immediately and keeps the editor open until the save settles", async () => {
     let finishSave: (() => void) | undefined
     const onViewUpdate = vi.fn(
       () => new Promise<void>((resolve) => (finishSave = resolve))
@@ -4014,10 +4059,15 @@ describe("EidosFileGrid", () => {
     })
     act(() => input?.dispatchEvent(arrowDown))
     expect(arrowDown.defaultPrevented).toBe(false)
-    const apply = Array.from(editor?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent === "Apply"
+    act(() =>
+      input?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        })
+      )
     )
-    await act(async () => apply?.click())
     expect(onViewUpdate).toHaveBeenCalledWith({
       filter: {
         type: "group",
@@ -4032,16 +4082,17 @@ describe("EidosFileGrid", () => {
         ],
       },
     })
-    act(() => {
-      editor?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-      )
-    })
     expect(editor?.isConnected).toBe(true)
     expect(container.querySelector('[data-testid="glide-grid"]')).toBe(
       mountedGrid
     )
     await act(async () => finishSave?.())
+    expect(editor?.isConnected).toBe(true)
+    const done = Array.from(editor?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === "Done"
+    )
+    expect(done?.disabled).toBe(false)
+    act(() => done?.click())
     expect(editor?.isConnected).toBe(false)
   })
 
@@ -4107,14 +4158,17 @@ describe("EidosFileGrid", () => {
     )
     expect(editor).toBeTruthy()
     const buttons = Array.from(editor?.querySelectorAll("button") ?? [])
-    const apply = buttons.find((button) => button.textContent === "Apply")
-    expect(apply?.disabled).toBe(true)
-    act(() => apply?.click())
+    const done = buttons.find((button) => button.textContent === "Done")
+    expect(done?.disabled).toBe(true)
+    act(() => done?.click())
     expect(onViewUpdate).not.toHaveBeenCalled()
-    act(() =>
-      buttons.find((button) => button.textContent === "Cancel")?.click()
+    const back = editor?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Back"]'
     )
-    expect(editor?.isConnected).toBe(false)
+    expect(back).toBeTruthy()
+    await act(async () => back?.click())
+    expect(editor?.getAttribute("role")).toBe("menu")
+    expect(editor?.textContent).toContain("Filter by this field")
   })
 
   it.each(["desktop", "mobile"] as const)(

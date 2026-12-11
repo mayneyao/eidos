@@ -197,10 +197,11 @@ test("expands a pasted rectangle and bulk edits its records", async ({
   const recordMenu = page.getByRole("menu", { name: "Record actions" })
   const menuBounds = (await recordMenu.boundingBox())!
   const actionNames = await recordMenu.getByRole("menuitem").allTextContents()
-  expect(actionNames.slice(0, 3)).toEqual([
+  expect(actionNames.slice(0, 4)).toEqual([
     "Open record",
-    "Edit selected records",
     "Copy cell",
+    "Copy record ID",
+    "Edit selected records",
   ])
   await editRecords.hover()
   await editRecords.click()
@@ -1975,9 +1976,7 @@ test("exports the current Eidos File view as readable CSV", async ({
   await page.getByRole("tab", { name: "Grid", exact: true }).click({
     button: "right",
   })
-  await page
-    .getByRole("menuitem", { name: "Export current view as CSV" })
-    .click()
+  await page.getByRole("menuitem", { name: "Export as CSV" }).click()
   const download = await downloadPromise
   expect(download.suggestedFilename()).toBe(
     "feature-lab - Experiments - Grid.csv"
@@ -2386,18 +2385,17 @@ test("matches Desktop table, view, Grid edit, field placement, and row delete wo
     exact: true,
   })
   await browserCardsTab.click({ button: "right" })
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible()
+  await expect(page.getByRole("menuitem", { name: "Edit" })).toBeVisible()
+  await expect(page.getByRole("menuitem", { name: "Duplicate" })).toBeVisible()
   await expect(
-    page.getByRole("menuitem", { name: "Rename view" })
+    page.getByRole("menuitem", { name: "Export as CSV" })
   ).toBeVisible()
-  await expect(
-    page.getByRole("menuitem", { name: "Configure view" })
-  ).toBeVisible()
-  await expect(
-    page.getByRole("menuitem", { name: "Delete view" })
-  ).toBeVisible()
-  await page.getByRole("menuitem", { name: "Rename view" }).click()
-  await page.getByLabel("View name").fill("Reviewed cards")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible()
+  await page.getByRole("menuitem", { name: "Rename" }).click()
+  await page.getByLabel("Name").fill("Reviewed cards")
+  await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0)
+  await page.getByLabel("Name").press("Enter")
   const reviewedCardsTab = page.getByRole("tab", {
     name: "Reviewed cards",
     exact: true,
@@ -2405,16 +2403,17 @@ test("matches Desktop table, view, Grid edit, field placement, and row delete wo
   await expect(reviewedCardsTab).toBeVisible()
   await page.keyboard.press("Escape")
   await reviewedCardsTab.click({ button: "right" })
-  await page.getByRole("menuitem", { name: "Delete view" }).click()
+  await page.getByRole("menuitem", { name: "Delete" }).click()
   await expect(page.getByText("Delete “Reviewed cards”?")).toBeVisible()
   await page.getByRole("button", { name: "Delete", exact: true }).click()
   await expect(reviewedCardsTab).toBeHidden()
   const gridTab = page.getByRole("tab", { name: "Grid", exact: true })
   await expect(gridTab).toHaveAttribute("aria-selected", "true")
   await gridTab.click({ button: "right" })
-  await expect(
-    page.getByRole("menuitem", { name: "Delete view" })
-  ).toHaveAttribute("data-disabled", "")
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toHaveAttribute(
+    "data-disabled",
+    ""
+  )
   const protectedViewMenu = page.getByRole("menu")
   await protectedViewMenu.press("Escape")
   await expect(protectedViewMenu).toBeHidden()

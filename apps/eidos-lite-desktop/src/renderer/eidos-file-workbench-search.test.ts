@@ -10,6 +10,7 @@ import {
 import type {
   EidosFileQueryToolbar,
   EidosFileRelatedRecordPanel,
+  EidosFileViewTabs,
 } from "@eidos.space/eidos-file-ui"
 
 import {
@@ -23,6 +24,10 @@ const relatedRecordFixture = vi.hoisted(() => ({ useActualPanel: false }))
 type QueryToolbarProps = ComponentProps<typeof EidosFileQueryToolbar>
 const observeQueryToolbar = vi.hoisted(() =>
   vi.fn<(props: QueryToolbarProps) => void>()
+)
+type ViewTabsProps = ComponentProps<typeof EidosFileViewTabs>
+const observeViewTabs = vi.hoisted(() =>
+  vi.fn<(props: ViewTabsProps) => void>()
 )
 
 vi.mock("@eidos.space/eidos-file-ui/plugins/csv-import", () => ({
@@ -53,7 +58,12 @@ vi.mock("@eidos.space/eidos-file-ui", async () => {
     capabilities,
     onImportFiles,
   }: {
-    view?: { id: string }
+    view?: {
+      id: string
+      name: string
+      type: string
+      properties: Record<string, unknown> | null
+    }
     onOpenRecord?: (rowId: string) => void
     onInspectedRowChange?: (rowId: string | null) => void
     recordFocus?: { row: { _id?: unknown }; index?: number | null }
@@ -72,6 +82,21 @@ vi.mock("@eidos.space/eidos-file-ui", async () => {
       React.Fragment,
       null,
       React.createElement("span", { "data-testid": "selected-view" }, view?.id),
+      React.createElement(
+        "span",
+        { "data-testid": "selected-view-name" },
+        view?.name
+      ),
+      React.createElement(
+        "span",
+        { "data-testid": "selected-view-type" },
+        view?.type
+      ),
+      React.createElement(
+        "span",
+        { "data-testid": "selected-view-properties" },
+        JSON.stringify(view?.properties)
+      ),
       React.createElement("span", {
         "data-can-mutate": String(capabilities?.mutate),
         "data-can-import": String(Boolean(onImportFiles)),
@@ -164,6 +189,10 @@ vi.mock("@eidos.space/eidos-file-ui", async () => {
       "Reorder tables through host"
     )
   }
+  function ViewTabsReporter(props: ViewTabsProps) {
+    observeViewTabs(props)
+    return null
+  }
   return {
     ...actual,
     EidosFileQueryToolbar: (props: QueryToolbarProps) => {
@@ -179,7 +208,7 @@ vi.mock("@eidos.space/eidos-file-ui", async () => {
     EidosFileSheetCreatePopover: Empty,
     EidosFileSheetTabs: SheetTabsReporter,
     EidosFileViewFieldsPopover: Empty,
-    EidosFileViewTabs: Empty,
+    EidosFileViewTabs: ViewTabsReporter,
   }
 })
 
@@ -544,6 +573,70 @@ describe("Eidos Lite Eidos File search navigation", () => {
       }
     }
   )
+
+  it("projects saved View changes before persistence completes", async () => {
+    const source = new IpcEidosFileDataSource("optimistic-view", snapshot)
+    let finishSave!: (next: EidosFileSnapshot) => void
+    const persist = vi.spyOn(source, "updateView").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishSave = resolve
+        })
+    )
+    await act(async () =>
+      root.render(
+        createElement(EidosFileWorkbench, {
+          relativePath: "sample.eidos",
+          snapshot,
+          source,
+          activeTableId: "tasks",
+          disabled: false,
+          theme: "light",
+          onTableSelect: vi.fn(),
+          onSnapshot: vi.fn(),
+          onError: vi.fn(),
+        })
+      )
+    )
+
+    await act(async () => {
+      void observeViewTabs.mock.lastCall![0].onUpdate("grid", {
+        name: "Cards",
+        type: "gallery",
+        properties: { cardSize: "small" },
+      })
+      await Promise.resolve()
+    })
+
+    expect(persist).toHaveBeenCalledWith("grid", {
+      name: "Cards",
+      type: "gallery",
+      properties: { cardSize: "small" },
+    })
+    expect(
+      host.querySelector('[data-testid="selected-view-name"]')?.textContent
+    ).toBe("Cards")
+    expect(
+      host.querySelector('[data-testid="selected-view-type"]')?.textContent
+    ).toBe("gallery")
+    expect(
+      host.querySelector('[data-testid="selected-view-properties"]')
+        ?.textContent
+    ).toBe('{"cardSize":"small"}')
+    expect(observeViewTabs.mock.lastCall![0].views[0]).toMatchObject({
+      name: "Cards",
+      type: "gallery",
+      properties: { cardSize: "small" },
+    })
+
+    await act(async () => {
+      finishSave(snapshot)
+      await Promise.resolve()
+    })
+    expect(
+      host.querySelector('[data-testid="selected-view-type"]')?.textContent
+    ).toBe("gallery")
+  })
 
   it("reuses the file sidebar without navigating the main view, then restores record inspection on close", async () => {
     const firstTable = snapshot.tables[0]!

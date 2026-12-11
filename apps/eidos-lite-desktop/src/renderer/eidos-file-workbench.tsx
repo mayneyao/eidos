@@ -88,6 +88,39 @@ const VIEW_PLUGINS: EidosFilePlugin[] = [
   eidosFileFeedPlugin,
 ]
 const CONTENT_FIELD_EDITING_MODE = "wysiwyg" as const
+type QueryChanges = Pick<UpdateEidosFileViewInput, "filter" | "sorts">
+const VIEW_MUTATION_FIELDS = [
+  "name",
+  "type",
+  "position",
+  "properties",
+  "filter",
+  "sorts",
+  "orderMap",
+  "hiddenFields",
+] as const
+type ViewMutationField = (typeof VIEW_MUTATION_FIELDS)[number]
+type OptimisticViewChanges = Partial<Pick<EidosFileViewInfo, ViewMutationField>>
+
+function sameViewValue(left: unknown, right: unknown) {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
+function pickViewMutationChanges(
+  changes: UpdateEidosFileViewInput
+): OptimisticViewChanges {
+  const selected: OptimisticViewChanges = {}
+  if ("name" in changes) selected.name = changes.name
+  if ("type" in changes) selected.type = changes.type
+  if ("position" in changes) selected.position = changes.position
+  if ("properties" in changes) selected.properties = changes.properties
+  if ("filter" in changes) selected.filter = changes.filter
+  if ("sorts" in changes) selected.sorts = changes.sorts
+  if ("orderMap" in changes) selected.orderMap = changes.orderMap
+  if ("hiddenFields" in changes) selected.hiddenFields = changes.hiddenFields
+  return selected
+}
+
 interface FormulaEditorTarget {
   field: EidosFileFieldInfo
   previewRowId?: string
@@ -178,8 +211,19 @@ export function EidosFileWorkbench({
   )
   const [activeViews, setActiveViews] = useState<Record<string, string>>({})
   const [browsingQueries, setBrowsingQueries] = useState<
-    Record<string, Pick<UpdateEidosFileViewInput, "filter" | "sorts">>
+    Record<string, QueryChanges>
   >({})
+  const [optimisticViews, setOptimisticViews] = useState<
+    Record<string, OptimisticViewChanges>
+  >({})
+  const viewMutationVersions = useRef<
+    Record<string, Partial<Record<ViewMutationField, number>>>
+  >({})
+  const settledViewMutationVersions = useRef<
+    Record<string, Partial<Record<ViewMutationField, number>>>
+  >({})
+  const viewMutationQueues = useRef<Record<string, Promise<void>>>({})
+  const [viewMutationSettlement, setViewMutationSettlement] = useState(0)
   const [formModes, setFormModes] = useState<
     Record<string, EidosFileFormEditorMode>
   >({})
@@ -431,18 +475,62 @@ export function EidosFileWorkbench({
         ?.fields.find((field) => field.id === propertyField.id) ?? propertyField
     )
   }, [propertyField, snapshot.tables])
+  const displayViews = useMemo(
+    () =>
+      activeTable?.views.map((view) => ({
+        ...view,
+        ...optimisticViews[view.id],
+      })) ?? [],
+    [activeTable, optimisticViews]
+  )
   const activeView = useMemo(() => {
     if (!activeTable) return undefined
     const requested = onViewSelect
       ? activeViewId
       : activeViews[activeTable.table.id]
     const view =
-      activeTable.views.find((view) => view.id === requested) ??
-      activeTable.views[0]
-    return view && browsingQueries[view.id]
-      ? { ...view, ...browsingQueries[view.id] }
-      : view
-  }, [activeTable, activeViews, activeViewId, onViewSelect, browsingQueries])
+      displayViews.find((view) => view.id === requested) ?? displayViews[0]
+    if (!view) return view
+    return {
+      ...view,
+      ...browsingQueries[view.id],
+    }
+  }, [activeViews, activeViewId, displayViews, onViewSelect, browsingQueries])
+  useEffect(() => {
+    if (Object.keys(optimisticViews).length === 0) return
+    setOptimisticViews((current) => {
+      let changed = false
+      const next: Record<string, OptimisticViewChanges> = { ...current }
+      for (const [viewId, changes] of Object.entries(current)) {
+        const view = snapshot.tables
+          .flatMap((table) => table.views)
+          .find((candidate) => candidate.id === viewId)
+        if (!view) {
+          delete next[viewId]
+          changed = true
+          continue
+        }
+        const remaining: OptimisticViewChanges = { ...changes }
+        const versions = viewMutationVersions.current[viewId] ?? {}
+        const settledVersions =
+          settledViewMutationVersions.current[viewId] ?? {}
+        for (const key of VIEW_MUTATION_FIELDS) {
+          if (
+            key in remaining &&
+            versions[key] !== undefined &&
+            settledVersions[key] === versions[key] &&
+            sameViewValue(remaining[key], view[key])
+          ) {
+            delete remaining[key]
+            changed = true
+          }
+        }
+        if (Object.keys(remaining).length === 0) delete next[viewId]
+        else next[viewId] = remaining
+      }
+      return changed ? next : current
+    })
+  }, [snapshot, optimisticViews, viewMutationSettlement])
   const scopedView = useMemo(
     () =>
       activeTable
@@ -601,12 +689,10 @@ export function EidosFileWorkbench({
     setFormulaTarget(null)
     setLookupTarget(null)
   }
-  const ViewSettings = activeView
-    ? pluginRegistry.views[activeView.type]?.settings
-    : undefined
-
-  const updateActiveView = async (changes: UpdateEidosFileViewInput) => {
-    if (!activeView) return
+  const updateViewOptimistically = async (
+    viewId: string,
+    changes: UpdateEidosFileViewInput
+  ) => {
     if (
       source.readOnly &&
       Object.keys(changes).every((key) => key === "filter" || key === "sorts")
@@ -615,11 +701,71 @@ export function EidosFileWorkbench({
       // still validates and executes the query; no saved View is mutated.
       setBrowsingQueries((current) => ({
         ...current,
-        [activeView.id]: { ...current[activeView.id], ...changes },
+        [viewId]: { ...current[viewId], ...changes },
       }))
       return
     }
-    await source.updateView(activeView.id, changes)
+    const optimisticChanges = pickViewMutationChanges(changes)
+    const versions: Partial<Record<ViewMutationField, number>> = {}
+    const currentVersions = viewMutationVersions.current[viewId] ?? {}
+    viewMutationVersions.current[viewId] = currentVersions
+    for (const key of VIEW_MUTATION_FIELDS) {
+      if (key in optimisticChanges) {
+        versions[key] = (currentVersions[key] ?? 0) + 1
+        currentVersions[key] = versions[key]
+      }
+    }
+    if (Object.keys(optimisticChanges).length === 0) {
+      await source.updateView(viewId, changes)
+      return
+    }
+    setOptimisticViews((current) => ({
+      ...current,
+      [viewId]: { ...current[viewId], ...optimisticChanges },
+    }))
+
+    const save = (viewMutationQueues.current[viewId] ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => source.updateView(viewId, changes))
+    viewMutationQueues.current[viewId] = save.then(
+      () => undefined,
+      () => undefined
+    )
+    try {
+      await save
+      const settled =
+        settledViewMutationVersions.current[viewId] ??
+        (settledViewMutationVersions.current[viewId] = {})
+      for (const key of VIEW_MUTATION_FIELDS) {
+        if (versions[key] !== undefined) settled[key] = versions[key]
+      }
+      setViewMutationSettlement((current) => current + 1)
+    } catch (error) {
+      setOptimisticViews((current) => {
+        const remaining: OptimisticViewChanges = { ...current[viewId] }
+        for (const key of VIEW_MUTATION_FIELDS) {
+          if (
+            versions[key] !== undefined &&
+            currentVersions[key] === versions[key]
+          ) {
+            delete remaining[key]
+          }
+        }
+        const next = { ...current }
+        if (Object.keys(remaining).length === 0) delete next[viewId]
+        else next[viewId] = remaining
+        return next
+      })
+      setViewMutationSettlement((current) => current + 1)
+      throw error
+    }
+  }
+  const updateActiveView = async (changes: UpdateEidosFileViewInput) => {
+    if (!activeView) return
+    await updateViewOptimistically(activeView.id, changes)
+  }
+  const renameView = async (viewId: string, name: string) => {
+    await updateViewOptimistically(viewId, { name })
   }
 
   const addProperty = async (field: CreateEidosFileFieldInput) => {
@@ -846,7 +992,7 @@ export function EidosFileWorkbench({
           ) : (
             <EidosFileViewTabs
               plugins={tablePlugins}
-              views={activeTable.views}
+              views={displayViews}
               pluginViews={tablePlugins.flatMap((plugin) =>
                 (plugin.views ?? []).map((view) => ({
                   id: eidosFilePluginContributionId(view.type) ?? view.type,
@@ -860,9 +1006,7 @@ export function EidosFileWorkbench({
               disabled={disabled}
               onSelect={selectView}
               onCreate={createView}
-              onRename={async (viewId, name) => {
-                await source.updateView(viewId, { name })
-              }}
+              onRename={renameView}
               onDuplicate={duplicateView}
               onDelete={deleteView}
               onReorder={(viewIds) =>
@@ -870,9 +1014,7 @@ export function EidosFileWorkbench({
                   .reorderViews(activeTable.table.id, viewIds)
                   .then(() => undefined)
               }
-              onUpdate={async (viewId, changes) => {
-                await source.updateView(viewId, changes)
-              }}
+              onUpdate={updateViewOptimistically}
               onExportCsv={(view) =>
                 exportTableCsv(
                   activeTable,
@@ -939,6 +1081,11 @@ export function EidosFileWorkbench({
               <EidosFileViewFieldsPopover
                 fields={activeTable.fields}
                 view={activeView}
+                tables={snapshot.tables}
+                source={source}
+                onSnapshot={onSnapshot}
+                onEditFormula={readOnly ? undefined : openFormulaEditor}
+                onEditLookup={readOnly ? undefined : setLookupTarget}
                 disabled={disabled}
                 onUpdate={updateActiveView}
                 onFieldOpen={setPropertyField}
@@ -948,19 +1095,6 @@ export function EidosFileWorkbench({
                   setAddPropertyOpen(true)
                 }}
               />
-              {ViewSettings && (
-                <ViewSettings
-                  key={activeView.id}
-                  fields={activeTable.fields}
-                  view={activeView}
-                  disabled={disabled}
-                  onUpdate={(plugin) =>
-                    updateActiveView({
-                      properties: { ...activeView.properties, plugin },
-                    })
-                  }
-                />
-              )}
             </>
           ) : undefined
         }

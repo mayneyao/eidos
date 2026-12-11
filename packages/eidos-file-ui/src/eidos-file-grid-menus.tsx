@@ -12,6 +12,8 @@ import type {
   EidosFileRow,
   EidosFileRowRange,
   EidosFileSortDirection,
+  EidosFileTableSnapshot,
+  UpdateEidosFileFieldInput,
 } from "@eidos.space/eidos-file"
 import {
   decodeEidosFileValues,
@@ -59,6 +61,7 @@ import { eidosFileFieldDisplaysUrl } from "./eidos-file-field-properties"
 import { eidosFileFieldTypeIcon } from "./eidos-file-field-type-picker"
 import { eidosFileUrlIsActivatable } from "./eidos-file-url-activation"
 import { Popover, PopoverAnchor, PopoverContent } from "./ui/adaptive-popover"
+import { EidosFileFieldSettingsContent } from "./eidos-file-view-fields-popover"
 
 import {
   eidosFileFieldDisplayName,
@@ -115,9 +118,13 @@ export function EidosFileFieldMenu({
   canEditStructure,
   filter = null,
   source,
+  tables = [],
   onFilterChange,
   onOpenChange,
   onEditProperty,
+  onFieldUpdate,
+  onEditFormula,
+  onEditLookup,
   statType,
   onCalculate,
   onStatChange,
@@ -135,9 +142,16 @@ export function EidosFileFieldMenu({
   canEditStructure: boolean
   filter?: EidosFileFilterGroup | null
   source?: EidosFileEditorDataSource
+  tables?: readonly EidosFileTableSnapshot[]
   onFilterChange?: (filter: EidosFileFilterGroup) => Promise<void> | void
   onOpenChange: (open: boolean) => void
   onEditProperty?: (field: EidosFileFieldInfo) => void
+  onFieldUpdate?: (
+    field: EidosFileFieldInfo,
+    changes: UpdateEidosFileFieldInput
+  ) => Promise<void> | void
+  onEditFormula?: (field: EidosFileFieldInfo) => void
+  onEditLookup?: (field: EidosFileFieldInfo) => void
   statType?: EidosFileColumnStatType
   onStatChange?: (
     field: EidosFileFieldInfo,
@@ -156,9 +170,11 @@ export function EidosFileFieldMenu({
   const { translate: t } = useEidosFileUI()
   const menuRef = useRef<HTMLDivElement>(null)
   const [filtering, setFiltering] = useState(false)
+  const [editingProperty, setEditingProperty] = useState(false)
   const filterPendingRef = useRef(false)
   useEffect(() => {
     setFiltering(false)
+    setEditingProperty(false)
   }, [state, open])
   const changeOpen = (nextOpen: boolean) => {
     if (!nextOpen && filterPendingRef.current) return
@@ -167,6 +183,14 @@ export function EidosFileFieldMenu({
   const run = (action: () => void) => {
     onOpenChange(false)
     action()
+  }
+  const returnToMenu = () => {
+    setEditingProperty(false)
+    requestAnimationFrame(() => {
+      menuRef.current
+        ?.querySelector<HTMLElement>("[data-field-edit-property-trigger]")
+        ?.focus({ preventScroll: true })
+    })
   }
 
   return (
@@ -191,17 +215,30 @@ export function EidosFileFieldMenu({
         sideOffset={2}
         className={cn(
           "max-w-[calc(100vw-32px)]",
-          filtering ? "w-auto p-0" : "w-56 p-1"
+          filtering
+            ? "w-auto p-0"
+            : editingProperty
+              ? "w-72 overflow-y-auto p-0"
+              : "w-56 p-1"
         )}
-        role={filtering ? "dialog" : "menu"}
+        role={filtering || editingProperty ? "dialog" : "menu"}
         aria-label={
           state
-            ? t(filtering ? "Filter {field}" : "Actions for {field}", {
-                field: eidosFileFieldDisplayName(state.field),
-              })
+            ? t(
+                filtering
+                  ? "Filter {field}"
+                  : editingProperty
+                    ? "Edit {field} properties"
+                    : "Actions for {field}",
+                {
+                  field: eidosFileFieldDisplayName(state.field),
+                }
+              )
             : t("Field actions")
         }
-        onKeyDown={filtering ? undefined : eidosFileMenuKeyDown}
+        onKeyDown={
+          filtering || editingProperty ? undefined : eidosFileMenuKeyDown
+        }
         onFocusOutside={(event) => {
           if (filterPendingRef.current) {
             event.preventDefault()
@@ -244,6 +281,21 @@ export function EidosFileFieldMenu({
               filterPendingRef.current = pending
             }}
           />
+        ) : state && editingProperty && onFieldUpdate ? (
+          <EidosFileFieldSettingsContent
+            field={state.field}
+            tables={tables}
+            disabled={!canEditStructure}
+            onUpdate={onFieldUpdate}
+            onDelete={(field) => {
+              onOpenChange(false)
+              onDelete(field)
+            }}
+            deleteWithConfirmation={false}
+            onBack={returnToMenu}
+            onEditFormula={onEditFormula}
+            onEditLookup={onEditLookup}
+          />
         ) : state ? (
           <>
             <div className="px-2 py-1.5">
@@ -255,13 +307,21 @@ export function EidosFileFieldMenu({
               </p>
             </div>
             <div className="my-1 h-px bg-border" role="separator" />
-            {onEditProperty ? (
+            {onEditProperty || onFieldUpdate ? (
               <MenuItem
+                data-field-edit-property-trigger
                 disabled={
                   !canEditStructure ||
                   isOptionalEidosFileSystemField(state.field)
                 }
-                onClick={() => run(() => onEditProperty(state.field))}
+                onClick={() => {
+                  if (onFieldUpdate) {
+                    setEditingProperty(true)
+                    return
+                  }
+                  if (!onEditProperty) return
+                  run(() => onEditProperty(state.field))
+                }}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
                 {t("Edit property")}
@@ -648,6 +708,15 @@ export function EidosFileCellMenu({
             ]
           : []),
         openRecord,
+        {
+          id: "core/copy-cell",
+          title: t("Copy cell"),
+          icon: <Copy className="h-3.5 w-3.5" />,
+          group: "record",
+          disabled: !cellText,
+          run: () => run(() => onCopyCell(cellText)),
+        },
+        copyRecordId,
         ...(selectionCount > 0 && bulkFields?.length && onBulkEdit
           ? [
               {
@@ -685,15 +754,6 @@ export function EidosFileCellMenu({
               },
             ]
           : []),
-        {
-          id: "core/copy-cell",
-          title: t("Copy cell"),
-          icon: <Copy className="h-3.5 w-3.5" />,
-          group: "record",
-          disabled: !cellText,
-          run: () => run(() => onCopyCell(cellText)),
-        },
-        copyRecordId,
         ...(url
           ? [
               {

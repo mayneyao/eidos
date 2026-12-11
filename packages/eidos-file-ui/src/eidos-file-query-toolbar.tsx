@@ -30,7 +30,6 @@ import {
   ChevronUp,
   ChevronRight,
   Filter,
-  LoaderCircle,
   MoreHorizontal,
   Plus,
   Search,
@@ -351,6 +350,135 @@ function fieldOptions(field: EidosFileFieldInfo) {
   return eidosFileSelectOptions(field)
 }
 
+type EidosFileFilterChangeOptions = {
+  immediate?: boolean
+}
+
+function useOptimisticQueryMutation<T>({
+  value,
+  onChange,
+  equals,
+  canPersist,
+  fallbackError,
+  delay = 160,
+}: {
+  value: T
+  onChange: (value: T) => Promise<void> | void
+  equals: (left: T, right: T) => boolean
+  canPersist?: (value: T) => boolean
+  fallbackError: string
+  delay?: number
+}) {
+  const [draft, setDraftState] = useState(value)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const draftRef = useRef(value)
+  const acceptedRef = useRef(value)
+  const latestRef = useRef(value)
+  const dirtyRef = useRef(false)
+  const savingRef = useRef(false)
+  const mountedRef = useRef(true)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const callbacksRef = useRef({ onChange, equals, canPersist, fallbackError })
+  callbacksRef.current = { onChange, equals, canPersist, fallbackError }
+
+  const clearTimer = () => {
+    if (timerRef.current === null) return
+    clearTimeout(timerRef.current)
+    timerRef.current = null
+  }
+
+  const persist = async () => {
+    clearTimer()
+    if (savingRef.current || !dirtyRef.current) return
+    savingRef.current = true
+    setPending(true)
+    setError(null)
+    try {
+      while (mountedRef.current && dirtyRef.current) {
+        const candidate = latestRef.current
+        if (callbacksRef.current.canPersist?.(candidate) === false) return
+        await callbacksRef.current.onChange(candidate)
+        acceptedRef.current = candidate
+        if (callbacksRef.current.equals(latestRef.current, candidate)) {
+          dirtyRef.current = false
+        }
+      }
+    } catch (cause) {
+      if (mountedRef.current) {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : callbacksRef.current.fallbackError
+        )
+      }
+    } finally {
+      savingRef.current = false
+      if (mountedRef.current) setPending(false)
+    }
+  }
+
+  const update = (
+    next: T | ((current: T) => T),
+    options: EidosFileFilterChangeOptions = {}
+  ) => {
+    const resolved =
+      typeof next === "function"
+        ? (next as (current: T) => T)(draftRef.current)
+        : next
+    draftRef.current = resolved
+    latestRef.current = resolved
+    setDraftState(resolved)
+    dirtyRef.current = !callbacksRef.current.equals(
+      resolved,
+      acceptedRef.current
+    )
+    setError(null)
+    clearTimer()
+    if (!dirtyRef.current) return
+    if (options.immediate === false) {
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+        void persist()
+      }, delay)
+    } else {
+      void persist()
+    }
+  }
+
+  const reset = (next: T) => {
+    clearTimer()
+    draftRef.current = next
+    latestRef.current = next
+    acceptedRef.current = next
+    dirtyRef.current = false
+    setDraftState(next)
+    setError(null)
+  }
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      clearTimer()
+    }
+  }, [])
+
+  return {
+    draft,
+    error,
+    pending,
+    update,
+    reset,
+    retry: () => {
+      if (dirtyRef.current) void persist()
+    },
+    flush: () => {
+      if (dirtyRef.current) void persist()
+    },
+  }
+}
+
 function defaultRule(
   field: EidosFileFieldInfo,
   getOperators = operatorsForField
@@ -363,13 +491,46 @@ function defaultRule(
   }
 }
 
+function filterOperandIsComplete(value: unknown): boolean {
+  if (typeof value === "string") return value.trim().length > 0
+  if (typeof value === "number") return Number.isFinite(value)
+  if (typeof value === "boolean") return true
+  if (Array.isArray(value)) {
+    return value.length > 0 && value.every(filterOperandIsComplete)
+  }
+  if (value && typeof value === "object") return Object.keys(value).length > 0
+  return false
+}
+
+function filterRuleIsComplete(
+  rule: EidosFileFilterRule,
+  fields: EidosFileFieldInfo[]
+) {
+  if (emptyOperators.has(rule.operator)) return true
+  if (!fields.some((field) => eidosFileFieldKey(field) === rule.field)) {
+    return true
+  }
+  return filterOperandIsComplete(rule.value)
+}
+
+function filterGroupIsComplete(
+  group: EidosFileFilterGroup,
+  fields: EidosFileFieldInfo[]
+): boolean {
+  return group.children.every((child) =>
+    child.type === "group"
+      ? filterGroupIsComplete(child, fields)
+      : filterRuleIsComplete(child, fields)
+  )
+}
+
 function FilterTextInput({
   value,
   onChange,
   numeric,
 }: {
   value: string
-  onChange(value: string): void
+  onChange(value: string, options?: EidosFileFilterChangeOptions): void
   numeric: boolean
 }) {
   const { translate: t } = useEidosFileUI()
@@ -392,11 +553,20 @@ function FilterTextInput({
       onCompositionEnd={(event) => {
         composing.current = false
         setDraft(event.currentTarget.value)
-        onChange(event.currentTarget.value)
+        onChange(event.currentTarget.value, { immediate: false })
       }}
       onChange={(event) => {
         setDraft(event.target.value)
-        if (!composing.current) onChange(event.target.value)
+        if (!composing.current)
+          onChange(event.target.value, { immediate: false })
+      }}
+      onBlur={(event) => {
+        if (!composing.current) onChange(event.currentTarget.value)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          onChange(event.currentTarget.value)
+        }
       }}
     />
   )
@@ -417,7 +587,10 @@ function FilterValueEditor({
   compact?: boolean
   inlineDatePicker?: boolean
   onRuleChange?: (rule: EidosFileFilterRule) => void
-  onChange: (value: EidosFileFilterRuleValue) => void
+  onChange: (
+    value: EidosFileFilterRuleValue,
+    options?: EidosFileFilterChangeOptions
+  ) => void
 }) {
   const { translate: t } = useEidosFileUI()
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -621,13 +794,14 @@ function FilterValueEditor({
       value={String(
         Array.isArray(rule.value) ? (rule.value[0] ?? "") : (rule.value ?? "")
       )}
-      onChange={(value) =>
+      onChange={(value, options) =>
         onChange(
           displayType === "number" || displayType === "rating"
             ? value === ""
               ? ""
               : Number(value)
-            : value
+            : value,
+          options
         )
       }
     />
@@ -670,7 +844,10 @@ function EidosFileFilterRuleEditor({
   rule: EidosFileFilterRule
   source?: EidosFileEditorDataSource
   fixedField?: boolean
-  onChange: (rule: EidosFileFilterRule) => void
+  onChange: (
+    rule: EidosFileFilterRule,
+    options?: EidosFileFilterChangeOptions
+  ) => void
   onRemove?: () => void
 } & EidosFileFilterEditorOptions) {
   const {
@@ -700,7 +877,7 @@ function EidosFileFilterRuleEditor({
       </div>
     )
   const customValue = renderValue?.(field, rule, (value) =>
-    onChange({ ...rule, value })
+    onChange({ ...rule, value }, { immediate: true })
   )
   const operators = getOperators(field)
   const availableOperators = operators.filter(
@@ -757,7 +934,10 @@ function EidosFileFilterRuleEditor({
             const nextField = fields.find(
               (candidate) => eidosFileFieldKey(candidate) === fieldId
             )
-            if (nextField) onChange(defaultRule(nextField, getOperators))
+            if (nextField)
+              onChange(defaultRule(nextField, getOperators), {
+                immediate: true,
+              })
           }}
         >
           <SelectTrigger
@@ -852,11 +1032,14 @@ function EidosFileFilterRuleEditor({
                               ? true
                               : ""
                             : rule.value
-              onChange({
-                ...rule,
-                operator,
-                value: nextValue,
-              })
+              onChange(
+                {
+                  ...rule,
+                  operator,
+                  value: nextValue,
+                },
+                { immediate: true }
+              )
             }}
           >
             <SelectTrigger
@@ -909,7 +1092,9 @@ function EidosFileFilterRuleEditor({
                     ? onChange
                     : undefined
                 }
-                onChange={(value) => onChange({ ...rule, value })}
+                onChange={(value, options) =>
+                  onChange({ ...rule, value }, options)
+                }
               />
             )}
           </div>
@@ -968,30 +1153,53 @@ export function EidosFileFieldFilterEditor({
   const { translate: t } = useEidosFileUI()
   useEidosFilePendingEdit(true)
   const editorRef = useRef<HTMLDivElement>(null)
-  const [draft, setDraft] = useState<EidosFileFilterRule>(() => {
+  const initialDraft = (() => {
     const index = directFieldFilterRuleIndex(value, field)
     const current = index >= 0 ? value?.children[index] : undefined
     return current?.type === "rule" ? current : defaultRule(field)
+  })()
+  const valueRef = useRef(value)
+  valueRef.current = value
+  const persistence = useOptimisticQueryMutation<EidosFileFilterRule>({
+    value: initialDraft,
+    equals: (left, right) => JSON.stringify(left) === JSON.stringify(right),
+    canPersist: (rule) => filterRuleIsComplete(rule, [field]),
+    fallbackError: t("Unable to update filters"),
+    onChange: async (nextDraft) => {
+      const current = valueRef.current
+      const index = directFieldFilterRuleIndex(current, field)
+      const next: EidosFileFilterGroup =
+        current?.conjunction === "and"
+          ? {
+              ...current,
+              children:
+                index >= 0
+                  ? current.children.map((child, childIndex) =>
+                      childIndex === index ? nextDraft : child
+                    )
+                  : [...current.children, nextDraft],
+            }
+          : {
+              type: "group",
+              conjunction: "and",
+              children: current ? [current, nextDraft] : [nextDraft],
+            }
+      await onChange(next)
+      valueRef.current = next
+    },
   })
-  const [pending, setPending] = useState(false)
+  const { draft, pending, error, update, flush, retry } = persistence
+  const [removeError, setRemoveError] = useState<string | null>(null)
   const relative =
     draft.operator === "is-in-calendar-period" ||
     draft.operator === "is-in-calendar-window"
   const dateKind = fieldDisplayType(field)
   const absoluteDate =
     !relative && (dateKind === "date" || dateKind === "datetime")
-  const draftRef = useRef(draft)
-  const valueRef = useRef(value)
-  valueRef.current = value
-  const pendingRef = useRef(false)
-  const lifecycleRef = useRef({ active: false, generation: 0 })
   const callbacksRef = useRef({ onClose, onPendingChange })
   callbacksRef.current = { onClose, onPendingChange }
-  const [error, setError] = useState<string | null>(null)
+  const reportedPendingRef = useRef(false)
   useEffect(() => {
-    const lifecycle = lifecycleRef.current
-    lifecycle.active = true
-    lifecycle.generation += 1
     const valueControl = editorRef.current?.querySelector<HTMLElement>(
       '[data-eidos-file-filter-value] input, [data-eidos-file-filter-value] button[role="combobox"]'
     )
@@ -1000,65 +1208,17 @@ export function EidosFileFieldFilterEditor({
     )
     ;(valueControl ?? operatorControl)?.focus({ preventScroll: true })
     return () => {
-      lifecycle.active = false
-      lifecycle.generation += 1
-      if (pendingRef.current) {
-        pendingRef.current = false
+      if (reportedPendingRef.current) {
+        reportedPendingRef.current = false
         callbacksRef.current.onPendingChange?.(false)
       }
     }
   }, [])
-  const commit = async (nextDraft = draft, close = true) => {
-    if (disabled || pendingRef.current || !lifecycleRef.current.active) return
-    if (focusInvalidDateFilter(editorRef.current)) return
-    const generation = lifecycleRef.current.generation
-    const isActive = () =>
-      lifecycleRef.current.active &&
-      lifecycleRef.current.generation === generation
-    pendingRef.current = true
-    setPending(true)
-    callbacksRef.current.onPendingChange?.(true)
-    setError(null)
-    try {
-      const value = valueRef.current
-      const index = directFieldFilterRuleIndex(value, field)
-      const next: EidosFileFilterGroup =
-        value?.conjunction === "and"
-          ? {
-              ...value,
-              children:
-                index >= 0
-                  ? value.children.map((child, childIndex) =>
-                      childIndex === index ? nextDraft : child
-                    )
-                  : [...value.children, nextDraft],
-            }
-          : {
-              type: "group",
-              conjunction: "and",
-              children: value ? [value, nextDraft] : [nextDraft],
-            }
-      await onChange(next)
-      valueRef.current = next
-      if (isActive() && close) callbacksRef.current.onClose()
-    } catch (changeError) {
-      if (isActive()) {
-        setError(
-          changeError instanceof Error
-            ? changeError.message
-            : t("Unable to update filters")
-        )
-      }
-    } finally {
-      if (isActive()) {
-        pendingRef.current = false
-        setPending(false)
-        callbacksRef.current.onPendingChange?.(false)
-        if (!close && draftRef.current !== nextDraft)
-          void commit(draftRef.current, false)
-      }
-    }
-  }
+  useEffect(() => {
+    if (reportedPendingRef.current === pending) return
+    reportedPendingRef.current = pending
+    callbacksRef.current.onPendingChange?.(pending)
+  }, [pending])
   return (
     <div
       ref={editorRef}
@@ -1103,6 +1263,7 @@ export function EidosFileFieldFilterEditor({
                 disabled={disabled || pending}
                 className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent"
                 onClick={async () => {
+                  setRemoveError(null)
                   const current = valueRef.current
                   const index = directFieldFilterRuleIndex(current, field)
                   if (current && index >= 0) {
@@ -1114,10 +1275,10 @@ export function EidosFileFieldFilterEditor({
                         ),
                       })
                       onClose()
-                    } catch (error) {
-                      setError(
-                        error instanceof Error
-                          ? error.message
+                    } catch (cause) {
+                      setRemoveError(
+                        cause instanceof Error
+                          ? cause.message
                           : t("Unable to update filters")
                       )
                     }
@@ -1137,7 +1298,10 @@ export function EidosFileFieldFilterEditor({
             size="icon"
             className="eidos-absolute-date-back"
             aria-label={t("Back")}
-            onClick={onBack}
+            onClick={() => {
+              flush()
+              onBack()
+            }}
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </Button>
@@ -1150,7 +1314,10 @@ export function EidosFileFieldFilterEditor({
               size="icon"
               className="h-7 w-7 shrink-0"
               aria-label={t("Back")}
-              onClick={onBack}
+              onClick={() => {
+                flush()
+                onBack()
+              }}
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -1169,47 +1336,49 @@ export function EidosFileFieldFilterEditor({
             fixedField
             rule={draft}
             source={source}
-            onChange={(next) => {
-              draftRef.current = next
-              setDraft(next)
-              if (
-                next.operator === "is-in-calendar-period" ||
-                next.operator === "is-in-calendar-window"
-              )
-                void commit(next, false)
+            onChange={(next, options) => {
+              setRemoveError(null)
+              update(next, options)
             }}
           />
         </fieldset>
-        {error ? (
-          <p className="mt-3 break-words text-xs text-destructive" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {!relative && (
-          <div className="eidos-field-filter-footer mt-3 flex justify-end gap-1.5 border-t pt-3">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-xs"
-              onClick={onClose}
+        {error || removeError ? (
+          <div className="mt-3 flex items-start justify-between gap-2">
+            <p
+              className="min-w-0 break-words text-xs text-destructive"
+              role="alert"
             >
-              {t("Cancel")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 gap-1.5 text-xs"
-              disabled={disabled}
-              onClick={() => void commit()}
-            >
-              {pending ? (
-                <LoaderCircle className="h-3 w-3 animate-spin motion-reduce:animate-none" />
-              ) : null}
-              {t(pending ? "Applying…" : "Apply")}
-            </Button>
+              {error ?? removeError}
+            </p>
+            {error ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 shrink-0 px-2 text-xs"
+                onClick={retry}
+              >
+                {t("Retry")}
+              </Button>
+            ) : null}
           </div>
-        )}
+        ) : null}
+        <div className="eidos-field-filter-footer mt-3 flex justify-end">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            disabled={disabled || pending}
+            onClick={() => {
+              if (focusInvalidDateFilter(editorRef.current)) return
+              flush()
+              onClose()
+            }}
+          >
+            {t("Done")}
+          </Button>
+        </div>
       </fieldset>
     </div>
   )
@@ -1347,21 +1516,28 @@ export function EidosFileFilterGroupEditor({
   group: EidosFileFilterGroup
   depth: number
   source?: EidosFileEditorDataSource
-  onChange: (group: EidosFileFilterGroup) => void
+  onChange: (
+    group: EidosFileFilterGroup,
+    options?: EidosFileFilterChangeOptions
+  ) => void
   canAdd?: boolean
 } & EidosFileFilterEditorOptions) {
   const { translate: t } = useEidosFileUI()
   const allowAdd = canAdd && countFilterNodes(group) < 64
   const updateChild = (
     index: number,
-    child: EidosFileFilterRule | EidosFileFilterGroup
+    child: EidosFileFilterRule | EidosFileFilterGroup,
+    options?: EidosFileFilterChangeOptions
   ) => {
-    onChange({
-      ...group,
-      children: group.children.map((candidate, childIndex) =>
-        childIndex === index ? child : candidate
-      ),
-    })
+    onChange(
+      {
+        ...group,
+        children: group.children.map((candidate, childIndex) =>
+          childIndex === index ? child : candidate
+        ),
+      },
+      options
+    )
   }
   const removeChild = (index: number) => {
     onChange({
@@ -1384,7 +1560,7 @@ export function EidosFileFilterGroupEditor({
           <Select
             value={group.conjunction}
             onValueChange={(conjunction: "and" | "or") =>
-              onChange({ ...group, conjunction })
+              onChange({ ...group, conjunction }, { immediate: true })
             }
           >
             <SelectTrigger className="h-7 w-28 text-xs">
@@ -1408,7 +1584,7 @@ export function EidosFileFilterGroupEditor({
               getOperators={getOperators}
               renderValue={renderValue}
               fieldGroup={fieldGroup}
-              onChange={(next) => updateChild(index, next)}
+              onChange={(next, options) => updateChild(index, next, options)}
               onRemove={() => removeChild(index)}
             />
           ) : (
@@ -1425,7 +1601,7 @@ export function EidosFileFilterGroupEditor({
                 renderValue={renderValue}
                 fieldGroup={fieldGroup}
                 canAdd={allowAdd}
-                onChange={(next) => updateChild(index, next)}
+                onChange={(next, options) => updateChild(index, next, options)}
               />
               <Button
                 type="button"
@@ -1450,23 +1626,29 @@ export function EidosFileFilterGroupEditor({
             depth < MAX_FILTER_GROUP_DEPTH && countFilterNodes(group) < 63
           }
           onAddRule={(field) => {
-            onChange({
-              ...group,
-              children: [...group.children, defaultRule(field, getOperators)],
-            })
+            onChange(
+              {
+                ...group,
+                children: [...group.children, defaultRule(field, getOperators)],
+              },
+              { immediate: true }
+            )
           }}
           onAddGroup={(field) => {
-            onChange({
-              ...group,
-              children: [
-                ...group.children,
-                {
-                  type: "group",
-                  conjunction: "and",
-                  children: [defaultRule(field, getOperators)],
-                },
-              ],
-            })
+            onChange(
+              {
+                ...group,
+                children: [
+                  ...group.children,
+                  {
+                    type: "group",
+                    conjunction: "and",
+                    children: [defaultRule(field, getOperators)],
+                  },
+                ],
+              },
+              { immediate: true }
+            )
           }}
         />
       )}
@@ -1491,50 +1673,33 @@ export function EidosFileFilterPopover({
   const mobile = interactionMode === "mobile"
   const availableFields = useMemo(() => filterableFields(fields), [fields])
   const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState<EidosFileFilterGroup>(
-    value ?? { type: "group", conjunction: "and", children: [] }
-  )
-  const [pendingAction, setPendingAction] = useState<"apply" | "clear" | null>(
-    null
-  )
-  const pendingRef = useRef(false)
-  const [error, setError] = useState<string | null>(null)
-  useEidosFilePendingEdit(open || pendingAction !== null)
+  const emptyDraft = (): EidosFileFilterGroup => ({
+    type: "group",
+    conjunction: "and",
+    children: [],
+  })
+  const persistence = useOptimisticQueryMutation<EidosFileFilterGroup>({
+    value: value ?? emptyDraft(),
+    equals: (left, right) => JSON.stringify(left) === JSON.stringify(right),
+    canPersist: (group) => filterGroupIsComplete(group, availableFields),
+    fallbackError: t("Unable to update filters"),
+    onChange: (next) => onChange(next.children.length > 0 ? next : null),
+  })
+  const { draft, pending, error, update, reset, flush, retry } = persistence
+  useEidosFilePendingEdit(open || pending)
   const editorRef = useRef<HTMLDivElement>(null)
+  const wasOpenRef = useRef(false)
   useEffect(() => {
-    if (open && !pendingRef.current) {
-      setDraft(value ?? { type: "group", conjunction: "and", children: [] })
-      setError(null)
+    if (open && !wasOpenRef.current) {
+      reset(value ?? emptyDraft())
     }
+    wasOpenRef.current = open
   }, [open, value])
-  const commit = async (
-    next: EidosFileFilterGroup | null,
-    action: "apply" | "clear"
-  ) => {
-    if (pendingRef.current) return
-    if (action === "apply" && focusInvalidDateFilter(editorRef.current)) return
-    pendingRef.current = true
-    setPendingAction(action)
-    setError(null)
-    try {
-      await onChange(next)
-      setOpen(false)
-    } catch (changeError) {
-      setError(
-        changeError instanceof Error
-          ? changeError.message
-          : t("Unable to update filters")
-      )
-    } finally {
-      pendingRef.current = false
-      setPendingAction(null)
-    }
-  }
   return (
     <Popover
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen && pendingRef.current) return
+        if (!nextOpen) flush()
         setOpen(nextOpen)
       }}
     >
@@ -1543,6 +1708,7 @@ export function EidosFileFilterPopover({
           type="button"
           variant={value?.children.length ? "secondary" : "ghost"}
           size="sm"
+          data-eidos-file-query-filter-trigger
           className="eidos-file-workbar-action h-7 gap-1 px-2 text-xs"
           aria-label={t("Filter Eidos File rows")}
           title={t("Filter")}
@@ -1567,73 +1733,47 @@ export function EidosFileFilterPopover({
           "max-h-[min(640px,calc(100vh-32px))] max-w-[calc(100vw-32px)] overflow-y-auto",
           draft.children.length ? "w-[560px] p-3" : "w-64 p-1"
         )}
-        aria-busy={pendingAction ? "true" : undefined}
+        aria-busy={pending ? "true" : undefined}
       >
-        <fieldset
-          disabled={Boolean(pendingAction)}
-          className="m-0 min-w-0 border-0 p-0"
-        >
+        <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
           <EidosFileFilterGroupEditor
             fields={availableFields}
             group={draft}
             depth={0}
             source={source}
-            onChange={setDraft}
+            onChange={update}
           />
           {error ? (
-            <p
-              className="mt-3 break-words border-t pt-2 text-xs text-destructive"
-              role="alert"
-            >
-              {error}
-            </p>
+            <div className="mt-3 flex items-start justify-between gap-2">
+              <p
+                className="min-w-0 break-words text-xs text-destructive"
+                role="alert"
+              >
+                {error}
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 shrink-0 px-2 text-xs"
+                onClick={retry}
+              >
+                {t("Retry")}
+              </Button>
+            </div>
           ) : null}
           {(draft.children.length > 0 || value) && (
-            <div className="eidos-query-footer mt-3 flex justify-end border-t pt-3">
-              <div className="flex gap-1.5">
-                {value || mobile ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 gap-1.5 px-2 text-xs"
-                    onClick={() =>
-                      mobile
-                        ? setDraft({
-                            type: "group",
-                            conjunction: "and",
-                            children: [],
-                          })
-                        : void commit(null, "clear")
-                    }
-                  >
-                    {pendingAction === "clear" ? (
-                      <LoaderCircle className="h-3 w-3 animate-spin motion-reduce:animate-none" />
-                    ) : null}
-                    {pendingAction === "clear"
-                      ? t("Clearing…")
-                      : t(mobile ? "Reset" : "Clear")}
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-7 gap-1.5 text-xs"
-                  onClick={() =>
-                    void commit(
-                      draft.children.length > 0 ? draft : null,
-                      "apply"
-                    )
-                  }
-                >
-                  {pendingAction === "apply" ? (
-                    <LoaderCircle className="h-3 w-3 animate-spin motion-reduce:animate-none" />
-                  ) : null}
-                  {pendingAction === "apply"
-                    ? t("Applying…")
-                    : t(mobile ? "Apply filters" : "Apply")}
-                </Button>
-              </div>
+            <div className="eidos-query-footer mt-3 flex justify-end">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1.5 px-2 text-xs"
+                disabled={disabled}
+                onClick={() => update(emptyDraft(), { immediate: true })}
+              >
+                {t(mobile ? "Reset" : "Clear")}
+              </Button>
             </div>
           )}
         </fieldset>
@@ -1656,43 +1796,26 @@ export function EidosFileSortPopover({
   const { translate: t, interactionMode } = useEidosFileUI()
   const availableFields = useMemo(() => sortableFields(fields), [fields])
   const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState(value)
-  const [pendingAction, setPendingAction] = useState<"apply" | "clear" | null>(
-    null
-  )
-  const pendingRef = useRef(false)
-  const [error, setError] = useState<string | null>(null)
-  useEidosFilePendingEdit(open || pendingAction !== null)
+  const persistence = useOptimisticQueryMutation<EidosFileSort[]>({
+    value,
+    equals: (left, right) => JSON.stringify(left) === JSON.stringify(right),
+    fallbackError: t("Unable to update sorts"),
+    onChange,
+  })
+  const { draft, pending, error, update, reset, flush, retry } = persistence
+  useEidosFilePendingEdit(open || pending)
+  const wasOpenRef = useRef(false)
   useEffect(() => {
-    if (open && !pendingRef.current) {
-      setDraft(value)
-      setError(null)
+    if (open && !wasOpenRef.current) {
+      reset(value)
     }
+    wasOpenRef.current = open
   }, [open, value])
-  const commit = async (next: EidosFileSort[], action: "apply" | "clear") => {
-    if (pendingRef.current) return
-    pendingRef.current = true
-    setPendingAction(action)
-    setError(null)
-    try {
-      await onChange(next)
-      setOpen(false)
-    } catch (changeError) {
-      setError(
-        changeError instanceof Error
-          ? changeError.message
-          : t("Unable to update sorts")
-      )
-    } finally {
-      pendingRef.current = false
-      setPendingAction(null)
-    }
-  }
   return (
     <Popover
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen && pendingRef.current) return
+        if (!nextOpen) flush()
         setOpen(nextOpen)
       }}
     >
@@ -1701,6 +1824,7 @@ export function EidosFileSortPopover({
           type="button"
           variant={value.length ? "secondary" : "ghost"}
           size="sm"
+          data-eidos-file-query-sort-trigger
           className="eidos-file-workbar-action h-7 gap-1 px-2 text-xs"
           aria-label={t("Sort Eidos File rows")}
           title={t("Sort")}
@@ -1723,12 +1847,9 @@ export function EidosFileSortPopover({
         aria-label={t("Sort")}
         align="end"
         className="w-[360px] p-3"
-        aria-busy={pendingAction ? "true" : undefined}
+        aria-busy={pending ? "true" : undefined}
       >
-        <fieldset
-          disabled={Boolean(pendingAction)}
-          className="m-0 min-w-0 border-0 p-0"
-        >
+        <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
           <div className="text-xs font-medium">{t("Sort this view")}</div>
           <div className="mt-2 space-y-1.5">
             {draft.length === 0 ? (
@@ -1744,12 +1865,14 @@ export function EidosFileSortPopover({
                 <Select
                   value={sort.field}
                   onValueChange={(field) =>
-                    setDraft((current) =>
-                      current.map((candidate, candidateIndex) =>
-                        candidateIndex === index
-                          ? { ...candidate, field }
-                          : candidate
-                      )
+                    update(
+                      (current) =>
+                        current.map((candidate, candidateIndex) =>
+                          candidateIndex === index
+                            ? { ...candidate, field }
+                            : candidate
+                        ),
+                      { immediate: true }
                     )
                   }
                 >
@@ -1778,12 +1901,14 @@ export function EidosFileSortPopover({
                 <Select
                   value={sort.direction}
                   onValueChange={(direction: "asc" | "desc") =>
-                    setDraft((current) =>
-                      current.map((candidate, candidateIndex) =>
-                        candidateIndex === index
-                          ? { ...candidate, direction }
-                          : candidate
-                      )
+                    update(
+                      (current) =>
+                        current.map((candidate, candidateIndex) =>
+                          candidateIndex === index
+                            ? { ...candidate, direction }
+                            : candidate
+                        ),
+                      { immediate: true }
                     )
                   }
                 >
@@ -1807,10 +1932,12 @@ export function EidosFileSortPopover({
                   className="h-7 w-7 text-muted-foreground"
                   aria-label={t("Remove sort")}
                   onClick={() =>
-                    setDraft((current) =>
-                      current.filter(
-                        (_, candidateIndex) => candidateIndex !== index
-                      )
+                    update(
+                      (current) =>
+                        current.filter(
+                          (_, candidateIndex) => candidateIndex !== index
+                        ),
+                      { immediate: true }
                     )
                   }
                 >
@@ -1820,14 +1947,25 @@ export function EidosFileSortPopover({
             ))}
           </div>
           {error ? (
-            <p
-              className="mt-3 break-words border-t pt-2 text-xs text-destructive"
-              role="alert"
-            >
-              {error}
-            </p>
+            <div className="mt-3 flex items-start justify-between gap-2">
+              <p
+                className="min-w-0 break-words text-xs text-destructive"
+                role="alert"
+              >
+                {error}
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 shrink-0 px-2 text-xs"
+                onClick={retry}
+              >
+                {t("Retry")}
+              </Button>
+            </div>
           ) : null}
-          <div className="eidos-query-footer mt-3 flex items-center justify-between border-t pt-3">
+          <div className="eidos-query-footer mt-3 flex items-center justify-between">
             <Button
               type="button"
               variant="ghost"
@@ -1840,43 +1978,30 @@ export function EidosFileSortPopover({
                   (candidate) => !used.has(eidosFileFieldKey(candidate))
                 )
                 if (field) {
-                  setDraft((current) => [
-                    ...current,
-                    { field: eidosFileFieldKey(field), direction: "asc" },
-                  ])
+                  update(
+                    (current) => [
+                      ...current,
+                      { field: eidosFileFieldKey(field), direction: "asc" },
+                    ],
+                    { immediate: true }
+                  )
                 }
               }}
             >
               <Plus className="h-3.5 w-3.5" />
               {t("Add sort")}
             </Button>
-            <div className="flex gap-1.5">
-              {value.length ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 gap-1.5 px-2 text-xs"
-                  onClick={() => void commit([], "clear")}
-                >
-                  {pendingAction === "clear" ? (
-                    <LoaderCircle className="h-3 w-3 animate-spin motion-reduce:animate-none" />
-                  ) : null}
-                  {pendingAction === "clear" ? t("Clearing…") : t("Clear")}
-                </Button>
-              ) : null}
+            {draft.length ? (
               <Button
                 type="button"
+                variant="ghost"
                 size="sm"
                 className="h-7 gap-1.5 text-xs"
-                onClick={() => void commit(draft, "apply")}
+                onClick={() => update([], { immediate: true })}
               >
-                {pendingAction === "apply" ? (
-                  <LoaderCircle className="h-3 w-3 animate-spin motion-reduce:animate-none" />
-                ) : null}
-                {pendingAction === "apply" ? t("Applying…") : t("Apply")}
+                {t("Clear")}
               </Button>
-            </div>
+            ) : null}
           </div>
         </fieldset>
       </PopoverContent>

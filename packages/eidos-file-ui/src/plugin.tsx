@@ -34,6 +34,8 @@ export interface EidosFileViewPluginContribution {
     fields: readonly EidosFileFieldInfo[]
     view: EidosFileViewInfo
     disabled: boolean
+    /** Render fields directly when the host places settings in a shared panel. */
+    inline?: boolean
     onUpdate: (properties: Record<string, unknown>) => Promise<void>
   }>
   /** Defaults used by hosts that expose view creation. */

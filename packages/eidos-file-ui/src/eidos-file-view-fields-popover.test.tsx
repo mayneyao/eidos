@@ -7,6 +7,7 @@ import {
 } from "@eidos.space/eidos-file"
 
 import { EidosFileViewFieldsPopover } from "./eidos-file-view-fields-popover"
+import type { EidosFileEditorDataSource } from "./data-source"
 import { useViewLayoutUpdates } from "./use-view-layout-updates"
 
 ;(
@@ -185,7 +186,7 @@ describe("EidosFileViewFieldsPopover", () => {
       )
       await Promise.resolve()
     })
-    await clickButton("Settings")
+    await clickButton("Fields")
   })
 
   afterEach(async () => {
@@ -266,6 +267,64 @@ describe("EidosFileViewFieldsPopover", () => {
     expect(
       document.body.querySelector('[aria-label="Search fields"]')
     ).toBeNull()
+  })
+
+  it("edits a field in the same popover with a Back path", async () => {
+    const source = {
+      updateField: vi.fn(),
+      deleteField: vi.fn(),
+    } as unknown as EidosFileEditorDataSource
+    const onSnapshot = vi.fn()
+    await act(async () => {
+      root.render(
+        <EidosFileViewFieldsPopover
+          fields={fields}
+          view={view}
+          source={source}
+          onSnapshot={onSnapshot}
+          onUpdate={onUpdate}
+          onFieldOpen={onFieldOpen}
+        />
+      )
+      await Promise.resolve()
+    })
+
+    await clickButton("Edit Assets properties")
+    expect(onFieldOpen).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain("Change type")
+    expect(
+      document.body.querySelector('button[aria-label="Back"]') ??
+        Array.from(document.body.querySelectorAll("button")).find(
+          (button) => button.textContent?.trim() === "Back"
+        )
+    ).not.toBeUndefined()
+    expect(
+      document.body.querySelector('[aria-label="Search fields"]')
+    ).toBeNull()
+
+    const nameInput = Array.from(
+      document.body.querySelectorAll<HTMLInputElement>("input")
+    ).find((input) => input.value === "Assets")
+    expect(nameInput).toBeTruthy()
+    await act(async () => {
+      nameInput?.focus()
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set
+      setter?.call(nameInput, "Media")
+      nameInput?.dispatchEvent(new Event("input", { bubbles: true }))
+      nameInput?.blur()
+      await Promise.resolve()
+    })
+    expect(source.updateField).toHaveBeenCalledWith(tableId, fields[1]!.id, {
+      name: "Media",
+    })
+
+    await clickButton("Back")
+    expect(
+      document.body.querySelector('[aria-label="Search fields"]')
+    ).not.toBeNull()
   })
 
   it("opens field creation from the same field management entry", async () => {

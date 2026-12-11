@@ -20,7 +20,7 @@ export function EidosFileTemporalDefaultEditor({
 }) {
   const { translate: t } = useEidosFileUI()
   return (
-    <label className="eidos-field-property-row text-xs">
+    <label className="eidos-field-property-row eidos-field-property-row-stacked text-xs">
       <span className="eidos-field-property-label">{t("Default value")}</span>
       <Select
         value={value ?? "none"}
@@ -28,7 +28,7 @@ export function EidosFileTemporalDefaultEditor({
         onValueChange={(next) => onChange(next === "now" ? "now" : null)}
       >
         <SelectTrigger
-          className="eidos-field-property-control h-7 text-xs"
+          className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-auto max-w-full justify-end text-xs"
           aria-label={t("Default value")}
         >
           <SelectValue />
@@ -40,7 +40,7 @@ export function EidosFileTemporalDefaultEditor({
           </SelectItem>
         </SelectContent>
       </Select>
-      <span className="text-[11px] leading-4 text-muted-foreground">
+      <span className="eidos-field-property-description text-[11px] leading-4 text-muted-foreground">
         {t("Filled when a record is created. You can edit or clear it.")}
       </span>
     </label>

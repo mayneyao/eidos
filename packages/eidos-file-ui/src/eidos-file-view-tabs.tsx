@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -7,7 +6,6 @@ import {
   type ReactNode,
 } from "react"
 import type { EidosFileViewInfo } from "@eidos.space/eidos-file"
-import { FileDown, Pencil, Settings2, Trash2 } from "lucide-react"
 
 import { EidosFileViewTabStrip } from "./eidos-file-editor-chrome"
 import type { EidosFilePlugin } from "./plugin"
@@ -18,14 +16,6 @@ import {
   type EidosFilePluginViewContribution,
   type EidosFileViewSelectorRequest,
 } from "./eidos-file-view-selector"
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "./ui/context-menu"
-
 export interface EidosFileViewTabActions {
   canDelete: boolean
   configure: () => void
@@ -53,77 +43,6 @@ export type EidosFileViewTabsProps = Omit<
   renderTab?: EidosFileViewTabRenderer
 }
 
-function EidosFileViewTabContextMenu({
-  tab,
-  actions,
-}: {
-  tab: ReactNode
-  actions: EidosFileViewTabActions
-}) {
-  const { translate: t } = useEidosFileUI()
-  const [open, setOpen] = useState(false)
-
-  useEffect(() => {
-    if (!open) return
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false)
-    }
-    window.addEventListener("keydown", closeOnEscape, true)
-    return () => window.removeEventListener("keydown", closeOnEscape, true)
-  }, [open])
-
-  const afterMenuClose = (action: () => void) => {
-    window.setTimeout(action, 0)
-  }
-
-  return (
-    <ContextMenu onOpenChange={setOpen}>
-      <ContextMenuTrigger asChild>{tab}</ContextMenuTrigger>
-      <ContextMenuContent
-        className="w-max max-w-[calc(100vw-1rem)]"
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        onEscapeKeyDown={() => setOpen(false)}
-      >
-        <ContextMenuItem
-          disabled={actions.disabled}
-          onSelect={() => afterMenuClose(actions.rename)}
-        >
-          <Pencil />
-          {t("Rename view")}
-        </ContextMenuItem>
-        <ContextMenuItem
-          disabled={actions.disabled}
-          onSelect={() => afterMenuClose(actions.configure)}
-        >
-          <Settings2 />
-          {t("Configure view")}
-        </ContextMenuItem>
-        {actions.exportCsv ? (
-          <ContextMenuItem
-            disabled={actions.disabled || actions.exportingCsv}
-            onSelect={() => afterMenuClose(actions.exportCsv!)}
-          >
-            <FileDown />
-            {actions.exportingCsv
-              ? t("Exporting CSV…")
-              : t("Export current view as CSV")}
-          </ContextMenuItem>
-        ) : null}
-        <ContextMenuSeparator />
-        <ContextMenuItem
-          className="text-destructive focus:text-destructive"
-          disabled={!actions.canDelete}
-          title={actions.deleteDisabledReason}
-          onSelect={() => afterMenuClose(actions.delete)}
-        >
-          <Trash2 />
-          {t("Delete view")}
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  )
-}
-
 export function EidosFileViewTabs({
   plugins,
   onExportCsv,
@@ -143,11 +62,24 @@ export function EidosFileViewTabs({
   const effectivePluginViews = useMemo<
     EidosFilePluginViewContribution[]
   >(() => {
+    const settingsById = new Map(
+      (plugins ?? []).flatMap((plugin) =>
+        (plugin.views ?? []).flatMap((view) => {
+          const id = eidosFilePluginContributionId(view.type)
+          return id && view.settings ? ([[id, view.settings]] as const) : []
+        })
+      )
+    )
+    const withSettings = (views: readonly EidosFilePluginViewContribution[]) =>
+      views.map((view) => ({
+        ...view,
+        settings: view.settings ?? settingsById.get(view.id),
+      }))
     if (props.pluginViews && props.pluginViews.length > 0) {
-      return props.pluginViews
+      return withSettings(props.pluginViews)
     }
     if (props.extensionViews && props.extensionViews.length > 0) {
-      return props.extensionViews
+      return withSettings(props.extensionViews)
     }
     if (!plugins) return []
     return plugins.flatMap((p) =>
@@ -158,6 +90,7 @@ export function EidosFileViewTabs({
           displayName: v.label,
           description: v.description,
           icon: v.icon,
+          settings: v.settings,
         }))
     )
   }, [props.pluginViews, props.extensionViews, plugins])
@@ -237,7 +170,18 @@ export function EidosFileViewTabs({
           return renderTab ? (
             renderTab(view, tab, actions)
           ) : (
-            <EidosFileViewTabContextMenu tab={tab} actions={actions} />
+            <span
+              className="contents"
+              onContextMenu={(event) => {
+                event.preventDefault()
+                requestPanel(view, "actions")
+              }}
+              onClick={() => {
+                if (view.id === activeView?.id) requestPanel(view, "actions")
+              }}
+            >
+              {tab}
+            </span>
           )
         }}
         afterTabs={
@@ -251,6 +195,31 @@ export function EidosFileViewTabs({
             <EidosFileViewSelector
               {...props}
               pluginViews={effectivePluginViews}
+              onExportView={
+                onExportCsv &&
+                selectorRequest &&
+                views.some(
+                  (view) =>
+                    view.id === selectorRequest.viewId &&
+                    view.queryStatus !== "unsupported"
+                )
+                  ? async () => {
+                      const view = views.find(
+                        (candidate) => candidate.id === selectorRequest.viewId
+                      )
+                      if (!view) return
+                      setExportingViewId(view.id)
+                      try {
+                        await onExportCsv(view)
+                      } catch (error) {
+                        onExportError?.(error)
+                      } finally {
+                        setExportingViewId(null)
+                      }
+                    }
+                  : undefined
+              }
+              exportingView={Boolean(exportingViewId)}
               request={selectorRequest}
               triggerMode="context"
             />

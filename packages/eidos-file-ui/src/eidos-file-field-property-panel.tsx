@@ -307,7 +307,7 @@ export function useEidosFileFieldPropertyControls({
   const typeControl = (
     <>
       <label className="eidos-field-property-row text-xs">
-        <span className="eidos-field-property-label">{t("Type")}</span>
+        <span className="eidos-field-property-label">{t("Change type")}</span>
         {mutable ? (
           <Select
             value={pendingType ?? field.type}
@@ -318,7 +318,7 @@ export function useEidosFileFieldPropertyControls({
               setPendingType(type as MutableEidosFileFieldType)
             }}
           >
-            <SelectTrigger className="eidos-field-property-control h-7 text-xs">
+            <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-auto max-w-full justify-end text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -445,7 +445,7 @@ export function useEidosFileFieldPropertyControls({
         />
       ) : null}
       {eidosFileFieldDisplaysUrl(field) ? (
-        <label className="eidos-field-property-row text-xs">
+        <label className="eidos-field-property-row eidos-field-property-row-stacked text-xs">
           <span className="eidos-field-property-label">{t("Display")}</span>
           <Select
             value={urlDisplaysImage ? "image" : "link"}
@@ -467,7 +467,7 @@ export function useEidosFileFieldPropertyControls({
             }}
           >
             <SelectTrigger
-              className="eidos-field-property-control h-7 text-xs"
+              className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-auto max-w-full justify-end text-xs"
               aria-label={t("Display")}
             >
               <SelectValue />
@@ -478,7 +478,7 @@ export function useEidosFileFieldPropertyControls({
             </SelectContent>
           </Select>
           {urlDisplaysImage ? (
-            <span className="text-[11px] leading-4 text-muted-foreground">
+            <span className="eidos-field-property-description text-[11px] leading-4 text-muted-foreground">
               {t("Images load lazily through the active Host policy.")}
             </span>
           ) : null}
@@ -517,25 +517,33 @@ export function useEidosFileFieldPropertyControls({
             </Button>
           </div>
           <dl
-            className="eidos-field-property-row gap-y-1 text-[11px] leading-4"
+            className="grid gap-1 text-[11px] leading-4"
             data-eidos-file-lookup-summary
           >
-            <dt className="eidos-field-property-label">{t("Relation")}</dt>
-            <dd className="min-w-0 truncate text-right font-medium">
-              {lookupRelation?.name ?? t("Relation unavailable")}
-            </dd>
-            <dt className="eidos-field-property-label">{t("Target field")}</dt>
-            <dd className="min-w-0 truncate text-right font-medium">
-              {lookupTarget?.name ?? t("Field unavailable")}
-            </dd>
-            <dt className="eidos-field-property-label">{t("Calculate")}</dt>
-            <dd className="min-w-0 truncate text-right font-medium">
-              {t(
-                LOOKUP_AGGREGATE_LABELS[
-                  String(field.property?.aggregate ?? "first")
-                ] ?? "First value"
-              )}
-            </dd>
+            <div className="eidos-field-property-row">
+              <dt className="eidos-field-property-label">{t("Relation")}</dt>
+              <dd className="truncate text-right font-medium">
+                {lookupRelation?.name ?? t("Relation unavailable")}
+              </dd>
+            </div>
+            <div className="eidos-field-property-row">
+              <dt className="eidos-field-property-label">
+                {t("Target field")}
+              </dt>
+              <dd className="truncate text-right font-medium">
+                {lookupTarget?.name ?? t("Field unavailable")}
+              </dd>
+            </div>
+            <div className="eidos-field-property-row">
+              <dt className="eidos-field-property-label">{t("Calculate")}</dt>
+              <dd className="truncate text-right font-medium">
+                {t(
+                  LOOKUP_AGGREGATE_LABELS[
+                    String(field.property?.aggregate ?? "first")
+                  ] ?? "First value"
+                )}
+              </dd>
+            </div>
           </dl>
         </section>
       ) : null}

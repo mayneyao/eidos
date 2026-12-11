@@ -350,6 +350,100 @@ describe("EidosFileFieldPropertyPanel", () => {
     })
   })
 
+  it("keeps field Select controls content-sized like view settings", async () => {
+    await act(async () => {
+      root.render(
+        <EidosFileFieldPropertyPanel
+          field={field("number")}
+          disabled={false}
+          onClose={vi.fn()}
+          onUpdate={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      )
+    })
+
+    const selects = Array.from(
+      container.querySelectorAll<HTMLElement>('[role="combobox"]')
+    )
+    expect(selects.length).toBeGreaterThanOrEqual(2)
+    expect(
+      selects.every((select) =>
+        select.classList.contains("eidos-field-property-select-trigger")
+      )
+    ).toBe(true)
+    expect(
+      selects.every(
+        (select) =>
+          select.classList.contains("w-auto") &&
+          select
+            .closest(".eidos-field-property-row")
+            ?.classList.contains("eidos-field-property-row")
+      )
+    ).toBe(true)
+  })
+
+  it("keeps new option entry above the scrollable option list", async () => {
+    const onUpdate = vi.fn(() => Promise.resolve())
+    await act(async () => {
+      root.render(
+        <EidosFileFieldPropertyPanel
+          field={field("multi-select", {
+            options: [
+              { name: "Todo", color: "blue" },
+              { name: "Done", color: "green" },
+            ],
+          })}
+          disabled={false}
+          onClose={vi.fn()}
+          onUpdate={onUpdate}
+          onDelete={vi.fn()}
+        />
+      )
+    })
+
+    const create = container.querySelector("[data-eidos-file-option-create]")
+    const optionList = container.querySelector("[data-eidos-file-option-list]")
+    const firstOption = container.querySelector("[data-eidos-file-option-row]")
+    expect(create).not.toBeNull()
+    expect(optionList?.classList.contains("overflow-y-auto")).toBe(true)
+    expect(firstOption).not.toBeNull()
+    if (!(create instanceof Element) || !(firstOption instanceof Element)) {
+      throw new Error("Expected the option editor controls to be rendered")
+    }
+    expect(
+      Boolean(
+        create.compareDocumentPosition(firstOption) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    ).toBe(true)
+
+    const input = container.querySelector<HTMLInputElement>(
+      '[aria-label="New option value"]'
+    )
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, "Blocked")
+      input?.dispatchEvent(new Event("input", { bubbles: true }))
+      input?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      )
+      await Promise.resolve()
+    })
+
+    expect(onUpdate).toHaveBeenCalledWith(expect.any(Object), {
+      property: {
+        options: [
+          { name: "Todo", color: "blue" },
+          { name: "Done", color: "green" },
+          { name: "Blocked", color: "brown" },
+        ],
+      },
+    })
+  })
+
   it("configures a create-time default for a Select field", async () => {
     const onUpdate = vi.fn(() => Promise.resolve())
     await act(async () => {
@@ -376,6 +470,9 @@ describe("EidosFileFieldPropertyPanel", () => {
         )
         ?.click()
     )
+    expect(
+      container.querySelector('button[aria-label="More information"]')
+    ).not.toBeNull()
     expect(
       document.body.querySelector<HTMLInputElement>(
         'input[placeholder="Search options…"]'
