@@ -67,3 +67,27 @@ index 8036f5fcaf93d32c8cd0b6830cec2ab91b14b0f7..1650fac160d3f26b064945dbc8a9bfbd
      const focusOnRowFromTrailingBlankRow = React.useCallback(
          (col: number, row: number) => {
              const bounds = gridRef.current?.getBounds(col, row);
+diff --git a/src/internal/data-grid-overlay-editor/data-grid-overlay-editor.tsx b/src/internal/data-grid-overlay-editor/data-grid-overlay-editor.tsx
+--- a/src/internal/data-grid-overlay-editor/data-grid-overlay-editor.tsx
++++ b/src/internal/data-grid-overlay-editor/data-grid-overlay-editor.tsx
+@@ -136,2 +136,4 @@
+                 save = true;
++            } else {
++                return;
+             }
+diff --git a/dist/cjs/internal/data-grid-overlay-editor/data-grid-overlay-editor.js b/dist/cjs/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
+--- a/dist/cjs/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
++++ b/dist/cjs/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
+@@ -92,2 +92,4 @@
+             save = true;
++        } else {
++            return;
+         }
+diff --git a/dist/esm/internal/data-grid-overlay-editor/data-grid-overlay-editor.js b/dist/esm/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
+--- a/dist/esm/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
++++ b/dist/esm/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
+@@ -64,2 +64,4 @@
+             save = true;
++        } else {
++            return;
+         }
