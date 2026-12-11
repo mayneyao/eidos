@@ -2558,6 +2558,38 @@ function WorkspaceApp({
       if (fileOpenInFlight.current) return false
       setPluginsVisible(false)
       setPluginPage(null)
+      const resolveTable = (snapshot: EidosFileSnapshot) => {
+        return (
+          snapshot.tables.find(({ table }) => table.id === options.tableId)
+            ?.table.id ??
+          snapshot.tables[0]?.table.id ??
+          ""
+        )
+      }
+      const restoreFileLocation = (tableId: string) => {
+        const current = navigationSnapshotRef.current
+        const location = current?.location
+        const spaceId = launchSpace.current?.id
+        if (
+          !current ||
+          !spaceId ||
+          !options.tableId ||
+          tableId === options.tableId ||
+          typeof location !== "object" ||
+          location?.type !== "record" ||
+          location.path !== entry.relativePath ||
+          location.tableId !== options.tableId
+        )
+          return
+        // The file survived its table. Drop the old row and view along with it.
+        const next = replaceNavigationLocation(
+          current,
+          spaceId,
+          entry.relativePath
+        )
+        navigationSnapshotRef.current = next
+        setNavigationSnapshot(next)
+      }
       // History navigation inside an open Eidos File only changes the table
       // or record. Reuse its live session instead of reopening the file.
       const historyFile =
@@ -2569,18 +2601,12 @@ function WorkspaceApp({
       if (historyFile) {
         setPluginEditor(null)
         if (options.tableId) {
-          if (
-            !historyFile.snapshot.tables.some(
-              (table) => table.table.id === options.tableId
-            )
-          ) {
-            setError("This table is no longer available in the file.")
-            return false
-          }
+          const tableId = resolveTable(historyFile.snapshot)
+          restoreFileLocation(tableId)
           setCachedFiles((current) =>
             current.map((file) =>
               file.sessionId === historyFile.sessionId
-                ? { ...file, tableId: options.tableId! }
+                ? { ...file, tableId }
                 : file
             )
           )
@@ -2738,16 +2764,7 @@ function WorkspaceApp({
           : undefined
         if (options.formViewId && !formTable)
           throw new Error(t("The form view is no longer in this file."))
-        const tableId =
-          formTable?.table.id ??
-          options.tableId ??
-          opened.snapshot.tables[0]?.table.id ??
-          ""
-        if (
-          options.tableId &&
-          !opened.snapshot.tables.some((table) => table.table.id === tableId)
-        )
-          throw new Error("This table is no longer available in the file.")
+        const tableId = formTable?.table.id ?? resolveTable(opened.snapshot)
         // The host-owned catalog is opened by openFileMetadata, never by the
         // plugin service, whose private-directory guard also applies to builtin.
         const pluginStarted = performance.now()
@@ -2850,6 +2867,7 @@ function WorkspaceApp({
         )
         setTextPreview(null)
         setActiveSession(opened.sessionId)
+        restoreFileLocation(tableId)
         rememberOpenedEntry(entry)
         if (options.recordHistory !== false) {
           recordNavigationLocation(

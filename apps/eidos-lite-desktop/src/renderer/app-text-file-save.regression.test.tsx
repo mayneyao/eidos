@@ -119,6 +119,7 @@ const workbenchSurface = vi.hoisted(() =>
   vi.fn<
     (props: {
       metadataDirectory?: string
+      activeTableId: string
       relativePath: string
       snapshot: EidosFileSnapshot
     }) => void
@@ -373,6 +374,67 @@ function fileTitleDrag(target: Element, data = new Map<string, string>()) {
   target.dispatchEvent(event)
   return { event, dataTransfer }
 }
+
+it("opens the surviving table when cold or cached history targets a deleted table", async () => {
+  const path = "assets.eidos"
+  const entry = {
+    kind: "eidos" as const,
+    name: path,
+    relativePath: path,
+    size: 100,
+    modifiedAtMs: 1,
+  }
+  const snapshot = {
+    path,
+    metadata: { fileId: "assets", title: "Assets", revision: 3 },
+    tables: [
+      {
+        table: { id: "survivor", name: "Second", settings: {} },
+        fields: [],
+        views: [],
+        rowCount: 1,
+      },
+    ],
+  } as unknown as EidosFileSnapshot
+  const open = vi.fn(async () => ({
+    sessionId: "assets",
+    relativePath: path,
+    readOnly: false,
+    snapshot,
+  }))
+  const inspect = vi.fn(async () => null)
+  installHost({
+    getSpace: async () => ({
+      ...staleSpace,
+      entries: [entry],
+      eidosFileCount: 1,
+    }),
+    openEidosFile: open,
+    reportFileOpened: async () => {},
+    callRuntime: async () => snapshot,
+    inspectEidosFileIssue: inspect,
+  })
+  const stale = {
+    type: "record" as const,
+    path,
+    tableId: "deleted",
+    viewId: "deleted-view",
+    rowId: "deleted-row",
+  }
+  window.history.replaceState(null, "", navigationHash("s", stale))
+  await act(async () => root!.render(<App />))
+  const check = async () => {
+    await vi.waitFor(() => {
+      expect(workbenchSurface.mock.lastCall?.[0].activeTableId).toBe("survivor")
+      expect(window.location.hash).toBe(navigationHash("s", path))
+    })
+    expect(inspect).not.toHaveBeenCalled()
+    expect(open).toHaveBeenCalledOnce()
+  }
+  await check()
+  await act(async () => navigateCurrentWindow(stale))
+  await check()
+})
 
 it.each([
   ".hidden 中文's note.md",
