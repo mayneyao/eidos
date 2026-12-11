@@ -407,9 +407,14 @@ describe("EidosFileFieldPropertyPanel", () => {
     const create = container.querySelector("[data-eidos-file-option-create]")
     const optionList = container.querySelector("[data-eidos-file-option-list]")
     const firstOption = container.querySelector("[data-eidos-file-option-row]")
+    const firstHandle = firstOption?.querySelector<HTMLElement>(
+      'button[aria-label="Reorder Todo"]'
+    )
     expect(create).not.toBeNull()
     expect(optionList?.classList.contains("overflow-y-auto")).toBe(true)
     expect(firstOption).not.toBeNull()
+    expect(firstHandle).not.toBeNull()
+    expect(firstHandle?.classList.contains("opacity-0")).toBe(false)
     if (!(create instanceof Element) || !(firstOption instanceof Element)) {
       throw new Error("Expected the option editor controls to be rendered")
     }

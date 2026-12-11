@@ -972,7 +972,6 @@ export function EidosFileViewSelector({
             </div>
             <SortableContainer
               items={views}
-              optimistic={false}
               disabled={Boolean(disabled) || busy}
               onReorder={(next) =>
                 void run(() => onReorder(next.map((view) => view.id)))
@@ -1743,7 +1742,6 @@ export function EidosFileViewSelector({
                       id: eidosFileFieldKey(field),
                       field,
                     }))}
-                    optimistic={false}
                     disabled={busy}
                     onReorder={(next) =>
                       updateProperties({

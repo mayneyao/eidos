@@ -376,6 +376,10 @@ describe("EidosFileViewFieldsPopover", () => {
   it("reorders all current fields by stable Field ID through the drag handle", async () => {
     expect(document.body.textContent).not.toContain("Move up")
     expect(document.body.textContent).not.toContain("Move down")
+    const handle = document.body.querySelector<HTMLElement>(
+      'button[aria-label="Reorder Assets"]'
+    )
+    expect(handle?.classList.contains("opacity-0")).toBe(false)
     await keyboardDrag("Reorder Assets", "ArrowUp")
     expect(onUpdate).toHaveBeenCalledWith({
       orderMap: {
@@ -384,6 +388,11 @@ describe("EidosFileViewFieldsPopover", () => {
         [fields[2]!.id]: 2,
       },
     })
+    expect(
+      Array.from(
+        document.body.querySelectorAll("[data-eidos-file-sortable-field]")
+      ).map((item) => item.getAttribute("data-eidos-file-sortable-field"))
+    ).toEqual([fields[1]!.id, fields[0]!.id, fields[2]!.id])
   })
 
   it("restores every current field without deleting unknown layout IDs", async () => {

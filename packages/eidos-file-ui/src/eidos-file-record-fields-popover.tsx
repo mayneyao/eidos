@@ -154,7 +154,6 @@ export function EidosFileRecordPropertyList({
     <SortableContainer
       items={rows}
       disabled={disabled}
-      optimistic={false}
       onDragStateChange={setDragging}
       onReorder={(next) => onReorder(next.map((item) => item.id))}
       renderItem={(item) => (

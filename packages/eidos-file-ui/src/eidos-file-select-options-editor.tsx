@@ -95,11 +95,7 @@ function OptionRow({
     >
       <button
         type="button"
-        className={cn(
-          "flex h-6 w-5 shrink-0 cursor-grab items-center justify-center rounded-[3px] text-muted-foreground/50 hover:bg-accent hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-40",
-          !mobile &&
-            "opacity-0 group-hover/option:opacity-100 group-focus-within/option:opacity-100"
-        )}
+        className="flex h-6 w-5 shrink-0 cursor-grab items-center justify-center rounded-[3px] text-muted-foreground/50 hover:bg-accent hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
         aria-label={t("Reorder {option}", { option: option.value })}
         disabled={disabled}
         {...attributes}

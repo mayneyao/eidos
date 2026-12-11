@@ -104,7 +104,7 @@ function SortableFieldRow({
       <button
         ref={sortable.setActivatorNodeRef}
         type="button"
-        className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center text-muted-foreground/50 opacity-0 outline-hidden hover:text-muted-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 group-focus-within:opacity-100 active:cursor-grabbing disabled:cursor-default disabled:opacity-30"
+        className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center text-muted-foreground/50 outline-hidden hover:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-30"
         aria-label={label}
         disabled={disabled}
         {...sortable.attributes}
@@ -465,7 +465,6 @@ export function EidosFileViewFieldsPopover({
               id: eidosFileFieldKey(field),
               field,
             }))}
-            optimistic={false}
             disabled={Boolean(normalizedSearch)}
             onReorder={(next) =>
               reorderFields(next.map((candidate) => candidate.field))
