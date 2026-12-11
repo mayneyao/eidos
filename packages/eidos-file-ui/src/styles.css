@@ -264,6 +264,13 @@
   white-space: nowrap;
 }
 
+.eidos-field-create-name-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+  border-color: transparent;
+  border-bottom-color: var(--border);
+}
+
 .eidos-field-property-row-stacked {
   flex-wrap: wrap;
 }

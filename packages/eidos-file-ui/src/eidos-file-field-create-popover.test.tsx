@@ -2,7 +2,10 @@ import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import type { EidosFileTableSnapshot } from "@eidos.space/eidos-file"
 import { EidosFileUIProvider } from "./context"
-import { EidosFileFieldCreatePopover } from "./eidos-file-field-create-popover"
+import {
+  EidosFileFieldCreatePicker,
+  EidosFileFieldCreatePopover,
+} from "./eidos-file-field-create-popover"
 import type { EidosFileFormulaInputProps } from "./eidos-file-formula-input"
 
 vi.mock("./eidos-file-formula-input", () => ({
@@ -56,6 +59,28 @@ afterEach(async () => {
   await act(async () => root.unmount())
   host.remove()
   vi.unstubAllGlobals()
+})
+
+it("keeps the compact field name input free of focus chrome", async () => {
+  await act(async () =>
+    root.render(
+      <EidosFileUIProvider locale="en">
+        <EidosFileFieldCreatePicker
+          name=""
+          setName={vi.fn()}
+          busy={false}
+          error={null}
+          onChoose={vi.fn()}
+        />
+      </EidosFileUIProvider>
+    )
+  )
+  const input = document.querySelector<HTMLInputElement>(
+    'input[aria-label="Name"]'
+  )
+  expect(input?.classList.contains("eidos-field-create-name-input")).toBe(true)
+  await act(async () => input?.focus())
+  expect(document.activeElement).toBe(input)
 })
 
 async function mount(

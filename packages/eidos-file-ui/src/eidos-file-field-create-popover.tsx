@@ -860,7 +860,7 @@ export function EidosFileFieldCreatePicker({
   return (
     <div className="grid">
       <Input
-        className="h-9 rounded-none border-0 border-b px-2 shadow-none focus-visible:ring-inset"
+        className="eidos-field-create-name-input h-9 rounded-none border-0 border-b px-2 shadow-none focus-visible:ring-0"
         autoFocus={autoFocus}
         aria-label={t("Name")}
         placeholder={t("Field name")}
