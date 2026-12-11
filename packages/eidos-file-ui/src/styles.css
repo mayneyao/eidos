@@ -105,7 +105,7 @@
 }
 
 .eidos-view-setting-row .eidos-view-settings-select-trigger,
-.eidos-view-setting-row > :last-child > button {
+.eidos-view-setting-row > :last-child > button:not([role="switch"]) {
   width: auto;
   max-width: 100%;
   flex: 0 0 auto;
