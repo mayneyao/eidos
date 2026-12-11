@@ -51,7 +51,7 @@
       "packages/eidos-file/src/creation-defaults.ts": "cb482bc4f83ded099bb74d910edae803f743db2660212a020f5d5a10e984727c",
       "packages/eidos-file/src/csv.test.ts": "51a561fa05ebb7ad6ca3b98d35fc13a1259aba214e454dbf9643c986444e7b5c",
       "packages/eidos-file/src/csv.ts": "5297a77cb0039617465569e5f6fc87ee73f7ed7c9cc0b161633b4586f70b2c32",
-      "packages/eidos-file/src/data-source.ts": "571f768edf8aa075f027097d2cade43318980fb54a4ad5f5c1286120679bef3a",
+      "packages/eidos-file/src/data-source.ts": "be23e4c84a9556619c51b5f1d3855fde146e905ae8724fec5408e988b9f87b50",
       "packages/eidos-file/src/dependency-graph.test.ts": "3cc8a6abca7278cd61f45bd3bab8f74d86c9e60a12f99972c0051390f1907de5",
       "packages/eidos-file/src/dependency-graph.ts": "98a4956f78ef03bee29b586eb3687a7c4a471ac531ec42b303becd3b552e5c99",
       "packages/eidos-file/src/eidos-file-1.0-conformance.test.ts": "2892f66e8f32fe00199db1867de4b04194f35e44fccd8f93857caebb8b4adfc1",
@@ -139,7 +139,7 @@
       "packages/eidos-file/src/view-row-order.test.ts": "9ae4efca8d12da7902cc55b2474d00d90078c8f1b85d598f1f75e17d818d0eb2",
       "packages/eidos-file/src/view-row-order.ts": "24e0acccd2adfe8c3cb2efe9fb4cde376fb761f705c2d4f2665c20a3368f20ed",
       "packages/eidos-file/package.json": "57f3865e820bdfa0dd6db3fbf085798a06a96aefae165494ffaa5f4bd9a4358c",
-      "pnpm-lock.yaml": "2807c1fdfc8c7e5a8ba3e2fb212f659a28227d5169b3f9f97652b0971271b970",
+      "pnpm-lock.yaml": "284f229c3ee404be0eedba6b21e0d5faa870d39855e4b62ec92fadb0eac85315",
       "scripts/build-quickjs.mjs": "c8da25b2f9f668c82cdaf45a694afe36080e88994275deaccd3f2d9ababab617",
       "scripts/generated-assets.mjs": "763a5765d04d1686ac016999c2e0e3ab8ced03e034ececf93956ae79e6a1bc8f"
     }

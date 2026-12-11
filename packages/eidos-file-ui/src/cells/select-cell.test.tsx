@@ -189,4 +189,60 @@ describe("SelectCell editor", () => {
     expect(onFinishedEditing).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain("Unable to create option")
   })
+
+  it("changes an option color without requiring a rename", async () => {
+    const onCreateOption = vi.fn(async () => {})
+    const cell: SelectCell = {
+      kind: GridCellKind.Custom,
+      allowOverlay: true,
+      copyData: "",
+      data: {
+        kind: "select-cell",
+        value: null,
+        allowedValues: [{ id: "Todo", name: "Todo", color: "blue" }],
+        allowCreate: true,
+        onCreateOption,
+      },
+    }
+
+    await act(async () => {
+      root.render(
+        <SelectEditor
+          value={cell}
+          onChange={vi.fn()}
+          onFinishedEditing={vi.fn()}
+          isHighlighted={false}
+          target={{ x: 0, y: 0, width: 240, height: 36 }}
+          forceEditMode={false}
+          theme={{ name: "light" } as never}
+        />
+      )
+      await Promise.resolve()
+    })
+
+    const edit = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Edit option Todo"]'
+    )
+    await act(async () => {
+      edit?.click()
+      await Promise.resolve()
+    })
+
+    const orange = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>("button")
+    ).find((button) => button.textContent?.trim() === "orange")
+    expect(orange?.disabled).toBe(false)
+
+    await act(async () => {
+      orange?.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(onCreateOption).toHaveBeenCalledWith(
+      [{ id: "Todo", name: "Todo", color: "orange" }],
+      undefined,
+      undefined
+    )
+  })
 })

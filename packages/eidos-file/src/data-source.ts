@@ -23,6 +23,7 @@ import type {
   EidosFileRowRange,
   EidosFileRowViewPlacement,
   EidosFileRowsDeleteResult,
+  EidosFileRowsMutationResult,
   EidosFileRowsUndoResult,
   EidosFileSnapshot,
   EidosFileTableAggregateOptions,
@@ -143,6 +144,25 @@ export interface EidosFileDataSource {
     fields: Record<string, EidosFileLogicalValue>,
     query?: EidosFileRowQuery
   ): Promise<EidosFileRowMutationResult>
+  /**
+   * Apply several Field updates for one Table as one revision-checked Runtime
+   * mutation. Hosts that expose multi-row writes should return rows in input
+   * order so callers can retain one result per requested Row ID.
+   */
+  updateRows?(
+    tableId: string,
+    updates: Array<{
+      rowId: string
+      fields: Record<string, EidosFileLogicalValue>
+      expected?: Record<string, EidosFileLogicalValue>
+    }>,
+    query?: EidosFileRowQuery
+  ): Promise<
+    EidosFileRowsMutationResult & {
+      before: EidosFileRow[]
+      results: EidosFileRowMutationResult[]
+    }
+  >
   deleteRowRanges(
     tableId: string,
     ranges: EidosFileRowRange[],
@@ -329,6 +349,50 @@ export class EidosFileRuntimeDataSource implements EidosFileDataSource {
         return this.runtime.getRow(tableId, rowId)!
       })()
     )
+  }
+
+  async updateRows(
+    tableId: string,
+    updates: Array<{
+      rowId: string
+      fields: Record<string, EidosFileLogicalValue>
+      expected?: Record<string, EidosFileLogicalValue>
+    }>
+  ) {
+    const expectedRevision = this.runtime.info().revision
+    const before = updates.map(({ rowId, expected }) => {
+      const row = this.runtime.getRow(tableId, rowId)
+      if (
+        !row ||
+        Object.entries(expected ?? {}).some(
+          ([key, value]) => !Object.is(row[key], value)
+        )
+      )
+        throw new Error(
+          "This record changed since the operation; refresh before retrying"
+        )
+      return row
+    })
+    if (updates.length > 0) {
+      this.runtime.mutateRows({
+        tableId,
+        expectedRevision,
+        update: updates.map(({ rowId, fields }) => ({ id: rowId, fields })),
+      })
+    }
+    const rows = updates.map(
+      ({ rowId }) => this.runtime.getRow(tableId, rowId)!
+    )
+    const rowCount = this.runtime.countRows(tableId)
+    const revision = this.runtime.info().revision
+    return {
+      tableId,
+      rows,
+      rowCount,
+      revision,
+      before,
+      results: rows.map((row) => ({ tableId, row, rowCount, revision })),
+    }
   }
 
   async deleteRowRanges(

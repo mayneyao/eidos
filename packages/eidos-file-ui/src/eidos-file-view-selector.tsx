@@ -655,7 +655,10 @@ export function EidosFileViewSelector({
       )}
       <PopoverContent
         align={triggerMode === "current" ? "end" : "start"}
-        className="max-h-[min(42rem,calc(100vh-2rem))] w-72 overflow-y-auto p-1.5"
+        className={cn(
+          "eidos-settings-popover max-h-[min(42rem,calc(100vh-2rem))] max-w-[calc(100vw-1rem)] overflow-y-auto p-1",
+          panel === "manage" || panel === "card" ? "w-96" : "w-72"
+        )}
       >
         {panel === "list" ? (
           <>
@@ -912,50 +915,52 @@ export function EidosFileViewSelector({
         ) : null}
 
         {panel === "manage" && managedView ? (
-          <div className="p-1.5">
+          <div className="eidos-view-config p-1.5">
             <button
               type="button"
-              className="mb-3 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              className="mb-2 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
               onClick={() => setPanel("list")}
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               {t("Views")}
             </button>
-            <label
-              className="text-xs font-medium"
-              htmlFor="eidos-file-managed-view-name"
-            >
-              {t("View name")}
-            </label>
-            <div className="mt-1.5 flex gap-1.5">
-              <Input
-                id="eidos-file-managed-view-name"
-                autoFocus={Boolean(request?.focusName)}
-                className="h-8 min-w-0 text-xs"
-                value={name}
-                disabled={busy}
-                onChange={(event) => setName(event.target.value)}
-                onFocus={(event) => {
-                  if (request?.focusName) event.currentTarget.select()
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") saveName()
-                }}
-              />
-              <Button
-                type="button"
-                size="sm"
-                className="h-8 px-2.5 text-xs"
-                disabled={
-                  busy || !name.trim() || name.trim() === managedView.name
-                }
-                onClick={saveName}
+            <div className="eidos-config-row">
+              <label
+                className="text-xs font-medium"
+                htmlFor="eidos-file-managed-view-name"
               >
-                {t("Save")}
-              </Button>
+                {t("View name")}
+              </label>
+              <div className="flex min-w-0 gap-1">
+                <Input
+                  id="eidos-file-managed-view-name"
+                  autoFocus={Boolean(request?.focusName)}
+                  className="h-7 min-w-0 text-xs"
+                  value={name}
+                  disabled={busy}
+                  onChange={(event) => setName(event.target.value)}
+                  onFocus={(event) => {
+                    if (request?.focusName) event.currentTarget.select()
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") saveName()
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={
+                    busy || !name.trim() || name.trim() === managedView.name
+                  }
+                  onClick={saveName}
+                >
+                  {t("Save")}
+                </Button>
+              </div>
             </div>
             {isEidosFileBuiltInViewType(managedView.type) ? (
-              <div className="mt-3 grid gap-1.5 border-t pt-3">
+              <div className="eidos-config-row mt-2 border-t pt-2">
                 <p className="text-xs font-medium">{t("Layout")}</p>
                 <EidosFileViewLayoutPicker
                   value={managedView.type}
@@ -972,7 +977,7 @@ export function EidosFileViewSelector({
               </p>
             )}
             {managedView.type === "grid" ? (
-              <div className="mt-3 grid gap-1.5 border-t pt-3">
+              <div className="eidos-config-row mt-2 border-t pt-2">
                 <p className="text-xs font-medium">{t("Row density")}</p>
                 <Select
                   value={
@@ -986,7 +991,7 @@ export function EidosFileViewSelector({
                   }
                 >
                   <SelectTrigger
-                    className="h-8 text-xs"
+                    className="h-7 text-xs"
                     aria-label={t("Grid row density")}
                   >
                     <SelectValue />
@@ -1035,7 +1040,7 @@ export function EidosFileViewSelector({
               </div>
             ) : null}
             {managedView.type === "kanban" ? (
-              <div className="mt-3 grid gap-1.5 border-t pt-3">
+              <div className="eidos-config-row mt-2 border-t pt-2">
                 <p className="text-xs font-medium">{t("Group by")}</p>
                 <Select
                   value={
@@ -1049,7 +1054,7 @@ export function EidosFileViewSelector({
                   }
                 >
                   <SelectTrigger
-                    className="h-8 text-xs"
+                    className="h-7 text-xs"
                     aria-label={t("Kanban group field")}
                   >
                     <SelectValue placeholder={t("Choose a Select field")} />
@@ -1088,7 +1093,7 @@ export function EidosFileViewSelector({
               </div>
             ) : null}
             {managedView.type === "calendar" ? (
-              <div className="mt-3 grid gap-1.5 border-t pt-3">
+              <div className="eidos-config-row mt-2 border-t pt-2">
                 <p className="text-xs font-medium">{t("Calendar layout")}</p>
                 <Select
                   value={eidosFileCalendarLayout(
@@ -1102,7 +1107,7 @@ export function EidosFileViewSelector({
                   }
                 >
                   <SelectTrigger
-                    className="h-8 text-xs"
+                    className="h-7 text-xs"
                     aria-label={t("Calendar layout")}
                   >
                     <SelectValue />
@@ -1125,7 +1130,7 @@ export function EidosFileViewSelector({
                   onValueChange={(dateField) => updateProperties({ dateField })}
                 >
                   <SelectTrigger
-                    className="h-8 text-xs"
+                    className="h-7 text-xs"
                     aria-label={t("Calendar date field")}
                   >
                     <SelectValue placeholder={t("Choose a date field")} />
@@ -1151,8 +1156,8 @@ export function EidosFileViewSelector({
               </div>
             ) : null}
             {managedView.type === "gallery" ? (
-              <label className="mt-3 flex h-8 items-center justify-between gap-3 rounded-md border border-border/70 px-2 text-xs">
-                <span className="font-medium">{t("Cover only")}</span>
+              <label className="eidos-config-row mt-1 border-t pt-1.5 text-xs">
+                <span>{t("Cover only")}</span>
                 <Switch
                   aria-label={t("Cover only")}
                   checked={managedView.properties?.cardDisplay === "cover-only"}
@@ -1173,7 +1178,7 @@ export function EidosFileViewSelector({
             {managedView.type === "gallery" || managedView.type === "kanban" ? (
               <button
                 type="button"
-                className="mt-3 flex h-8 w-full items-center justify-between gap-2 rounded-md border border-border/70 px-2 text-left text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+                className="mt-1 flex h-7 w-full items-center justify-between gap-2 border-t px-1 text-left text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={busy}
                 onClick={() => setPanel("card")}
               >
@@ -1184,12 +1189,12 @@ export function EidosFileViewSelector({
                 />
               </button>
             ) : null}
-            <div className="mt-3 grid gap-1.5">
+            <div className="mt-1">
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
-                className="h-8 justify-start gap-1.5 text-xs"
+                className="h-7 w-full justify-start gap-1.5 border-t px-1 text-xs text-muted-foreground hover:text-foreground"
                 disabled={busy}
                 onClick={() =>
                   void run(
@@ -1207,7 +1212,7 @@ export function EidosFileViewSelector({
             </div>
             <button
               type="button"
-              className="mt-3 flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-1 flex h-7 w-full items-center gap-2 border-t px-1 text-left text-xs text-muted-foreground hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
               disabled={
                 busy ||
                 views.length <= 1 ||
@@ -1229,10 +1234,10 @@ export function EidosFileViewSelector({
         {panel === "card" &&
         managedView &&
         (managedView.type === "gallery" || managedView.type === "kanban") ? (
-          <div className="p-1.5">
+          <div className="eidos-view-config p-1.5">
             <button
               type="button"
-              className="mb-3 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              className="mb-2 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
               onClick={() => setPanel("manage")}
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -1324,7 +1329,7 @@ export function EidosFileViewSelector({
                 )}
               </div>
             </div>
-            <div className="mt-3 grid gap-1.5 border-t pt-3">
+            <div className="eidos-config-row mt-2 border-t pt-2">
               <p className="text-xs font-medium">{t("Card cover")}</p>
               <Select
                 value={
@@ -1340,7 +1345,7 @@ export function EidosFileViewSelector({
                 }
               >
                 <SelectTrigger
-                  className="h-8 text-xs"
+                  className="h-7 text-xs"
                   aria-label={t("{view} card cover", {
                     view:
                       managedView.type === "kanban"
@@ -1392,7 +1397,7 @@ export function EidosFileViewSelector({
                 </label>
               ) : null}
             </div>
-            <div className="mt-3 grid gap-1.5 border-t pt-3">
+            <div className="eidos-config-row mt-2 border-t pt-2">
               <p className="text-xs font-medium">{t("Card size")}</p>
               <div
                 className="grid grid-cols-3 rounded-md border p-0.5"

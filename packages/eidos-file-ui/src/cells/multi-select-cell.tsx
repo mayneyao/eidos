@@ -1,3 +1,4 @@
+import { SelectOptionRows, type SaveOptions } from "./select-option-rows"
 import * as React from "react"
 import {
   eidosFileOptionColor,
@@ -13,12 +14,11 @@ import {
   type ProvideEditorComponent,
   type Rectangle,
 } from "@glideapps/glide-data-grid"
-import { Tags, XIcon } from "lucide-react"
+import { XIcon } from "lucide-react"
 
 import { useEidosFileUI } from "../context"
 import { cn } from "../lib/cn"
 import {
-  Button,
   Command,
   CommandEmpty,
   CommandGroup,
@@ -30,9 +30,6 @@ import { Popover } from "../ui/primitives"
 import { SelectOptionItem } from "../ui/select-option-item"
 
 import {
-  EIDOS_FILE_GRID_EDITOR_CONTROL_CLASS_NAME,
-  EIDOS_FILE_GRID_EDITOR_FOOTER_CLASS_NAME,
-  EidosFileGridEditorHeader,
   EidosFileGridEditorPopoverContent,
   EidosFileGridEditorSurface,
   EidosFileValueEditorTrigger,
@@ -49,7 +46,7 @@ interface MultiSelectCellProps {
   readonly readonly?: boolean
   readonly allowedValues: readonly SelectOption[]
   readonly allowCreate?: boolean
-  readonly onCreateOption?: (options: readonly SelectOption[]) => Promise<void>
+  readonly onCreateOption?: SaveOptions
 }
 
 export type MultiSelectCell = CustomCell<MultiSelectCellProps>
@@ -103,8 +100,8 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
     })
   }
 
-  const clickRemoveOption = (e: any) => {
-    const optionId = e.target.dataset.id
+  const clickRemoveOption = (optionId: string) => {
+    if (readOnly) return
     const set = new Set<string>(selectedValues)
     set.delete(optionId)
     setNewValues(Array.from(set))
@@ -113,12 +110,10 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
     if (readOnly || !value) return
     setInputValue("")
     const set = new Set<string>(selectedValues)
-    if (set.has(value)) {
-      set.delete(value)
-    } else {
+    if (!set.has(value)) {
       set.add(value)
+      setNewValues(Array.from(set))
     }
-    setNewValues(Array.from(set))
     inputRef.current?.focus()
   }
   const [inputValue, setInputValue] = React.useState("")
@@ -166,10 +161,6 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
     onFinishedEditing(cell, [0, 1])
   }, [cell, onFinishedEditing, readOnly])
 
-  const handleCancel = React.useCallback(() => {
-    setOpen(false)
-    onFinishedEditing(undefined, [0, 0])
-  }, [onFinishedEditing])
   const finishByTab = useEidosFileValueEditorTab(handleSave)
 
   const handleBackspace: React.KeyboardEventHandler<HTMLInputElement> = (e) => {
@@ -182,7 +173,8 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
     if (e.key === "Escape") {
       e.preventDefault()
       e.stopPropagation()
-      handleCancel()
+      setOpen(false)
+      onFinishedEditing(cell, [0, 0])
       return
     }
     if (e.key === "Enter") {
@@ -203,28 +195,33 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
   return (
     <Popover open={open}>
       <EidosFileValueEditorTrigger />
-      <EidosFileGridEditorPopoverContent onPointerDownOutside={handleSave}>
+      <EidosFileGridEditorPopoverContent
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          inputRef.current?.focus()
+          requestAnimationFrame(() => {
+            if (document.activeElement instanceof HTMLCanvasElement) {
+              inputRef.current?.focus()
+            }
+          })
+        }}
+        onPointerDownOutside={handleSave}
+      >
         <EidosFileGridEditorSurface
-          className="max-h-[390px]"
+          className="w-[300px] max-h-[390px]"
           onKeyDown={finishByTab}
         >
-          <EidosFileGridEditorHeader
-            icon={<Tags />}
-            title={t("Select options")}
-          />
           <Command
             value={currentSelect}
             onValueChange={setCurrentSelect}
             className="min-h-0 flex-1 rounded-none bg-transparent"
           >
-            <div
-              className={`${EIDOS_FILE_GRID_EDITOR_CONTROL_CLASS_NAME} flex min-h-12 w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50`}
-            >
-              <div className="flex min-h-8 flex-wrap items-center gap-1.5">
+            <div className="flex min-h-9 w-full shrink-0 border-b border-border/60 bg-transparent px-2 py-1 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50">
+              <div className="flex w-full flex-wrap items-center gap-1">
                 {currentOptions.map((option) => (
                   <div
                     key={option.id}
-                    className="flex h-6 items-center gap-2 truncate rounded-xs px-2 text-sm"
+                    className="flex h-5 max-w-full items-center gap-1 truncate rounded px-1.5 text-xs"
                     style={{
                       background: eidosFileOptionColor(
                         option.color,
@@ -233,45 +230,65 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
                     }}
                   >
                     {option.name}
-                    <XIcon
-                      onClick={clickRemoveOption}
-                      className="h-3 w-3 cursor-pointer opacity-60"
-                      data-id={option.id}
-                    />
+                    <button
+                      type="button"
+                      disabled={readOnly}
+                      aria-label={t("Remove {path}", { path: option.name })}
+                      onClick={() => clickRemoveOption(option.id)}
+                    >
+                      <XIcon className="size-3 opacity-60" />
+                    </button>
                   </div>
                 ))}
-                <div className="[&_[cmdk-input-wrapper]_svg]:hidden [&_[cmdk-input-wrapper]]:border-none">
+                <div className="min-w-12 flex-1 [&_[cmdk-input-wrapper]_svg]:hidden [&_[cmdk-input-wrapper]]:border-none [&_[cmdk-input-wrapper]]:px-0">
                   <CommandInput
+                    aria-label={t("Search...")}
                     ref={inputRef}
                     onKeyDown={handleBackspace}
                     value={inputValue}
                     onValueChange={setInputValue}
                     className="h-6 border-none p-0 text-xs focus:ring-0 focus-visible:ring-0"
-                    autoFocus
                   />
                 </div>
               </div>
             </div>
             <CommandList
               className={cn("max-h-[220px]", {
-                "overflow-y-scroll": allowedValues.length * 32 > 220,
+                "overflow-y-scroll": allowedValues.length * 28 > 220,
               })}
             >
               <CommandEmpty>
                 {canCreate ? t("Create option") : t("No options")}
               </CommandEmpty>
-              <CommandGroup className="h-full">
-                {allowedValues.map((option) => (
-                  <CommandItem
-                    key={option.id}
-                    value={option.name}
-                    onSelect={(currentValue) => {
-                      handleSelect(option.id)
-                    }}
-                  >
-                    <SelectOptionItem theme={themeName} option={option} />
-                  </CommandItem>
-                ))}
+              <CommandGroup
+                heading={
+                  canCreate
+                    ? t("Select an option or create one")
+                    : t("Select option")
+                }
+                className="p-1 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-[29px] [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:px-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-muted-foreground"
+              >
+                <SelectOptionRows
+                  options={allowedValues}
+                  selected={selectedValues}
+                  theme={themeName === "dark" ? "dark" : "light"}
+                  onSelect={handleSelect}
+                  onSave={
+                    !readOnly && canCreate && onCreateOption
+                      ? async (options, changes, confirmed) => {
+                          await onCreateOption(options, changes, confirmed)
+                          setNewValues(
+                            selectedValues.map(
+                              (value) =>
+                                changes?.find((change) => change.from === value)
+                                  ?.to ?? value
+                            ),
+                            options
+                          )
+                        }
+                      : undefined
+                  }
+                />
                 {canCreate &&
                   Boolean(inputValue.trim().length) &&
                   allowedValues.findIndex(
@@ -300,24 +317,11 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
                   )}
               </CommandGroup>
             </CommandList>
-            <div
-              className={`${EIDOS_FILE_GRID_EDITOR_FOOTER_CLASS_NAME} justify-between`}
-            >
-              <span>
-                {createError
-                  ? t("Unable to create option")
-                  : t("Arrow keys navigate · Enter selects")}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-6 px-2 text-[10px]"
-                onClick={handleSave}
-              >
-                {t("Done")}
-              </Button>
-            </div>
+            {createError && (
+              <p role="alert" className="px-3 py-1 text-xs text-destructive">
+                {t("Unable to create option")}
+              </p>
+            )}
           </Command>
         </EidosFileGridEditorSurface>
       </EidosFileGridEditorPopoverContent>

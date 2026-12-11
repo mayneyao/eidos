@@ -1,3 +1,4 @@
+import type { EidosFileFieldInsertAnchor } from "./eidos-file-field-create-popover"
 import {
   useMemo,
   useState,
@@ -85,9 +86,11 @@ export interface EidosFileViewRendererProps {
   onSnapshot?: (snapshot: EidosFileSnapshot) => void
   onFieldOpen?: (field: EidosFileFieldInfo) => void
   onFieldClose?: () => void
+  insertColumnIndex?: number | null
   onFieldAdd?: (
     position?: number,
-    allowedTypes?: readonly CreateEidosFileFieldInput["type"][]
+    allowedTypes?: readonly CreateEidosFileFieldInput["type"][],
+    anchor?: EidosFileFieldInsertAnchor
   ) => void
   onEditFormula?: (
     field: EidosFileFieldInfo,
@@ -175,6 +178,7 @@ export interface EidosFileEditorViewProps extends Omit<
 export function EidosFileGridRenderer(props: EidosFileViewRendererProps) {
   return (
     <EidosFileDataGrid
+      insertColumnIndex={props.insertColumnIndex}
       source={props.source}
       table={props.table}
       tables={props.tables}
@@ -198,7 +202,10 @@ export function EidosFileGridRenderer(props: EidosFileViewRendererProps) {
       onSnapshot={props.onSnapshot}
       onFieldOpen={props.onFieldOpen}
       onFieldClose={props.onFieldClose}
-      onFieldAdd={props.onFieldAdd}
+      onFieldAdd={
+        props.onFieldAdd &&
+        ((position, anchor) => props.onFieldAdd?.(position, undefined, anchor))
+      }
       onEditFormula={props.onEditFormula}
       onEditLookup={props.onEditLookup}
       onSearchResultCountChange={props.onSearchResultCountChange}

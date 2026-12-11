@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 
-import { act, type AriaRole } from "react"
+import { act, useState, type AriaRole } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import type {
+  EidosFileFieldInfo,
   EidosFileRowPage,
   EidosFileTableSnapshot,
   EidosFileViewInfo,
+  EidosFileViewRowPlacement,
 } from "@eidos.space/eidos-file"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -796,7 +798,7 @@ describe("EidosFileKanbanView", () => {
       container
         .querySelector("[data-eidos-file-kanban-scroll]")
         ?.getAttribute("aria-busy")
-    ).toBe("true")
+    ).toBe("false")
     expect(container.textContent).not.toContain("Move Write RFC to No status")
 
     await act(async () => {
@@ -1017,7 +1019,7 @@ describe("EidosFileKanbanView", () => {
       container
         .querySelector("[data-eidos-file-kanban-scroll]")
         ?.getAttribute("aria-busy")
-    ).toBe("true")
+    ).toBe("false")
 
     await act(async () => {
       donePages[0]?.resolve({
@@ -1694,7 +1696,7 @@ describe("EidosFileKanbanView", () => {
       container
         .querySelector("[data-eidos-file-kanban-scroll]")
         ?.getAttribute("aria-busy")
-    ).toBe("true")
+    ).toBe("false")
 
     await act(async () => {
       resolveCounts?.([{ value: "todo", total: 1 }])
@@ -1708,7 +1710,7 @@ describe("EidosFileKanbanView", () => {
       container
         .querySelector("[data-eidos-file-kanban-scroll]")
         ?.getAttribute("aria-busy")
-    ).toBe("true")
+    ).toBe("false")
 
     await act(async () => {
       resolveTodoPage?.({
@@ -1730,6 +1732,297 @@ describe("EidosFileKanbanView", () => {
         .querySelector("[data-eidos-file-kanban-scroll]")
         ?.getAttribute("aria-busy")
     ).toBe("false")
+  })
+
+  it("keeps a dragged card in its destination during the background refresh", async () => {
+    const row = { _id: "row_1", title: "Write RFC", status: "todo" }
+    const move = deferred<void>()
+    const refreshedCounts = deferred<
+      Array<{ value: string | null; total: number }>
+    >()
+    const onMoveCards = vi.fn(
+      (
+        _ids: string[],
+        _changedIds: string[],
+        _field: EidosFileFieldInfo,
+        _value: string | null,
+        _placement?: EidosFileViewRowPlacement
+      ) => undefined
+    )
+    const loadGroupCounts = vi
+      .fn()
+      .mockResolvedValueOnce([{ value: "todo", total: 1 }])
+      .mockImplementationOnce(() => refreshedCounts.promise)
+    const loadGroupPage = vi.fn(
+      async (_field, value: string | null, offset: number, limit: number) => ({
+        tableId: "tasks",
+        offset,
+        limit,
+        total: value === "todo" ? 1 : value === "done" ? 1 : 0,
+        rows:
+          value === "todo"
+            ? offset === 0
+              ? [row]
+              : []
+            : value === "done" && offset === 0
+              ? [{ ...row, status: "done" }]
+              : [],
+      })
+    )
+
+    function Board() {
+      const [refresh, setRefresh] = useState(0)
+      return (
+        <EidosFileKanbanView
+          table={table}
+          view={view}
+          reloadToken={refresh}
+          loadGroupCounts={loadGroupCounts}
+          loadGroupPage={loadGroupPage}
+          onCellEdit={vi.fn()}
+          onAddRow={vi.fn()}
+          onMoveCards={async (...args) => {
+            onMoveCards(...args)
+            await move.promise
+            setRefresh((value) => value + 1)
+          }}
+        />
+      )
+    }
+
+    await act(async () => {
+      root.render(<Board />)
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(container.textContent).toContain("Write RFC")
+
+    await act(async () => {
+      kanbanMocks.onDragEnd?.({
+        active: { id: "row_1" },
+        over: {
+          id: "edge:done",
+          data: {
+            current: {
+              cardEdge: "end",
+              parent: "eidos-file-kanban:done",
+            },
+          },
+        },
+      })
+      await Promise.resolve()
+    })
+
+    expect(onMoveCards).toHaveBeenCalledWith(
+      ["row_1"],
+      ["row_1"],
+      expect.objectContaining({ tableColumnName: "status" }),
+      "done",
+      undefined
+    )
+    expect(
+      container.querySelector('[role="region"][aria-label="done, 1 records"]')
+        ?.textContent
+    ).toContain("Write RFC")
+    expect(
+      container
+        .querySelector("[data-eidos-file-kanban-scroll]")
+        ?.getAttribute("aria-busy")
+    ).toBe("false")
+    expect(
+      container.querySelector('[aria-label="Loading done records"]')
+    ).toBeNull()
+
+    await act(async () => {
+      move.resolve()
+      await Promise.resolve()
+    })
+    expect(loadGroupCounts).toHaveBeenCalledTimes(2)
+    expect(
+      container.querySelector('[role="region"][aria-label="done, 1 records"]')
+        ?.textContent
+    ).toContain("Write RFC")
+    expect(
+      container
+        .querySelector("[data-eidos-file-kanban-scroll]")
+        ?.getAttribute("aria-busy")
+    ).toBe("false")
+    expect(
+      container.querySelector('[aria-label="Loading done records"]')
+    ).toBeNull()
+
+    await act(async () => {
+      refreshedCounts.resolve([
+        { value: "todo", total: 0 },
+        { value: "done", total: 1 },
+      ])
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(
+      container.querySelector('[role="region"][aria-label="done, 1 records"]')
+        ?.textContent
+    ).toContain("Write RFC")
+    expect(
+      container.querySelector('[aria-label="Loading done records"]')
+    ).toBeNull()
+  })
+
+  it("moves a multi-selection into an empty destination without loading it", async () => {
+    const rows = [
+      { _id: "row_1", title: "First task", status: "todo" },
+      { _id: "row_2", title: "Second task", status: "todo" },
+    ]
+    const onMoveCards = vi.fn(async () => undefined)
+
+    await act(async () => {
+      root.render(
+        <EidosFileKanbanView
+          table={table}
+          view={view}
+          loadGroupCounts={vi.fn(async () => [{ value: "todo", total: 2 }])}
+          loadGroupPage={vi.fn(async (_field, value, offset, limit) => ({
+            tableId: "tasks",
+            offset,
+            limit,
+            total: value === "todo" ? 2 : 0,
+            rows: value === "todo" ? rows : [],
+          }))}
+          onCellEdit={vi.fn()}
+          onAddRow={vi.fn()}
+          onMoveCards={onMoveCards}
+        />
+      )
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    await act(async () => {
+      for (const row of rows) {
+        container
+          .querySelector(`[data-eidos-file-row-id="${row._id}"]`)
+          ?.dispatchEvent(
+            new MouseEvent("click", {
+              bubbles: true,
+              detail: 1,
+              metaKey: true,
+            })
+          )
+      }
+      await Promise.resolve()
+    })
+    expect(
+      container
+        .querySelector("[data-eidos-file-kanban-scroll]")
+        ?.getAttribute("data-eidos-file-selection-count")
+    ).toBe("2")
+
+    await act(async () => {
+      kanbanMocks.onDragEnd?.({
+        active: { id: "row_1" },
+        over: {
+          id: "edge:done",
+          data: {
+            current: {
+              cardEdge: "end",
+              parent: "eidos-file-kanban:done",
+            },
+          },
+        },
+      })
+      await Promise.resolve()
+    })
+
+    expect(onMoveCards).toHaveBeenCalledWith(
+      ["row_1", "row_2"],
+      ["row_1", "row_2"],
+      expect.objectContaining({ tableColumnName: "status" }),
+      "done",
+      undefined
+    )
+    const done = container.querySelector(
+      '[role="region"][aria-label="done, 2 records"]'
+    )
+    expect(done?.textContent).toContain("First task")
+    expect(done?.textContent).toContain("Second task")
+    expect(
+      container.querySelector('[aria-label="Loading done records"]')
+    ).toBeNull()
+  })
+
+  it("keeps a previously loaded empty group out of its loading state on refresh", async () => {
+    const row = { _id: "row_1", title: "Write RFC", status: "todo" }
+    const refreshedPage = deferred<EidosFileRowPage>()
+    const loadGroupCounts = vi
+      .fn()
+      .mockResolvedValueOnce([{ value: "todo", total: 1 }])
+      .mockResolvedValueOnce([
+        { value: "todo", total: 1 },
+        { value: "done", total: 1 },
+      ])
+    const loadGroupPage = vi.fn(
+      (
+        _field: EidosFileFieldInfo,
+        value: string | null,
+        offset: number,
+        limit: number
+      ) => {
+        if (value === "done") return refreshedPage.promise
+        return Promise.resolve({
+          tableId: "tasks",
+          offset,
+          limit,
+          total: 1,
+          rows: [row],
+        })
+      }
+    )
+
+    function Board() {
+      const [refresh, setRefresh] = useState(0)
+      return (
+        <>
+          <button type="button" onClick={() => setRefresh(1)}>
+            Refresh board
+          </button>
+          <EidosFileKanbanView
+            table={table}
+            view={view}
+            reloadToken={refresh}
+            loadGroupCounts={loadGroupCounts}
+            loadGroupPage={loadGroupPage}
+            onCellEdit={vi.fn()}
+            onAddRow={vi.fn()}
+          />
+        </>
+      )
+    }
+
+    await act(async () => {
+      root.render(<Board />)
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    await act(async () => {
+      Array.from(container.querySelectorAll("button"))
+        .find((button) => button.textContent === "Refresh board")
+        ?.click()
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(loadGroupCounts).toHaveBeenCalledTimes(2)
+    expect(loadGroupPage).toHaveBeenCalledWith(
+      expect.objectContaining({ tableColumnName: "status" }),
+      "done",
+      0,
+      50,
+      1
+    )
+    expect(
+      container.querySelector('[aria-label="Loading done records"]')
+    ).toBeNull()
   })
 
   it("keeps the mounted board available when grouped-count refresh fails", async () => {

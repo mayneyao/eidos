@@ -74,10 +74,10 @@ export function EidosFileNumberPropertiesEditor({
   }
 
   return (
-    <section className={cn("grid gap-3 border-t pt-3", className)}>
+    <section className={cn("grid gap-2", className)}>
       <h3 className="text-xs font-medium">{t("Number display")}</h3>
-      <label className="grid gap-1.5 text-xs">
-        <span className="font-medium">{t("Format")}</span>
+      <label className="eidos-field-property-row text-xs">
+        <span className="eidos-field-property-label">{t("Format")}</span>
         <Select
           value={property.format}
           disabled={disabled}
@@ -85,7 +85,7 @@ export function EidosFileNumberPropertiesEditor({
             update({ format: format as EidosFileNumberProperty["format"] })
           }
         >
-          <SelectTrigger className="h-8 text-xs">
+          <SelectTrigger className="eidos-field-property-control h-7 text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -95,9 +95,9 @@ export function EidosFileNumberPropertiesEditor({
           </SelectContent>
         </Select>
       </label>
-      <div className="grid gap-1.5">
-        <span className="text-xs font-medium">{t("Show as")}</span>
-        <div className="grid grid-cols-2 rounded-md border p-0.5">
+      <div className="eidos-field-property-row text-xs">
+        <span className="eidos-field-property-label">{t("Show as")}</span>
+        <div className="grid grid-cols-2 rounded bg-muted/30 p-0.5">
           {(["number", "bar"] as const).map((showAs) => (
             <button
               key={showAs}
@@ -118,14 +118,19 @@ export function EidosFileNumberPropertiesEditor({
       </div>
       {property.showAs === "bar" ? (
         <>
-          <label className="grid gap-1.5 text-xs" htmlFor={divideById}>
-            <span className="font-medium">{t("Bar maximum")}</span>
+          <label
+            className="eidos-field-property-row text-xs"
+            htmlFor={divideById}
+          >
+            <span className="eidos-field-property-label">
+              {t("Bar maximum")}
+            </span>
             <Input
               id={divideById}
               value={divideBy}
               disabled={disabled}
               inputMode="decimal"
-              className="h-8 text-xs"
+              className="eidos-field-property-control h-7 text-xs"
               onChange={(event) => setDivideBy(event.target.value)}
               onBlur={commitDivideBy}
               onKeyDown={(event) => {
@@ -138,14 +143,14 @@ export function EidosFileNumberPropertiesEditor({
               }}
             />
           </label>
-          <label className="grid gap-1.5 text-xs">
-            <span className="font-medium">{t("Bar color")}</span>
+          <label className="eidos-field-property-row text-xs">
+            <span className="eidos-field-property-label">{t("Bar color")}</span>
             <Select
               value={property.color}
               disabled={disabled}
               onValueChange={(color) => update({ color })}
             >
-              <SelectTrigger className="h-8 text-xs">
+              <SelectTrigger className="eidos-field-property-control h-7 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -157,18 +162,20 @@ export function EidosFileNumberPropertiesEditor({
               </SelectContent>
             </Select>
           </label>
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-medium">{t("Show number")}</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                {t("Keep the value visible beside the bar.")}
-              </p>
+          <div className="eidos-field-property-row text-xs">
+            <div className="eidos-field-property-label grid gap-0.5 whitespace-normal">
+              <span>{t("Show number")}</span>
             </div>
-            <Switch
-              checked={property.showNumber}
-              disabled={disabled}
-              onCheckedChange={(showNumber) => update({ showNumber })}
-            />
+            <div className="flex min-w-0 items-center justify-between gap-3">
+              <span className="text-[11px] leading-4 text-muted-foreground">
+                {t("Keep the value visible beside the bar.")}
+              </span>
+              <Switch
+                checked={property.showNumber}
+                disabled={disabled}
+                onCheckedChange={(showNumber) => update({ showNumber })}
+              />
+            </div>
           </div>
         </>
       ) : null}

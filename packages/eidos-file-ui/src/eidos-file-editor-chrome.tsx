@@ -14,7 +14,6 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  GripVertical,
   LayoutGrid,
   ListPlus,
   Newspaper,
@@ -145,8 +144,17 @@ function EidosFileSortableTab({
     <div
       ref={sortable.setNodeRef}
       data-eidos-file-sortable-tab={id}
+      onPointerDown={(event) => {
+        const tab =
+          event.target instanceof Element &&
+          event.target.closest('[role="tab"]')
+        if (tab && event.currentTarget.contains(tab)) {
+          sortable.listeners?.onPointerDown?.(event)
+        }
+      }}
       className={cn(
-        "group/sortable-tab flex shrink-0 items-stretch",
+        "group/sortable-tab relative flex shrink-0 items-stretch",
+        !disabled && "[&_[role=tab]]:touch-pan-y",
         sortable.isDragging && "z-10 bg-background shadow-sm"
       )}
       style={{
@@ -160,12 +168,12 @@ function EidosFileSortableTab({
           ref={sortable.setActivatorNodeRef}
           type="button"
           data-eidos-file-reorder-handle
-          className="flex w-5 shrink-0 cursor-grab items-center justify-center text-muted-foreground/50 outline-hidden hover:text-muted-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
+          className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:inset-0 focus-visible:z-10 focus-visible:bg-background focus-visible:text-xs focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
           aria-label={label}
           {...sortable.attributes}
           {...sortable.listeners}
         >
-          <GripVertical className="h-3.5 w-3.5" />
+          {label}
         </button>
       ) : null}
       {children}

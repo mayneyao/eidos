@@ -76,7 +76,7 @@ export function EidosFileGridEditorSurface({
     <div
       data-eidos-file-grid-editor-surface=""
       className={cn(
-        "click-outside-ignore flex w-80 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-md border border-border/70 bg-popover text-popover-foreground [box-shadow:var(--floating-surface-shadow)]",
+        "click-outside-ignore flex w-80 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-md border border-border/60 bg-popover text-popover-foreground [box-shadow:var(--floating-surface-shadow)]",
         className
       )}
       {...props}
@@ -94,7 +94,7 @@ export function EidosFileGridEditorHeader({
   return (
     <div
       data-eidos-file-grid-editor-header=""
-      className="flex h-10 shrink-0 items-center gap-2 border-b px-2.5"
+      className="flex h-9 shrink-0 items-center gap-2 border-b border-border/60 px-2.5"
     >
       <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-muted-foreground [&_svg]:h-3.5 [&_svg]:w-3.5">
         {icon}

@@ -958,6 +958,49 @@ describe("EidosFileGrid", () => {
     )
   })
 
+  it("keeps fixed row heights while enabling wrapped text", async () => {
+    const loadPage = vi.fn(async (offset: number, limit: number) => ({
+      tableId: table.table.id,
+      offset,
+      limit,
+      total: table.rowCount,
+      rows: Array.from({ length: limit }, (_, index) => ({
+        ...rowAt(offset + index),
+        ...(offset + index === 0
+          ? {
+              title:
+                "8.Even though I already check the wordwrap, it's ineffective. ".repeat(
+                  4
+                ),
+            }
+          : {}),
+      })),
+    }))
+    const wrappedView = {
+      ...table.views[0]!,
+      properties: { rowDensity: "standard", textWrapping: true },
+    }
+
+    await act(async () => {
+      root.render(
+        <EidosFileGrid
+          table={table}
+          view={wrappedView}
+          loadPage={loadPage}
+          onCellEdit={createCellEdit()}
+        />
+      )
+      await Promise.resolve()
+    })
+
+    expect(mocks.props?.rowHeight).toBe(36)
+    expect(mocks.props?.getCellContent([0, 0])).toMatchObject({
+      kind: GridCellKind.Text,
+      allowWrapping: true,
+      displayData: expect.stringContaining("\n"),
+    })
+  })
+
   it("hides vertical column dividers when the Grid view disables them", async () => {
     const view = {
       ...table.views[0]!,
@@ -3662,7 +3705,7 @@ describe("EidosFileGrid", () => {
     expect(mocks.props?.rows).toBe(11)
   })
 
-  it("opens routine field actions from the column header", async () => {
+  it("opens routine field properties from the column header", async () => {
     const onPropertyFieldOpen = vi.fn()
     await act(async () => {
       root.render(
@@ -3790,6 +3833,30 @@ describe("EidosFileGrid", () => {
     expect(onCellEdit).not.toHaveBeenCalled()
   })
 
+  it("makes room for an uncommitted field without shifting existing cell values into it", async () => {
+    await act(async () => {
+      root.render(
+        <EidosFileGrid
+          table={table}
+          view={table.views[0]}
+          insertColumnIndex={1}
+          loadPage={createLoadPage()}
+          onCellEdit={createCellEdit()}
+        />
+      )
+    })
+    expect(mocks.props?.columns.map((column) => column.title)).toEqual([
+      "Title",
+      "",
+      "Done",
+    ])
+    expect(mocks.props?.getCellContent([1, 0])).toMatchObject({
+      data: "",
+      allowOverlay: false,
+      readonly: true,
+    })
+  })
+
   it("persists sort, insertion, and freeze commands from the field menu", async () => {
     const onViewUpdate = vi.fn()
     const onAddField = vi.fn()
@@ -3837,7 +3904,17 @@ describe("EidosFileGrid", () => {
 
     openDoneMenu()
     clickMenuItem("Insert field left")
-    expect(onAddField).toHaveBeenCalledWith(1)
+    expect(onAddField).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ columnIndex: 1 })
+    )
+
+    openDoneMenu()
+    clickMenuItem("Insert field right")
+    expect(onAddField).toHaveBeenCalledWith(
+      2,
+      expect.objectContaining({ columnIndex: 2 })
+    )
 
     openDoneMenu()
     clickMenuItem("Freeze to this field")

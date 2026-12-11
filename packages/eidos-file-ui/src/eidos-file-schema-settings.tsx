@@ -54,7 +54,7 @@ export function EidosFileSchemaSettings({
   }
   const form = (
     <div
-      className={inlineMobile ? "eidos-mobile-plugin-settings" : "space-y-4"}
+      className={inlineMobile ? "eidos-mobile-plugin-settings" : "grid gap-2"}
       aria-busy={saving}
     >
       {Object.entries(schema.properties).map(([key, property]) => {
@@ -148,16 +148,16 @@ export function EidosFileSchemaSettings({
         return (
           <div
             key={key}
-            className="space-y-1.5"
+            className="eidos-config-row"
             data-setting-kind={property.type}
           >
-            <label htmlFor={inputId} className="text-sm font-medium">
+            <label htmlFor={inputId} className="text-xs font-medium">
               {property.title}
             </label>
             {options ? (
               <select
                 id={inputId}
-                className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
+                className="h-7 w-full rounded-md border border-input bg-background px-2 text-xs"
                 disabled={blocked}
                 value={String(value)}
                 onChange={(event) => void update(key, event.target.value)}
@@ -177,7 +177,7 @@ export function EidosFileSchemaSettings({
               <input
                 id={inputId}
                 type="checkbox"
-                className="ml-2"
+                className="justify-self-end"
                 disabled={blocked}
                 checked={Boolean(value)}
                 onChange={(event) => void update(key, event.target.checked)}
@@ -185,6 +185,7 @@ export function EidosFileSchemaSettings({
             ) : (
               <Input
                 key={String(value)}
+                className="h-7 min-w-0 text-xs"
                 id={inputId}
                 type={property.type === "number" ? "number" : "text"}
                 defaultValue={String(value)}
@@ -232,9 +233,9 @@ export function EidosFileSchemaSettings({
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-80 max-h-[70vh] overflow-y-auto space-y-4"
+        className="w-80 max-h-[70vh] overflow-y-auto space-y-2 p-3"
       >
-        <div className="text-sm font-medium">View settings</div>
+        <div className="text-xs font-medium">View settings</div>
         {form}
       </PopoverContent>
     </Popover>

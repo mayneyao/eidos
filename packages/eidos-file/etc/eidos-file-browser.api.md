@@ -1061,6 +1061,14 @@ export interface EidosFileDataSource {
     updateField(tableId: string, fieldId: string, changes: UpdateEidosFileFieldInput): Promise<EidosFileSnapshot>;
     // (undocumented)
     updateRow(tableId: string, rowId: string, fields: Record<string, EidosFileLogicalValue>, query?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
+    updateRows?(tableId: string, updates: Array<{
+        rowId: string;
+        fields: Record<string, EidosFileLogicalValue>;
+        expected?: Record<string, EidosFileLogicalValue>;
+    }>, query?: EidosFileRowQuery): Promise<EidosFileRowsMutationResult & {
+        before: EidosFileRow[];
+        results: EidosFileRowMutationResult[];
+    }>;
     // (undocumented)
     updateTable(tableId: string, changes: UpdateEidosFileTableInput): Promise<EidosFileSnapshot>;
     // (undocumented)

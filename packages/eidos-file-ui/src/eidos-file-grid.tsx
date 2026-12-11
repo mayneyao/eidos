@@ -1,3 +1,6 @@
+import { EidosFileSchemaImpactRequiredError } from "./schema-impact-confirmation"
+import type { EidosFileOptionValueChange } from "@eidos.space/eidos-file"
+import type { EidosFileFieldInsertAnchor } from "./eidos-file-field-create-popover"
 /// <reference path="./glide-data-grid-css.d.ts" />
 
 import type { EidosFileRecordFocus } from "./eidos-file-record-focus"
@@ -77,6 +80,7 @@ import {
   eidosFileAssetResolutionAllowed,
 } from "./eidos-file-asset-lease"
 import { useEidosFileGridThemeForElement } from "./theme-internal"
+import { wrapEidosFileTextLines } from "./eidos-file-text-height"
 import { Button } from "./ui/primitives"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "./ui/dialog"
 import { EidosFileRecordPropertyEditor } from "./eidos-file-record-property-editor"
@@ -319,7 +323,8 @@ export interface EidosFileGridProps {
     field: EidosFileFieldInfo,
     changes: UpdateEidosFileFieldInput
   ) => Promise<void> | void
-  onAddField?: (position?: number) => void
+  insertColumnIndex?: number | null
+  onAddField?: (position?: number, anchor?: EidosFileFieldInsertAnchor) => void
   onEditFormula?: (
     field: EidosFileFieldInfo,
     previewRowId?: string,
@@ -450,6 +455,13 @@ function viewRowHeight(view: EidosFileViewInfo | undefined): number {
   return 36
 }
 
+function viewWrappedLineLimit(view: EidosFileViewInfo | undefined): number {
+  if (view?.properties?.rowDensity === "compact") return 1
+  if (view?.properties?.rowDensity === "comfortable") return 3
+  if (view?.properties?.rowDensity === "huge") return 4
+  return 2
+}
+
 function viewColumnStats(
   view: EidosFileViewInfo | undefined,
   fields: EidosFileFieldInfo[]
@@ -538,6 +550,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   onPropertyFieldOpen,
   onPropertyFieldClose,
   onFieldUpdate,
+  insertColumnIndex = null,
   onAddField,
   onEditFormula,
   onEditLookup,
@@ -1816,6 +1829,34 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       }),
     [columnStatConfigs, columnStatResults, displayLocale, fields, widths]
   )
+  const previewColumns = useMemo(() => {
+    if (insertColumnIndex === null) return columns
+    const visible = [...columns]
+    visible.splice(insertColumnIndex, 0, {
+      title: "",
+      width: 320,
+      id: "pending-field",
+    })
+    return visible
+  }, [columns, insertColumnIndex])
+  useLayoutEffect(() => {
+    if (insertColumnIndex === null) return
+    gridRef.current?.scrollTo(insertColumnIndex, 0, "horizontal")
+  }, [insertColumnIndex])
+  const startInsert = (index: number, fallback: { x: number; y: number }) => {
+    const nextField = fields[index]
+    const orderedIndex =
+      nextField &&
+      (view?.orderMap?.[eidosFileFieldKey(nextField)] ??
+        table.fields.indexOf(nextField))
+    onAddField?.(orderedIndex ?? table.fields.length, {
+      columnIndex: index,
+      getBoundingClientRect: () => {
+        const bounds = gridRef.current?.getBounds?.(index, -1) ?? fallback
+        return new DOMRect(bounds.x, bounds.y, 320, 0)
+      },
+    })
+  }
   const gridConfig = useMemo(
     () => ({
       ...defaultConfig,
@@ -1931,7 +1972,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           allowOverlay: false,
         }
       }
-      const cell = eidosFileValueToGridCell(
+      let cell = eidosFileValueToGridCell(
         field,
         row[field.tableColumnName],
         gridWriteLocked || !isEidosFileFieldWritable(field),
@@ -1943,6 +1984,29 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         calendarTimeZoneData,
         displayLocale
       )
+      if (
+        view?.properties?.textWrapping === true &&
+        cell.kind === GridCellKind.Text &&
+        cell.allowWrapping === true &&
+        cell.displayData.length > 0
+      ) {
+        const column = columns[columnIndex]
+        const textWidth = column
+          ? columnBaseWidth(column) - theme.cellHorizontalPadding * 2
+          : 0
+        if (textWidth > 0) {
+          cell = {
+            ...cell,
+            displayData: wrapEidosFileTextLines({
+              text: cell.displayData,
+              maxWidth: textWidth,
+              font: `${theme.baseFontStyle} ${theme.fontFamily}`,
+              fontSize: Number.parseFloat(theme.baseFontStyle) || 13,
+              maxLines: viewWrappedLineLimit(view),
+            }).join("\n"),
+          }
+        }
+      }
       if (
         cell.kind === GridCellKind.Custom &&
         (cell.data as { kind?: unknown }).kind === "eidos-file-file-cell"
@@ -2009,7 +2073,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         ((cell.data as { kind?: unknown }).kind === "select-cell" ||
           (cell.data as { kind?: unknown }).kind === "multi-select-cell")
       ) {
-        const allowCreate = !gridWriteLocked && Boolean(onFieldUpdate)
+        const allowCreate =
+          !gridWriteLocked && canAlterSchema && Boolean(onFieldUpdate)
         return tagGridCellRowIdentity(
           {
             ...cell,
@@ -2017,13 +2082,28 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               ...cell.data,
               allowCreate,
               onCreateOption: allowCreate
-                ? async (options: readonly EidosFileGridSelectOption[]) => {
+                ? async (
+                    options: readonly EidosFileGridSelectOption[],
+                    changes?: EidosFileOptionValueChange[],
+                    confirmed?: boolean
+                  ) => {
                     try {
                       await onFieldUpdate?.(field, {
-                        property: selectOptionsProperty(field, options),
+                        ...(changes
+                          ? { optionValueChanges: changes }
+                          : {
+                              property: {
+                                options: selectOptionsProperty(field, options)
+                                  .options,
+                              },
+                            }),
+                        ...(confirmed ? { confirmLossy: true } : {}),
                       })
                     } catch (error) {
-                      onError?.(error)
+                      if (
+                        !(error instanceof EidosFileSchemaImpactRequiredError)
+                      )
+                        onError?.(error)
                       throw error
                     }
                   }
@@ -2058,7 +2138,9 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     [
       attachmentThumbnails,
       activateUrl,
+      canAlterSchema,
       cacheRevision,
+      columns,
       codeFontFamily,
       pastePreview,
       displayLocale,
@@ -2070,8 +2152,11 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       onError,
       onSearchRelation,
       t,
+      theme.baseFontStyle,
+      theme.cellHorizontalPadding,
+      theme.fontFamily,
       timeZone,
-      view?.properties?.textWrapping,
+      view,
       calendarTimeZoneData,
     ]
   )
@@ -4040,6 +4125,9 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       <div
         className={`relative min-w-0 flex-1 overflow-hidden ${showRowMarkers ? "" : "pl-2"}`}
         {...(interactionMode === "mobile" ? touchCapture : {})}
+        ref={(element) => {
+          if (element) element.inert = insertColumnIndex !== null
+        }}
         onPointerDownCapture={markExplicitDraftLeave}
         onMouseDownCapture={rowDrag.onMouseDownCapture}
         onKeyDownCapture={onGridContainerKeyDownCapture}
@@ -4050,7 +4138,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           onPaste={onGridPaste}
           ref={gridRef}
           theme={theme}
-          columns={columns}
+          columns={previewColumns}
           rows={
             pastePreview
               ? Math.max(
@@ -4065,7 +4153,23 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               : viewRowHeight(view)
           }
           freezeColumns={freezeColumns}
-          getCellContent={getCellContent}
+          getCellContent={
+            insertColumnIndex === null
+              ? getCellContent
+              : ([col, row]) =>
+                  col === insertColumnIndex
+                    ? {
+                        kind: GridCellKind.Text,
+                        data: "",
+                        displayData: "",
+                        readonly: true,
+                        allowOverlay: false,
+                      }
+                    : getCellContent([
+                        col > insertColumnIndex ? col - 1 : col,
+                        row,
+                      ])
+          }
           onVisibleRegionChanged={onVisibleRegionChanged}
           onItemHovered={onItemHovered}
           customRenderers={EIDOS_FILE_GRID_CUSTOM_RENDERERS}
@@ -4079,7 +4183,14 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             ...fileDropHighlights,
           ]}
           fillHandle={!gridWriteLocked}
-          gridSelection={history.gridSelection ?? undefined}
+          gridSelection={
+            insertColumnIndex !== null
+              ? {
+                  rows: CompactSelection.empty(),
+                  columns: CompactSelection.empty(),
+                }
+              : (history.gridSelection ?? undefined)
+          }
           onCellEdited={gridWriteLocked ? undefined : onCellEditedWithRetarget}
           onCellsEdited={gridWriteLocked ? undefined : onCellsEdited}
           onDelete={
@@ -4146,7 +4257,14 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                 className="h-9 w-full justify-start rounded-none px-2 text-muted-foreground"
                 aria-label={t("Add field")}
                 title={t("New field")}
-                onClick={() => onAddField()}
+                onClick={(event) => {
+                  if (interactionMode === "mobile") onAddField()
+                  else
+                    startInsert(
+                      columns.length,
+                      event.currentTarget.getBoundingClientRect()
+                    )
+                }}
               >
                 <Plus className="h-3.5 w-3.5" />
               </Button>
@@ -4332,7 +4450,14 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               ),
             })
           }
-          onInsert={(index) => onAddField?.(index)}
+          onInsert={(index) => {
+            if (!fieldMenu) return
+            const { bounds, fieldIndex } = fieldMenu
+            startInsert(index, {
+              x: bounds.x + (index > fieldIndex ? bounds.width : 0),
+              y: bounds.y,
+            })
+          }}
           onToggleFreeze={
             allowFrozenColumns
               ? (fieldIndex, frozen) =>

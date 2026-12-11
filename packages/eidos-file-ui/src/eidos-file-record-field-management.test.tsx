@@ -248,7 +248,7 @@ it("follows the active View and keeps recording disclosures and system hiding ou
       dialog().querySelector('[data-eidos-file-detail-panel="field"]')
     ).toBeNull()
     expect(dialog().textContent).toContain("Field changes affect every record")
-    const name = dialog().querySelector<HTMLInputElement>("input[id]")!
+    const name = dialog().querySelector<HTMLInputElement>("input")!
     await input(name, "Stage")
     await act(async () =>
       name.dispatchEvent(new FocusEvent("focusout", { bubbles: true }))
@@ -332,13 +332,9 @@ it("follows the active View and keeps recording disclosures and system hiding ou
     expect(addProperty?.disabled).toBe(false)
     expect(byLabel("Edit Stage properties")).toBeNull()
     await click(addProperty)
-    const createName = dialog().querySelector<HTMLInputElement>("input[id]")!
+    const createName = dialog().querySelector<HTMLInputElement>("input")!
     await input(createName, "Priority")
-    await act(async () =>
-      dialog()
-        .querySelector("form")!
-        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
-    )
+    await click(dialog().querySelector('[data-eidos-file-field-type="text"]'))
     await vi.waitFor(() =>
       expect(
         acceptedSnapshot.tables[0]!.fields.some(
@@ -417,10 +413,9 @@ it("follows the active View and keeps recording disclosures and system hiding ou
     const add = buttonText("Add a property", container)!
     await click(add)
     await input(
-      dialog().querySelector<HTMLInputElement>("input[id]")!,
+      dialog().querySelector<HTMLInputElement>("input")!,
       "Computed label"
     )
-    await click(byLabel("Field type", dialog()))
     await click(
       document.querySelector('[data-eidos-file-field-type="formula"]')
     )

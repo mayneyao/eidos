@@ -232,7 +232,7 @@ function ActionRow({
       </span>
       <span className="truncate">{item.title}</span>
       {item.shortcut && (
-        <kbd className="ml-auto shrink-0 text-xs text-muted-foreground">
+        <kbd className="ml-auto shrink-0 text-[10px] text-muted-foreground/70">
           {item.shortcut}
         </kbd>
       )}

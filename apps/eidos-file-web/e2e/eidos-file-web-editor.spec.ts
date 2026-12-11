@@ -300,23 +300,27 @@ test("bulk edits typed fields on the selected records", async ({
   await page.goto("/")
   await openFixture(page, "project-tracker")
   await expect(page.getByTestId("glide-cell-1-0")).toContainText("Ship Eidos")
-  await page.getByRole("button", { name: "Manage fields" }).click()
+  await page.getByRole("button", { name: "Manage properties" }).click()
   await page.getByRole("button", { name: "Show all", exact: true }).click()
   await page.keyboard.press("Escape")
   const bounds = (await page
     .locator(".eidos-file-content canvas[data-testid='data-grid-canvas']")
     .boundingBox())!
   async function openField(name: string) {
-    await page.mouse.click(bounds.x + 90, bounds.y + 54)
-    await page.keyboard.press("Escape")
-    await page.mouse.click(bounds.x + 15, bounds.y + 54)
-    await page.keyboard.down("Shift")
-    await page.mouse.click(bounds.x + 15, bounds.y + 90)
-    await page.keyboard.up("Shift")
-    await page.mouse.click(bounds.x + 15, bounds.y + 54, { button: "right" })
-    await page.getByRole("menuitem", { name: "Edit selected records" }).hover()
-    const search = page.getByRole("searchbox")
-    if (await search.isVisible()) await search.fill(name)
+    const bar = page.getByRole("toolbar", { name: "Edit selected records" })
+    if (!(await bar.isVisible())) {
+      const canvas = page.locator("canvas[data-testid='data-grid-canvas']")
+      const first = (await canvas.boundingBox())!
+      await page.mouse.click(first.x + 15, first.y + 54)
+      const second = (await canvas.boundingBox())!
+      await page.keyboard.down("Shift")
+      await page.mouse.click(second.x + 15, second.y + 90)
+      await page.keyboard.up("Shift")
+    }
+    await expect(bar).toContainText("2 selected")
+    const field = bar.getByRole("button", { name, exact: true })
+    if (await field.isVisible()) return field.click()
+    await bar.getByRole("button", { name: "More fields" }).click()
     await page.getByRole("menuitem", { name, exact: true }).click()
   }
   await openField("Due")
@@ -335,7 +339,7 @@ test("bulk edits typed fields on the selected records", async ({
   await page.getByRole("option", { name: "Done", exact: true }).click()
   await openField("Tags")
   await page.getByRole("option", { name: "Browser", exact: true }).click()
-  await page.getByRole("button", { name: "Done", exact: true }).click()
+  await page.getByRole("combobox", { name: "Search..." }).press("Tab")
   await openField("Priority")
   await page.getByRole("button", { name: "Rate 3", exact: true }).click()
   await openField("Complete")
@@ -1715,7 +1719,7 @@ test("loads Feature Lab with readable Relations and editable dependencies", asyn
   )
   expect(actionOrder).not.toContain("Property")
 
-  const fieldsButton = page.getByRole("button", { name: "Manage fields" })
+  const fieldsButton = page.getByRole("button", { name: "Manage properties" })
   await expect(fieldsButton).toBeVisible()
   const fieldSearch = page.getByRole("textbox", { name: "Search fields" })
   await expect(async () => {
@@ -1884,7 +1888,7 @@ test("persists a Grid multi-select edit when its popover closes", async ({
     page.getByRole("tab", { name: "Experiments", exact: true })
   ).toHaveAttribute("aria-selected", "true")
 
-  await page.getByRole("button", { name: "Manage fields" }).click()
+  await page.getByRole("button", { name: "Manage properties" }).click()
   await page.getByRole("textbox", { name: "Search fields" }).fill("Signals")
   const signalsVisibility = page.getByRole("checkbox", {
     name: "Show Signals",
@@ -1943,7 +1947,7 @@ test("persists a Grid multi-select edit when its popover closes", async ({
   await page.getByRole("tab", { name: "Experiments", exact: true }).click()
   await expect(signalsCell).toBeAttached()
   await openSignalsCell()
-  await expect(page.locator('svg[data-id="Speed"]')).toBeVisible()
+  await expect(speedOption.locator("svg.lucide-check")).toBeVisible()
 })
 
 test("exports the current Eidos File view as readable CSV", async ({
@@ -2459,7 +2463,7 @@ async function openFieldCreator(page: Page, name: string, type: string) {
   const creator = page.locator("[data-eidos-file-field-create='true']")
   const fieldsButton = page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage fields" })
+    .getByRole("button", { name: "Manage properties" })
   await expect(async () => {
     if (!(await creator.isVisible())) {
       await fieldsButton.click()
@@ -2812,7 +2816,7 @@ test("keeps the Formula editor focused and reachable in a dark touch viewport", 
     })
     await page
       .locator("[data-eidos-file-workbar-actions]")
-      .getByRole("button", { name: "Manage fields" })
+      .getByRole("button", { name: "Manage properties" })
       .click()
     await page.getByRole("button", { name: "New field" }).click()
     const creator = page.locator("[data-eidos-file-field-create='true']")
@@ -3039,6 +3043,7 @@ test("marquee-selects Kanban cards and places the selection at the cross-group l
     "data-eidos-file-row-id",
     ids[0]!
   )
+  await expect(empty.locator("[data-draggable-id]").first()).toBeEnabled()
   const from = (await cards(empty).first().boundingBox())!
   const above = (await cards(active).first().boundingBox())!
   const below = (await cards(active).nth(1).boundingBox())!

@@ -10,15 +10,7 @@ import {
   eidosFileFieldConversionMayRequireLossyConfirmation,
   MUTABLE_BASE_FIELD_TYPES,
 } from "@eidos.space/eidos-file"
-import {
-  Calculator,
-  ChevronRight,
-  Database,
-  LoaderCircle,
-  Trash2,
-  Waypoints,
-  X,
-} from "lucide-react"
+import { Calculator, LoaderCircle, Trash2, Waypoints, X } from "lucide-react"
 
 import { Button, Input, ScrollArea } from "./ui/primitives"
 import {
@@ -32,7 +24,9 @@ import {
 import { useEidosFileUI } from "./context"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import {
+  eidosFileFieldTypeLabel,
   eidosFileFieldTypeOptions,
+  eidosFileFieldTypeIcon,
   EidosFileFieldTypeIcon,
 } from "./eidos-file-field-type-picker"
 import {
@@ -57,13 +51,6 @@ const LOOKUP_AGGREGATE_LABELS: Record<string, string> = {
   average: "Average",
   min: "Minimum",
   max: "Maximum",
-}
-
-interface PendingOptionRename {
-  changes: UpdateEidosFileFieldInput
-  from: string
-  to: string
-  impact: EidosFileSchemaImpact
 }
 
 type EidosFileFieldPropertyPanelProps = {
@@ -107,9 +94,6 @@ export function useEidosFileFieldPropertyControls({
     null
   )
   const [pendingUpdate, setPendingUpdate] = useState(false)
-  const [pendingOptionRename, setPendingOptionRename] =
-    useState<PendingOptionRename | null>(null)
-  const [optionEditorVersion, setOptionEditorVersion] = useState(0)
   const pendingUpdateRef = useRef(false)
   const skipNameCommitRef = useRef(false)
   const [error, setError] = useState<string | null>(null)
@@ -171,10 +155,10 @@ export function useEidosFileFieldPropertyControls({
   const lookupTarget = lookupTargetTable?.fields.find(
     (candidate) => candidate.id === lookupTargetId
   )
-  const physicalColumn =
-    field.physicalName ??
-    (field.tableColumnName !== field.id ? field.tableColumnName : null)
   const isRecordLabel = isEidosFileRecordLabelField(field)
+  const FieldTypeIcon = eidosFileFieldTypeIcon(field.type)
+  const fieldTypeLabel =
+    eidosFileFieldTypeLabel(field.type) ?? field.type.replace(/-/g, " ")
 
   useEffect(
     () => setName(field.name),
@@ -269,41 +253,9 @@ export function useEidosFileFieldPropertyControls({
       : undefined
     const changes: UpdateEidosFileFieldInput = {
       property: options ? { ...property, options } : property,
-      ...(optionValueChanges ? { optionValueChanges } : {}),
+      ...(optionValueChanges ? { optionValueChanges, confirmLossy: true } : {}),
     }
-    try {
-      await update(changes)
-      setPendingOptionRename(null)
-    } catch (updateError) {
-      const rename = optionValueChanges?.[0]
-      if (rename && updateError instanceof EidosFileSchemaImpactRequiredError) {
-        setPendingOptionRename({
-          changes,
-          from: rename.from,
-          to: rename.to,
-          impact: updateError.impact,
-        })
-      }
-      throw updateError
-    }
-  }
-
-  const applyPendingOptionRename = async () => {
-    if (!pendingOptionRename) return
-    try {
-      await update({
-        ...pendingOptionRename.changes,
-        confirmLossy: true,
-      })
-      setPendingOptionRename(null)
-    } catch (updateError) {
-      if (updateError instanceof EidosFileSchemaImpactRequiredError) {
-        setPendingOptionRename((current) =>
-          current ? { ...current, impact: updateError.impact } : current
-        )
-      }
-      // The refreshed structured impact or ordinary mutation error remains.
-    }
+    await update(changes)
   }
 
   const applyType = async () => {
@@ -330,13 +282,13 @@ export function useEidosFileFieldPropertyControls({
 
   const nameControl = (
     <>
-      <label className="grid gap-1.5 text-xs" htmlFor={nameId}>
-        <span className="font-medium">{t("Name")}</span>
+      <label className="eidos-field-property-row text-xs" htmlFor={nameId}>
+        <span className="eidos-field-property-label">{t("Name")}</span>
         <Input
           id={nameId}
           value={name}
           disabled={busy || nameReadOnly}
-          className="h-8 text-xs"
+          className="eidos-field-property-control h-7 text-xs"
           onChange={(event) => setName(event.target.value)}
           onBlur={saveName}
           onKeyDown={(event) => {
@@ -354,8 +306,8 @@ export function useEidosFileFieldPropertyControls({
   )
   const typeControl = (
     <>
-      <label className="grid gap-1.5 text-xs">
-        <span className="font-medium">{t("Type")}</span>
+      <label className="eidos-field-property-row text-xs">
+        <span className="eidos-field-property-label">{t("Type")}</span>
         {mutable ? (
           <Select
             value={pendingType ?? field.type}
@@ -366,7 +318,7 @@ export function useEidosFileFieldPropertyControls({
               setPendingType(type as MutableEidosFileFieldType)
             }}
           >
-            <SelectTrigger className="h-8 text-xs">
+            <SelectTrigger className="eidos-field-property-control h-7 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -388,13 +340,16 @@ export function useEidosFileFieldPropertyControls({
             </SelectContent>
           </Select>
         ) : (
-          <div className="flex h-8 items-center rounded-md border bg-muted/30 px-3 text-xs capitalize text-muted-foreground">
-            {t(field.type.replace(/-/g, " "))}
+          <div className="eidos-field-property-control flex h-7 items-center gap-2 px-2 text-xs text-muted-foreground">
+            {FieldTypeIcon ? (
+              <FieldTypeIcon className="h-3.5 w-3.5 shrink-0" />
+            ) : null}
+            <span className="truncate">{t(fieldTypeLabel)}</span>
           </div>
         )}
       </label>
       {pendingType && pendingType !== field.type ? (
-        <div className="grid gap-2 rounded-md border bg-muted/30 p-2.5">
+        <div className="grid gap-2 rounded bg-muted/25 p-2">
           {typeImpact?.valueChanges.find(
             (change) => change.code === "null-to-false"
           ) ? (
@@ -452,102 +407,11 @@ export function useEidosFileFieldPropertyControls({
   const optionsControl = (
     <>
       {field.type === "select" || field.type === "multi-select" ? (
-        <>
-          <EidosFileSelectOptionsEditor
-            key={`${field.id ?? field.tableColumnName}:${optionEditorVersion}`}
-            field={field}
-            disabled={busy || pendingOptionRename !== null}
-            onChange={saveOptionsProperty}
-          />
-          {pendingOptionRename ? (
-            <div
-              className="grid gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs"
-              role="status"
-            >
-              <div className="grid gap-0.5">
-                <p className="font-medium">{t("Review option rename")}</p>
-                <p className="break-words text-muted-foreground">
-                  “{pendingOptionRename.from}” → “{pendingOptionRename.to}”
-                </p>
-              </div>
-              <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-[11px]">
-                <dt className="text-muted-foreground">
-                  {t("Records updated")}
-                </dt>
-                <dd className="font-medium tabular-nums">
-                  {pendingOptionRename.impact.affectedRows}
-                </dd>
-                <dt className="text-muted-foreground">
-                  {t("Affected saved views")}
-                </dt>
-                <dd className="font-medium tabular-nums">
-                  {pendingOptionRename.impact.dependencyCount}
-                </dd>
-                {pendingOptionRename.impact.valueChanges.find(
-                  (change) => change.code === "option-duplicate-collapsed"
-                ) ? (
-                  <>
-                    <dt className="text-destructive">
-                      {t("Records with duplicate choices collapsed")}
-                    </dt>
-                    <dd className="font-medium tabular-nums text-destructive">
-                      {
-                        pendingOptionRename.impact.valueChanges.find(
-                          (change) =>
-                            change.code === "option-duplicate-collapsed"
-                        )!.rows
-                      }
-                    </dd>
-                  </>
-                ) : null}
-              </dl>
-              <p className="text-[11px] leading-4 text-muted-foreground">
-                {pendingOptionRename.impact.classification === "explicit-lossy"
-                  ? t(
-                      "The destination value already exists. Renaming will merge both values and cannot preserve their distinction."
-                    )
-                  : t(
-                      "Matching cells, the default option, and saved view filters are updated atomically."
-                    )}
-              </p>
-              {pendingOptionRename.impact.warningsTruncated ||
-              pendingOptionRename.impact.valueChangesTruncated ? (
-                <p className="text-[11px] leading-4 text-destructive">
-                  {t("Additional impact details were omitted.")}
-                </p>
-              ) : null}
-              <div className="flex justify-end gap-1.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 text-xs"
-                  disabled={pendingUpdate}
-                  onClick={() => {
-                    setPendingOptionRename(null)
-                    setOptionEditorVersion((version) => version + 1)
-                  }}
-                >
-                  {t("Cancel")}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-7 text-xs"
-                  disabled={pendingUpdate}
-                  onClick={() => void applyPendingOptionRename()}
-                >
-                  {pendingUpdate
-                    ? t("Applying…")
-                    : pendingOptionRename.impact.classification ===
-                        "explicit-lossy"
-                      ? t("Merge options")
-                      : t("Rename option")}
-                </Button>
-              </div>
-            </div>
-          ) : null}
-        </>
+        <EidosFileSelectOptionsEditor
+          field={field}
+          disabled={busy}
+          onChange={saveOptionsProperty}
+        />
       ) : null}
     </>
   )
@@ -581,8 +445,8 @@ export function useEidosFileFieldPropertyControls({
         />
       ) : null}
       {eidosFileFieldDisplaysUrl(field) ? (
-        <label className="grid gap-1.5 text-xs">
-          <span className="font-medium">{t("Display")}</span>
+        <label className="eidos-field-property-row text-xs">
+          <span className="eidos-field-property-label">{t("Display")}</span>
           <Select
             value={urlDisplaysImage ? "image" : "link"}
             disabled={busy}
@@ -602,7 +466,10 @@ export function useEidosFileFieldPropertyControls({
               void saveProperty(property).catch(() => undefined)
             }}
           >
-            <SelectTrigger className="h-8 text-xs">
+            <SelectTrigger
+              className="eidos-field-property-control h-7 text-xs"
+              aria-label={t("Display")}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -610,19 +477,21 @@ export function useEidosFileFieldPropertyControls({
               <SelectItem value="image">{t("Image")}</SelectItem>
             </SelectContent>
           </Select>
-          <span className="text-[11px] leading-4 text-muted-foreground">
-            {t("Images load lazily through the active Host policy.")}
-          </span>
+          {urlDisplaysImage ? (
+            <span className="text-[11px] leading-4 text-muted-foreground">
+              {t("Images load lazily through the active Host policy.")}
+            </span>
+          ) : null}
         </label>
       ) : null}
       {field.type === "formula" && onEditFormula ? (
-        <section className="grid gap-2 border-t pt-3">
-          <h3 className="text-xs font-medium">{t("Formula")}</h3>
+        <section className="eidos-field-property-row text-xs">
+          <span className="eidos-field-property-label">{t("Formula")}</span>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="h-8 justify-start gap-2 text-xs"
+            className="eidos-field-property-control h-7 justify-start gap-2 px-2 text-xs"
             disabled={busy}
             onClick={() => onEditFormula(field)}
           >
@@ -632,102 +501,65 @@ export function useEidosFileFieldPropertyControls({
         </section>
       ) : null}
       {field.type === "lookup" && onEditLookup ? (
-        <section className="grid gap-2 border-t pt-3">
-          <h3 className="text-xs font-medium">{t("Lookup")}</h3>
+        <section className="grid gap-1 text-xs">
+          <div className="eidos-field-property-row">
+            <span className="eidos-field-property-label">{t("Lookup")}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="eidos-field-property-control h-7 justify-start gap-2 px-2 text-xs"
+              disabled={busy}
+              onClick={() => onEditLookup(field)}
+            >
+              <Waypoints className="h-3.5 w-3.5" />
+              {t("Edit lookup")}
+            </Button>
+          </div>
           <dl
-            className="grid gap-1 text-[11px] leading-4"
+            className="eidos-field-property-row gap-y-1 text-[11px] leading-4"
             data-eidos-file-lookup-summary
           >
-            <div className="flex min-w-0 items-baseline justify-between gap-3">
-              <dt className="text-muted-foreground">{t("Relation")}</dt>
-              <dd className="truncate font-medium">
-                {lookupRelation?.name ?? t("Relation unavailable")}
-              </dd>
-            </div>
-            <div className="flex min-w-0 items-baseline justify-between gap-3">
-              <dt className="text-muted-foreground">{t("Target field")}</dt>
-              <dd className="truncate font-medium">
-                {lookupTarget?.name ?? t("Field unavailable")}
-              </dd>
-            </div>
-            <div className="flex min-w-0 items-baseline justify-between gap-3">
-              <dt className="text-muted-foreground">{t("Calculate")}</dt>
-              <dd className="truncate font-medium">
-                {t(
-                  LOOKUP_AGGREGATE_LABELS[
-                    String(field.property?.aggregate ?? "first")
-                  ] ?? "First value"
-                )}
-              </dd>
-            </div>
+            <dt className="eidos-field-property-label">{t("Relation")}</dt>
+            <dd className="min-w-0 truncate text-right font-medium">
+              {lookupRelation?.name ?? t("Relation unavailable")}
+            </dd>
+            <dt className="eidos-field-property-label">{t("Target field")}</dt>
+            <dd className="min-w-0 truncate text-right font-medium">
+              {lookupTarget?.name ?? t("Field unavailable")}
+            </dd>
+            <dt className="eidos-field-property-label">{t("Calculate")}</dt>
+            <dd className="min-w-0 truncate text-right font-medium">
+              {t(
+                LOOKUP_AGGREGATE_LABELS[
+                  String(field.property?.aggregate ?? "first")
+                ] ?? "First value"
+              )}
+            </dd>
           </dl>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 justify-start gap-2 text-xs"
-            disabled={busy}
-            onClick={() => onEditLookup(field)}
-          >
-            <Waypoints className="h-3.5 w-3.5" />
-            {t("Edit lookup")}
-          </Button>
         </section>
       ) : null}
       {field.type === "relation" ? (
-        <section
-          className="grid gap-1.5 border-t pt-3"
-          data-eidos-file-relation-summary
-        >
-          <h3 className="text-xs font-medium">{t("Relation")}</h3>
-          <div className="flex min-w-0 items-baseline justify-between gap-3 text-[11px] leading-4">
-            <span className="text-muted-foreground">{t("Related table")}</span>
-            <span className="truncate font-medium">
+        <section className="grid gap-1" data-eidos-file-relation-summary>
+          <div className="eidos-field-property-row text-[11px] leading-4">
+            <span className="eidos-field-property-label">
+              {t("Related table")}
+            </span>
+            <span className="truncate text-right font-medium">
               {relationTargetTable?.table.name ?? t("Table unavailable")}
             </span>
           </div>
-          <p className="text-[11px] leading-4 text-muted-foreground">
-            {field.property?.cardinality === "one" ||
-            field.property?.multiple === false
-              ? t("Links to one record")
-              : t("Links to multiple records")}
-          </p>
+          <div className="eidos-field-property-row text-[11px] leading-4">
+            <span className="eidos-field-property-label">{t("Relation")}</span>
+            <span className="text-right text-muted-foreground">
+              {field.property?.cardinality === "one" ||
+              field.property?.multiple === false
+                ? t("Links to one record")
+                : t("Links to multiple records")}
+            </span>
+          </div>
         </section>
       ) : null}
-    </>
-  )
-  const technicalControl = (
-    <>
-      <details
-        className="group border-t pt-3 text-xs"
-        data-eidos-file-technical-details
-      >
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground marker:content-none">
-          <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
-          <Database className="h-3 w-3" />
-          {t("Technical details")}
-        </summary>
-        <div className="mt-2 grid gap-2 pl-4">
-          <div className="grid gap-1">
-            <span className="text-[10px] text-muted-foreground">
-              {t("Field ID")}
-            </span>
-            <code className="truncate rounded border bg-muted/40 px-2 py-1 text-[10px] text-muted-foreground">
-              {field.id}
-            </code>
-          </div>
-          {physicalColumn ? (
-            <div className="grid gap-1">
-              <span className="text-[10px] text-muted-foreground">
-                {t("Physical column")}
-              </span>
-              <code className="truncate rounded border bg-muted/40 px-2 py-1 text-[10px] text-muted-foreground">
-                {physicalColumn}
-              </code>
-            </div>
-          ) : null}
-        </div>
-      </details>
     </>
   )
   return {
@@ -735,7 +567,6 @@ export function useEidosFileFieldPropertyControls({
     typeControl,
     optionsControl,
     settingsControl,
-    technicalControl,
     error,
     busy,
     pendingUpdate,
@@ -754,7 +585,6 @@ export function EidosFileFieldPropertyPanel(
     typeControl,
     optionsControl,
     settingsControl,
-    technicalControl,
     error,
     busy,
     pendingUpdate,
@@ -768,11 +598,9 @@ export function EidosFileFieldPropertyPanel(
       aria-label={t("Field properties for {name}", { name: field.name })}
       aria-busy={pendingUpdate ? "true" : undefined}
     >
-      <header className="flex min-h-12 items-center gap-2 border-b px-3 py-2">
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-medium">
-            {t("Field properties")}
-          </h2>
+      <header className="flex min-h-9 items-center gap-2 px-3 py-1">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          <h2 className="shrink-0 text-sm font-medium">{t("Edit property")}</h2>
           <p className="truncate text-[11px] text-muted-foreground">
             {field.name}
           </p>
@@ -803,23 +631,22 @@ export function EidosFileFieldPropertyPanel(
         </p>
       ) : null}
       <ScrollArea className="min-h-0 flex-1">
-        <div className="grid gap-3 p-3">
+        <div className="eidos-field-properties-body grid gap-2 px-3 py-2.5">
           {nameControl}
           {typeControl}
           {optionsControl}
           {settingsControl}
-          {technicalControl}
         </div>
       </ScrollArea>
       {!isRecordLabel &&
       field.valueKind !== "system" &&
       field.settings?.isSystem !== true ? (
-        <footer className="border-t p-2">
+        <footer className="px-2 py-1">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-8 w-full justify-start gap-2 text-xs text-destructive hover:text-destructive"
+            className="h-7 justify-start gap-2 text-xs text-muted-foreground hover:text-destructive focus-visible:text-destructive"
             disabled={busy}
             onClick={() => onDelete(field)}
           >

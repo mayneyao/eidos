@@ -981,9 +981,21 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
 
   async updateRows(
     tableId: string,
-    updates: Parameters<NonNullable<EidosFileEditorDataSource["updateRows"]>>[1]
+    updates: Parameters<
+      NonNullable<EidosFileEditorDataSource["updateRows"]>
+    >[1],
+    query: EidosFileRowQuery = {}
   ) {
-    if (!updates.length) return { before: [], results: [] }
+    const rowCount = await this.countRows(tableId, {})
+    if (!updates.length)
+      return {
+        tableId,
+        rowCount,
+        revision: this.editorRevision(),
+        rows: [],
+        before: [],
+        results: [],
+      }
     const fields = this.fieldsByTable.get(tableId) ?? []
     const projection = {
       fields: [
@@ -1015,11 +1027,12 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
         )
       return row
     })
-    const rowCount = await this.countRows(tableId, {})
+    const calendar = this.executionCalendar(query)
     const result = await this.runtime.mutateRows(
       {
         tableId,
         expectedRevision: snapshot.revision,
+        ...(calendar ? { calendar } : {}),
         returning: this.projection(fields),
         changes: updates.map(({ rowId, fields }) => ({
           kind: "update",
@@ -1030,14 +1043,31 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
       this.context("bulk-edit")
     )
     this.acceptRevision(result.revision)
-    const returned = result.returnedRows!
-    const results = (await this.editorRows(returned, fields)).map((row) => ({
+    const projected = result.returnedRows
+      ? await this.editorRows(result.returnedRows, fields)
+      : []
+    const returned = new Map(projected.map((row) => [String(row._id), row]))
+    const rows = await Promise.all(
+      rowIds.map(
+        async (rowId) =>
+          returned.get(rowId) ??
+          (await this.getRow(tableId, rowId, query)) ?? { _id: rowId }
+      )
+    )
+    const results = rows.map((row) => ({
       tableId,
       row,
       rowCount,
       revision: BigInt(result.revision),
     }))
-    return { before, results }
+    return {
+      tableId,
+      rows,
+      rowCount,
+      revision: BigInt(result.revision),
+      before,
+      results,
+    }
   }
 
   async reorderViewRows(

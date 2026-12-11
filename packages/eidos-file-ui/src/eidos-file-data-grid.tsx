@@ -1,3 +1,4 @@
+import type { EidosFileFieldInsertAnchor } from "./eidos-file-field-create-popover"
 import { useCallback, useMemo, useRef, useState } from "react"
 import {
   GridRangeWrites,
@@ -80,7 +81,8 @@ export interface EidosFileDataGridProps {
   onSnapshot?: (snapshot: EidosFileSnapshot) => void
   onFieldOpen?: (field: EidosFileFieldInfo) => void
   onFieldClose?: () => void
-  onFieldAdd?: (position?: number) => void
+  insertColumnIndex?: number | null
+  onFieldAdd?: (position?: number, anchor?: EidosFileFieldInsertAnchor) => void
   onEditFormula?: (
     field: EidosFileFieldInfo,
     previewRowId?: string,
@@ -204,6 +206,7 @@ export function EidosFileDataGrid({
   onSnapshot,
   onFieldOpen,
   onFieldClose,
+  insertColumnIndex = null,
   onFieldAdd,
   onEditFormula,
   onEditLookup,
@@ -697,13 +700,7 @@ export function EidosFileDataGrid({
               }
             })
         : undefined,
-    [
-      deleteUndoCommand,
-      disabled,
-      enqueueRowWrite,
-      manualOrderViewId,
-      source,
-    ]
+    [deleteUndoCommand, disabled, enqueueRowWrite, manualOrderViewId, source]
   )
 
   const deleteRows = useCallback(
@@ -729,6 +726,7 @@ export function EidosFileDataGrid({
   return (
     <GridRangeWrites.Provider value={rangeWrites}>
       <EidosFileGrid
+        insertColumnIndex={insertColumnIndex}
         table={table}
         tables={tables}
         view={view}

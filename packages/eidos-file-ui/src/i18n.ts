@@ -639,6 +639,7 @@ const zh: EidosFileUIMessageOverrides = {
     "选择字段或函数查看详情，也可以在编辑器中输入以使用自动补全。",
   "Press ⌘S or Ctrl+S to save. Escape closes the editor.":
     "按 ⌘S 或 Ctrl+S 保存，按 Escape 关闭编辑器。",
+  "Edit option {name}": "编辑选项「{name}」",
   "Reorder {option}": "调整{option}的顺序",
   "Change {option} color": "更改{option}的颜色",
   Color: "颜色",
@@ -714,6 +715,7 @@ const zh: EidosFileUIMessageOverrides = {
   Done: "完成",
   "Select option": "选择选项",
   "Select options": "选择多个选项",
+  "Select an option or create one": "选择或创建选项",
   "Choose date": "选择日期",
   "Choose date & time": "选择日期与时间",
   "Time zone: {timeZone}": "时区：{timeZone}",

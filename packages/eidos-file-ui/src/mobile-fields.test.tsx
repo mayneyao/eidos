@@ -176,9 +176,10 @@ it("returns from Formula editing to the same new field", async () => {
         </EidosFileUIProvider>
       )
     )
-    const original = activeForm()!
-    await setText(original.querySelector("input")!, "Computed")
-    await click(original.querySelector("[data-eidos-file-field-type-trigger]"))
+    await setText(
+      document.querySelector<HTMLInputElement>('input[aria-label="Name"]')!,
+      "Computed"
+    )
     await click(
       document.querySelector('[data-eidos-file-field-type="formula"]')
     )
@@ -197,7 +198,7 @@ it("returns from Formula editing to the same new field", async () => {
       )
       await new Promise((resolve) => setTimeout(resolve, 30))
     })
-    expect(activeForm()).toBe(original)
+    const original = activeForm()!
     expect(original.querySelector("input")?.value).toBe("Computed")
     expect(button("Create field", original)?.disabled).toBe(true)
     expect(addField).not.toHaveBeenCalled()

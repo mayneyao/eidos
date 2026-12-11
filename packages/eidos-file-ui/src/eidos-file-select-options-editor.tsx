@@ -55,14 +55,8 @@ function OptionRow({
   const mobile = interactionMode === "mobile"
   const [value, setValue] = useState(option.value)
   const skipNameCommitRef = useRef(false)
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: option.value, disabled })
+  const { attributes, listeners, setNodeRef, transform, isDragging } =
+    useSortable({ id: option.value, disabled })
 
   useEffect(() => setValue(option.value), [option.value])
 
@@ -79,15 +73,20 @@ function OptionRow({
   return (
     <div
       ref={setNodeRef}
+      data-eidos-file-option-row=""
       className={cn(
-        "group/option flex min-h-8 items-center gap-1 border-b px-1.5 last:border-b-0",
+        "group/option flex min-h-7 items-center gap-1 rounded px-1 hover:bg-muted/60",
         isDragging && "relative z-10 bg-background opacity-70 shadow-sm"
       )}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
+      style={{ transform: CSS.Transform.toString(transform) }}
     >
       <button
         type="button"
-        className="flex h-6 w-5 shrink-0 cursor-grab items-center justify-center rounded-[3px] text-muted-foreground/50 hover:bg-accent hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
+        className={cn(
+          "flex h-6 w-5 shrink-0 cursor-grab items-center justify-center rounded-[3px] text-muted-foreground/50 hover:bg-accent hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-40",
+          !mobile &&
+            "opacity-0 group-hover/option:opacity-100 group-focus-within/option:opacity-100"
+        )}
         aria-label={t("Reorder {option}", { option: option.value })}
         disabled={disabled}
         {...attributes}
@@ -108,7 +107,7 @@ function OptionRow({
           >
             <span
               aria-hidden="true"
-              className="h-4 w-4 rounded-[3px] ring-1 ring-border"
+              className="h-4 w-4 rounded-[3px]"
               style={{
                 backgroundColor: eidosFileOptionColor(option.color, theme),
               }}
@@ -135,7 +134,7 @@ function OptionRow({
                 key={color.name}
                 type="button"
                 className={cn(
-                  "rounded-[3px] ring-1 ring-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "rounded-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   mobile ? "h-11 w-11" : "h-5 w-5",
                   option.color === color.name && "ring-2 ring-foreground"
                 )}
@@ -150,8 +149,11 @@ function OptionRow({
       <Input
         value={value}
         disabled={disabled || !allowRename}
+        style={{
+          backgroundColor: eidosFileOptionColor(option.color, theme),
+        }}
         className={cn(
-          "h-7 min-w-0 flex-1 border-transparent bg-transparent px-1.5 text-xs shadow-none hover:border-border focus-visible:border-ring",
+          "h-6 w-auto min-w-10 max-w-full flex-none rounded border-transparent px-1.5 text-xs font-medium shadow-none [field-sizing:content] hover:border-transparent focus-visible:border-ring focus-visible:ring-1",
           !allowRename &&
             "cursor-default select-none hover:border-transparent focus-visible:ring-0 text-muted-foreground"
         )}
@@ -210,6 +212,14 @@ export function EidosFileOptionsEditor({
   const { translate: t, interactionMode } = useEidosFileUI()
   const [options, setOptions] = useState(sourceOptions)
   const [newName, setNewName] = useState("")
+  const optionKeys = useRef(new Map<string, number>())
+  const nextOptionKey = useRef(0)
+  const keyFor = (value: string) => {
+    if (!optionKeys.current.has(value)) {
+      optionKeys.current.set(value, ++nextOptionKey.current)
+    }
+    return optionKeys.current.get(value)!
+  }
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, {
@@ -224,12 +234,18 @@ export function EidosFileOptionsEditor({
     valueChanges?: EidosFileOptionValueChange[]
   ) => {
     const previous = options
+    const previousKeys = new Map(optionKeys.current)
+    for (const change of valueChanges ?? []) {
+      optionKeys.current.set(change.to, keyFor(change.from))
+      optionKeys.current.delete(change.from)
+    }
     setOptions(next)
     void Promise.resolve()
       .then(() => onChange(next, valueChanges))
-      .catch(() =>
+      .catch(() => {
+        optionKeys.current = previousKeys
         setOptions((current) => (current === next ? previous : current))
-      )
+      })
   }
 
   const addOption = () => {
@@ -265,14 +281,17 @@ export function EidosFileOptionsEditor({
   }
 
   return (
-    <section className={cn("grid gap-2 border-t pt-3", className)}>
+    <section
+      className={cn("eidos-options-editor grid gap-1.5", className)}
+      data-eidos-file-options-editor=""
+    >
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-medium">{t("Options")}</h3>
         <span className="text-[11px] text-muted-foreground">
           {options.length}
         </span>
       </div>
-      <div className="overflow-hidden rounded-md border">
+      <div>
         {options.length > 0 ? (
           <DndContext
             sensors={sensors}
@@ -285,7 +304,7 @@ export function EidosFileOptionsEditor({
             >
               {options.map((option) => (
                 <OptionRow
-                  key={option.value}
+                  key={keyFor(option.value)}
                   option={option}
                   disabled={disabled}
                   allowRename={allowRename}
@@ -330,16 +349,16 @@ export function EidosFileOptionsEditor({
             </SortableContext>
           </DndContext>
         ) : (
-          <p className="px-3 py-5 text-center text-xs text-muted-foreground">
+          <p className="px-2 py-3 text-center text-xs text-muted-foreground">
             {t("Add the first option below.")}
           </p>
         )}
-        <div className="flex items-center gap-1 border-t p-1.5">
+        <div className="mt-0.5 ml-11 flex items-center gap-1 rounded bg-muted/25 px-0.5">
           <Input
             value={newName}
             disabled={disabled}
             className={cn(
-              "h-7 flex-1 text-xs",
+              "h-7 flex-1 border-transparent bg-transparent text-xs shadow-none focus-visible:border-ring focus-visible:bg-background",
               newNameUnavailable && "border-destructive"
             )}
             placeholder={t("New option")}
@@ -366,10 +385,7 @@ export function EidosFileOptionsEditor({
           </Button>
         </div>
         {newNameUnavailable ? (
-          <p
-            className="border-t px-2.5 py-1.5 text-[11px] text-destructive"
-            role="status"
-          >
+          <p className="px-2 py-1 text-[11px] text-destructive" role="status">
             {t("Option values must be unique.")}
           </p>
         ) : null}
@@ -457,8 +473,10 @@ export function EidosFileSelectOptionsEditor({
         onChange={save}
       />
       {field.type === "select" && !systemReadOnly ? (
-        <div className="mt-3 grid gap-1.5 border-t pt-3 text-xs">
-          <span className="font-medium">{t("Default option")}</span>
+        <div className="eidos-field-property-row mt-2 text-xs">
+          <span className="eidos-field-property-label">
+            {t("Default option")}
+          </span>
           <EidosFileCommandCombobox
             open={defaultOptionsOpen}
             onOpenChange={setDefaultOptionsOpen}
@@ -473,7 +491,7 @@ export function EidosFileSelectOptionsEditor({
                 aria-label={t("Default option for new records")}
                 disabled={disabled}
                 className={cn(
-                  "flex h-8 w-full min-w-0 items-center justify-between gap-1 rounded-md border border-input bg-transparent px-2 text-xs shadow-xs outline-none",
+                  "eidos-field-property-control flex h-7 w-full min-w-0 items-center justify-between gap-1 px-2 text-xs shadow-none outline-none",
                   "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
                   !selectedDefaultOption && "text-muted-foreground"
                 )}

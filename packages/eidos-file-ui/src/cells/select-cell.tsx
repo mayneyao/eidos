@@ -1,3 +1,4 @@
+import { SelectOptionRows, type SaveOptions } from "./select-option-rows"
 import * as React from "react"
 import {
   eidosFileOptionColor,
@@ -13,10 +14,9 @@ import {
   type ProvideEditorComponent,
   type Rectangle,
 } from "@glideapps/glide-data-grid"
-import { Check, Tag } from "lucide-react"
+import { XIcon } from "lucide-react"
 
 import { useEidosFileUI } from "../context"
-import { cn } from "../lib/cn"
 import {
   Command,
   CommandEmpty,
@@ -24,15 +24,11 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  Button,
 } from "../ui/primitives"
 import { Popover } from "../ui/primitives"
 import { SelectOptionItem } from "../ui/select-option-item"
 
 import {
-  EIDOS_FILE_GRID_EDITOR_CONTROL_CLASS_NAME,
-  EIDOS_FILE_GRID_EDITOR_FOOTER_CLASS_NAME,
-  EidosFileGridEditorHeader,
   EidosFileGridEditorPopoverContent,
   EidosFileGridEditorSurface,
   EidosFileValueEditorTrigger,
@@ -47,7 +43,7 @@ interface SelectCellProps {
   readonly value: string | null
   readonly allowedValues: readonly SelectOption[]
   readonly allowCreate?: boolean
-  readonly onCreateOption?: (options: readonly SelectOption[]) => Promise<void>
+  readonly onCreateOption?: SaveOptions
   readonly readonly?: boolean
 }
 
@@ -57,7 +53,7 @@ interface SelectEditorProps {
   value: string | null
   allowedValues: readonly SelectOption[]
   allowCreate: boolean
-  onCreateOption?: (options: readonly SelectOption[]) => Promise<void>
+  onCreateOption?: SaveOptions
   themeName: string
   onFinishedEditing: (
     value: string | null,
@@ -71,7 +67,7 @@ function SelectEditor(props: SelectEditorProps) {
   const { translate: t } = useEidosFileUI()
   const {
     value: valueIn,
-    allowedValues,
+    allowedValues: initialOptions,
     allowCreate,
     onCreateOption,
     themeName,
@@ -79,7 +75,9 @@ function SelectEditor(props: SelectEditorProps) {
     onCancelEditing,
   } = props
 
+  const [allowedValues, setAllowedValues] = React.useState(initialOptions)
   const [open, setOpen] = React.useState(true)
+  const inputRef = React.useRef<HTMLInputElement>(null)
   const [searchValue, setSearchValue] = React.useState("")
   const [selectedValue, setSelectedValue] = React.useState<string | null>(
     valueIn
@@ -88,13 +86,16 @@ function SelectEditor(props: SelectEditorProps) {
   const [createError, setCreateError] = React.useState(false)
   const canCreate = allowCreate && Boolean(onCreateOption)
 
+  const selectedOption = allowedValues.find(
+    (option) => option.id === selectedValue
+  )
   const nextColorName = nextEidosFileOptionColor([...allowedValues])
 
   const handleSave = React.useCallback(() => {
     if (readOnly) return
     setOpen(false)
-    onFinishedEditing(selectedValue)
-  }, [selectedValue, onFinishedEditing, readOnly])
+    onFinishedEditing(selectedValue, allowedValues)
+  }, [selectedValue, allowedValues, onFinishedEditing, readOnly])
 
   const handleCancel = React.useCallback(() => {
     setOpen(false)
@@ -109,7 +110,8 @@ function SelectEditor(props: SelectEditorProps) {
     if (e.key === "Escape") {
       e.preventDefault()
       e.stopPropagation()
-      handleCancel()
+      if (selectedValue !== valueIn) handleSave()
+      else handleCancel()
       return
     }
 
@@ -124,7 +126,7 @@ function SelectEditor(props: SelectEditorProps) {
     setSelectedValue(optionId)
     // 选择后立即保存（单选的常规交互）
     setOpen(false)
-    onFinishedEditing(optionId)
+    onFinishedEditing(optionId, allowedValues)
   }
 
   const handleCreate = async (rawName: string) => {
@@ -158,20 +160,55 @@ function SelectEditor(props: SelectEditorProps) {
     <Popover open={open}>
       <EidosFileValueEditorTrigger />
       <EidosFileGridEditorPopoverContent
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          inputRef.current?.focus()
+          requestAnimationFrame(() => {
+            if (document.activeElement instanceof HTMLCanvasElement) {
+              inputRef.current?.focus()
+            }
+          })
+        }}
         onPointerDownOutside={() => {
           handleSave()
         }}
       >
-        <EidosFileGridEditorSurface onKeyDown={handleKeyDown}>
-          <EidosFileGridEditorHeader
-            icon={<Tag />}
-            title={t("Select option")}
-          />
+        <EidosFileGridEditorSurface
+          className="w-[300px]"
+          onKeyDown={handleKeyDown}
+        >
           <Command className="min-h-0 flex-1 rounded-none bg-transparent">
-            <div
-              className={`${EIDOS_FILE_GRID_EDITOR_CONTROL_CLASS_NAME} [&_[cmdk-input-wrapper]]:h-8 [&_[cmdk-input-wrapper]]:rounded-md [&_[cmdk-input-wrapper]]:border [&_[cmdk-input-wrapper]]:px-2 [&_[cmdk-input]]:h-7`}
-            >
+            <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 border-b border-border/60 px-2 py-1 [&_[cmdk-input-wrapper]]:min-w-16 [&_[cmdk-input-wrapper]]:flex-1 [&_[cmdk-input-wrapper]]:border-0 [&_[cmdk-input-wrapper]_svg]:hidden [&_[cmdk-input]]:h-7">
+              {selectedOption && (
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  aria-label={t("Remove {path}", { path: selectedOption.name })}
+                  className="inline-flex max-w-full items-center gap-1 rounded"
+                  onClick={() => {
+                    setSelectedValue(null)
+                    inputRef.current?.focus()
+                  }}
+                >
+                  <SelectOptionItem
+                    option={selectedOption}
+                    theme={themeName === "dark" ? "dark" : "light"}
+                  />
+                  <XIcon className="size-3" />
+                </button>
+              )}
               <CommandInput
+                ref={inputRef}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Backspace" &&
+                    !searchValue &&
+                    !readOnly &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    setSelectedValue(null)
+                  }
+                }}
                 placeholder={t("Search...")}
                 value={searchValue}
                 onValueChange={setSearchValue}
@@ -182,39 +219,33 @@ function SelectEditor(props: SelectEditorProps) {
               <CommandEmpty className="py-4 text-xs text-muted-foreground text-center">
                 {t("No options")}
               </CommandEmpty>
-              <CommandGroup className="px-1 pb-1">
-                {allowedValues.map((option) => {
-                  const isSelected = selectedValue === option.id
-                  return (
-                    <CommandItem
-                      key={option.id}
-                      value={option.name}
-                      onSelect={() => {
-                        handleSelect(option.id)
-                      }}
-                      className={cn(
-                        "flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer",
-                        "transition-colors duration-100",
-                        isSelected
-                          ? "bg-accent text-accent-foreground"
-                          : "hover:bg-muted"
-                      )}
-                    >
-                      <SelectOptionItem
-                        theme={themeName === "dark" ? "dark" : "light"}
-                        option={option}
-                        className="max-w-[220px]"
-                      />
-
-                      <Check
-                        className={cn(
-                          "h-3 w-3 shrink-0",
-                          isSelected ? "opacity-100" : "opacity-0"
-                        )}
-                      />
-                    </CommandItem>
-                  )
-                })}
+              <CommandGroup
+                heading={
+                  canCreate
+                    ? t("Select an option or create one")
+                    : t("Select option")
+                }
+                className="p-1 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-[29px] [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:px-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-muted-foreground"
+              >
+                <SelectOptionRows
+                  options={allowedValues}
+                  selected={selectedValue ? [selectedValue] : []}
+                  theme={themeName === "dark" ? "dark" : "light"}
+                  onSelect={handleSelect}
+                  onSave={
+                    !readOnly && canCreate && onCreateOption
+                      ? async (options, changes, confirmed) => {
+                          await onCreateOption(options, changes, confirmed)
+                          setAllowedValues(options)
+                          setSelectedValue(
+                            (value) =>
+                              changes?.find((change) => change.from === value)
+                                ?.to ?? value
+                          )
+                        }
+                      : undefined
+                  }
+                />
 
                 {canCreate &&
                   Boolean(searchValue.trim().length) &&
@@ -229,7 +260,7 @@ function SelectEditor(props: SelectEditorProps) {
                       onSelect={() => {
                         void handleCreate(searchValue)
                       }}
-                      className="flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer mt-1 border-t border-dashed border-border/30 pt-1.5"
+                      className="mt-0.5 flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 hover:bg-muted/60"
                     >
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
@@ -249,24 +280,11 @@ function SelectEditor(props: SelectEditorProps) {
             </CommandList>
           </Command>
 
-          <div
-            className={`${EIDOS_FILE_GRID_EDITOR_FOOTER_CLASS_NAME} justify-between`}
-          >
-            <span>
-              {createError
-                ? t("Unable to create option")
-                : t("Arrow keys navigate · Enter selects")}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2 text-[10px]"
-              onClick={handleSave}
-            >
-              {t("Done")}
-            </Button>
-          </div>
+          {createError && (
+            <p role="alert" className="px-3 py-1 text-xs text-destructive">
+              {t("Unable to create option")}
+            </p>
+          )}
         </EidosFileGridEditorSurface>
       </EidosFileGridEditorPopoverContent>
     </Popover>

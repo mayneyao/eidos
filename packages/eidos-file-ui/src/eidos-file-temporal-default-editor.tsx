@@ -20,14 +20,17 @@ export function EidosFileTemporalDefaultEditor({
 }) {
   const { translate: t } = useEidosFileUI()
   return (
-    <label className="grid gap-1.5 text-xs">
-      <span className="font-medium">{t("Default value")}</span>
+    <label className="eidos-field-property-row text-xs">
+      <span className="eidos-field-property-label">{t("Default value")}</span>
       <Select
         value={value ?? "none"}
         disabled={disabled}
         onValueChange={(next) => onChange(next === "now" ? "now" : null)}
       >
-        <SelectTrigger className="h-8 text-xs" aria-label={t("Default value")}>
+        <SelectTrigger
+          className="eidos-field-property-control h-7 text-xs"
+          aria-label={t("Default value")}
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

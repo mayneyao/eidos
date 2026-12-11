@@ -390,7 +390,7 @@ test("keeps system fields read-only in the unified field manager", async ({
   await page.getByRole("tab", { name: "Grid", exact: true }).click()
   await page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage fields" })
+    .getByRole("button", { name: "Manage properties" })
     .click()
 
   const systemFields = page.locator("[data-eidos-file-system-field]")
@@ -435,11 +435,11 @@ test("keeps system fields read-only in the unified field manager", async ({
   await expect(recordIdVisibility).toBeChecked()
   await page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage fields" })
+    .getByRole("button", { name: "Manage properties" })
     .click()
   await page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage fields" })
+    .getByRole("button", { name: "Manage properties" })
     .click()
   await expect(
     page.getByRole("checkbox", { name: "Show Record ID" })
@@ -462,7 +462,7 @@ test("replaces a Formula expression after inserting a function", async ({
   })
   await page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage fields" })
+    .getByRole("button", { name: "Manage properties" })
     .click()
   await page.getByRole("button", { name: "New field" }).click()
 

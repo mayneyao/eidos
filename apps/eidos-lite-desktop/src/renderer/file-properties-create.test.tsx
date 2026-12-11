@@ -34,10 +34,10 @@ it("retains the property draft after a Runtime error and can retry without a phy
     const submit = async () =>
       act(async () => {
         host
-          .querySelector("form")!
-          .dispatchEvent(
-            new Event("submit", { bubbles: true, cancelable: true })
-          )
+          .querySelector<HTMLButtonElement>(
+            '[data-eidos-file-field-type="text"]'
+          )!
+          .click()
       })
     await submit()
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(

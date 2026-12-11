@@ -35,7 +35,10 @@ import {
   EidosFileEmptyState,
   type EidosFileEmptyStateTemplate,
 } from "@eidos.space/eidos-file-ui/eidos-file-empty-state"
-import { EidosFileFieldCreatePopover } from "@eidos.space/eidos-file-ui/eidos-file-field-create-popover"
+import {
+  EidosFileFieldCreatePopover,
+  type EidosFileFieldInsertAnchor,
+} from "@eidos.space/eidos-file-ui/eidos-file-field-create-popover"
 import { EidosFileQueryToolbar } from "@eidos.space/eidos-file-ui/eidos-file-query-toolbar"
 import { EidosFileSheetCreatePopover } from "@eidos.space/eidos-file-ui/eidos-file-sheet-create-popover"
 import { EidosFileSheetTabs } from "@eidos.space/eidos-file-ui/eidos-file-sheet-tabs"
@@ -241,6 +244,8 @@ export function ServeApp() {
   const [lookupTarget, setLookupTarget] = useState<EidosFileFieldInfo | null>(
     null
   )
+  const [fieldInsertAnchor, setFieldInsertAnchor] =
+    useState<EidosFileFieldInsertAnchor>()
   const [fieldInsertIndex, setFieldInsertIndex] = useState<number | null>(null)
   const [fieldAllowedTypes, setFieldAllowedTypes] = useState<
     readonly CreateEidosFileFieldInput["type"][] | undefined
@@ -1268,6 +1273,9 @@ export function ServeApp() {
             fieldCreator={
               readOnly ? undefined : (
                 <EidosFileFieldCreatePopover
+                  insertAnchor={
+                    fieldInsertIndex !== null ? fieldInsertAnchor : undefined
+                  }
                   open={addPropertyOpen}
                   onOpenChange={(open) => {
                     setAddPropertyOpen(open)
@@ -1426,6 +1434,11 @@ export function ServeApp() {
               }
             >
               <EidosFileEditorView
+                insertColumnIndex={
+                  addPropertyOpen && fieldInsertIndex !== null
+                    ? fieldInsertAnchor?.columnIndex
+                    : null
+                }
                 key={`${activeTable.table.id}:${activeView?.id ?? "default"}`}
                 plugins={editorPlugins}
                 source={client}
@@ -1458,7 +1471,8 @@ export function ServeApp() {
                 onFieldAdd={
                   readOnly
                     ? undefined
-                    : (position, allowedTypes) => {
+                    : (position, allowedTypes, anchor) => {
+                        setFieldInsertAnchor(anchor)
                         setFieldInsertIndex(position ?? null)
                         setFieldAllowedTypes(allowedTypes)
                         setAddPropertyOpen(true)

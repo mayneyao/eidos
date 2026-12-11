@@ -1,3 +1,4 @@
+import type { EidosFileOptionValueChange } from "@eidos.space/eidos-file"
 import {
   useEffect,
   useLayoutEffect,
@@ -396,7 +397,9 @@ function RecordPropertyPicker({
             ? {
                 allowCreate: Boolean(onFieldUpdate),
                 onCreateOption: async (
-                  options: readonly { name: string; color: string }[]
+                  options: readonly { name: string; color: string }[],
+                  changes?: EidosFileOptionValueChange[],
+                  confirmed?: boolean
                 ) => {
                   if (lockedRef.current)
                     throw new Error(t("Unable to save record"))
@@ -406,7 +409,17 @@ function RecordPropertyPicker({
                   )
                     throw new Error(t("Unable to save record"))
                   await onFieldUpdate?.(field, {
-                    property: eidosFileSelectOptionsProperty(field, options),
+                    ...(changes
+                      ? { optionValueChanges: changes }
+                      : {
+                          property: {
+                            options: eidosFileSelectOptionsProperty(
+                              field,
+                              options
+                            ).options,
+                          },
+                        }),
+                    ...(confirmed ? { confirmLossy: true } : {}),
                   })
                 },
               }

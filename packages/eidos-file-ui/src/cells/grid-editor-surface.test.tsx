@@ -156,7 +156,7 @@ describe("Eidos File Grid popup editors", () => {
     const header = container.querySelector(
       "[data-eidos-file-grid-editor-header]"
     )
-    expect(header?.className).toContain("h-10")
+    expect(header?.className).toContain("h-9")
     expect(header?.className).toContain("border-b")
     expect(header?.textContent).toContain("Editor title")
 

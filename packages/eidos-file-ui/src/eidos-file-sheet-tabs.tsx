@@ -523,19 +523,26 @@ export function EidosFileSheetTabs({
           }
         }}
       >
-        <DialogContent className="max-w-sm" aria-busy={busy === "settings"}>
-          <DialogHeader>
-            <DialogTitle>{t("Table settings")}</DialogTitle>
-            <DialogDescription>{settingsTarget?.table.name}</DialogDescription>
+        <DialogContent
+          className="eidos-settings-dialog w-[22rem] max-w-[calc(100vw-2rem)] gap-2 p-3"
+          aria-busy={busy === "settings"}
+        >
+          <DialogHeader className="gap-0.5">
+            <DialogTitle className="text-sm font-medium">
+              {t("Table settings")}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {settingsTarget?.table.name}
+            </DialogDescription>
           </DialogHeader>
-          <label className="grid gap-1.5 text-xs">
+          <label className="eidos-config-row text-xs">
             <span className="font-medium">{t("Record label field")}</span>
             <Select
               value={recordLabelFieldId}
               disabled={busy === "settings"}
               onValueChange={setRecordLabelFieldId}
             >
-              <SelectTrigger>
+              <SelectTrigger className="h-7 min-w-0 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="z-[10020]">
@@ -553,14 +560,14 @@ export function EidosFileSheetTabs({
               {t("Used to identify records in relations and cards.")}
             </span>
           </label>
-          <label className="grid gap-1.5 text-xs">
+          <label className="eidos-config-row text-xs">
             <span className="font-medium">{t("Content field")}</span>
             <Select
               value={contentFieldId}
               disabled={busy === "settings" || !onUpdateTableSettings}
               onValueChange={setContentFieldId}
             >
-              <SelectTrigger>
+              <SelectTrigger className="h-7 min-w-0 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="z-[10020]">
@@ -586,10 +593,11 @@ export function EidosFileSheetTabs({
               {error}
             </p>
           ) : null}
-          <DialogFooter>
+          <DialogFooter className="pt-1">
             <Button
               type="button"
               variant="ghost"
+              className="h-7 text-xs"
               disabled={busy === "settings"}
               onClick={() => setSettingsTarget(null)}
             >
@@ -597,6 +605,7 @@ export function EidosFileSheetTabs({
             </Button>
             <Button
               type="button"
+              className="h-7 text-xs"
               disabled={
                 busy === "settings" ||
                 !recordLabelFieldId ||
@@ -620,7 +629,7 @@ export function EidosFileSheetTabs({
           }
         }}
       >
-        <AlertDialogContent className="max-w-sm">
+        <AlertDialogContent className="max-w-sm gap-3 p-4">
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t("Delete table “{name}”?", {
