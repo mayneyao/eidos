@@ -14,6 +14,7 @@ import {
   GripVertical,
   Plus,
   Search,
+  Settings2,
 } from "lucide-react"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
@@ -21,7 +22,10 @@ import { CSS } from "@dnd-kit/utilities"
 import { useEidosFileUI } from "./context"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import { useViewLayoutUpdates } from "./use-view-layout-updates"
-import { eidosFileFieldTypeIcon } from "./eidos-file-field-type-picker"
+import {
+  eidosFileFieldTypeIcon,
+  eidosFileFieldTypeLabel,
+} from "./eidos-file-field-type-picker"
 import {
   eidosFileFieldDisplayName,
   eidosFileFieldKey,
@@ -77,7 +81,7 @@ function SortableFieldRow({
       ref={sortable.setNodeRef}
       data-eidos-file-sortable-field={id}
       className={cn(
-        "group flex min-h-8 items-center gap-1 rounded-md px-1.5 hover:bg-accent",
+        "group flex min-h-7 items-center gap-1 rounded-md px-1.5 hover:bg-accent",
         sortable.isDragging && "z-10 bg-accent shadow-sm"
       )}
       style={{
@@ -91,7 +95,7 @@ function SortableFieldRow({
       <button
         ref={sortable.setActivatorNodeRef}
         type="button"
-        className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center text-muted-foreground/50 outline-hidden hover:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-30"
+        className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center text-muted-foreground/50 opacity-0 outline-hidden hover:text-muted-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 group-focus-within:opacity-100 active:cursor-grabbing disabled:cursor-default disabled:opacity-30"
         aria-label={label}
         disabled={disabled}
         {...sortable.attributes}
@@ -253,11 +257,9 @@ export function EidosFileViewFieldsPopover({
 
   const content = (
     <>
-      <div className="flex items-center justify-between gap-3 border-b px-3 py-2.5">
+      <div className="flex items-center justify-between gap-3 px-3 pt-3">
         <div>
-          <p className="text-xs font-medium">
-            {title ?? t("Fields in this view")}
-          </p>
+          <p className="text-sm font-medium">{title ?? t("Properties")}</p>
           <p className="text-[11px] text-muted-foreground">
             {t("{visible} of {total} visible", {
               visible: visibleCount,
@@ -293,12 +295,12 @@ export function EidosFileViewFieldsPopover({
           </Button>
         </div>
       </div>
-      <div className="border-b p-2">
+      <div className="p-2">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
-            className="h-7 pl-7 text-xs"
+            className="h-7 border-transparent bg-muted/25 pl-7 text-xs shadow-none hover:bg-accent focus-visible:border-ring focus-visible:bg-background"
             placeholder={t("Search fields")}
             aria-label={t("Search fields")}
             onChange={(event) => setSearch(event.target.value)}
@@ -329,6 +331,8 @@ export function EidosFileViewFieldsPopover({
               )
               const TypeIcon = eidosFileFieldTypeIcon(field.type) ?? Columns3
               const fieldName = eidosFileFieldDisplayName(field)
+              const typeLabel =
+                eidosFileFieldTypeLabel(field.type) ?? field.type
               const fieldSummary = (
                 <>
                   <TypeIcon
@@ -338,10 +342,10 @@ export function EidosFileViewFieldsPopover({
                   <span className="min-w-0 flex-1 truncate text-left">
                     {fieldName}
                   </span>
-                  <span className="shrink-0 text-[10px] capitalize text-muted-foreground">
+                  <span className="shrink-0 text-[10px] text-muted-foreground">
                     {isOptionalEidosFileSystemField(field)
                       ? t("System")
-                      : t(field.type)}
+                      : t(typeLabel)}
                   </span>
                 </>
               )
@@ -424,12 +428,12 @@ export function EidosFileViewFieldsPopover({
         )}
       </div>
       {onFieldAdd ? (
-        <div className="border-t p-1.5">
+        <div className="p-1.5 pt-0.5">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-8 w-full justify-start gap-2 px-2 text-xs"
+            className="h-7 w-full justify-start gap-2 px-2 text-xs"
             onClick={async () => {
               if (!(await settle())) return
               if (!embedded) {
@@ -482,13 +486,16 @@ export function EidosFileViewFieldsPopover({
             "eidos-file-workbar-action h-7 gap-1 px-2 text-xs",
             className
           )}
-          aria-label={t("Manage fields")}
-          title={t("Fields")}
+          aria-label={t("Manage properties")}
+          title={t("Settings")}
           disabled={disabled}
+          data-eidos-file-settings-trigger
           data-eidos-file-view-fields-trigger
         >
-          <Columns3 className="h-3.5 w-3.5" />
-          <span className="eidos-file-workbar-action-label">{t("Fields")}</span>
+          <Settings2 className="h-3.5 w-3.5" />
+          <span className="eidos-file-workbar-action-label">
+            {t("Settings")}
+          </span>
         </Button>
       </PopoverTrigger>
       <PopoverContent

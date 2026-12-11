@@ -28,6 +28,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AutomaticMaterializationFence } from "../../../apps/eidos-lite-desktop/src/renderer/automatic-materialization"
 import { EidosFileUIProvider } from "./context"
+import { EidosFileDataGrid } from "./eidos-file-data-grid"
+import type { EidosFileEditorDataSource } from "./data-source"
 import {
   EidosFileGrid,
   type EidosFileGridAppendResult,
@@ -237,6 +239,262 @@ describe("EidosFileGrid", () => {
     vi.useRealTimers()
     act(() => root.unmount())
     container.remove()
+  })
+
+  function rangeSource() {
+    const fields = [...table.fields]
+    const page = createLoadPage()
+    return {
+      getPage: vi.fn((_table: string, offset: number, limit: number) =>
+        page(offset, limit)
+      ),
+      calculateColumnStats: vi.fn(async () => []),
+      updateRow: vi.fn(async (_table: string, id: string, values: object) => ({
+        tableId: "tasks",
+        row: { _id: id, ...values },
+        rowCount: 250,
+      })),
+      insertRow: vi.fn(async () => ({
+        tableId: "tasks",
+        row: { _id: "added" },
+        rowCount: 251,
+      })),
+      addField: vi.fn(async (_table: string, { name }: { name: string }) => {
+        fields.push({
+          ...table.fields[0]!,
+          id: name,
+          tableColumnName: name,
+          name,
+        })
+        return { tables: [{ ...table, fields }] }
+      }),
+    }
+  }
+  async function pasteAt(column: number, row: number, data: string[][]) {
+    await act(async () => {
+      const paste = mocks.props?.onPaste
+      expect(typeof paste).toBe("function")
+      if (typeof paste === "function")
+        expect(paste([column, row], data)).toBe(false)
+    })
+  }
+  async function clickText(label: string) {
+    const button = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === label
+    )
+    expect(button, label).toBeTruthy()
+    await act(async () => button!.click())
+  }
+  it("confirms new text fields before altering the table and appends only overflow rows", async () => {
+    const source = rangeSource()
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={table}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    const data = [
+      ["Existing", "true", "extra"],
+      ["New", "false", "more"],
+    ]
+    await pasteAt(0, 249, [
+      ["Existing", "true", "extra", "201"],
+      ["New", "false", "more", "202"],
+      ["Next", "true", "third", "203"],
+      ["Last", "false", "fourth", "204"],
+    ])
+    const dialog = document.querySelector('[role="dialog"]')
+    expect(dialog?.textContent).toContain("Fields to create (2)")
+    expect(
+      Array.from(dialog!.querySelectorAll("td"), (cell) => cell.textContent)
+    ).toEqual([
+      "",
+      "true",
+      "extra",
+      "201",
+      "",
+      "false",
+      "more",
+      "202",
+      "",
+      "true",
+      "third",
+      "203",
+    ])
+    await clickText("Cancel")
+    expect(source.updateRow).not.toHaveBeenCalled()
+    expect(source.insertRow).not.toHaveBeenCalled()
+    expect(source.addField).not.toHaveBeenCalled()
+    await pasteAt(0, 249, data)
+    await clickText("Create and paste")
+    expect(source.addField).toHaveBeenCalledTimes(1)
+    expect(source.updateRow).toHaveBeenCalledWith(
+      "tasks",
+      "row_249",
+      expect.objectContaining({
+        [table.fields[0]!.id]: "Existing",
+        "Field 1": "extra",
+      }),
+      {}
+    )
+    expect(source.insertRow).toHaveBeenCalledWith(
+      "tasks",
+      expect.objectContaining({
+        [table.fields[0]!.id]: "New",
+        "Field 1": "more",
+      }),
+      expect.anything(),
+      {}
+    )
+  })
+  it("appends pasted rows at the end without asking about fields", async () => {
+    const source = rangeSource()
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={table}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    await pasteAt(0, 250, [["A"], ["B"]])
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(source.insertRow).toHaveBeenCalledTimes(2)
+    expect(source.addField).not.toHaveBeenCalled()
+    expect(source.updateRow).not.toHaveBeenCalled()
+  })
+  it("shows pasted rows before the first write settles and commits 250 records in three host calls", async () => {
+    const pending = deferredRecord<EidosFileRowMutationResult>()
+    const pasteRows = vi.fn(
+      async (
+        ..._args: Parameters<
+          NonNullable<EidosFileEditorDataSource["pasteRows"]>
+        >
+      ) => pending.promise
+    )
+    const source = { ...rangeSource(), pasteRows }
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={table}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    await pasteAt(
+      0,
+      250,
+      Array.from({ length: 250 }, (_, index) => [`Record ${index}`])
+    )
+    expect(mocks.props?.rows).toBe(500)
+    expect(mocks.props?.getCellContent([0, 499])).toMatchObject({
+      data: "Record 249",
+      readonly: true,
+    })
+    expect(pasteRows).toHaveBeenCalledTimes(1)
+    await act(async () =>
+      pending.resolve({ tableId: "tasks", rowCount: 500, row: { _id: "last" } })
+    )
+    expect(pasteRows.mock.calls.map((call) => call[1].length)).toEqual([
+      100, 100, 50,
+    ])
+    expect(source.insertRow).not.toHaveBeenCalled()
+  })
+  it("leaves existing records untouched when a paste requires a forbidden field", async () => {
+    const source = rangeSource()
+    const restricted = {
+      ...table,
+      table: {
+        ...table.table,
+        settings: { capabilities: { alterSchema: false } },
+      },
+    }
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={restricted}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    await pasteAt(0, 0, [["Title", "true", "excess"]])
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "does not allow"
+    )
+    expect(source.updateRow).not.toHaveBeenCalled()
+    expect(source.addField).not.toHaveBeenCalled()
+  })
+  it("reports how much was saved when creation of a pasted row fails", async () => {
+    const source = rangeSource()
+    source.insertRow
+      .mockResolvedValueOnce({
+        tableId: "tasks",
+        row: { _id: "added" },
+        rowCount: 251,
+      })
+      .mockRejectedValueOnce(new Error("Write failed"))
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={table}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    await pasteAt(0, 250, [["A"], ["B"], ["C"]])
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "Pasted 1 of 3 rows. Write failed"
+    )
+    expect(source.insertRow).toHaveBeenCalledTimes(2)
+  })
+  it("edits one field across disjoint selected records including an uncached row", async () => {
+    const source = {
+      ...rangeSource(),
+      updateRows: vi.fn(async () => ({ before: [], results: [] })),
+    }
+    await act(async () =>
+      root.render(
+        <EidosFileDataGrid
+          table={table}
+          source={source as unknown as EidosFileEditorDataSource}
+        />
+      )
+    )
+    act(() =>
+      mocks.props?.onGridSelectionChange?.({
+        columns: CompactSelection.empty(),
+        rows: CompactSelection.empty().add(0).add(249),
+      })
+    )
+    act(() =>
+      mocks.props?.onCellContextMenu?.([-1, 0], {
+        bounds: { x: 0, y: 32, width: 32, height: 36 },
+        localEventX: 10,
+        localEventY: 10,
+        preventDefault: vi.fn(),
+      } as never)
+    )
+    const trigger = document.querySelector<HTMLButtonElement>(
+      'button[title="Edit selected records"]'
+    )!
+    await act(async () => {
+      trigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })
+      )
+    })
+    const field = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="menuitem"]')
+    ).find((item) => item.textContent === "Title")
+    expect(trigger.isConnected).toBe(true)
+    await act(async () => field!.click())
+    await editInspectorTitle(document.body, "Shared")
+    expect(source.updateRows).toHaveBeenCalledExactlyOnceWith(table.table.id, [
+      { rowId: "row_0", fields: { [table.fields[0]!.id]: "Shared" } },
+      { rowId: "row_249", fields: { [table.fields[0]!.id]: "Shared" } },
+    ])
+    expect(source.updateRow).not.toHaveBeenCalled()
   })
 
   it.each(["metaKey", "ctrlKey"] as const)(
@@ -698,6 +956,49 @@ describe("EidosFileGrid", () => {
       table.fields[0],
       "Write implementation"
     )
+  })
+
+  it("keeps fixed row heights while enabling wrapped text", async () => {
+    const loadPage = vi.fn(async (offset: number, limit: number) => ({
+      tableId: table.table.id,
+      offset,
+      limit,
+      total: table.rowCount,
+      rows: Array.from({ length: limit }, (_, index) => ({
+        ...rowAt(offset + index),
+        ...(offset + index === 0
+          ? {
+              title:
+                "8.Even though I already check the wordwrap, it's ineffective. ".repeat(
+                  4
+                ),
+            }
+          : {}),
+      })),
+    }))
+    const wrappedView = {
+      ...table.views[0]!,
+      properties: { rowDensity: "standard", textWrapping: true },
+    }
+
+    await act(async () => {
+      root.render(
+        <EidosFileGrid
+          table={table}
+          view={wrappedView}
+          loadPage={loadPage}
+          onCellEdit={createCellEdit()}
+        />
+      )
+      await Promise.resolve()
+    })
+
+    expect(mocks.props?.rowHeight).toBe(36)
+    expect(mocks.props?.getCellContent([0, 0])).toMatchObject({
+      kind: GridCellKind.Text,
+      allowWrapping: true,
+      displayData: expect.stringContaining("\n"),
+    })
   })
 
   it("hides vertical column dividers when the Grid view disables them", async () => {
@@ -2691,6 +2992,8 @@ describe("EidosFileGrid", () => {
       ])
       expect(mocks.props?.rows).toBe(249)
 
+      expect(mocks.props?.gridSelection?.rows.length).toBe(0)
+      expect(mocks.props?.gridSelection?.current).toBeUndefined()
       expect(document.activeElement).toBe(gridElement)
 
       // Inputs, menus/dialogs and composition retain keyboard ownership even
@@ -3402,7 +3705,7 @@ describe("EidosFileGrid", () => {
     expect(mocks.props?.rows).toBe(11)
   })
 
-  it("opens routine field actions from the column header", async () => {
+  it("opens routine field properties from the column header", async () => {
     const onPropertyFieldOpen = vi.fn()
     await act(async () => {
       root.render(
@@ -3530,6 +3833,30 @@ describe("EidosFileGrid", () => {
     expect(onCellEdit).not.toHaveBeenCalled()
   })
 
+  it("makes room for an uncommitted field without shifting existing cell values into it", async () => {
+    await act(async () => {
+      root.render(
+        <EidosFileGrid
+          table={table}
+          view={table.views[0]}
+          insertColumnIndex={1}
+          loadPage={createLoadPage()}
+          onCellEdit={createCellEdit()}
+        />
+      )
+    })
+    expect(mocks.props?.columns.map((column) => column.title)).toEqual([
+      "Title",
+      "",
+      "Done",
+    ])
+    expect(mocks.props?.getCellContent([1, 0])).toMatchObject({
+      data: "",
+      allowOverlay: false,
+      readonly: true,
+    })
+  })
+
   it("persists sort, insertion, and freeze commands from the field menu", async () => {
     const onViewUpdate = vi.fn()
     const onAddField = vi.fn()
@@ -3577,7 +3904,17 @@ describe("EidosFileGrid", () => {
 
     openDoneMenu()
     clickMenuItem("Insert field left")
-    expect(onAddField).toHaveBeenCalledWith(1)
+    expect(onAddField).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ columnIndex: 1 })
+    )
+
+    openDoneMenu()
+    clickMenuItem("Insert field right")
+    expect(onAddField).toHaveBeenCalledWith(
+      2,
+      expect.objectContaining({ columnIndex: 2 })
+    )
 
     openDoneMenu()
     clickMenuItem("Freeze to this field")
@@ -3586,8 +3923,29 @@ describe("EidosFileGrid", () => {
     })
 
     openDoneMenu()
-    clickMenuItem("Calculate")
-    clickMenuItem("Count non-null")
+    const calculate = [
+      ...document.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((button) => button.textContent === "Calculate")!
+    await act(async () => {
+      calculate.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })
+      )
+    })
+    expect(calculate.isConnected).toBe(true)
+    expect(calculate.getAttribute("aria-expanded")).toBe("true")
+    const options = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    ]
+    expect(
+      options
+        .find((option) => option.textContent?.includes("None"))
+        ?.getAttribute("aria-checked")
+    ).toBe("true")
+    await act(async () =>
+      options
+        .find((option) => option.textContent?.includes("Count non-null"))!
+        .click()
+    )
     expect(onViewUpdate).toHaveBeenLastCalledWith({
       properties: {
         columnStats: {

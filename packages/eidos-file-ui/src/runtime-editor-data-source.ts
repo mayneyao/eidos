@@ -882,15 +882,23 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
     }
   }
 
-  async insertRow(
+  pasteRows(
     tableId: string,
-    fields: Record<string, EidosFileLogicalValue>,
+    rows: { rowId?: string; fields: Record<string, EidosFileLogicalValue> }[],
+    creationContext?: EidosFileCreationContext,
+    creationQuery?: EidosFileRowQuery
+  ) {
+    return this.writeRows(tableId, rows, creationContext, creationQuery)
+  }
+
+  private async writeRows(
+    tableId: string,
+    rows: { rowId?: string; fields: Record<string, EidosFileLogicalValue> }[],
     creationContext?: EidosFileCreationContext,
     creationQuery?: EidosFileRowQuery,
     placement?: EidosFileRowViewPlacement
   ): Promise<EidosFileRowMutationResult> {
-    const clientKey = this.id("row")
-    const projection = this.projection(this.fieldsByTable.get(tableId) ?? [])
+    if (!rows.length) throw new Error("No records to paste")
     if (
       creationQuery?.filter &&
       this.runtimeCapabilities?.viewCreationDefaultsVersion !== 1
@@ -913,27 +921,33 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
           ? { creationContext }
           : {}),
         expectedRevision: this.revision(),
-        returning: projection,
-        changes: [
-          {
-            kind: "create",
-            clientKey,
-            values: this.runtimeValues(tableId, fields),
-            ...(placement &&
-            this.runtimeCapabilities?.viewRowOrderVersion === 1
-              ? { placement }
-              : {}),
-          },
-        ],
+        ...(rows.length === 1
+          ? {
+              returning: this.projection(this.fieldsByTable.get(tableId) ?? []),
+            }
+          : {}),
+        changes: rows.map(({ rowId, fields }) => {
+          const values = this.runtimeValues(tableId, fields)
+          return rowId === undefined
+            ? {
+                kind: "create",
+                clientKey: this.id("row"),
+                values,
+                ...(placement &&
+                this.runtimeCapabilities?.viewRowOrderVersion === 1
+                  ? { placement }
+                  : {}),
+              }
+            : { kind: "update", rowId, values }
+        }),
       },
       this.context("insert-row")
     )
     this.acceptRevision(result.revision)
-    const rowId = result.created.find(
-      (entry) => entry.clientKey === clientKey
-    )?.rowId
+    const rowId = rows.at(-1)?.rowId ?? result.created.at(-1)?.rowId
     const row = result.returnedRows?.rows[0]
-    const loaded = !row && rowId ? await this.getRow(tableId, rowId) : null
+    const loaded =
+      !row && rowId ? await this.getRow(tableId, rowId, creationQuery) : null
     const returned = result.returnedRows
       ? (
           await this.editorRows(
@@ -947,6 +961,113 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
       returned ?? loaded ?? { _id: rowId ?? "" },
       result.revision
     )
+  }
+
+  insertRow(
+    tableId: string,
+    fields: Record<string, EidosFileLogicalValue>,
+    creationContext?: EidosFileCreationContext,
+    creationQuery?: EidosFileRowQuery,
+    placement?: EidosFileRowViewPlacement
+  ) {
+    return this.writeRows(
+      tableId,
+      [{ fields }],
+      creationContext,
+      creationQuery,
+      placement
+    )
+  }
+
+  async updateRows(
+    tableId: string,
+    updates: Parameters<
+      NonNullable<EidosFileEditorDataSource["updateRows"]>
+    >[1],
+    query: EidosFileRowQuery = {}
+  ) {
+    const rowCount = await this.countRows(tableId, {})
+    if (!updates.length)
+      return {
+        tableId,
+        rowCount,
+        revision: this.editorRevision(),
+        rows: [],
+        before: [],
+        results: [],
+      }
+    const fields = this.fieldsByTable.get(tableId) ?? []
+    const projection = {
+      fields: [
+        ...new Set(updates.flatMap((update) => Object.keys(update.fields))),
+      ],
+      resolveRelations: [],
+    }
+    const rowIds = updates.map((update) => update.rowId)
+    const snapshot = await this.runtime.getRowsById(
+      { tableId, rowIds, projection },
+      this.context("bulk-edit-before")
+    )
+    const byId = new Map(
+      snapshot.rows.map((row) => [
+        row.id,
+        this.editorRow(row, snapshot, fields),
+      ])
+    )
+    const before = updates.map(({ rowId, expected }) => {
+      const row = byId.get(rowId)
+      if (
+        !row ||
+        Object.entries(expected ?? {}).some(
+          ([key, value]) => !Object.is(row[key], value)
+        )
+      )
+        throw new Error(
+          "This record changed since the operation; refresh before retrying"
+        )
+      return row
+    })
+    const calendar = this.executionCalendar(query)
+    const result = await this.runtime.mutateRows(
+      {
+        tableId,
+        expectedRevision: snapshot.revision,
+        ...(calendar ? { calendar } : {}),
+        returning: this.projection(fields),
+        changes: updates.map(({ rowId, fields }) => ({
+          kind: "update",
+          rowId,
+          values: this.runtimeValues(tableId, fields),
+        })),
+      },
+      this.context("bulk-edit")
+    )
+    this.acceptRevision(result.revision)
+    const projected = result.returnedRows
+      ? await this.editorRows(result.returnedRows, fields)
+      : []
+    const returned = new Map(projected.map((row) => [String(row._id), row]))
+    const rows = await Promise.all(
+      rowIds.map(
+        async (rowId) =>
+          returned.get(rowId) ??
+          (await this.getRow(tableId, rowId, query)) ?? { _id: rowId }
+      )
+    )
+    const results = rows.map((row) => ({
+      tableId,
+      row,
+      rowCount,
+      revision: BigInt(result.revision),
+    }))
+    return {
+      tableId,
+      rows,
+      rowCount,
+      revision: BigInt(result.revision),
+      before,
+      results,
+    }
   }
 
   async reorderViewRows(

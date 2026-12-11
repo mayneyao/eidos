@@ -83,7 +83,8 @@ function includesRow(range: EidosFileRowRange, rowIndex: number): boolean {
 
 export function contextRowRanges(
   selection: GridSelection | undefined,
-  rowIndex: number
+  rowIndex: number,
+  fieldIndex?: number
 ): EidosFileRowRange[] {
   if (selection) {
     const rowRanges = rowSelectionRanges(selection)
@@ -93,6 +94,8 @@ export function contextRowRanges(
     const current = selection.current?.range
     if (
       current &&
+      (fieldIndex === undefined ||
+        (fieldIndex >= current.x && fieldIndex < current.x + current.width)) &&
       rowIndex >= current.y &&
       rowIndex < current.y + current.height
     ) {

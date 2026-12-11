@@ -1,7 +1,10 @@
 import {
+  layoutNextLine,
   layout,
   prepare,
+  prepareWithSegments,
   type PreparedText,
+  type PreparedTextWithSegments,
   type PrepareOptions,
 } from "@chenglou/pretext"
 import {
@@ -16,6 +19,11 @@ const EIDOS_FILE_UI_FONT =
   '"Aptos", "Segoe UI Variable", "Segoe UI", sans-serif'
 const PREPARED_TEXT_CACHE_LIMIT = 1_000
 const preparedTextCache = new Map<string, PreparedText>()
+const preparedTextWithSegmentsCache = new Map<
+  string,
+  PreparedTextWithSegments
+>()
+const wrappedTextCache = new Map<string, readonly string[]>()
 
 export const EIDOS_FILE_RECORD_CARD_TITLE_LINE_HEIGHT = 20
 export const EIDOS_FILE_RECORD_CARD_TITLE_MAX_LINES = 3
@@ -60,6 +68,39 @@ function cachePreparedText(
   }
 }
 
+function textCacheKey(
+  text: string,
+  font: string,
+  options: PrepareOptions
+): string {
+  return `${font}\u001f${options.whiteSpace ?? "normal"}\u001f${options.wordBreak ?? "normal"}\u001f${options.letterSpacing ?? 0}\u001f${text}`
+}
+
+function cachePreparedTextWithSegments(
+  text: string,
+  font: string,
+  options: PrepareOptions
+): PreparedTextWithSegments | null {
+  if (!browserCanMeasureText()) return null
+  const cacheKey = textCacheKey(text, font, options)
+  const cached = preparedTextWithSegmentsCache.get(cacheKey)
+  if (cached) return cached
+
+  try {
+    const prepared = prepareWithSegments(text, font, options)
+    preparedTextWithSegmentsCache.set(cacheKey, prepared)
+    if (preparedTextWithSegmentsCache.size > PREPARED_TEXT_CACHE_LIMIT) {
+      const oldest = preparedTextWithSegmentsCache.keys().next().value
+      if (typeof oldest === "string") {
+        preparedTextWithSegmentsCache.delete(oldest)
+      }
+    }
+    return prepared
+  } catch {
+    return null
+  }
+}
+
 function fallbackLineCount(
   text: string,
   maxWidth: number,
@@ -75,6 +116,29 @@ function fallbackLineCount(
     const graphemeCount = Array.from(line).length
     return total + Math.max(1, Math.ceil(graphemeCount / charactersPerLine))
   }, 0)
+}
+
+function fallbackWrappedLines(
+  text: string,
+  maxWidth: number,
+  fontSize: number,
+  maxLines: number
+): string[] {
+  const charactersPerLine = Math.max(
+    1,
+    Math.floor(maxWidth / Math.max(1, fontSize * 0.56))
+  )
+  const lines: string[] = []
+  for (const paragraph of text.split("\n")) {
+    const graphemes = Array.from(paragraph)
+    let offset = 0
+    do {
+      lines.push(graphemes.slice(offset, offset + charactersPerLine).join(""))
+      offset += charactersPerLine
+    } while (offset < graphemes.length && lines.length < maxLines)
+    if (lines.length >= maxLines) break
+  }
+  return lines.length > 0 ? lines.slice(0, maxLines) : [""]
 }
 
 export function measureEidosFileTextHeight({
@@ -113,6 +177,73 @@ export function measureEidosFileTextHeight({
     lineCount: measuredLineCount,
     overflowing: measuredLineCount > maxLines,
   }
+}
+
+export function wrapEidosFileTextLines({
+  text,
+  maxWidth,
+  font,
+  fontSize,
+  maxLines,
+  whiteSpace = "pre-wrap",
+  wordBreak = "normal",
+  letterSpacing = 0,
+}: {
+  text: string
+  maxWidth: number
+  font: string
+  fontSize: number
+  maxLines: number
+  whiteSpace?: PrepareOptions["whiteSpace"]
+  wordBreak?: PrepareOptions["wordBreak"]
+  letterSpacing?: number
+}): readonly string[] {
+  const lineLimit = Math.max(1, maxLines)
+  const safeWidth = Math.max(1, maxWidth)
+  const cacheKey = `${safeWidth}\u001f${lineLimit}\u001f${textCacheKey(
+    text,
+    font,
+    {
+      whiteSpace,
+      wordBreak,
+      letterSpacing,
+    }
+  )}`
+  const cached = wrappedTextCache.get(cacheKey)
+  if (cached) return cached
+
+  const prepared = cachePreparedTextWithSegments(text || " ", font, {
+    whiteSpace,
+    wordBreak,
+    letterSpacing,
+  })
+  let lines: readonly string[]
+  if (!prepared) {
+    lines = fallbackWrappedLines(text, safeWidth, fontSize, lineLimit)
+  } else {
+    const wrapped: string[] = []
+    let cursor = { segmentIndex: 0, graphemeIndex: 0 }
+    while (wrapped.length < lineLimit) {
+      const line = layoutNextLine(prepared, cursor, safeWidth)
+      if (!line) break
+      wrapped.push(line.text)
+      if (
+        line.end.segmentIndex === cursor.segmentIndex &&
+        line.end.graphemeIndex === cursor.graphemeIndex
+      ) {
+        break
+      }
+      cursor = line.end
+    }
+    lines = wrapped.length > 0 ? wrapped : [text]
+  }
+
+  wrappedTextCache.set(cacheKey, lines)
+  if (wrappedTextCache.size > PREPARED_TEXT_CACHE_LIMIT) {
+    const oldest = wrappedTextCache.keys().next().value
+    if (typeof oldest === "string") wrappedTextCache.delete(oldest)
+  }
+  return lines
 }
 
 export function eidosFileRecordCardTitleWidth(

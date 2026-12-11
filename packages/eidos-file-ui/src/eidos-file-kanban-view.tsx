@@ -99,6 +99,8 @@ interface EidosFileKanbanGroup {
   startOffset: number
   total: number
   loaded: boolean
+  hasLoadedOnce: boolean
+  refreshAfterCounts: boolean
   loadFailure: EidosFileKanbanLoadFailure | null
   loading: boolean
   loadingMore: boolean
@@ -159,6 +161,8 @@ function groupSpecs(
       startOffset: 0,
       total: 0,
       loaded: false,
+      hasLoadedOnce: false,
+      refreshAfterCounts: false,
       loadFailure: null,
       loading: false,
       loadingMore: false,
@@ -173,6 +177,8 @@ function groupSpecs(
       startOffset: 0,
       total: 0,
       loaded: false,
+      hasLoadedOnce: false,
+      refreshAfterCounts: false,
       loadFailure: null,
       loading: false,
       loadingMore: false,
@@ -212,6 +218,7 @@ function reconcileEmptyKanbanGroup(
     group.total === 0 &&
     group.nextCursor === undefined &&
     group.loaded &&
+    group.hasLoadedOnce &&
     group.loadFailure === null &&
     !group.loading &&
     !group.loadingMore &&
@@ -226,6 +233,8 @@ function reconcileEmptyKanbanGroup(
     total: 0,
     nextCursor: undefined,
     loaded: true,
+    hasLoadedOnce: true,
+    refreshAfterCounts: false,
     loadFailure: null,
     loading: false,
     loadingMore: false,
@@ -261,6 +270,112 @@ function replaceLoadedRow(
     return { ...group, rows }
   })
   return changed ? nextGroups : groups
+}
+
+function optimisticBatchMove(
+  groups: EidosFileKanbanGroup[],
+  ids: string[],
+  targetKey: string,
+  targetValue: string | null,
+  groupColumnName: string,
+  sorts: EidosFileSort[],
+  placement?: EidosFileViewRowPlacement
+): EidosFileKanbanGroup[] | null {
+  const target = groups.find((group) => group.key === targetKey)
+  if (!target) return null
+
+  const entries = ids.flatMap((id) => {
+    const source = groups.find((group) =>
+      group.rows.some((row) => String(row._id) === id)
+    )
+    const row = source?.rows.find((candidate) => String(candidate._id) === id)
+    return source && row ? [{ id, source, row }] : []
+  })
+  const movedEntries = entries.filter((entry) => entry.source.key !== targetKey)
+  if (entries.length === 0 || (!placement && movedEntries.length === 0)) {
+    return null
+  }
+
+  const movedIds = new Set(entries.map((entry) => entry.id))
+  const movedCountBySource = new Map<string, number>()
+  for (const entry of movedEntries) {
+    movedCountBySource.set(
+      entry.source.key,
+      (movedCountBySource.get(entry.source.key) ?? 0) + 1
+    )
+  }
+
+  const optimisticRows = entries.map((entry) => ({
+    ...entry.row,
+    [groupColumnName]: targetValue,
+  }))
+  const targetWindowAnchored =
+    target.startOffset !== 0 && target.rows.length > 0
+  let targetRows = targetWindowAnchored
+    ? target.rows
+    : target.rows.filter((candidate) => !movedIds.has(String(candidate._id)))
+  if (!targetWindowAnchored) {
+    let insertIndex: number | null
+    if (placement?.position === "start") {
+      insertIndex = 0
+    } else if (placement?.position === "end") {
+      insertIndex = targetRows.length
+    } else if (
+      placement?.position === "before" ||
+      placement?.position === "after"
+    ) {
+      const anchorIndex = targetRows.findIndex(
+        (candidate) => String(candidate._id) === placement.anchorRowId
+      )
+      insertIndex =
+        anchorIndex < 0
+          ? null
+          : anchorIndex + (placement.position === "after" ? 1 : 0)
+    } else {
+      insertIndex = optimisticMoveInsertIndex(
+        sorts,
+        targetRows,
+        target.total + movedEntries.length,
+        String(optimisticRows[0]?._id ?? "")
+      )
+    }
+    if (insertIndex === null) insertIndex = targetRows.length
+    targetRows = [
+      ...targetRows.slice(0, insertIndex),
+      ...optimisticRows,
+      ...targetRows.slice(insertIndex),
+    ].slice(0, KANBAN_MAX_WINDOW_ROWS)
+  }
+
+  return groups.map((group) => {
+    const movedFromGroup = movedCountBySource.get(group.key) ?? 0
+    if (group.key === targetKey) {
+      return {
+        ...group,
+        rows: targetRows,
+        total: group.total + movedEntries.length,
+        loaded: true,
+        hasLoadedOnce: true,
+        refreshAfterCounts: false,
+        loadFailure: null,
+        loading: false,
+        loadingMore: false,
+        needsReload: true,
+      }
+    }
+    if (movedFromGroup === 0) return group
+    return {
+      ...group,
+      rows: group.rows.filter(
+        (candidate) => !movedIds.has(String(candidate._id))
+      ),
+      total: Math.max(0, group.total - movedFromGroup),
+      loaded: true,
+      hasLoadedOnce: true,
+      refreshAfterCounts: false,
+      needsReload: true,
+    }
+  })
 }
 
 const SelectedCards = createContext<ReadonlySet<string>>(new Set())
@@ -809,7 +924,9 @@ const EidosFileKanbanColumn = memo(function EidosFileKanbanColumn({
             {group.total === 0 && !disabled && (
               <EmptyGroupDrop parent={group.key} />
             )}
-            {(group.loading || !group.loaded) && group.rows.length === 0 ? (
+            {(group.loading || !group.loaded) &&
+            group.rows.length === 0 &&
+            !group.hasLoadedOnce ? (
               <div
                 className="flex h-20 items-center justify-center"
                 role="status"
@@ -1007,7 +1124,6 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
   const generationRef = useRef(0)
   const loadingInitialGroupsRef = useRef(new Map<string, number>())
   const loadingMoreGroupsRef = useRef(new Map<string, number>())
-  const loadedGroupGenerationsRef = useRef(new Map<string, number>())
   const onRowCountChangeRef = useRef(onRowCountChange)
   onRowCountChangeRef.current = onRowCountChange
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -1096,7 +1212,6 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     for (const id of positions.current.keys())
       if (!selection.selectedIds.has(id)) positions.current.delete(id)
   }, [selection.selectedIds])
-  const moveInFlight = movingGroupKeys !== null
   const moveInFlightRef = useRef(false)
   const [moveAnnouncement, setMoveAnnouncement] = useState("")
   const [deleteRow, setDeleteRow] = useState<EidosFileRow | null>(null)
@@ -1137,11 +1252,18 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
       for (const group of groups) {
         groupedRowCount += group.total
         if (group.rows.length > 0) cachedGroupWindowCount += 1
-        if (group.loading || group.loadingMore) hasBusyGroup = true
+        if (
+          (group.rows.length === 0 && !group.hasLoadedOnce && group.loading) ||
+          (group.rows.length === 0 && group.loadingMore)
+        ) {
+          hasBusyGroup = true
+        }
         if (group.loaded) hasUsableBoard = true
       }
       return {
-        boardBusy: (!countsLoaded && countsError === null) || hasBusyGroup,
+        boardBusy:
+          (!countsLoaded && !hasUsableBoard && countsError === null) ||
+          hasBusyGroup,
         cachedGroupWindowCount,
         groupedRowCount,
         hasUsableBoard,
@@ -1206,7 +1328,7 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     .map((column) => {
       const group = boardGroups[column.index]
       return group
-        ? `${group.key}:${group.loaded ? 1 : 0}:${group.loading ? 1 : 0}`
+        ? `${group.key}:${group.loaded ? 1 : 0}:${group.loading ? 1 : 0}:${group.needsReload ? 1 : 0}:${group.refreshAfterCounts ? 1 : 0}`
         : "missing"
     })
     .join("|")
@@ -1277,25 +1399,19 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
             if (total === 0) {
               return reconcileEmptyKanbanGroup(existing, spec)
             }
-            const refreshedForGeneration =
-              loadedGroupGenerationsRef.current.get(spec.key) === generation ||
-              loadingInitialGroupsRef.current.get(spec.key) === generation
+            const wasLoaded = existing?.loaded ?? false
             return {
               ...(existing ?? spec),
               value: spec.value,
               name: spec.name,
               color: spec.color,
               total,
-              loaded: refreshedForGeneration
-                ? (existing?.loaded ?? false)
-                : false,
-              loadFailure: refreshedForGeneration
-                ? (existing?.loadFailure ?? null)
-                : null,
-              loading: refreshedForGeneration
-                ? (existing?.loading ?? false)
-                : false,
+              loaded: wasLoaded,
+              refreshAfterCounts: wasLoaded,
+              loadFailure: existing?.loadFailure ?? null,
+              loading: false,
               loadingMore: false,
+              needsReload: wasLoaded,
             }
           })
           return next.every((group, index) => group === current[index])
@@ -1393,7 +1509,6 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
               group.total
             )
         if (generation !== generationRef.current) return
-        loadedGroupGenerationsRef.current.set(group.key, generation)
         setGroups((current) =>
           current.map((candidate) => {
             if (candidate.key !== group.key) return candidate
@@ -1411,6 +1526,8 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
               ...candidate,
               ...merged,
               loaded: true,
+              hasLoadedOnce: true,
+              refreshAfterCounts: false,
               loadFailure: null,
               loading: false,
               loadingMore: false,
@@ -1420,13 +1537,14 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
         )
       } catch (error) {
         if (generation !== generationRef.current) return
-        loadedGroupGenerationsRef.current.set(group.key, generation)
         setGroups((current) =>
           current.map((candidate) =>
             candidate.key === group.key
               ? {
                   ...candidate,
                   loaded: true,
+                  hasLoadedOnce: true,
+                  refreshAfterCounts: false,
                   loadFailure: {
                     ...request,
                     message: eidosFileErrorMessage(
@@ -1458,11 +1576,18 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
   )
 
   useEffect(() => {
-    if (!countsLoaded || dragging) return
+    if (!countsLoaded || dragging || movingGroupKeys !== null) return
     for (const column of renderedColumns) {
       const group = boardGroups[column.index]
       if (group && !collapsedGroupKeys.has(group.key)) {
-        void loadInitialGroup(group)
+        if (group.loaded && group.refreshAfterCounts) {
+          void loadGroupWindow(group, {
+            mode: "replace",
+            offset: group.startOffset,
+          })
+        } else {
+          void loadInitialGroup(group)
+        }
       }
     }
   }, [
@@ -1472,6 +1597,8 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     countsLoaded,
     dragging,
     loadInitialGroup,
+    loadGroupWindow,
+    movingGroupKeys,
     virtualColumnSignature,
     visibleGroupLoadSignature,
   ])
@@ -1851,6 +1978,18 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
             : { position: target.cardEdge, anchorRowId: target.rowId }
           : undefined
       if (!placement && !changed.length) return
+      const previousGroups = groupsRef.current
+      // Commit the visible column transition before the batch write so the
+      // destination never falls back to its empty loading state.
+      const optimistic = optimisticBatchMove(
+        previousGroups,
+        ids,
+        dest.key,
+        dest.value,
+        groupField.tableColumnName,
+        view.sorts,
+        placement
+      )
       moveInFlightRef.current = true
       setMovingGroupKeys(
         new Set([
@@ -1858,8 +1997,10 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
           ...ids.map((key) => locations.get(key)?.group ?? dest.key),
         ])
       )
+      if (optimistic) setGroups(optimistic)
       void onMoveCards(ids, changed, groupField, dest.value, placement)
         .catch((error) => {
+          setGroups(previousGroups)
           setMoveAnnouncement(
             eidosFileErrorMessage(error, "Unable to save the move")
           )
@@ -2051,7 +2192,7 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
           tabIndex={0}
           style={selection.marquee ? { userSelect: "none" } : undefined}
           data-eidos-file-cached-group-windows={cachedGroupWindowCount}
-          aria-busy={boardBusy || moveInFlight}
+          aria-busy={boardBusy}
           className="relative h-full min-w-0 overflow-x-auto overflow-y-hidden p-3 outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
         >
           {countsError !== null && !hasUsableBoard ? (

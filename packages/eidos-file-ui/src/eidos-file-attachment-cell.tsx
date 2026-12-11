@@ -193,7 +193,12 @@ export const EidosFileAttachmentCellEditor: ProvideEditorComponent<
   return (
     <EidosFileGridEditorSurface className="max-h-[340px]">
       <EidosFileGridEditorHeader icon={<Paperclip />} title={t("Files")} />
-      <div className={EIDOS_FILE_GRID_EDITOR_BODY_CLASS_NAME}>
+      <div
+        className={cn(
+          EIDOS_FILE_GRID_EDITOR_BODY_CLASS_NAME,
+          "overscroll-contain [scrollbar-width:thin]"
+        )}
+      >
         {cell.readonly && cell.data.entries.length > 0 ? (
           <div className="space-y-0.5">
             {cell.data.entries.map((entry) => (
@@ -236,7 +241,7 @@ export const EidosFileAttachmentCellEditor: ProvideEditorComponent<
           data-eidos-file-attachment-actions=""
           className={cn(
             EIDOS_FILE_GRID_EDITOR_FOOTER_CLASS_NAME,
-            "h-auto min-h-8 max-h-[260px] shrink overflow-y-auto overscroll-contain py-1"
+            "h-auto items-start py-1 has-[form]:max-h-[min(260px,55dvh)] has-[form]:overflow-y-auto has-[form]:overscroll-contain [scrollbar-width:thin]"
           )}
         >
           <div className="grid w-full gap-1">

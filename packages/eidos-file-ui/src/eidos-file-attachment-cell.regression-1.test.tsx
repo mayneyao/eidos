@@ -139,14 +139,20 @@ describe("File cell action layout regression", () => {
     ).toBeNull()
   })
 
-  it("keeps local and remote actions in a height-aware scrollable footer", async () => {
+  it("keeps both actions visible and constrains scrolling to the expanded URL form", async () => {
     const cell: EidosFileAttachmentCell = {
       kind: GridCellKind.Custom,
       allowOverlay: true,
       copyData: "",
       data: {
         kind: "eidos-file-file-cell",
-        entries: [],
+        entries: Array.from({ length: 12 }, (_, index) => ({
+          id: `01900000-0000-7000-8000-${String(index + 1).padStart(12, "0")}`,
+          name: `Report ${index + 1}.pdf`,
+          uri: `report-${index + 1}.pdf`,
+          size: "4096",
+          mediaType: "application/pdf",
+        })),
         onImport: vi.fn(async () => []),
       },
     }
@@ -178,11 +184,10 @@ describe("File cell action layout regression", () => {
       "[data-eidos-file-attachment-actions]"
     )
     expect(actions?.className).toContain("h-auto")
-    expect(actions?.className).toContain("min-h-8")
-    expect(actions?.className).toContain("shrink")
-    expect(actions?.className).toContain("overflow-y-auto")
+    expect(actions?.classList.contains("shrink-0")).toBe(true)
+    expect(actions?.classList.contains("overflow-y-auto")).toBe(false)
+    expect(actions?.classList.contains("has-[form]:overflow-y-auto")).toBe(true)
     expect(Array.from(actions?.classList ?? [])).not.toContain("h-8")
-    expect(Array.from(actions?.classList ?? [])).not.toContain("shrink-0")
 
     const buttons = Array.from(actions?.querySelectorAll("button") ?? [])
     expect(buttons.map((button) => button.textContent?.trim())).toEqual([

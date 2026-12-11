@@ -64,7 +64,24 @@ describe("Eidos Lite fs_meta Virtual Table Integration", () => {
           .map((row) => row.id)
       expect(list()).toEqual(["first.txt"])
       fs.renameSync(path.join(root, "first.txt"), path.join(root, "second.txt"))
-      fs.writeFileSync(path.join(root, "finder.txt"), "")
+      const outside = fs.mkdtempSync(
+        path.join(tmpdir(), "files-index-outside-")
+      )
+      roots.push(outside)
+      fs.writeFileSync(path.join(outside, "finder.txt"), "moved from outside")
+      fs.renameSync(
+        path.join(outside, "finder.txt"),
+        path.join(root, "finder.txt")
+      )
+      const { table, fields } = runtime.initialSnapshot.tables[0]!
+      const pathField = fields.find((field) => field.name === "path")!
+      // File properties uses a live row lookup even while the list is stale.
+      expect(await runtime.source.getRow(table.id, "finder.txt")).toMatchObject(
+        {
+          _id: "finder.txt",
+          [pathField.tableColumnName]: "finder.txt",
+        }
+      )
       // Match the private utility boundary: the SDK and the extension ship
       // separate SQLite engines and must coordinate through OS file locks.
       const refresh = (paths?: string[]) =>

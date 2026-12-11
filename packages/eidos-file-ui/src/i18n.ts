@@ -15,6 +15,21 @@ const en: EidosFileUIMessageOverrides = {
 }
 
 const zh: EidosFileUIMessageOverrides = {
+  "Edit selected records": "批量编辑",
+  "{count} selected": "已选 {count} 条",
+  "More fields": "更多字段",
+  "Clear selection": "清除选择",
+  "Pasted {count} of {total} rows. {error}":
+    "已粘贴 {count}/{total} 行。{error}",
+  "Paste into {table}": "粘贴到「{table}」",
+  "{rows} rows × {columns} columns. Existing records: {existing}. New records: {added}.":
+    "{rows} 行 × {columns} 列。涉及已有记录 {existing} 条，新增记录 {added} 条。",
+  "{count} earlier columns": "前面还有 {count} 列",
+  "Fields to create ({count})": "将创建的字段（{count} 个）",
+  "Edit {field} in {count} records": "修改 {count} 条记录的「{field}」",
+  "Create and paste": "创建并粘贴",
+  "This table does not allow the rows or fields required for this paste.":
+    "此表不允许创建本次粘贴所需的记录或字段。",
   "Field changes affect every record in this table.":
     "字段更改会影响此表的所有记录。",
   "Add a property": "添加属性",
@@ -624,6 +639,7 @@ const zh: EidosFileUIMessageOverrides = {
     "选择字段或函数查看详情，也可以在编辑器中输入以使用自动补全。",
   "Press ⌘S or Ctrl+S to save. Escape closes the editor.":
     "按 ⌘S 或 Ctrl+S 保存，按 Escape 关闭编辑器。",
+  "Edit option {name}": "编辑选项「{name}」",
   "Reorder {option}": "调整{option}的顺序",
   "Change {option} color": "更改{option}的颜色",
   Color: "颜色",
@@ -699,6 +715,7 @@ const zh: EidosFileUIMessageOverrides = {
   Done: "完成",
   "Select option": "选择选项",
   "Select options": "选择多个选项",
+  "Select an option or create one": "选择或创建选项",
   "Choose date": "选择日期",
   "Choose date & time": "选择日期与时间",
   "Time zone: {timeZone}": "时区：{timeZone}",

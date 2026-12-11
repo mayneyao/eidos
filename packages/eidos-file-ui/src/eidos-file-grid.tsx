@@ -1,8 +1,12 @@
+import { EidosFileSchemaImpactRequiredError } from "./schema-impact-confirmation"
+import type { EidosFileOptionValueChange } from "@eidos.space/eidos-file"
+import type { EidosFileFieldInsertAnchor } from "./eidos-file-field-create-popover"
 /// <reference path="./glide-data-grid-css.d.ts" />
 
 import type { EidosFileRecordFocus } from "./eidos-file-record-focus"
 import {
   memo,
+  useContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -50,7 +54,8 @@ import DataEditor, {
   type Rectangle,
   type Theme,
 } from "@glideapps/glide-data-grid"
-import { GripVertical, Plus } from "lucide-react"
+import { GripVertical, Plus, Trash2, X } from "lucide-react"
+import { GridBulkFieldButtons } from "./grid-bulk-field-buttons"
 import {
   eidosFileValueEditor,
   eidosFileValueRenderers,
@@ -75,7 +80,20 @@ import {
   eidosFileAssetResolutionAllowed,
 } from "./eidos-file-asset-lease"
 import { useEidosFileGridThemeForElement } from "./theme-internal"
+import { wrapEidosFileTextLines } from "./eidos-file-text-height"
 import { Button } from "./ui/primitives"
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "./ui/dialog"
+import { EidosFileRecordPropertyEditor } from "./eidos-file-record-property-editor"
+import {
+  GridRangeWrites,
+  captureGridRows,
+  clipboardField,
+  GRID_FIELD_CLIPBOARD,
+  planPasteFields,
+  readClipboardFields,
+  type GridPaste,
+} from "./grid-range-writes"
+import { PasteColumnComparison } from "./paste-column-comparison"
 import { useGlideDataGridPortal } from "./use-glide-data-grid-portal"
 import { eidosFileKeyboardEventMatchesBinding } from "./use-eidos-file-tab-strip"
 import type { EidosFileFormulaEditorAnchor } from "./eidos-file-derived-field-editor"
@@ -99,7 +117,6 @@ import { encodeEidosFileValues } from "@eidos.space/eidos-file"
 
 import {
   EidosFileCellMenu,
-  EidosFileColumnStatMenu,
   EidosFileFieldMenu,
   type EidosFileCellMenuState,
   type EidosFileFieldMenuState,
@@ -306,7 +323,8 @@ export interface EidosFileGridProps {
     field: EidosFileFieldInfo,
     changes: UpdateEidosFileFieldInput
   ) => Promise<void> | void
-  onAddField?: (position?: number) => void
+  insertColumnIndex?: number | null
+  onAddField?: (position?: number, anchor?: EidosFileFieldInsertAnchor) => void
   onEditFormula?: (
     field: EidosFileFieldInfo,
     previewRowId?: string,
@@ -437,6 +455,13 @@ function viewRowHeight(view: EidosFileViewInfo | undefined): number {
   return 36
 }
 
+function viewWrappedLineLimit(view: EidosFileViewInfo | undefined): number {
+  if (view?.properties?.rowDensity === "compact") return 1
+  if (view?.properties?.rowDensity === "comfortable") return 3
+  if (view?.properties?.rowDensity === "huge") return 4
+  return 2
+}
+
 function viewColumnStats(
   view: EidosFileViewInfo | undefined,
   fields: EidosFileFieldInfo[]
@@ -525,6 +550,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   onPropertyFieldOpen,
   onPropertyFieldClose,
   onFieldUpdate,
+  insertColumnIndex = null,
   onAddField,
   onEditFormula,
   onEditLookup,
@@ -700,8 +726,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   const [fieldMenu, setFieldMenu] = useState<EidosFileFieldMenuState | null>(
     null
   )
-  const [columnStatMenu, setColumnStatMenu] =
-    useState<EidosFileFieldMenuState | null>(null)
   const [cellMenu, setCellMenu] = useState<EidosFileCellMenuState | null>(null)
   const cellMenuRestoreFocusRef = useRef(false)
   const [inspectedRowIndex, setInspectedRowIndex] = useState<number | null>(
@@ -873,6 +897,201 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   const canAlterSchema =
     (table.table.settings?.capabilities as Record<string, unknown> | undefined)
       ?.alterSchema !== false
+  const rangeWrites = useContext(GridRangeWrites)
+  const [rangeDialog, setRangeDialog] = useState<
+    | {
+        kind: "paste"
+        fields: GridPaste["newFields"]
+        samples: string[][]
+        rowTotal: number
+        apply: () => Promise<void>
+      }
+    | {
+        kind: "edit"
+        field: EidosFileFieldInfo
+        rows: EidosFileRow[]
+        point: EidosFileCellMenuState["point"]
+      }
+    | null
+  >(null)
+  const rangeCancel = useRef<HTMLButtonElement>(null)
+  const [rangeError, setRangeError] = useState("")
+  const [pastePreview, setPastePreview] = useState<{
+    start: number
+    firstNew: number
+    column: number
+    values: GridPaste["values"]
+  } | null>(null)
+  const previewSettledAt = useRef<number | null>(null)
+  const pastedFields = useRef<GridPaste["newFields"]>([])
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const doc = container.ownerDocument
+    const inGrid = () =>
+      doc.activeElement instanceof Element &&
+      container.contains(doc.activeElement) &&
+      !!doc.activeElement.closest("canvas,.dvn-scroller")
+    const copy = (event: ClipboardEvent) => {
+      if (!inGrid() || !event.clipboardData) return
+      const selection = gridSelectionRef.current
+      if (!selection) return
+      const range = selection.current?.range
+      const columns = range
+        ? fields.slice(range.x, range.x + range.width)
+        : selection.rows.length
+          ? fields
+          : Array.from(selection.columns)
+              .map((index) => fields[index]!)
+              .filter(Boolean)
+      if (columns.length)
+        event.clipboardData.setData(
+          GRID_FIELD_CLIPBOARD,
+          JSON.stringify(columns.map(clipboardField))
+        )
+    }
+    const paste = (event: ClipboardEvent) => {
+      pastedFields.current = inGrid()
+        ? readClipboardFields(
+            event.clipboardData?.getData(GRID_FIELD_CLIPBOARD) ?? ""
+          )
+        : []
+    }
+    for (const name of ["copy", "cut"])
+      doc.addEventListener(name, copy as EventListener, true)
+    doc.addEventListener("paste", paste, true)
+    return () => {
+      for (const name of ["copy", "cut"])
+        doc.removeEventListener(name, copy as EventListener, true)
+      doc.removeEventListener("paste", paste, true)
+    }
+  }, [fields])
+  const rangeScope = useMemo(
+    () => ({}),
+    [table.table.id, recordScope, view?.id, historyScopeKey]
+  )
+  const activeRangeScope = useRef(rangeScope)
+  useLayoutEffect(() => {
+    activeRangeScope.current = rangeScope
+    setRangeDialog(null)
+    setRangeError("")
+    setPastePreview(null)
+    previewSettledAt.current = null
+    return () => {
+      activeRangeScope.current = {}
+    }
+  }, [rangeScope])
+  const runRangeCommand = async (
+    operation: () => Promise<void>,
+    refresh = true
+  ) => {
+    if (gridWriteLocked || !beginRowCommand()) return
+    setRangeError("")
+    try {
+      await operation()
+    } catch (error) {
+      if (activeRangeScope.current === rangeScope) {
+        setPastePreview(null)
+        setRangeError(error instanceof Error ? error.message : String(error))
+        onErrorRef.current?.(error)
+      }
+    } finally {
+      endRowCommand()
+      if (refresh && activeRangeScope.current === rangeScope) {
+        setRefreshToken((token) => token + 1)
+        refreshColumnStats()
+      }
+    }
+  }
+  const captureRows = (ranges: EidosFileRowRange[]) =>
+    captureGridRows(ranges, new Map(rowsRef.current), loadPage)
+  const onGridPaste: NonNullable<
+    Exclude<DataEditorProps["onPaste"], boolean>
+  > = ([column, start], values) => {
+    const copied = pastedFields.current
+    pastedFields.current = []
+    if (gridWriteLocked) return false
+    const targetFields = fields.slice(column)
+    const extraFields = values.reduce(
+      (count, row) => Math.max(count, row.length - targetFields.length),
+      0
+    )
+    const extraRows = start + values.length > rowCount
+    if (!rangeWrites || (!extraRows && !extraFields)) return true
+    if ((extraRows && !canInsertRow) || (extraFields && !canAlterSchema)) {
+      setRangeError(
+        t(
+          "This table does not allow the rows or fields required for this paste."
+        )
+      )
+      return false
+    }
+    if (
+      mutationInFlight ||
+      pendingRowCreateCount ||
+      rowCommandInFlightRef.current
+    )
+      return false
+    void runRangeCommand(async () => {
+      const preview = () => {
+        previewSettledAt.current = null
+        setPastePreview({ start, firstNew: rowCount, column, values })
+      }
+      if (extraRows && !extraFields) preview()
+      const existing = await captureRows([
+        {
+          startIndex: start,
+          endIndex: Math.min(rowCount, start + values.length),
+        },
+      ])
+      if (activeRangeScope.current !== rangeScope) return
+      const newFields = planPasteFields(
+        values,
+        targetFields.length,
+        extraFields,
+        copied,
+        table.fields.map((field) => field.name),
+        (index) => t("Field {index}", { index })
+      )
+      const apply = async () => {
+        if (extraRows && extraFields) preview()
+        try {
+          await rangeWrites.paste({
+            fields: targetFields,
+            newFields,
+            appendFieldIndex: fields.length,
+            values,
+            existing,
+          })
+          if (extraRows && activeRangeScope.current === rangeScope)
+            previewSettledAt.current = generationRef.current
+        } catch (error) {
+          if (activeRangeScope.current === rangeScope) setPastePreview(null)
+          throw error
+        }
+      }
+      if (extraFields)
+        setRangeDialog({
+          kind: "paste",
+          fields: newFields,
+          samples: values.slice(0, 3).map((row) => {
+            const boundary = targetFields.at(-1)
+            const context = fields.length
+              ? [
+                  boundary && isEidosFileFieldWritable(boundary)
+                    ? (row[targetFields.length - 1] ?? "")
+                    : "…",
+                ]
+              : []
+            return [...context, ...row.slice(targetFields.length)]
+          }),
+          rowTotal: values.length,
+          apply,
+        })
+      else await apply()
+    }, extraFields === 0)
+    return false
+  }
   const freezeColumns = allowFrozenColumns
     ? eidosFileViewFreezeColumns(view, fields.length)
     : 0
@@ -1303,6 +1522,13 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           draftRowPinLimit(draftRowPinsRef.current)
         )
         setRowCount(nextRowCount)
+        if (
+          previewSettledAt.current !== null &&
+          generation > previewSettledAt.current
+        ) {
+          previewSettledAt.current = null
+          setPastePreview(null)
+        }
         onRowCountChangeRef.current?.(nextRowCount)
         setCacheRevision((current) => current + 1)
         return true
@@ -1310,6 +1536,13 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         if (generation === generationRef.current) {
           prefetchReadStateRef.current.paused = true
           prefetchReadStateRef.current.fastReads = 0
+          if (
+            previewSettledAt.current !== null &&
+            generation > previewSettledAt.current
+          ) {
+            previewSettledAt.current = null
+            setPastePreview(null)
+          }
           onErrorRef.current?.(error)
         }
         return false
@@ -1448,7 +1681,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       setRowCount(tableRowCountRef.current)
       onSelectedRowsChangeRef.current?.([])
       setFieldMenu(null)
-      setColumnStatMenu(null)
       setCellMenu(null)
       selectInspectedRowIndex(null)
     }
@@ -1597,6 +1829,34 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       }),
     [columnStatConfigs, columnStatResults, displayLocale, fields, widths]
   )
+  const previewColumns = useMemo(() => {
+    if (insertColumnIndex === null) return columns
+    const visible = [...columns]
+    visible.splice(insertColumnIndex, 0, {
+      title: "",
+      width: 320,
+      id: "pending-field",
+    })
+    return visible
+  }, [columns, insertColumnIndex])
+  useLayoutEffect(() => {
+    if (insertColumnIndex === null) return
+    gridRef.current?.scrollTo(insertColumnIndex, 0, "horizontal")
+  }, [insertColumnIndex])
+  const startInsert = (index: number, fallback: { x: number; y: number }) => {
+    const nextField = fields[index]
+    const orderedIndex =
+      nextField &&
+      (view?.orderMap?.[eidosFileFieldKey(nextField)] ??
+        table.fields.indexOf(nextField))
+    onAddField?.(orderedIndex ?? table.fields.length, {
+      columnIndex: index,
+      getBoundingClientRect: () => {
+        const bounds = gridRef.current?.getBounds?.(index, -1) ?? fallback
+        return new DOMRect(bounds.x, bounds.y, 320, 0)
+      },
+    })
+  }
   const gridConfig = useMemo(
     () => ({
       ...defaultConfig,
@@ -1675,6 +1935,24 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     ([columnIndex, rowIndex]) => {
       const field = fields[columnIndex]
       const row = rowsRef.current.get(rowIndex)
+      if (
+        !row &&
+        pastePreview &&
+        rowIndex >= pastePreview.firstNew &&
+        rowIndex < pastePreview.start + pastePreview.values.length
+      ) {
+        const data =
+          pastePreview.values[rowIndex - pastePreview.start]?.[
+            columnIndex - pastePreview.column
+          ] ?? ""
+        return {
+          kind: GridCellKind.Text,
+          data,
+          displayData: data,
+          readonly: true,
+          allowOverlay: false,
+        }
+      }
       if (!field || !row) {
         return {
           kind: GridCellKind.Loading,
@@ -1694,7 +1972,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           allowOverlay: false,
         }
       }
-      const cell = eidosFileValueToGridCell(
+      let cell = eidosFileValueToGridCell(
         field,
         row[field.tableColumnName],
         gridWriteLocked || !isEidosFileFieldWritable(field),
@@ -1706,6 +1984,29 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         calendarTimeZoneData,
         displayLocale
       )
+      if (
+        view?.properties?.textWrapping === true &&
+        cell.kind === GridCellKind.Text &&
+        cell.allowWrapping === true &&
+        cell.displayData.length > 0
+      ) {
+        const column = columns[columnIndex]
+        const textWidth = column
+          ? columnBaseWidth(column) - theme.cellHorizontalPadding * 2
+          : 0
+        if (textWidth > 0) {
+          cell = {
+            ...cell,
+            displayData: wrapEidosFileTextLines({
+              text: cell.displayData,
+              maxWidth: textWidth,
+              font: `${theme.baseFontStyle} ${theme.fontFamily}`,
+              fontSize: Number.parseFloat(theme.baseFontStyle) || 13,
+              maxLines: viewWrappedLineLimit(view),
+            }).join("\n"),
+          }
+        }
+      }
       if (
         cell.kind === GridCellKind.Custom &&
         (cell.data as { kind?: unknown }).kind === "eidos-file-file-cell"
@@ -1772,7 +2073,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         ((cell.data as { kind?: unknown }).kind === "select-cell" ||
           (cell.data as { kind?: unknown }).kind === "multi-select-cell")
       ) {
-        const allowCreate = !gridWriteLocked && Boolean(onFieldUpdate)
+        const allowCreate =
+          !gridWriteLocked && canAlterSchema && Boolean(onFieldUpdate)
         return tagGridCellRowIdentity(
           {
             ...cell,
@@ -1780,13 +2082,28 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               ...cell.data,
               allowCreate,
               onCreateOption: allowCreate
-                ? async (options: readonly EidosFileGridSelectOption[]) => {
+                ? async (
+                    options: readonly EidosFileGridSelectOption[],
+                    changes?: EidosFileOptionValueChange[],
+                    confirmed?: boolean
+                  ) => {
                     try {
                       await onFieldUpdate?.(field, {
-                        property: selectOptionsProperty(field, options),
+                        ...(changes
+                          ? { optionValueChanges: changes }
+                          : {
+                              property: {
+                                options: selectOptionsProperty(field, options)
+                                  .options,
+                              },
+                            }),
+                        ...(confirmed ? { confirmLossy: true } : {}),
                       })
                     } catch (error) {
-                      onError?.(error)
+                      if (
+                        !(error instanceof EidosFileSchemaImpactRequiredError)
+                      )
+                        onError?.(error)
                       throw error
                     }
                   }
@@ -1821,8 +2138,11 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     [
       attachmentThumbnails,
       activateUrl,
+      canAlterSchema,
       cacheRevision,
+      columns,
       codeFontFamily,
+      pastePreview,
       displayLocale,
       fields,
       gridWriteLocked,
@@ -1832,8 +2152,11 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       onError,
       onSearchRelation,
       t,
+      theme.baseFontStyle,
+      theme.cellHorizontalPadding,
+      theme.fontFamily,
       timeZone,
-      view?.properties?.textWrapping,
+      view,
       calendarTimeZoneData,
     ]
   )
@@ -2484,13 +2807,23 @@ export const EidosFileGrid = memo(function EidosFileGrid({
 
   const refreshAfterRowCommand = useCallback(
     (nextRowCount: number) => {
+      const empty = {
+        rows: CompactSelection.empty(),
+        columns: CompactSelection.empty(),
+      }
+      history.onGridSelectionChange(empty)
+      releaseDraftRowPins(empty)
       rowCountRef.current = nextRowCount
       setRowCount(nextRowCount)
       onRowCountChangeRef.current?.(nextRowCount)
       selectInspectedRowIndex(null)
       setRefreshToken((token) => token + 1)
     },
-    [selectInspectedRowIndex]
+    [
+      history.onGridSelectionChange,
+      releaseDraftRowPins,
+      selectInspectedRowIndex,
+    ]
   )
 
   const rowHistoryCommand = useCallback(
@@ -2517,17 +2850,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     [beginRowCommand, endRowCommand, refreshAfterRowCommand]
   )
 
-  const insertScope = useMemo(
-    () => ({}),
-    [table.table.id, recordScope, view?.id, historyScopeKey]
-  )
-  const activeInsertScope = useRef<object | null>(insertScope)
-  useLayoutEffect(() => {
-    activeInsertScope.current = insertScope
-    return () => {
-      activeInsertScope.current = null
-    }
-  }, [insertScope])
   const requestInsertRowAt = useCallback(
     async (
       row: EidosFileRow,
@@ -2551,13 +2873,13 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           anchorRowId,
           position: after ? "after" : "before",
         })
-        if (!result || activeInsertScope.current !== insertScope) return
+        if (!result || activeRangeScope.current !== rangeScope) return
         setRefreshToken((token) => token + 1)
         const index = rowIndex + Number(after)
         // A filter can hide the new row. Verify its identity before targeting it.
         const page = await loadPage(index, 1)
         if (
-          activeInsertScope.current !== insertScope ||
+          activeRangeScope.current !== rangeScope ||
           revision !== followInteractionRevisionRef.current ||
           gridSelectionRef.current !== selection ||
           !isGridActive() ||
@@ -2590,7 +2912,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       canInsertRow,
       endRowCommand,
       onInsertRowAt,
-      insertScope,
+      rangeScope,
       history.onGridSelectionChange,
       isGridActive,
       loadPage,
@@ -3364,7 +3686,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       if (!field) return
       event.preventDefault()
       setCellMenu(null)
-      setColumnStatMenu(null)
       setFieldMenu({
         field,
         fieldIndex: columnIndex,
@@ -3387,9 +3708,32 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       const row = rowsRef.current.get(rowIndex)
       if (!field || !row) return
       cellMenuRestoreFocusRef.current = openedFromKeyboard
+      const ranges = contextRowRanges(
+        history.gridSelection ?? undefined,
+        rowIndex,
+        fieldIndex
+      )
+        .map((range) => ({
+          ...range,
+          endIndex: Math.min(range.endIndex, rowCountRef.current),
+        }))
+        .filter((range) => range.endIndex > range.startIndex)
+      if (!ranges.length) return
+      if (interactionMode !== "mobile" && rangeWrites?.edit) {
+        let rows = CompactSelection.empty()
+        for (const { startIndex, endIndex } of ranges)
+          rows = rows.add([startIndex, endIndex])
+        // Glide selects an out-of-range cell after its context-menu callback.
+        // Apply the record selection once that synchronous update has finished.
+        queueMicrotask(() =>
+          handleGridSelectionChangeWithDraftRelease({
+            rows,
+            columns: CompactSelection.empty(),
+          })
+        )
+      }
       setMobileCell(null)
       setFieldMenu(null)
-      setColumnStatMenu(null)
       setCellMenu({
         bounds,
         field,
@@ -3400,13 +3744,16 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         },
         row,
         rowIndex,
-        rowRanges: contextRowRanges(
-          history.gridSelection ?? undefined,
-          rowIndex
-        ),
+        rowRanges: ranges,
       })
     },
-    [fields, history.gridSelection]
+    [
+      fields,
+      history.gridSelection,
+      interactionMode,
+      rangeWrites?.edit,
+      handleGridSelectionChangeWithDraftRelease,
+    ]
   )
 
   const onCellContextMenu = useCallback<
@@ -3417,12 +3764,13 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         event.preventDefault()
         return
       }
-      const field = fields[fieldIndex]
+      const targetColumn = Math.max(0, fieldIndex)
+      const field = fields[targetColumn]
       const row = rowsRef.current.get(rowIndex)
       if (!field || !row) return
       event.preventDefault()
       if (interactionMode === "mobile") consumeTouch()
-      presentCellMenu(fieldIndex, rowIndex, event.bounds, {
+      presentCellMenu(targetColumn, rowIndex, event.bounds, {
         x:
           event.bounds.x +
           Math.min(event.bounds.width, Math.max(0, event.localEventX)),
@@ -3652,11 +4000,6 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         (config) => config.fieldId === eidosFileFieldKey(fieldMenu.field)
       )?.type
     : undefined
-  const columnStatMenuValue = columnStatMenu
-    ? columnStatConfigs.find(
-        (config) => config.fieldId === eidosFileFieldKey(columnStatMenu.field)
-      )?.type
-    : undefined
   const cellText = cellMenu
     ? eidosFileRecordFieldText(
         cellMenu.row,
@@ -3686,14 +4029,105 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     cellMenu.row[cellMenu.field.tableColumnName] === null ||
     cellMenu.row[cellMenu.field.tableColumnName] === undefined ||
     cellMenu.row[cellMenu.field.tableColumnName] === ""
+  const selectedCount = history.gridSelection?.rows.length ?? 0
+  const bulkFields = useMemo(
+    () => (rangeWrites?.edit ? fields.filter(isEidosFileFieldWritable) : []),
+    [rangeWrites?.edit, fields]
+  )
+  const bulkLocked =
+    gridWriteLocked || mutationInFlight || Boolean(pendingRowCreateCount)
+  const toolbarHost =
+    selectedCount && bulkFields.length && interactionMode !== "mobile"
+      ? containerRef.current
+          ?.closest("[data-eidos-file-editor-shell]")
+          ?.querySelector("[data-eidos-file-view-tabs]")
+      : null
+  const editSelectedField = (
+    field: EidosFileFieldInfo,
+    ranges: EidosFileRowRange[],
+    point: { x: number; y: number }
+  ) => {
+    setCellMenu(null)
+    void runRangeCommand(async () => {
+      const rows = await captureRows(ranges)
+      if (activeRangeScope.current === rangeScope && rows.length)
+        setRangeDialog({ kind: "edit", field, rows, point })
+    }, false)
+  }
   return (
     <div
       ref={containerRef}
       className="eidos-file-detail-layout relative flex h-full min-h-0 w-full overflow-hidden"
     >
+      {toolbarHost && history.gridSelection
+        ? createPortal(
+            <div
+              role="toolbar"
+              aria-label={t("Edit selected records")}
+              className="absolute inset-y-0 left-0 z-20 my-auto flex h-8 max-w-full items-center gap-1 rounded-md border bg-popover px-1 text-xs text-popover-foreground shadow-sm"
+            >
+              <span className="shrink-0 whitespace-nowrap px-1.5 font-medium text-primary">
+                {t("{count} selected", { count: selectedCount })}
+              </span>
+              <GridBulkFieldButtons
+                fields={bulkFields}
+                disabled={bulkLocked}
+                onEdit={(field, rect) =>
+                  editSelectedField(
+                    field,
+                    rowSelectionRanges(history.gridSelection!),
+                    { x: rect.left, y: rect.top }
+                  )
+                }
+              />
+              {canDeleteRow && onRequestDeleteRows && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 shrink-0"
+                  disabled={bulkLocked}
+                  aria-label={t("Delete {count} records", {
+                    count: selectedCount,
+                  })}
+                  onClick={() => {
+                    setCellMenu(null)
+                    restoreGridFocus()
+                    requestDeleteRows(
+                      rowSelectionRanges(history.gridSelection!)
+                    )
+                  }}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-6 shrink-0"
+                aria-label={t("Clear selection")}
+                onClick={() => {
+                  setCellMenu(null)
+                  handleGridSelectionChangeWithDraftRelease({
+                    rows: CompactSelection.empty(),
+                    columns: CompactSelection.empty(),
+                  })
+                  restoreGridFocus()
+                }}
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>,
+            toolbarHost
+          )
+        : null}
       <div
         className={`relative min-w-0 flex-1 overflow-hidden ${showRowMarkers ? "" : "pl-2"}`}
         {...(interactionMode === "mobile" ? touchCapture : {})}
+        ref={(element) => {
+          if (element) element.inert = insertColumnIndex !== null
+        }}
         onPointerDownCapture={markExplicitDraftLeave}
         onMouseDownCapture={rowDrag.onMouseDownCapture}
         onKeyDownCapture={onGridContainerKeyDownCapture}
@@ -3701,17 +4135,41 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       >
         <DataEditor
           {...gridConfig}
+          onPaste={onGridPaste}
           ref={gridRef}
           theme={theme}
-          columns={columns}
-          rows={rowCount}
+          columns={previewColumns}
+          rows={
+            pastePreview
+              ? Math.max(
+                  rowCount,
+                  pastePreview.start + pastePreview.values.length
+                )
+              : rowCount
+          }
           rowHeight={
             interactionMode === "mobile"
               ? Math.max(48, viewRowHeight(view))
               : viewRowHeight(view)
           }
           freezeColumns={freezeColumns}
-          getCellContent={getCellContent}
+          getCellContent={
+            insertColumnIndex === null
+              ? getCellContent
+              : ([col, row]) =>
+                  col === insertColumnIndex
+                    ? {
+                        kind: GridCellKind.Text,
+                        data: "",
+                        displayData: "",
+                        readonly: true,
+                        allowOverlay: false,
+                      }
+                    : getCellContent([
+                        col > insertColumnIndex ? col - 1 : col,
+                        row,
+                      ])
+          }
           onVisibleRegionChanged={onVisibleRegionChanged}
           onItemHovered={onItemHovered}
           customRenderers={EIDOS_FILE_GRID_CUSTOM_RENDERERS}
@@ -3725,7 +4183,14 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             ...fileDropHighlights,
           ]}
           fillHandle={!gridWriteLocked}
-          gridSelection={history.gridSelection ?? undefined}
+          gridSelection={
+            insertColumnIndex !== null
+              ? {
+                  rows: CompactSelection.empty(),
+                  columns: CompactSelection.empty(),
+                }
+              : (history.gridSelection ?? undefined)
+          }
           onCellEdited={gridWriteLocked ? undefined : onCellEditedWithRetarget}
           onCellsEdited={gridWriteLocked ? undefined : onCellsEdited}
           onDelete={
@@ -3792,7 +4257,14 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                 className="h-9 w-full justify-start rounded-none px-2 text-muted-foreground"
                 aria-label={t("Add field")}
                 title={t("New field")}
-                onClick={() => onAddField()}
+                onClick={(event) => {
+                  if (interactionMode === "mobile") onAddField()
+                  else
+                    startInsert(
+                      columns.length,
+                      event.currentTarget.getBoundingClientRect()
+                    )
+                }}
               >
                 <Plus className="h-3.5 w-3.5" />
               </Button>
@@ -3978,7 +4450,14 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               ),
             })
           }
-          onInsert={(index) => onAddField?.(index)}
+          onInsert={(index) => {
+            if (!fieldMenu) return
+            const { bounds, fieldIndex } = fieldMenu
+            startInsert(index, {
+              x: bounds.x + (index > fieldIndex ? bounds.width : 0),
+              y: bounds.y,
+            })
+          }}
           onToggleFreeze={
             allowFrozenColumns
               ? (fieldIndex, frozen) =>
@@ -4000,28 +4479,17 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               ],
             })
           }
-          onCalculate={setColumnStatMenu}
+          onStatChange={updateColumnStat}
           onDelete={(field) => onDeleteField?.(field)}
-        />
-        <EidosFileColumnStatMenu
-          state={columnStatMenu}
-          open={columnStatMenu !== null}
-          value={columnStatMenuValue}
-          disabled={gridWriteLocked || !view || !onViewUpdate}
-          onOpenChange={(open) => {
-            if (!open) setColumnStatMenu(null)
-          }}
-          onBack={() => {
-            const state = columnStatMenu
-            setColumnStatMenu(null)
-            if (state) setFieldMenu(state)
-          }}
-          onChange={(type) => {
-            if (columnStatMenu) updateColumnStat(columnStatMenu.field, type)
-          }}
         />
         <EidosFileCellMenu
           state={cellMenu}
+          bulkFields={
+            bulkLocked || interactionMode === "mobile" ? undefined : bulkFields
+          }
+          onBulkEdit={(field, point) => {
+            if (cellMenu) editSelectedField(field, cellMenu.rowRanges, point)
+          }}
           open={cellMenu !== null}
           selectionCount={cellMenu ? rowRangeCount(cellMenu.rowRanges) : 0}
           cellText={cellIsEmpty ? "" : cellText}
@@ -4140,6 +4608,93 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             requestDeleteRows(ranges)
           }}
         />
+        {rangeError && (
+          <div
+            role="alert"
+            className="absolute bottom-2 left-2 rounded border bg-background p-2 text-sm"
+          >
+            {rangeError}{" "}
+            <Button size="sm" variant="ghost" onClick={() => setRangeError("")}>
+              {t("Close")}
+            </Button>
+          </div>
+        )}
+        {rangeDialog?.kind === "edit" && (
+          <EidosFileRecordPropertyEditor
+            field={rangeDialog.field}
+            row={rangeDialog.rows[0]!}
+            disabled={gridWriteLocked}
+            overlay={{
+              point: rangeDialog.point,
+              label: t("Edit {field} in {count} records", {
+                field: rangeDialog.field.name,
+                count: rangeDialog.rows.length,
+              }),
+              onClose: () => setRangeDialog(null),
+              restoreFocus: () => {
+                if (activeRangeScope.current === rangeScope) restoreGridFocus()
+              },
+            }}
+            onChange={async (value) => {
+              const edit = rangeWrites?.edit
+              if (edit && activeRangeScope.current === rangeScope)
+                await runRangeCommand(() =>
+                  edit(rangeDialog.field, rangeDialog.rows, value)
+                )
+            }}
+            onSearchRelation={onSearchRelation}
+            onImportFiles={onImportFiles}
+            onImportDroppedFiles={onImportDroppedFiles}
+            onError={onError}
+          />
+        )}
+        {rangeDialog?.kind === "paste" && (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setRangeDialog(null)
+            }}
+          >
+            <DialogContent
+              className={`w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] ${rangeDialog.fields.length === 1 ? "max-w-sm" : "max-w-xl"}`}
+              aria-describedby={undefined}
+              onOpenAutoFocus={(event) => {
+                if (rangeCancel.current) {
+                  event.preventDefault()
+                  rangeCancel.current.focus()
+                }
+              }}
+            >
+              <DialogTitle>
+                {t("Paste into {table}", { table: table.table.name })}
+              </DialogTitle>
+              <PasteColumnComparison
+                existing={fields}
+                added={rangeDialog.fields}
+                samples={rangeDialog.samples}
+                total={rangeDialog.rowTotal}
+              />
+              <DialogFooter>
+                <Button
+                  ref={rangeCancel}
+                  variant="outline"
+                  onClick={() => setRangeDialog(null)}
+                >
+                  {t("Cancel")}
+                </Button>
+                <Button
+                  disabled={gridWriteLocked}
+                  onClick={() => {
+                    setRangeDialog(null)
+                    void runRangeCommand(rangeDialog.apply)
+                  }}
+                >
+                  {t("Create and paste")}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
       {propertyField &&
       onPropertyFieldClose &&

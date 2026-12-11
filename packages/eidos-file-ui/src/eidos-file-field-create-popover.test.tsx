@@ -83,7 +83,9 @@ async function mount(
   return create
 }
 const nameInput = () =>
-  document.body.querySelector<HTMLInputElement>("form input")!
+  document.body.querySelector<HTMLInputElement>(
+    "form input, input[placeholder]"
+  )!
 async function enterName(value: string) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(
@@ -94,11 +96,6 @@ async function enterName(value: string) {
   })
 }
 async function choose(type: string) {
-  await act(async () =>
-    document.body
-      .querySelector<HTMLButtonElement>("[data-eidos-file-field-type-trigger]")!
-      .click()
-  )
   await act(async () =>
     document.body
       .querySelector<HTMLElement>(`[data-eidos-file-field-type="${type}"]`)!
@@ -160,81 +157,44 @@ it("keeps the new Formula draft when the host republishes the same tables", asyn
 })
 
 it.each([
-  {
-    locale: "en" as const,
-    text: "Text",
-    integer: "Integer",
-    checkbox: "Checkbox",
-  },
-  { locale: "zh" as const, text: "文本", integer: "整数", checkbox: "复选框" },
-])(
-  "uses $locale type labels only after selection and follows untouched automatic names",
-  async ({ locale, text, integer, checkbox }) => {
+  ["en", "Checkbox"],
+  ["zh", "复选框"],
+] as const)(
+  "creates with the %s type label when the name is blank",
+  async (locale, name) => {
     const create = await mount(locale)
-    expect(nameInput().value).toBe("")
-    await choose("text")
-    expect(nameInput().value).toBe(text)
-    await choose("integer")
-    expect(nameInput().value).toBe(integer)
+    await enterName("   ")
     await choose("checkbox")
-    expect(nameInput().value).toBe(checkbox)
-    await submit()
     expect(create).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ name: checkbox, type: "checkbox" })
+      expect.objectContaining({ name, type: "checkbox" })
     )
   }
 )
 
-it("preserves manual names, including a manual name equal to a type label", async () => {
+it("uses a short Lookup name before configuring the field", async () => {
   await mount()
-  await choose("integer")
-  expect(nameInput().value).toBe("Integer")
-  await enterName("Number")
-  await choose("date")
-  expect(nameInput().value).toBe("Number")
-  await enterName("我的日期")
-  await choose("checkbox")
-  expect(nameInput().value).toBe("我的日期")
+  await choose("lookup")
+  expect(nameInput().value).toBe("Lookup")
+  expect(document.body.textContent).toContain(
+    "Add a Relation field before creating a Lookup."
+  )
 })
 
-it("regenerates cleared or whitespace names and resets naming ownership after cancel", async () => {
-  const create = await mount()
-  await enterName("   ")
-  await choose("date")
-  expect(nameInput().value).toBe("Date")
-  await enterName("")
-  await choose("checkbox")
-  expect(nameInput().value).toBe("Checkbox")
-  await act(async () =>
-    Array.from(document.body.querySelectorAll("button"))
-      .find((b) => b.textContent === "Cancel")!
-      .click()
-  )
-  expect(create).not.toHaveBeenCalled()
-  await act(async () =>
-    host.querySelector<HTMLButtonElement>("[data-reopen]")!.click()
-  )
-  expect(nameInput().value).toBe("")
-  await choose("text")
-  expect(nameInput().value).toBe("Text")
-})
-
-it("retains the automatic draft on a rejected create and allows choosing another name", async () => {
+it("keeps a manual name after a failed create and closes on retry", async () => {
   const create = vi
     .fn(async () => {})
-    .mockRejectedValueOnce(new Error("A field named Number already exists"))
+    .mockRejectedValueOnce(new Error("Name in use"))
   await mount("en", create)
-  await choose("number")
-  await submit()
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-    "already exists"
-  )
-  expect(nameInput().value).toBe("Number")
+  await enterName("Due")
   await choose("date")
-  expect(nameInput().value).toBe("Date")
-  await submit()
-  expect(create).toHaveBeenLastCalledWith(
-    expect.objectContaining({ name: "Date", type: "date" })
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "Name in use"
   )
-  expect(create).toHaveBeenCalledTimes(2)
+  expect(nameInput().value).toBe("Due")
+  await enterName("Due date")
+  await choose("date")
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ name: "Due date", type: "date" })
+  )
+  expect(nameInput()).toBeNull()
 })

@@ -185,7 +185,7 @@ describe("EidosFileViewFieldsPopover", () => {
       )
       await Promise.resolve()
     })
-    await clickButton("Fields")
+    await clickButton("Settings")
   })
 
   afterEach(async () => {

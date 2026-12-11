@@ -44,6 +44,7 @@ async function fixture() {
       ).row
     )
   return {
+    service,
     source,
     history: eidosFileMutationHistory(source),
     tableId: table.table.id,
@@ -55,11 +56,39 @@ async function fixture() {
   }
 }
 
+it("keeps the host batch receipt and undo history on a tracked data source", async () => {
+  const f = await fixture()
+  try {
+    const ids = f.ids.slice(0, 2).reverse()
+    const receipt = await f.history.source.updateRows!(
+      f.tableId,
+      ids.map((rowId) => ({ rowId, fields: { [f.title]: "New title" } }))
+    )
+    expect(receipt.rows.map((row) => row._id)).toEqual(ids)
+    expect(receipt.results.map((result) => result.row)).toEqual(receipt.rows)
+    expect(receipt.before.map((row) => row[f.title])).toEqual([
+      "Record 1",
+      "Record 0",
+    ])
+    expect(await f.history.undo()).toBe(true)
+    expect((await f.read()).rows.map((row) => row[f.title])).toEqual([
+      "Record 0",
+      "Record 1",
+      "Record 2",
+    ])
+    expect(f.history.getSnapshot().canUndo).toBe(false)
+  } finally {
+    f.close()
+  }
+})
+
 it("restores group values when saving a Kanban insertion point fails", async () => {
   const f = await fixture()
   try {
     const ids = f.ids.slice(0, 2)
     const original = (await f.read()).rows
+    const updateRows = vi.spyOn(f.source, "updateRows")
+    const updateRow = vi.spyOn(f.source, "updateRow")
     vi.spyOn(f.source, "reorderViewRows").mockRejectedValueOnce(
       new Error("Placement rejected")
     )
@@ -75,7 +104,51 @@ it("restores group values when saving a Kanban insertion point fails", async () 
     expect((await f.read()).rows.map((r) => r[f.title])).toEqual(
       original.map((r) => r[f.title])
     )
+    expect(updateRows).toHaveBeenCalledTimes(2)
+    expect(updateRow).not.toHaveBeenCalled()
     expect(f.history.getSnapshot().canUndo).toBe(false)
+  } finally {
+    f.close()
+  }
+})
+
+it("moves a multi-card selection with one atomic Runtime mutation and batches undo", async () => {
+  const f = await fixture()
+  try {
+    const ids = f.ids.slice(0, 2)
+    const mutateRows = vi.spyOn(f.source.runtime, "mutateRows")
+    const updateRow = vi.spyOn(f.source, "updateRow")
+    const updates = ids.map((rowId) => ({
+      rowId,
+      fields: { [f.title]: "Moved" },
+    }))
+
+    await f.history.moveKanbanCards(f.tableId, "test-view", ids, updates)
+
+    expect(mutateRows).toHaveBeenCalledTimes(1)
+    expect(mutateRows.mock.calls[0]![0]).toMatchObject({
+      tableId: f.tableId,
+      changes: updates.map(({ rowId, fields }) => ({
+        kind: "update",
+        rowId,
+        values: fields,
+      })),
+    })
+    expect(updateRow).not.toHaveBeenCalled()
+    expect((await f.read()).rows.map((row) => row[f.title])).toEqual([
+      "Moved",
+      "Moved",
+      "Record 2",
+    ])
+
+    expect(await f.history.undo()).toBe(true)
+    expect(mutateRows).toHaveBeenCalledTimes(2)
+    expect(mutateRows.mock.calls[1]![0].changes).toHaveLength(2)
+    expect((await f.read()).rows.map((row) => row[f.title])).toEqual([
+      "Record 0",
+      "Record 1",
+      "Record 2",
+    ])
   } finally {
     f.close()
   }
@@ -135,12 +208,15 @@ it("keeps independent files/sessions isolated and does not double-register a tra
 it("groups multi-cell writes by stable identity, rejects external conflicts, and retains failed undo for retry", async () => {
   const f = await fixture()
   try {
+    const mutate = vi.spyOn(f.service, "mutateRows")
     await f.history.updateRows(
       f.tableId,
       f.ids
         .slice(0, 2)
         .map((rowId) => ({ rowId, fields: { [f.title]: "Edited" } }))
     )
+    expect(mutate).toHaveBeenCalledTimes(1)
+    expect(mutate.mock.calls[0]![0].changes).toHaveLength(2)
     await f.source.updateRow(f.tableId, f.ids[0]!, { [f.title]: "External" })
     await expect(f.history.undo()).rejects.toThrow("changed since")
     expect(f.history.getSnapshot().canUndo).toBe(true)
@@ -150,14 +226,13 @@ it("groups multi-cell writes by stable identity, rejects external conflicts, and
       "Record 2",
     ])
     await f.source.updateRow(f.tableId, f.ids[0]!, { [f.title]: "Edited" })
-    const update = f.source.updateRow.bind(f.source)
-    vi.spyOn(f.source, "updateRow")
-      .mockImplementationOnce(update)
-      .mockRejectedValueOnce(new Error("Synthetic failure"))
+    vi.spyOn(f.source, "updateRows").mockRejectedValueOnce(
+      new Error("Synthetic failure")
+    )
     await expect(f.history.undo()).rejects.toThrow("Synthetic failure")
     expect((await f.read()).rows.map((row) => row[f.title])).toEqual([
       "Edited",
-      "Record 1",
+      "Edited",
       "Record 2",
     ])
     await f.history.undo()
@@ -166,7 +241,10 @@ it("groups multi-cell writes by stable identity, rejects external conflicts, and
       "Record 1",
       "Record 2",
     ])
+    mutate.mockClear()
     await f.history.redo()
+    expect(mutate).toHaveBeenCalledTimes(1)
+    expect(mutate.mock.calls[0]![0].changes).toHaveLength(2)
     expect((await f.read()).rows.map((row) => row[f.title])).toEqual([
       "Edited",
       "Edited",

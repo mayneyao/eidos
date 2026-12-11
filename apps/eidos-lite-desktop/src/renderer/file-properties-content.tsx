@@ -258,28 +258,13 @@ export const FilePropertiesContent = forwardRef<
       )
       if (!table || !pathField)
         throw new Error("File properties are unavailable")
-      const [page, config] = await Promise.all([
-        source.getPage(table.table.id, 0, 100, {
-          filter: {
-            type: "group",
-            conjunction: "and",
-            children: [
-              {
-                type: "rule",
-                field: pathField.id,
-                operator: "equals",
-                value: path,
-              },
-            ],
-          },
-        }),
+      // fs_meta uses the Space-relative path as its row ID. A point lookup
+      // sees files moved in from outside Lite before the catalog is refreshed.
+      const [row, config] = await Promise.all([
+        source.getRow(table.table.id, path),
         source.readTablePluginConfig(table.table.id, CONFIG_ID),
       ])
-      // Runtime text filters can be case-insensitive. Never edit a neighbouring file.
-      const row = page.rows.find(
-        (row) => row[pathField.tableColumnName] === path
-      )
-      if (!row) {
+      if (!row || row[pathField.tableColumnName] !== path) {
         if (active) setModel(null)
         throw new Error(t("This file is no longer available"))
       }
@@ -497,24 +482,9 @@ export const FilePropertiesContent = forwardRef<
           })
         }
         // Read after queued writes so adding a choice never drops earlier selections.
-        const page = await target.source.getPage(tableId, 0, 100, {
-          filter: {
-            type: "group",
-            conjunction: "and",
-            children: [
-              {
-                type: "rule",
-                field: pathField.id,
-                operator: "equals",
-                value: target.path,
-              },
-            ],
-          },
-        })
-        const row = page.rows.find(
-          (row) => row[pathField.tableColumnName] === target.path
-        )
-        if (!row) throw new Error(t("This file is no longer available"))
+        const row = await target.source.getRow(tableId, target.path)
+        if (!row || row[pathField.tableColumnName] !== target.path)
+          throw new Error(t("This file is no longer available"))
         const value = row[currentField.tableColumnName]
         const selected = decodeEidosFileMultiSelectValues(
           typeof value === "string" ? value : null

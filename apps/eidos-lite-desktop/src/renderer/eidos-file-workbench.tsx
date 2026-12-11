@@ -20,6 +20,7 @@ import {
   EidosFileCreateRecordButton,
   EidosFileEditorView,
   EidosFileFieldCreatePopover,
+  type EidosFileFieldInsertAnchor,
   EidosFileFormModeToolbar,
   EidosFileFormulaEditorPopover,
   EidosFileLookupEditorPopover,
@@ -195,6 +196,8 @@ export function EidosFileWorkbench({
     null
   )
   const [addPropertyOpen, setAddPropertyOpen] = useState(false)
+  const [fieldInsertAnchor, setFieldInsertAnchor] =
+    useState<EidosFileFieldInsertAnchor>()
   const [fieldInsertIndex, setFieldInsertIndex] = useState<number | null>(null)
   const [fieldAllowedTypes, setFieldAllowedTypes] = useState<
     readonly CreateEidosFileFieldInput["type"][] | undefined
@@ -620,13 +623,15 @@ export function EidosFileWorkbench({
   }
 
   const addProperty = async (field: CreateEidosFileFieldInput) => {
-    await source.addField(
+    const next = await source.addField(
       activeTable.table.id,
       field,
       activeView && fieldInsertIndex !== null
         ? { viewId: activeView.id, index: fieldInsertIndex }
         : undefined
     )
+    onSnapshot(next)
+    setAddPropertyOpen(false)
     setFieldInsertIndex(null)
     setFieldAllowedTypes(undefined)
     setReloadToken((current) => current + 1)
@@ -962,6 +967,9 @@ export function EidosFileWorkbench({
         fieldCreator={
           !readOnly && (
             <EidosFileFieldCreatePopover
+              insertAnchor={
+                fieldInsertIndex !== null ? fieldInsertAnchor : undefined
+              }
               open={addPropertyOpen}
               onOpenChange={(open) => {
                 setAddPropertyOpen(open)
@@ -1102,6 +1110,11 @@ export function EidosFileWorkbench({
         >
           <div className="eidos-file-detail-layout relative h-full min-h-0 w-full">
             <EidosFileEditorView
+              insertColumnIndex={
+                addPropertyOpen && fieldInsertIndex !== null
+                  ? fieldInsertAnchor?.columnIndex
+                  : null
+              }
               recordFocus={activeRecordFocus}
               onOpenRecord={
                 sidebarRecords.openRecord
@@ -1143,7 +1156,8 @@ export function EidosFileWorkbench({
               onFieldClose={() => setPropertyField(null)}
               onEditFormula={readOnly ? undefined : openFormulaEditor}
               onEditLookup={readOnly ? undefined : setLookupTarget}
-              onFieldAdd={(position, allowedTypes) => {
+              onFieldAdd={(position, allowedTypes, anchor) => {
+                setFieldInsertAnchor(anchor)
                 setFieldInsertIndex(position ?? null)
                 setFieldAllowedTypes(allowedTypes)
                 setAddPropertyOpen(true)

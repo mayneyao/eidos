@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes } from "react"
+import {
+  forwardRef,
+  useEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+} from "react"
 import type {
   EidosFileColumnStatType,
   EidosFileFieldInfo,
@@ -22,6 +28,8 @@ import {
   Calculator,
   Check,
   ChevronLeft,
+  ChevronRight,
+  Pencil,
   Copy,
   ExternalLink,
   EyeOff,
@@ -40,6 +48,7 @@ import { useEidosFileTableActions } from "./table-actions"
 import type { EidosFileEditorDataSource } from "./data-source"
 import { EidosFileFieldFilterEditor } from "./eidos-file-query-toolbar"
 import {
+  ActionSubmenu,
   EidosFileCellActions,
   eidosFileMenuKeyDown,
   type EidosFileCellAction,
@@ -47,6 +56,7 @@ import {
 import { eidosFileRecordActions } from "./eidos-file-record-actions"
 import { Zap } from "lucide-react"
 import { eidosFileFieldDisplaysUrl } from "./eidos-file-field-properties"
+import { eidosFileFieldTypeIcon } from "./eidos-file-field-type-picker"
 import { eidosFileUrlIsActivatable } from "./eidos-file-url-activation"
 import { Popover, PopoverAnchor, PopoverContent } from "./ui/adaptive-popover"
 
@@ -75,15 +85,15 @@ export interface EidosFileCellMenuState {
 const menuItemClassName =
   "flex h-7 w-full items-center gap-2 rounded-[3px] px-2 text-left text-xs text-popover-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-45"
 
-function MenuItem({
-  destructive = false,
-  className,
-  ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
-  destructive?: boolean
-}) {
+const MenuItem = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & {
+    destructive?: boolean
+  }
+>(function MenuItem({ destructive = false, className, ...props }, ref) {
   return (
     <button
+      ref={ref}
       type="button"
       role="menuitem"
       className={cn(
@@ -94,7 +104,7 @@ function MenuItem({
       {...props}
     />
   )
-}
+})
 
 export function EidosFileFieldMenu({
   state,
@@ -110,6 +120,7 @@ export function EidosFileFieldMenu({
   onEditProperty,
   statType,
   onCalculate,
+  onStatChange,
   onSort,
   onInsert,
   onToggleFreeze,
@@ -128,6 +139,10 @@ export function EidosFileFieldMenu({
   onOpenChange: (open: boolean) => void
   onEditProperty?: (field: EidosFileFieldInfo) => void
   statType?: EidosFileColumnStatType
+  onStatChange?: (
+    field: EidosFileFieldInfo,
+    type: EidosFileColumnStatType | null
+  ) => void
   onCalculate?: (state: EidosFileFieldMenuState) => void
   onSort: (
     field: EidosFileFieldInfo,
@@ -335,7 +350,44 @@ export function EidosFileFieldMenu({
               <EyeOff className="h-3.5 w-3.5" />
               {t("Hide field")}
             </MenuItem>
-            {onCalculate ? (
+            {onStatChange ? (
+              <ActionSubmenu
+                key={state.field.id}
+                title={t("Calculate")}
+                disabled={!canUpdateView}
+                getOptions={() =>
+                  [null, ...eidosFileColumnStatTypesForField(state.field)].map(
+                    (type) => ({
+                      id: type ?? "none",
+                      title: type
+                        ? t(eidosFileColumnStatLabel(type))
+                        : t("None"),
+                      icon: (
+                        <span
+                          aria-hidden="true"
+                          className="w-3.5 text-center text-muted-foreground"
+                        >
+                          {columnStatSymbol(type)}
+                        </span>
+                      ),
+                      checked: type === (statType ?? null),
+                      run: () => run(() => onStatChange(state.field, type)),
+                    })
+                  )
+                }
+              >
+                <MenuItem disabled={!canUpdateView}>
+                  <Calculator className="size-3.5" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {t("Calculate")}
+                    {statType
+                      ? ` · ${t(eidosFileColumnStatLabel(statType))}`
+                      : ""}
+                  </span>
+                  <ChevronRight className="size-3.5" />
+                </MenuItem>
+              </ActionSubmenu>
+            ) : onCalculate ? (
               <MenuItem
                 disabled={!canUpdateView}
                 onClick={() => run(() => onCalculate(state))}
@@ -367,6 +419,13 @@ export function EidosFileFieldMenu({
       </PopoverContent>
     </Popover>
   )
+}
+
+function columnStatSymbol(type: EidosFileColumnStatType | null) {
+  if (!type) return "—"
+  if (type === "sum") return "Σ"
+  if (type === "average") return "μ"
+  return type.startsWith("percent-") ? "%" : "#"
 }
 
 export function EidosFileColumnStatMenu({
@@ -458,13 +517,7 @@ export function EidosFileColumnStatMenu({
                   onClick={() => choose(type)}
                 >
                   <span className="w-3.5 text-center text-[11px] text-muted-foreground">
-                    {type === "sum"
-                      ? "Σ"
-                      : type === "average"
-                        ? "μ"
-                        : type.startsWith("percent-")
-                          ? "%"
-                          : "#"}
+                    {columnStatSymbol(type)}
                   </span>
                   {t(eidosFileColumnStatLabel(type))}
                   {value === type ? (
@@ -493,6 +546,8 @@ export function EidosFileCellMenu({
   onOpenRecord,
   onCopyCell,
   onCopyRecordId,
+  bulkFields,
+  onBulkEdit,
   onOpenUrl,
   onOpenFile,
   onInsertRowAbove,
@@ -514,6 +569,11 @@ export function EidosFileCellMenu({
   onOpenRecord: (state: EidosFileCellMenuState) => void
   onCopyCell: (text: string) => void
   onCopyRecordId: (id: string) => void
+  bulkFields?: readonly EidosFileFieldInfo[]
+  onBulkEdit?: (
+    field: EidosFileFieldInfo,
+    point: { x: number; y: number }
+  ) => void
   onOpenUrl?: (url: string) => void
   onOpenFile?: () => void
   onInsertRowAbove?: (state: EidosFileCellMenuState) => void
@@ -525,6 +585,7 @@ export function EidosFileCellMenu({
 }) {
   const { translate: t } = useEidosFileUI()
   const dragging = useRef(false)
+  const menuRef = useRef<HTMLDivElement>(null)
   const run = (action: () => void) => {
     onOpenChange(false)
     action()
@@ -587,6 +648,43 @@ export function EidosFileCellMenu({
             ]
           : []),
         openRecord,
+        ...(selectionCount > 0 && bulkFields?.length && onBulkEdit
+          ? [
+              {
+                id: "core/bulk-edit",
+                title: t("Edit selected records"),
+                icon: <Pencil className="size-3.5" />,
+                group: "record" as const,
+                children: () =>
+                  bulkFields.map((field) => {
+                    const Icon = eidosFileFieldTypeIcon(field.type)
+                    return {
+                      id: field.id,
+                      title: field.name,
+                      icon: Icon ? (
+                        <Icon
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
+                      ) : null,
+                      group: "record" as const,
+                      run: () => {
+                        const anchor = menuRef.current?.getBoundingClientRect()
+                        run(() =>
+                          onBulkEdit(
+                            field,
+                            anchor
+                              ? { x: anchor.left, y: anchor.top }
+                              : state.point
+                          )
+                        )
+                      },
+                    }
+                  }),
+                run: () => {},
+              },
+            ]
+          : []),
         {
           id: "core/copy-cell",
           title: t("Copy cell"),
@@ -689,6 +787,22 @@ export function EidosFileCellMenu({
         className="w-56 p-1 has-[[data-menu-reordering=true]]:w-[15.25rem]"
         role="menu"
         aria-label={t("Record actions")}
+        ref={menuRef}
+        onFocusOutside={(event) => {
+          // Glide can refocus its canvas on mouseup after the context menu opens.
+          // Pointer-down outside still dismisses the menu.
+          if (
+            !(event.target instanceof Element) ||
+            !event.target.closest("canvas")
+          )
+            return
+          event.preventDefault()
+          requestAnimationFrame(() =>
+            menuRef.current
+              ?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')
+              ?.focus({ preventScroll: true })
+          )
+        }}
         onCloseAutoFocus={onCloseAutoFocus}
         onKeyDown={eidosFileMenuKeyDown}
         onEscapeKeyDown={(event) => {

@@ -129,6 +129,295 @@ test("opens files with an unknown Formula read-only and can browse and download 
   ).toHaveAttribute("aria-selected", "true")
 })
 
+test("expands a pasted rectangle and bulk edits its records", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Uses Chromium clipboard permissions")
+  await installFallbackMode(page)
+  await page.goto("/")
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin: new URL(page.url()).origin,
+  })
+  await page.locator("input[type=file]").setInputFiles(fixturePath)
+  await page.getByRole("button", { name: "Add Eidos File table" }).click()
+  await page.getByRole("button", { name: /^New table/ }).click()
+  await page.getByLabel("Name").fill("Paste records")
+  await page.getByRole("button", { name: "Create", exact: true }).click()
+  await expect(
+    page.getByRole("tab", { name: "Paste records", exact: true })
+  ).toHaveAttribute("aria-selected", "true")
+  const canvas = page.locator(
+    ".eidos-file-content canvas[data-testid='data-grid-canvas']"
+  )
+  const bounds = await canvas.boundingBox()
+  if (!bounds) throw new Error("Grid is not visible")
+  await page.mouse.click(bounds.x + 110, bounds.y + 54)
+  const input = page.locator("textarea.gdg-input")
+  await input.fill("Seed")
+  await input.press("Enter")
+  await expect(page.getByTestId("glide-cell-1-0")).toHaveText("Seed")
+  await input.waitFor({ state: "hidden" })
+  await page.mouse.click(bounds.x + 110, bounds.y + 54)
+  await page.evaluate(() =>
+    navigator.clipboard.writeText("First\t201\nSecond\t202")
+  )
+  await expect(page.getByTestId("glide-cell-1-0")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  await page.keyboard.press("ControlOrMeta+v")
+  await expect(page.getByRole("dialog").getByRole("table")).toHaveCount(1)
+  const preview = page.getByRole("table", { name: "Field preview" })
+  await expect(preview.locator("thead th")).toHaveCount(2)
+  await expect(preview.locator("thead th").first()).toHaveText("Name")
+  const newColumn = preview.locator("thead th").last()
+  await expect(newColumn).toContainText("Number")
+  await expect(preview.getByRole("cell")).toHaveText([
+    "First",
+    "201",
+    "Second",
+    "202",
+  ])
+  await page.getByRole("button", { name: "Create and paste" }).click()
+  await expect(page.getByTestId("glide-cell-2-1")).toHaveText("202")
+  await expect(page.getByTestId("glide-cell-1-0")).toHaveText("First")
+  await page.mouse.click(bounds.x + 15, bounds.y + 54)
+  const bulkBar = page.getByRole("toolbar", { name: "Edit selected records" })
+  await expect(bulkBar).toContainText("1 selected")
+  await page.keyboard.down("Shift")
+  await page.mouse.click(bounds.x + 15, bounds.y + 90)
+  await page.keyboard.up("Shift")
+  await page.mouse.click(bounds.x + 15, bounds.y + 54, { button: "right" })
+  const editRecords = page.getByRole("menuitem", {
+    name: "Edit selected records",
+    exact: true,
+  })
+  const recordMenu = page.getByRole("menu", { name: "Record actions" })
+  const menuBounds = (await recordMenu.boundingBox())!
+  const actionNames = await recordMenu.getByRole("menuitem").allTextContents()
+  expect(actionNames.slice(0, 3)).toEqual([
+    "Open record",
+    "Edit selected records",
+    "Copy cell",
+  ])
+  await editRecords.hover()
+  await editRecords.click()
+  await expect(bulkBar).toContainText("2 selected")
+  await expect(page.getByRole("menu", { name: "Record actions" })).toBeVisible()
+  await expect(
+    page.getByRole("menu", { name: "Edit selected records" })
+  ).toBeVisible()
+  await expect(
+    page
+      .getByRole("menuitem", { name: "Name", exact: true })
+      .locator("svg.lucide-baseline")
+  ).toBeVisible()
+  await expect(
+    page
+      .getByRole("menuitem", { name: "Field 1", exact: true })
+      .locator("svg.lucide-hash")
+  ).toBeVisible()
+  await page.getByRole("menuitem", { name: "Field 1", exact: true }).click()
+  const bulkEditor = page.getByRole("dialog", {
+    name: "Edit Field 1 in 2 records",
+  })
+  const editorBounds = await bulkEditor.boundingBox()
+  expect(Math.abs(editorBounds!.x - menuBounds.x)).toBeLessThan(2)
+  expect(Math.abs(editorBounds!.y - menuBounds.y)).toBeLessThan(2)
+  await bulkEditor.locator("input").fill("999")
+  await page.keyboard.press("Escape")
+  await expect(bulkEditor).toBeHidden()
+  await expect(page.getByTestId("glide-cell-2-0")).toHaveText("201")
+  await page.mouse.click(bounds.x + 15, bounds.y + 54, { button: "right" })
+  await expect(editRecords).toBeVisible()
+  const button = bulkBar.getByRole("button", { name: "Field 1", exact: true })
+  await button.click()
+  const buttonBounds = (await button.boundingBox())!
+  const fieldBounds = (await bulkEditor.boundingBox())!
+  expect(Math.abs(fieldBounds.x - buttonBounds.x)).toBeLessThan(12)
+  expect(Math.abs(fieldBounds.y - buttonBounds.y)).toBeLessThan(12)
+  await bulkEditor.locator("input").fill("303")
+  await expect(bulkEditor.getByRole("button", { name: "Apply" })).toHaveCount(0)
+  await bulkEditor.locator("input").press("Enter")
+  await expect(page.getByTestId("glide-cell-2-0")).toHaveText("303")
+  await expect(page.getByTestId("glide-cell-2-1")).toHaveText("303")
+  await bulkBar.getByRole("button", { name: "Clear selection" }).click()
+  await expect(bulkBar).toBeHidden()
+  const dragFirstColumn = async () => {
+    await page.mouse.move(bounds.x + 120, bounds.y + 54)
+    await page.mouse.down()
+    await page.mouse.move(bounds.x + 125, bounds.y + 90, { steps: 6 })
+    await page.mouse.up()
+    await expect(bulkBar).toBeHidden()
+  }
+  await dragFirstColumn()
+  await page.mouse.click(bounds.x + 125, bounds.y + 90, { button: "right" })
+  await expect(bulkBar).toContainText("2 selected")
+  await expect(editRecords).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(bulkBar).toBeVisible()
+  await bulkBar.getByRole("button", { name: "Clear selection" }).click()
+  await dragFirstColumn()
+  await page.mouse.click(bounds.x + 375, bounds.y + 90, { button: "right" })
+  await expect(bulkBar).toContainText("1 selected")
+  await expect(editRecords).toBeVisible()
+  await page.keyboard.press("Escape")
+  await bulkBar.getByRole("button", { name: "Clear selection" }).click()
+  await page.mouse.click(bounds.x + 100, bounds.y + 54)
+  await page.keyboard.press("Shift+ArrowRight")
+  await page.keyboard.press("ControlOrMeta+c")
+  await page.mouse.click(bounds.x + 375, bounds.y + 90)
+  await page.keyboard.press("ControlOrMeta+v")
+  await expect(newColumn).toContainText("Field 1 (2)")
+  await expect(newColumn).toContainText("Number")
+  await page.getByRole("button", { name: "Cancel", exact: true }).click()
+  await page.mouse.click(bounds.x + 15, bounds.y + 54)
+  const deleteSelected = bulkBar.getByRole("button", {
+    name: "Delete 1 records",
+  })
+  await Promise.all([
+    page.waitForEvent("dialog").then((dialog) => dialog.dismiss()),
+    deleteSelected.click(),
+  ])
+  await expect(bulkBar).toContainText("1 selected")
+  await expect(page.getByTestId("glide-cell-1-0")).toHaveText("First")
+  await Promise.all([
+    page.waitForEvent("dialog").then((dialog) => dialog.accept()),
+    deleteSelected.click(),
+  ])
+  await expect(page.getByTestId("glide-cell-1-0")).toHaveText("Second")
+  await expect(bulkBar).toBeHidden()
+})
+
+test("bulk edits typed fields on the selected records", async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.skip(browserName !== "chromium")
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  await expect(page.getByTestId("glide-cell-1-0")).toContainText("Ship Eidos")
+  await page.getByRole("button", { name: "Manage properties" }).click()
+  await page.getByRole("button", { name: "Show all", exact: true }).click()
+  await page.keyboard.press("Escape")
+  const bounds = (await page
+    .locator(".eidos-file-content canvas[data-testid='data-grid-canvas']")
+    .boundingBox())!
+  async function openField(name: string) {
+    const bar = page.getByRole("toolbar", { name: "Edit selected records" })
+    if (!(await bar.isVisible())) {
+      const canvas = page.locator("canvas[data-testid='data-grid-canvas']")
+      const first = (await canvas.boundingBox())!
+      await page.mouse.click(first.x + 15, first.y + 54)
+      const second = (await canvas.boundingBox())!
+      await page.keyboard.down("Shift")
+      await page.mouse.click(second.x + 15, second.y + 90)
+      await page.keyboard.up("Shift")
+    }
+    await expect(bar).toContainText("2 selected")
+    const field = bar.getByRole("button", { name, exact: true })
+    if (await field.isVisible()) return field.click()
+    await bar.getByRole("button", { name: "More fields" }).click()
+    await page.getByRole("menuitem", { name, exact: true }).click()
+  }
+  await openField("Due")
+  const date = page.locator('input[type="date"]')
+  await date.fill("2031-04-16")
+  await page
+    .locator('[role="dialog"] button')
+    .filter({ hasText: /^17$/ })
+    .click()
+  await expect(date).toBeHidden()
+  await openField("Kickoff")
+  const datetime = page.locator('input[type="datetime-local"]')
+  await datetime.fill("2031-04-16T12:34")
+  await datetime.press("Enter")
+  await openField("Status")
+  await page.getByRole("option", { name: "Done", exact: true }).click()
+  await openField("Tags")
+  await page.getByRole("option", { name: "Browser", exact: true }).click()
+  await page.getByRole("combobox", { name: "Search..." }).press("Tab")
+  await openField("Priority")
+  await page.getByRole("button", { name: "Rate 3", exact: true }).click()
+  await openField("Complete")
+  await page.getByRole("checkbox", { name: "Complete" }).click()
+  for (const [name, value] of [
+    ["Estimate", "311.5"],
+    ["Reference", "https://example.org/bulk"],
+    ["Notes", "Bulk field check"],
+  ]) {
+    await openField(name)
+    const input = page.getByRole("dialog").locator("textarea, input").first()
+    await input.fill(value)
+    await input.press("Enter")
+  }
+  await openField("Team")
+  await page.getByRole("option", { selected: true }).click()
+  await page.getByRole("button", { name: "Done", exact: true }).click()
+  await page.setViewportSize({ width: 900, height: 720 })
+  const toolbar = page.getByRole("toolbar", { name: "Edit selected records" })
+  await toolbar.getByRole("button", { name: "More fields" }).click()
+  await page
+    .getByRole("menu", { name: "More fields" })
+    .getByRole("menuitem", { name: "Brief", exact: true })
+    .click()
+  await page.getByRole("button", { name: /^Remove Eidos File/ }).click()
+  await page.mouse.click(bounds.x + 100, bounds.y + 245)
+  await page.getByRole("tab", { name: "Teams", exact: true }).click()
+  await expect(page.getByTestId("glide-cell-1-0")).toContainText("Runtime Core")
+  await openField("Capacity")
+  const integer = page.getByRole("dialog").locator("input")
+  await integer.fill("123")
+  await integer.press("Enter")
+  const saved = page.waitForEvent("download")
+  await clickFileMenuItem(page, "Save As")
+  const path = testInfo.outputPath("typed-bulk.eidos")
+  await (await saved).saveAs(path)
+  const db = new DatabaseSync(path)
+  try {
+    expect(
+      db
+        .prepare(`SELECT count(*) AS n FROM Projects WHERE Due = '2031-04-17'
+      AND Kickoff LIKE '2031-04-%' AND Status = 'Done' AND Tags LIKE '%Browser%'
+      AND Priority = 3 AND Complete = 1 AND Estimate = 311.5
+      AND Reference = 'https://example.org/bulk' AND Notes = 'Bulk field check'
+      AND Team = '[]' AND Brief = '[]'`)
+        .get()?.n
+    ).toBe(2)
+    expect(
+      db.prepare("SELECT count(*) AS n FROM Teams WHERE Capacity = 123").get()
+        ?.n
+    ).toBe(2)
+  } finally {
+    db.close()
+  }
+})
+
+test("returns focus to the Grid after a toolbar deletion", async ({ page }) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  const first = page.getByTestId("glide-cell-1-0")
+  await expect(first).toHaveText("Ship Eidos File Web Editor")
+  const third = await page.getByTestId("glide-cell-1-2").innerText()
+  const canvas = page.locator("canvas[data-testid='data-grid-canvas']")
+  const box = (await canvas.boundingBox())!
+  await page.mouse.click(box.x + 24, box.y + 54)
+  await page.keyboard.down("Shift")
+  await page.mouse.click(box.x + 24, box.y + 90)
+  await page.keyboard.up("Shift")
+  const remove = page.getByRole("button", { name: "Delete 2 records" })
+  page.once("dialog", (dialog) => dialog.accept())
+  await remove.click()
+  await expect(first).toHaveText(third)
+  await expect
+    .poll(() => canvas.evaluate((el) => el.contains(document.activeElement)))
+    .toBe(true)
+})
+
 test("inserts above and below the focused Grid cell", async ({ page }) => {
   await installFallbackMode(page)
   await page.goto("/")
@@ -1430,7 +1719,7 @@ test("loads Feature Lab with readable Relations and editable dependencies", asyn
   )
   expect(actionOrder).not.toContain("Property")
 
-  const fieldsButton = page.getByRole("button", { name: "Manage fields" })
+  const fieldsButton = page.getByRole("button", { name: "Manage properties" })
   await expect(fieldsButton).toBeVisible()
   const fieldSearch = page.getByRole("textbox", { name: "Search fields" })
   await expect(async () => {
@@ -1599,7 +1888,7 @@ test("persists a Grid multi-select edit when its popover closes", async ({
     page.getByRole("tab", { name: "Experiments", exact: true })
   ).toHaveAttribute("aria-selected", "true")
 
-  await page.getByRole("button", { name: "Manage fields" }).click()
+  await page.getByRole("button", { name: "Manage properties" }).click()
   await page.getByRole("textbox", { name: "Search fields" }).fill("Signals")
   const signalsVisibility = page.getByRole("checkbox", {
     name: "Show Signals",
@@ -1658,7 +1947,7 @@ test("persists a Grid multi-select edit when its popover closes", async ({
   await page.getByRole("tab", { name: "Experiments", exact: true }).click()
   await expect(signalsCell).toBeAttached()
   await openSignalsCell()
-  await expect(page.locator('svg[data-id="Speed"]')).toBeVisible()
+  await expect(speedOption.locator("svg.lucide-check")).toBeVisible()
 })
 
 test("exports the current Eidos File view as readable CSV", async ({
@@ -2174,7 +2463,7 @@ async function openFieldCreator(page: Page, name: string, type: string) {
   const creator = page.locator("[data-eidos-file-field-create='true']")
   const fieldsButton = page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage fields" })
+    .getByRole("button", { name: "Manage properties" })
   await expect(async () => {
     if (!(await creator.isVisible())) {
       await fieldsButton.click()
@@ -2527,7 +2816,7 @@ test("keeps the Formula editor focused and reachable in a dark touch viewport", 
     })
     await page
       .locator("[data-eidos-file-workbar-actions]")
-      .getByRole("button", { name: "Manage fields" })
+      .getByRole("button", { name: "Manage properties" })
       .click()
     await page.getByRole("button", { name: "New field" }).click()
     const creator = page.locator("[data-eidos-file-field-create='true']")
@@ -2625,8 +2914,11 @@ test("calculates Grid column summaries through the browser runtime", async ({
   const estimateHeaderX = bounds.x + 44 + 280 + 180 + 90
   await page.mouse.click(estimateHeaderX, bounds.y + 18, { button: "right" })
   await page.getByRole("menu", { name: "Actions for Estimate" }).waitFor()
-  await page.getByRole("menuitem", { name: "Calculate" }).click()
-  await page.getByRole("menu", { name: "Calculate Estimate" }).waitFor()
+  await page.getByRole("menuitem", { name: "Calculate" }).hover()
+  await page.getByRole("menu", { name: "Calculate", exact: true }).waitFor()
+  await expect(
+    page.getByRole("menu", { name: "Actions for Estimate" })
+  ).toBeVisible()
   await page.getByRole("menuitemradio", { name: "Sum" }).click()
 
   await expect
@@ -2676,6 +2968,10 @@ test("calculates Grid column summaries through the browser runtime", async ({
   await expect(
     page.getByRole("menuitem", { name: "Calculate · Sum" })
   ).toBeVisible()
+  await page.getByRole("menuitem", { name: "Calculate · Sum" }).hover()
+  await expect(
+    page.getByRole("menuitemradio", { name: "Sum", exact: true })
+  ).toBeChecked()
 
   page.once("dialog", (dialog) => dialog.accept())
   await page.locator("input[type=file]").setInputFiles(featureLabFixturePath)
@@ -2747,6 +3043,7 @@ test("marquee-selects Kanban cards and places the selection at the cross-group l
     "data-eidos-file-row-id",
     ids[0]!
   )
+  await expect(empty.locator("[data-draggable-id]").first()).toBeEnabled()
   const from = (await cards(empty).first().boundingBox())!
   const above = (await cards(active).first().boundingBox())!
   const below = (await cards(active).nth(1).boundingBox())!

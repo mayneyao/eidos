@@ -13,9 +13,9 @@ final class PeerDiscoveryTests: XCTestCase, NetServiceDelegate {
     }
     func testDiscoveryRequiresThePinnedComputerAndOptionalSpace() {
         let attributes = ["v": Data("1".utf8), "fingerprint": Data("identity".utf8), "space": Data("project".utf8)]
-        let addresses = [address("192.168.1.20"), address("8.8.8.8"), Data([1])]
-        XCTAssertEqual(PeerDiscovery.endpoints(attributes: attributes, addresses: addresses, port: 4567, fingerprint: "identity", space: "project"), ["https://192.168.1.20:4567"])
-        XCTAssertEqual(PeerDiscovery.endpoints(attributes: attributes, addresses: addresses, port: 4567, fingerprint: "identity", space: nil), ["https://192.168.1.20:4567"])
+        let addresses = [address("50.0.1.20"), address("224.0.0.1"), Data([1])]
+        XCTAssertEqual(PeerDiscovery.endpoints(attributes: attributes, addresses: addresses, port: 4567, fingerprint: "identity", space: "project"), ["https://50.0.1.20:4567"])
+        XCTAssertEqual(PeerDiscovery.endpoints(attributes: attributes, addresses: addresses, port: 4567, fingerprint: "identity", space: nil), ["https://50.0.1.20:4567"])
         XCTAssertTrue(PeerDiscovery.endpoints(attributes: attributes, addresses: addresses, port: 4567, fingerprint: "other", space: nil).isEmpty)
         XCTAssertTrue(PeerDiscovery.endpoints(attributes: attributes, addresses: addresses, port: 4567, fingerprint: "identity", space: "closed").isEmpty)
         XCTAssertTrue(PeerDiscovery.endpoints(attributes: attributes, addresses: addresses, port: 0, fingerprint: "identity", space: nil).isEmpty)

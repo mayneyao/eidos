@@ -37,7 +37,10 @@ import {
 import { RecordContentProvider } from "@eidos.space/eidos-file-serve/record-content"
 import { EidosFileSheetCreatePopover } from "@eidos.space/eidos-file-ui/eidos-file-sheet-create-popover"
 import { EidosFileSheetTabs } from "@eidos.space/eidos-file-ui/eidos-file-sheet-tabs"
-import { EidosFileFieldCreatePopover } from "@eidos.space/eidos-file-ui/eidos-file-field-create-popover"
+import {
+  EidosFileFieldCreatePopover,
+  type EidosFileFieldInsertAnchor,
+} from "@eidos.space/eidos-file-ui/eidos-file-field-create-popover"
 import {
   EidosFileFormulaEditorPopover,
   EidosFileLookupEditorPopover,
@@ -337,6 +340,8 @@ export function App() {
   const [lookupTarget, setLookupTarget] = useState<EidosFileFieldInfo | null>(
     null
   )
+  const [fieldInsertAnchor, setFieldInsertAnchor] =
+    useState<EidosFileFieldInsertAnchor>()
   const [fieldInsertIndex, setFieldInsertIndex] = useState<number | null>(null)
   const [fieldAllowedTypes, setFieldAllowedTypes] = useState<
     readonly CreateEidosFileFieldInput["type"][] | undefined
@@ -2041,6 +2046,7 @@ export function App() {
       )
       setViewReloadToken((current) => current + 1)
       markCommitted()
+      return result
     },
     [activeTable, markCommitted, t]
   )
@@ -2454,6 +2460,9 @@ export function App() {
         fieldCreator={
           readOnly ? undefined : (
             <EidosFileFieldCreatePopover
+              insertAnchor={
+                fieldInsertIndex !== null ? fieldInsertAnchor : undefined
+              }
               open={addPropertyOpen}
               onOpenChange={(open) => {
                 setAddPropertyOpen(open)
@@ -2604,6 +2613,11 @@ export function App() {
         }
       >
         <SharedEidosFileEditorView
+          insertColumnIndex={
+            addPropertyOpen && fieldInsertIndex !== null
+              ? fieldInsertAnchor?.columnIndex
+              : null
+          }
           key={`${activeTable.table.id}:${activeView?.id ?? "default"}`}
           theme={theme}
           plugins={editorPlugins}
@@ -2635,7 +2649,8 @@ export function App() {
           onFieldAdd={
             readOnly
               ? undefined
-              : (position, allowedTypes) => {
+              : (position, allowedTypes, anchor) => {
+                  setFieldInsertAnchor(anchor)
                   setFieldInsertIndex(position ?? null)
                   setFieldAllowedTypes(allowedTypes)
                   setAddPropertyOpen(true)

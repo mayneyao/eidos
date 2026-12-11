@@ -1,15 +1,12 @@
 import type { NetworkInterfaceInfo } from "node:os"
 import { isIPv4 } from "node:net"
 
-// Keep invitations compatible with the IPv4 LAN policy of both mobile hosts.
+// The OS supplies local interface addresses. Custom LANs can use unicast
+// addresses outside RFC 1918; a prefix alone cannot establish reachability.
 export function isPeerLanAddress(address: string): boolean {
   if (!isIPv4(address)) return false
-  const [first, second] = address.split(".").map(Number)
-  return (
-    first === 10 ||
-    (first === 172 && second >= 16 && second <= 31) ||
-    (first === 192 && second === 168)
-  )
+  const first = Number(address.split(".")[0])
+  return first > 0 && first < 224 && first !== 127
 }
 
 export function peerLanAddresses(
@@ -32,6 +29,11 @@ export function peerLanAddresses(
       }))
   )
   // Interface names are only a preference: a bridge/VPN may be the usable LAN.
-  candidates.sort((a, b) => Number(a.virtual) - Number(b.virtual))
+  candidates.sort(
+    (a, b) =>
+      Number(a.virtual) - Number(b.virtual) ||
+      Number(a.address.startsWith("169.254.")) -
+        Number(b.address.startsWith("169.254."))
+  )
   return [...new Set(candidates.map(({ address }) => address))].slice(0, 8)
 }

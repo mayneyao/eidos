@@ -9,6 +9,8 @@ import { t as EidosFileRecordFocus } from "./eidos-file-record-focus-HASH.mjs";
 import { EidosFileCalendarCreateMode, EidosFileCalendarFieldType, EidosFileCalendarLayout, EidosFileCalendarPage, EidosFileCalendarPageRequest, EidosFileCalendarRange, EidosFileCalendarView, eidosFileCalendarCreateMode, eidosFileCalendarCreateValue, eidosFileCalendarDateFields, eidosFileCalendarFieldType, eidosFileCalendarLayout, eidosFileCalendarRowDateKey } from "./eidos-file-calendar-view.mjs";
 import { n as EidosFileCsvOperationProgressBar, r as EidosFileCsvOperationProgressBarProps, t as EidosFileCsvOperationProgress } from "./eidos-file-csv-operation-progress-HASH.mjs";
 import { EidosFileCsvImportPopover, EidosFileCsvImportPopoverProps } from "./eidos-file-csv-import-popover.mjs";
+import { a as EidosFileFieldTypeOption, c as eidosFileFieldTypeLabel, i as EidosFileFieldTypeIcon, l as eidosFileFieldTypeOptions, n as EIDOS_FILE_FIELD_TYPE_OPTIONS, o as EidosFileFieldTypePicker, r as EidosFileCreatableFieldType, s as eidosFileFieldTypeIcon, t as EIDOS_FILE_FIELD_TYPE_GROUPS } from "./eidos-file-field-type-picker-HASH.mjs";
+import { i as EidosFileFieldInsertAnchor, n as EidosFileFieldCreatePopover, r as EidosFileFieldCreatePopoverProps, t as EidosFileFieldCreatePicker } from "./eidos-file-field-create-popover-HASH.mjs";
 import { n as EidosFileFormulaEditorPopover, r as EidosFileLookupEditorPopover, t as EidosFileFormulaEditorAnchor } from "./eidos-file-derived-field-editor-HASH.mjs";
 import { EidosFileDataGrid, EidosFileDataGridProps } from "./eidos-file-data-grid.mjs";
 import { C as builtInEidosFileViewRenderers, S as EidosFileViewState, _ as EidosFileViewCommand, a as EidosFilePluginSlot, b as EidosFileViewRendererRegistry, c as defineEidosFilePlugin, d as EidosFileEditorView, f as EidosFileEditorViewProps, g as EidosFileViewCapabilities, h as EidosFileUnsupportedView, i as EidosFilePluginRegistry, l as defineEidosFileView, m as EidosFileUnsupportedQuery, n as EidosFilePlugin, o as EidosFileViewPluginContribution, p as EidosFileGridRenderer, r as EidosFilePluginContext, s as createEidosFilePluginRegistry, t as EidosFileActionPluginContribution, u as EidosFileCommandContext, v as EidosFileViewRenderer, x as EidosFileViewSelection, y as EidosFileViewRendererProps } from "./plugin-HASH.mjs";
@@ -17,8 +19,6 @@ import { EidosFileEditorShell, EidosFileEditorShellProps } from "./eidos-file-ed
 import { EidosFileEmptyState, EidosFileEmptyStateProps, EidosFileEmptyStateTemplate } from "./eidos-file-empty-state.mjs";
 import { eidosFileErrorMessage } from "./eidos-file-error-message.mjs";
 import { EidosFileFeedView, eidosFileFeedCreatedField, eidosFileFeedProjection } from "./eidos-file-feed-view.mjs";
-import { EIDOS_FILE_FIELD_TYPE_GROUPS, EIDOS_FILE_FIELD_TYPE_OPTIONS, EidosFileCreatableFieldType, EidosFileFieldTypeIcon, EidosFileFieldTypeOption, EidosFileFieldTypePicker, eidosFileFieldTypeIcon, eidosFileFieldTypeOptions } from "./eidos-file-field-type-picker.mjs";
-import { EidosFileFieldCreatePopover, EidosFileFieldCreatePopoverProps } from "./eidos-file-field-create-popover.mjs";
 import { EidosFileFormEditorMode, EidosFileFormModeToolbar, EidosFileFormView } from "./eidos-file-form-view.mjs";
 import { n as EidosFileFormulaComposerProps, r as EidosFileFormulaInputRef, t as EidosFileFormulaComposer } from "./eidos-file-formula-composer-HASH.mjs";
 import { EidosFileGalleryView } from "./eidos-file-gallery-view.mjs";
@@ -160,14 +160,20 @@ declare class EidosFileMutationHistory {
   private record;
   /** An unsupported committed mutation is a boundary, never a fake undo. */
   private barrier;
-  private deletionCommand;
+  private receiptCommand;
   /** Hosts may own confirmation, permission and refresh side effects. Their
    * exact result is registered here rather than copied into a View's stack. */
   delete: <T extends EidosFileRowsDeleteResult | void>(operation: () => Promise<T>) => Promise<T>;
   private insertRow;
+  private pasteRows;
+  private reorderViewRows;
   private updateCommand;
+  private trackedUpdateRows;
+  private inverseUpdates;
   private pick;
   updateRows: (tableId: string, updates: EidosFileHistoryRowUpdate[]) => Promise<EidosFileRowMutationResult[]>;
+  private applyUpdates;
+  moveKanbanCards(tableId: string, viewId: string, ids: string[], updates: EidosFileHistoryRowUpdate[], placement?: EidosFileViewRowPlacement): Promise<void>;
   private updateRow;
   undo: () => Promise<boolean>;
   redo: () => Promise<boolean>;
@@ -229,7 +235,6 @@ declare function useEidosFileFieldPropertyControls({
   typeControl: _$react_jsx_runtime0.JSX.Element;
   optionsControl: _$react_jsx_runtime0.JSX.Element;
   settingsControl: _$react_jsx_runtime0.JSX.Element;
-  technicalControl: _$react_jsx_runtime0.JSX.Element;
   error: string | null;
   busy: boolean;
   pendingUpdate: boolean;
@@ -407,7 +412,8 @@ interface EidosFileGridProps {
   onPropertyFieldOpen?: (field: EidosFileFieldInfo) => void;
   onPropertyFieldClose?: () => void;
   onFieldUpdate?: (field: EidosFileFieldInfo, changes: UpdateEidosFileFieldInput) => Promise<void> | void;
-  onAddField?: (position?: number) => void;
+  insertColumnIndex?: number | null;
+  onAddField?: (position?: number, anchor?: EidosFileFieldInsertAnchor) => void;
   onEditFormula?: (field: EidosFileFieldInfo, previewRowId?: string, anchor?: EidosFileFormulaEditorAnchor) => void;
   onEditLookup?: (field: EidosFileFieldInfo) => void;
   onDeleteField?: (field: EidosFileFieldInfo) => void;
@@ -487,6 +493,7 @@ declare function EidosFileFieldMenu({
   onEditProperty,
   statType,
   onCalculate,
+  onStatChange,
   onSort,
   onInsert,
   onToggleFreeze,
@@ -505,6 +512,7 @@ declare function EidosFileFieldMenu({
   onOpenChange: (open: boolean) => void;
   onEditProperty?: (field: EidosFileFieldInfo) => void;
   statType?: EidosFileColumnStatType;
+  onStatChange?: (field: EidosFileFieldInfo, type: EidosFileColumnStatType | null) => void;
   onCalculate?: (state: EidosFileFieldMenuState) => void;
   onSort: (field: EidosFileFieldInfo, direction: EidosFileSortDirection | null) => void;
   onInsert: (index: number) => void;
@@ -542,6 +550,8 @@ declare function EidosFileCellMenu({
   onOpenRecord,
   onCopyCell,
   onCopyRecordId,
+  bulkFields,
+  onBulkEdit,
   onOpenUrl,
   onOpenFile,
   onInsertRowAbove,
@@ -563,6 +573,11 @@ declare function EidosFileCellMenu({
   onOpenRecord: (state: EidosFileCellMenuState) => void;
   onCopyCell: (text: string) => void;
   onCopyRecordId: (id: string) => void;
+  bulkFields?: readonly EidosFileFieldInfo[];
+  onBulkEdit?: (field: EidosFileFieldInfo, point: {
+    x: number;
+    y: number;
+  }) => void;
   onOpenUrl?: (url: string) => void;
   onOpenFile?: () => void;
   onInsertRowAbove?: (state: EidosFileCellMenuState) => void;
@@ -625,7 +640,7 @@ type FieldEditorProps = {
   onChange: (value: EidosFileSqlPrimitive) => Promise<void>; /** The host creates the catalog option and selects it for this record. */
   onCreateOption?: (name: string) => Promise<void>;
   onEnter?: () => void;
-  commitRef?: MutableRefObject<(() => boolean) | null>;
+  commitRef?: MutableRefObject<((explicit?: boolean) => boolean) | null>;
 };
 /** Compact is a shared form presentation, independent of host or feature. */
 declare function EidosFileRecordFieldEditor(props: FieldEditorProps): _$react_jsx_runtime0.JSX.Element;
@@ -904,7 +919,7 @@ declare function orderedEidosFileFields(fields: EidosFileFieldInfo[], view?: Eid
 declare function eidosFileViewFreezeColumns(view: EidosFileViewInfo | undefined, fieldCount: number): number;
 declare function nextEidosFileFieldSorts(sorts: EidosFileSort[], field: string, direction: EidosFileSortDirection | null): EidosFileSort[];
 declare function rowSelectionRanges(selection: GridSelection): EidosFileRowRange[];
-declare function contextRowRanges(selection: GridSelection | undefined, rowIndex: number): EidosFileRowRange[];
+declare function contextRowRanges(selection: GridSelection | undefined, rowIndex: number, fieldIndex?: number): EidosFileRowRange[];
 declare function rowRangeCount(ranges: EidosFileRowRange[]): number;
 //#endregion
 //#region src/eidos-file-view-query.d.ts
@@ -962,7 +977,25 @@ declare class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource 
   calculateColumnStats(tableId: string, configs: EidosFileColumnStatConfig[], query: EidosFileRowQuery): Promise<EidosFileColumnStatResult[]>;
   aggregateTable(tableId: string, options: EidosFileTableAggregateOptions, query: EidosFileRowQuery): Promise<EidosFileTableAggregateResult>;
   previewFormula(tableId: string, input: EidosFileFormulaPreviewInput): Promise<EidosFileFormulaPreview>;
+  pasteRows(tableId: string, rows: {
+    rowId?: string;
+    fields: Record<string, EidosFileLogicalValue>;
+  }[], creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
+  private writeRows;
   insertRow(tableId: string, fields: Record<string, EidosFileLogicalValue>, creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery, placement?: EidosFileRowViewPlacement): Promise<EidosFileRowMutationResult>;
+  updateRows(tableId: string, updates: Parameters<NonNullable<EidosFileEditorDataSource["updateRows"]>>[1], query?: EidosFileRowQuery): Promise<{
+    tableId: string;
+    rows: EidosFileRow[];
+    rowCount: number;
+    revision: bigint;
+    before: EidosFileRow[];
+    results: {
+      tableId: string;
+      row: EidosFileRow;
+      rowCount: number;
+      revision: bigint;
+    }[];
+  }>;
   reorderViewRows(viewId: string, rowIds: string[], placement: EidosFileViewRowPlacement): Promise<EidosFileViewRowsReorderResult>;
   updateRow(tableId: string, rowId: string, fields: Record<string, EidosFileLogicalValue>, query?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
   deleteRows(tableId: string, rowIds: string[]): Promise<EidosFileRowsDeleteResult>;
@@ -1192,6 +1225,7 @@ declare function useEidosFileTabStrip<T extends EidosFileTabStripItem>({
 //#endregion
 //#region src/cells/date-picker-cell.d.ts
 interface DatePickerCellProps {
+  readonly finishOnDaySelect?: boolean;
   readonly kind: "date-picker-cell";
   readonly date: Date | undefined;
   readonly displayDate: string;
@@ -1224,6 +1258,9 @@ declare function measureTextCached(s: string, ctx: CanvasRenderingContext2D, fon
 declare function drawDrilldownCell(args: BaseDrawArgs, data: readonly LinkCellData[]): void;
 declare function drawImage(args: BaseDrawArgs, data: readonly string[], rounding?: number, contentAlign?: BaseGridCell["contentAlign"]): void;
 //#endregion
+//#region src/cells/select-option-rows.d.ts
+type SaveOptions = (options: readonly EidosFileGridSelectOption[], changes?: EidosFileOptionValueChange[], confirmLossy?: boolean) => Promise<void>;
+//#endregion
 //#region src/cells/multi-select-cell.d.ts
 interface MultiSelectCellProps {
   readonly kind: "multi-select-cell";
@@ -1231,7 +1268,7 @@ interface MultiSelectCellProps {
   readonly readonly?: boolean;
   readonly allowedValues: readonly EidosFileGridSelectOption[];
   readonly allowCreate?: boolean;
-  readonly onCreateOption?: (options: readonly EidosFileGridSelectOption[]) => Promise<void>;
+  readonly onCreateOption?: SaveOptions;
 }
 type MultiSelectCell = CustomCell<MultiSelectCellProps>;
 declare const renderer$1: CustomRenderer<MultiSelectCell>;
@@ -1278,7 +1315,7 @@ interface SelectCellProps {
   readonly value: string | null;
   readonly allowedValues: readonly EidosFileGridSelectOption[];
   readonly allowCreate?: boolean;
-  readonly onCreateOption?: (options: readonly EidosFileGridSelectOption[]) => Promise<void>;
+  readonly onCreateOption?: SaveOptions;
   readonly readonly?: boolean;
 }
 type SelectCell = CustomCell<SelectCellProps>;
@@ -1321,7 +1358,7 @@ declare function EidosFileCalendarViewProvider({
   recordFieldManagement?: RecordFieldManagement;
 }): _$react_jsx_runtime0.JSX.Element;
 //#endregion
-export { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogOverlay, AlertDialogPortal, AlertDialogTitle, AlertDialogTrigger, AssetPresenter, Button, DEFAULT_BASE_NUMBER_PROPERTY, renderer as DatePickerCell, type DatePickerCell as DatePickerCellType, DragEndEvent, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, EIDOS_FILE_EMPTY_STAT_ICON, EIDOS_FILE_EXTENSION_VIEW_PREFIX, EIDOS_FILE_FIELD_TYPE_GROUPS, EIDOS_FILE_FIELD_TYPE_OPTIONS, EIDOS_FILE_MARKDOWN_PROSE_CLASS, EIDOS_FILE_OPTION_COLORS, EIDOS_FILE_PLUGIN_VIEW_PREFIX, EIDOS_FILE_VIRTUAL_SCROLL_MAX_ITEMS, EIDOS_FILE_VIRTUAL_SCROLL_MAX_SIZE, EIDOS_UI_PROTOCOL, EidosFileActionPluginContribution, EidosFileActionTarget, EidosFileAttachmentCell, EidosFileAttachmentCellData, EidosFileAttachmentCellEditor, EidosFileAttachmentCellRenderer, EidosFileBoundedVirtualizerResult, EidosFileBuiltInViewType, EidosFileCalendarCreateMode, EidosFileCalendarFieldType, EidosFileCalendarLayout, EidosFileCalendarPage, EidosFileCalendarPageRequest, EidosFileCalendarRange, EidosFileCalendarView, EidosFileCalendarViewContext, EidosFileCalendarViewProvider, EidosFileCellMenu, EidosFileCellMenuState, EidosFileColumnStatMenu, EidosFileCommandCombobox, EidosFileCommandContext, EidosFileCreatableFieldType, EidosFileCreateRecordButton, EidosFileCsvImportPopover, EidosFileCsvImportPopoverProps, EidosFileCsvOperationProgress, EidosFileCsvOperationProgressBar, EidosFileCsvOperationProgressBarProps, EidosFileDataGrid, EidosFileDataGridProps, EidosFileDataSource, EidosFileEditorContent, EidosFileEditorDataSource, EidosFileEditorRoot, EidosFileEditorShell, EidosFileEditorShellProps, EidosFileEditorView, EidosFileEditorViewProps, EidosFileEditorWorkbar, EidosFileEmptyState, EidosFileEmptyStateProps, EidosFileEmptyStateTemplate, EidosFileEntryCoverSurface, EidosFileEntrySurface, EidosFileEntrySurfaceProps, EidosFileExternalViewContribution, EidosFileFeedView, EidosFileFieldCreatePopover, EidosFileFieldCreatePopoverProps, EidosFileFieldFilterEditor, EidosFileFieldMenu, EidosFileFieldMenuState, EidosFileFieldPropertyPanel, EidosFileFieldTypeIcon, EidosFileFieldTypeOption, EidosFileFieldTypePicker, EidosFileFilterEditorOptions, EidosFileFilterGroupEditor, EidosFileFilterPopover, EidosFileFormEditorMode, EidosFileFormModeToolbar, EidosFileFormView, EidosFileFormulaComposer, EidosFileFormulaComposerProps, EidosFileFormulaEditorAnchor, EidosFileFormulaEditorPopover, EidosFileFormulaInputRef, EidosFileGalleryView, EidosFileGrid, EidosFileGridAppendResult, EidosFileGridDeleteResult, EidosFileGridProps, EidosFileGridRenderer, EidosFileGridRowEdit, EidosFileGridUndoCommand, EidosFileHistoryRowUpdate, EidosFileImagePresentationLease, EidosFileKanbanView, EidosFileLookupEditorPopover, EidosFileMarkdownEditorRequest, EidosFileMarkdownHtml, EidosFileMarkdownPreview, EidosFileMarkdownSourceEditorRequest, EidosFileMutationHistory, EidosFileMutationHistoryState, EidosFileNumberPropertiesEditor, EidosFileNumberProperty, EidosFileOptionsEditor, EidosFilePlugin, EidosFilePluginContext, EidosFilePluginRegistry, EidosFilePluginSlot, EidosFilePluginViewContribution, EidosFileProvider, EidosFileProviderProps, EidosFileQueryToolbar, EidosFileReactContextValue, EidosFileReactTrust, EidosFileRecordAttachmentEditor, EidosFileRecordCard, EidosFileRecordCardFieldLayout, EidosFileRecordCardLayout, EidosFileRecordDeleteDialog, EidosFileRecordFieldEditor, EidosFileRecordInspector, EidosFileRecordInspectorProps, EidosFileRecordRelationEditor, EidosFileRelatedRecordPanel, EidosFileRelatedRecordPanelProps, EidosFileRelationCell, EidosFileRelationCellEditor, EidosFileRelationCellRenderer, EidosFileRelationOptionList, EidosFileRelationRecordTarget, EidosFileRendererFieldPropertyPanel, EidosFileRowWindow, EidosFileRowWindowMergeMode, EidosFileRowWindowRequest, EidosFileSchemaSettings, EidosFileSearchNavigationDirection, EidosFileSearchNavigationProvider, EidosFileSearchNavigationState, EidosFileSelectOption, EidosFileSelectOptionsEditor, EidosFileSheetCreatePopover, EidosFileSheetTabActions, EidosFileSheetTabRenderer, EidosFileSheetTabStrip, EidosFileSheetTabs, EidosFileSheetTabsProps, EidosFileSortPopover, EidosFileTabStripItem, EidosFileTableAction, EidosFileTableActionMenu, EidosFileTableActions, EidosFileTableActionsContext, EidosFileThumbnailSize, EidosFileUIAssetSession, EidosFileUIHost, EidosFileUIKeyboardShortcuts, type EidosFileUILocale, type EidosFileUIMessageOverrides, type EidosFileUIMessageValues, EidosFileUIProvider, EidosFileUIThemeName, EidosFileUnsupportedQuery, EidosFileUnsupportedView, EidosFileViewCapabilities, EidosFileViewCommand, EidosFileViewCreateOptions, EidosFileViewCsvExport, EidosFileViewFieldsPopover, EidosFileViewHost, EidosFileViewHostProps, EidosFileViewPluginContribution, EidosFileViewRenderer, EidosFileViewRendererProps, EidosFileViewRendererRegistry, EidosFileViewSelection, EidosFileViewSelector, EidosFileViewSelectorRequest, EidosFileViewState, EidosFileViewTabActions, EidosFileViewTabRenderer, EidosFileViewTabStrip, EidosFileViewTabs, EidosFileViewTabsProps, EidosFileViewTypeIcon, EidosFileVirtualWindow, EidosRuntimeEditorDataSource, EidosStandardView, EidosStandardViewProps, EidosUIKernel, EidosUIKernelOptions, EidosUIKernelPhase, EidosUIKernelState, EidosUIRuntimeContextValue, EidosUIRuntimeProvider, EidosUIRuntimeProviderProps, EidosUISchemaIndex, ExportEidosFileViewCsvOptions, KanbanBoard, KanbanBoardProps, KanbanCard, KanbanCardProps, KanbanCards, KanbanCardsProps, KanbanHeader, KanbanHeaderProps, KanbanProvider, KanbanProviderProps, renderer$1 as MultiSelectCell, type MultiSelectCell as MultiSelectCellType, NumberOverlayEditor, OpenEidosUISourceRequest, Popover, PopoverContent, PopoverTrigger, renderer$2 as RangeCell, type RangeCell as RangeCellType, renderer$3 as RatingCell, type RatingCell as RatingCellType, Select, renderer$4 as SelectCell, type SelectCell as SelectCellType, SelectContent, SelectItem, SelectTrigger, SelectValue, Status, UndoRedoCommand, UndoRedoEdit, builtInEidosFileViewRenderers, contextRowRanges, createEidosFilePluginRegistry, createEidosFileRecordCardLayout, createEidosFileTableWithContent, defaultConfig, defineEidosFilePlugin, defineEidosFileView, drawDrilldownCell, drawImage, eidosFileCalendarCreateMode, eidosFileCalendarCreateValue, eidosFileCalendarDateFields, eidosFileCalendarExecution, eidosFileCalendarFieldType, eidosFileCalendarLayout, eidosFileCalendarPeriodOptions, eidosFileCalendarRowDateKey, eidosFileCalendarViewContext, eidosFileContentField, eidosFileErrorMessage, eidosFileExtensionContributionId, eidosFileExtensionViewType, eidosFileFeedCreatedField, eidosFileFeedProjection, eidosFileFieldDisplayName, eidosFileFieldDisplaysUrl, eidosFileFieldKey, eidosFileFieldTypeIcon, eidosFileFieldTypeOptions, eidosFileGridColumn, eidosFileGridScrollbarConfig, eidosFileGridSelectOptions, eidosFileKeyboardEventMatchesBinding, eidosFileLookupListElementType, eidosFileLookupListText, eidosFileManualOrderViewId, eidosFileMutationHistory, eidosFileNumberProperty, eidosFileOptionColor, eidosFilePluginContributionId, eidosFilePluginViewType, eidosFileRecordCardPageProjection, eidosFileRecordFieldText, eidosFileRecordTitle, eidosFileSelectDefaultOption, eidosFileSelectOptions, eidosFileSelectOptionsProperty, eidosFileUrlDisplaysImage, eidosFileValueToGridCell, eidosFileViewFreezeColumns, eidosFileViewGroupFilter, eidosFileViewRowQuery, eidosFileViewVisibleSystemFields, eidosFileVirtualItemOffset, eidosFileVirtualLogicalOffset, eidosFileVirtualPhysicalOffset, eidosFileVirtualPhysicalSize, eidosFileVirtualWindowForOffset, eidosUIPresentValue, eidosUIViewQuery, eidosUIVisibleFields, exportEidosFileViewCsv, getMiddleCenterBias, getScrollbarWidth, gridCellToEidosFileValue, headerIcons, isEidosFileBuiltInViewType, isEidosFileContentFieldEligible, isEidosFileFieldWritable, isEidosFileRecordCoverField, isEidosFileRecordLabelEligible, isEidosFileRecordLabelField, isOptionalEidosFileSystemField, makeHeaderIcons, measureTextCached, mergeRowWindowPage, nextEidosFileFieldSorts, nextEidosFileOptionColor, orderedEidosFileFields, orderedEidosFileViewFields, removeItemFromArray, requestForPrefetchedRowWindow, requestForRowWindow, resetEidosFileVirtualizerMeasurements, roundedRect, rowFromWindow, rowRangeCount, rowSelectionRanges, selectEidosFileRecordCardFields, translateEidosFileUI, useEidosFile, useEidosFileBoundedVirtualizer, useEidosFileCalendarExecution, useEidosFileFieldPropertyControls, useEidosFileFormulaDay, useEidosFileGridTheme, useEidosFileRecordInspectorRow, useEidosFileRelationListbox, useEidosFileSearchNavigation, useEidosFileSession, useEidosFileTabCycleShortcut, useEidosFileTabStrip, useEidosFileTableActions, useEidosFileUI, useEidosFileUndo, useEidosUIRuntime, useUndoRedo, visibleEidosFileFields };
+export { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogOverlay, AlertDialogPortal, AlertDialogTitle, AlertDialogTrigger, AssetPresenter, Button, DEFAULT_BASE_NUMBER_PROPERTY, renderer as DatePickerCell, type DatePickerCell as DatePickerCellType, DragEndEvent, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger, EIDOS_FILE_EMPTY_STAT_ICON, EIDOS_FILE_EXTENSION_VIEW_PREFIX, EIDOS_FILE_FIELD_TYPE_GROUPS, EIDOS_FILE_FIELD_TYPE_OPTIONS, EIDOS_FILE_MARKDOWN_PROSE_CLASS, EIDOS_FILE_OPTION_COLORS, EIDOS_FILE_PLUGIN_VIEW_PREFIX, EIDOS_FILE_VIRTUAL_SCROLL_MAX_ITEMS, EIDOS_FILE_VIRTUAL_SCROLL_MAX_SIZE, EIDOS_UI_PROTOCOL, EidosFileActionPluginContribution, EidosFileActionTarget, EidosFileAttachmentCell, EidosFileAttachmentCellData, EidosFileAttachmentCellEditor, EidosFileAttachmentCellRenderer, EidosFileBoundedVirtualizerResult, EidosFileBuiltInViewType, EidosFileCalendarCreateMode, EidosFileCalendarFieldType, EidosFileCalendarLayout, EidosFileCalendarPage, EidosFileCalendarPageRequest, EidosFileCalendarRange, EidosFileCalendarView, EidosFileCalendarViewContext, EidosFileCalendarViewProvider, EidosFileCellMenu, EidosFileCellMenuState, EidosFileColumnStatMenu, EidosFileCommandCombobox, EidosFileCommandContext, EidosFileCreatableFieldType, EidosFileCreateRecordButton, EidosFileCsvImportPopover, EidosFileCsvImportPopoverProps, EidosFileCsvOperationProgress, EidosFileCsvOperationProgressBar, EidosFileCsvOperationProgressBarProps, EidosFileDataGrid, EidosFileDataGridProps, EidosFileDataSource, EidosFileEditorContent, EidosFileEditorDataSource, EidosFileEditorRoot, EidosFileEditorShell, EidosFileEditorShellProps, EidosFileEditorView, EidosFileEditorViewProps, EidosFileEditorWorkbar, EidosFileEmptyState, EidosFileEmptyStateProps, EidosFileEmptyStateTemplate, EidosFileEntryCoverSurface, EidosFileEntrySurface, EidosFileEntrySurfaceProps, EidosFileExternalViewContribution, EidosFileFeedView, EidosFileFieldCreatePicker, EidosFileFieldCreatePopover, EidosFileFieldCreatePopoverProps, EidosFileFieldFilterEditor, EidosFileFieldInsertAnchor, EidosFileFieldMenu, EidosFileFieldMenuState, EidosFileFieldPropertyPanel, EidosFileFieldTypeIcon, EidosFileFieldTypeOption, EidosFileFieldTypePicker, EidosFileFilterEditorOptions, EidosFileFilterGroupEditor, EidosFileFilterPopover, EidosFileFormEditorMode, EidosFileFormModeToolbar, EidosFileFormView, EidosFileFormulaComposer, EidosFileFormulaComposerProps, EidosFileFormulaEditorAnchor, EidosFileFormulaEditorPopover, EidosFileFormulaInputRef, EidosFileGalleryView, EidosFileGrid, EidosFileGridAppendResult, EidosFileGridDeleteResult, EidosFileGridProps, EidosFileGridRenderer, EidosFileGridRowEdit, EidosFileGridUndoCommand, EidosFileHistoryRowUpdate, EidosFileImagePresentationLease, EidosFileKanbanView, EidosFileLookupEditorPopover, EidosFileMarkdownEditorRequest, EidosFileMarkdownHtml, EidosFileMarkdownPreview, EidosFileMarkdownSourceEditorRequest, EidosFileMutationHistory, EidosFileMutationHistoryState, EidosFileNumberPropertiesEditor, EidosFileNumberProperty, EidosFileOptionsEditor, EidosFilePlugin, EidosFilePluginContext, EidosFilePluginRegistry, EidosFilePluginSlot, EidosFilePluginViewContribution, EidosFileProvider, EidosFileProviderProps, EidosFileQueryToolbar, EidosFileReactContextValue, EidosFileReactTrust, EidosFileRecordAttachmentEditor, EidosFileRecordCard, EidosFileRecordCardFieldLayout, EidosFileRecordCardLayout, EidosFileRecordDeleteDialog, EidosFileRecordFieldEditor, EidosFileRecordInspector, EidosFileRecordInspectorProps, EidosFileRecordRelationEditor, EidosFileRelatedRecordPanel, EidosFileRelatedRecordPanelProps, EidosFileRelationCell, EidosFileRelationCellEditor, EidosFileRelationCellRenderer, EidosFileRelationOptionList, EidosFileRelationRecordTarget, EidosFileRendererFieldPropertyPanel, EidosFileRowWindow, EidosFileRowWindowMergeMode, EidosFileRowWindowRequest, EidosFileSchemaSettings, EidosFileSearchNavigationDirection, EidosFileSearchNavigationProvider, EidosFileSearchNavigationState, EidosFileSelectOption, EidosFileSelectOptionsEditor, EidosFileSheetCreatePopover, EidosFileSheetTabActions, EidosFileSheetTabRenderer, EidosFileSheetTabStrip, EidosFileSheetTabs, EidosFileSheetTabsProps, EidosFileSortPopover, EidosFileTabStripItem, EidosFileTableAction, EidosFileTableActionMenu, EidosFileTableActions, EidosFileTableActionsContext, EidosFileThumbnailSize, EidosFileUIAssetSession, EidosFileUIHost, EidosFileUIKeyboardShortcuts, type EidosFileUILocale, type EidosFileUIMessageOverrides, type EidosFileUIMessageValues, EidosFileUIProvider, EidosFileUIThemeName, EidosFileUnsupportedQuery, EidosFileUnsupportedView, EidosFileViewCapabilities, EidosFileViewCommand, EidosFileViewCreateOptions, EidosFileViewCsvExport, EidosFileViewFieldsPopover, EidosFileViewHost, EidosFileViewHostProps, EidosFileViewPluginContribution, EidosFileViewRenderer, EidosFileViewRendererProps, EidosFileViewRendererRegistry, EidosFileViewSelection, EidosFileViewSelector, EidosFileViewSelectorRequest, EidosFileViewState, EidosFileViewTabActions, EidosFileViewTabRenderer, EidosFileViewTabStrip, EidosFileViewTabs, EidosFileViewTabsProps, EidosFileViewTypeIcon, EidosFileVirtualWindow, EidosRuntimeEditorDataSource, EidosStandardView, EidosStandardViewProps, EidosUIKernel, EidosUIKernelOptions, EidosUIKernelPhase, EidosUIKernelState, EidosUIRuntimeContextValue, EidosUIRuntimeProvider, EidosUIRuntimeProviderProps, EidosUISchemaIndex, ExportEidosFileViewCsvOptions, KanbanBoard, KanbanBoardProps, KanbanCard, KanbanCardProps, KanbanCards, KanbanCardsProps, KanbanHeader, KanbanHeaderProps, KanbanProvider, KanbanProviderProps, renderer$1 as MultiSelectCell, type MultiSelectCell as MultiSelectCellType, NumberOverlayEditor, OpenEidosUISourceRequest, Popover, PopoverContent, PopoverTrigger, renderer$2 as RangeCell, type RangeCell as RangeCellType, renderer$3 as RatingCell, type RatingCell as RatingCellType, Select, renderer$4 as SelectCell, type SelectCell as SelectCellType, SelectContent, SelectItem, SelectTrigger, SelectValue, Status, UndoRedoCommand, UndoRedoEdit, builtInEidosFileViewRenderers, contextRowRanges, createEidosFilePluginRegistry, createEidosFileRecordCardLayout, createEidosFileTableWithContent, defaultConfig, defineEidosFilePlugin, defineEidosFileView, drawDrilldownCell, drawImage, eidosFileCalendarCreateMode, eidosFileCalendarCreateValue, eidosFileCalendarDateFields, eidosFileCalendarExecution, eidosFileCalendarFieldType, eidosFileCalendarLayout, eidosFileCalendarPeriodOptions, eidosFileCalendarRowDateKey, eidosFileCalendarViewContext, eidosFileContentField, eidosFileErrorMessage, eidosFileExtensionContributionId, eidosFileExtensionViewType, eidosFileFeedCreatedField, eidosFileFeedProjection, eidosFileFieldDisplayName, eidosFileFieldDisplaysUrl, eidosFileFieldKey, eidosFileFieldTypeIcon, eidosFileFieldTypeLabel, eidosFileFieldTypeOptions, eidosFileGridColumn, eidosFileGridScrollbarConfig, eidosFileGridSelectOptions, eidosFileKeyboardEventMatchesBinding, eidosFileLookupListElementType, eidosFileLookupListText, eidosFileManualOrderViewId, eidosFileMutationHistory, eidosFileNumberProperty, eidosFileOptionColor, eidosFilePluginContributionId, eidosFilePluginViewType, eidosFileRecordCardPageProjection, eidosFileRecordFieldText, eidosFileRecordTitle, eidosFileSelectDefaultOption, eidosFileSelectOptions, eidosFileSelectOptionsProperty, eidosFileUrlDisplaysImage, eidosFileValueToGridCell, eidosFileViewFreezeColumns, eidosFileViewGroupFilter, eidosFileViewRowQuery, eidosFileViewVisibleSystemFields, eidosFileVirtualItemOffset, eidosFileVirtualLogicalOffset, eidosFileVirtualPhysicalOffset, eidosFileVirtualPhysicalSize, eidosFileVirtualWindowForOffset, eidosUIPresentValue, eidosUIViewQuery, eidosUIVisibleFields, exportEidosFileViewCsv, getMiddleCenterBias, getScrollbarWidth, gridCellToEidosFileValue, headerIcons, isEidosFileBuiltInViewType, isEidosFileContentFieldEligible, isEidosFileFieldWritable, isEidosFileRecordCoverField, isEidosFileRecordLabelEligible, isEidosFileRecordLabelField, isOptionalEidosFileSystemField, makeHeaderIcons, measureTextCached, mergeRowWindowPage, nextEidosFileFieldSorts, nextEidosFileOptionColor, orderedEidosFileFields, orderedEidosFileViewFields, removeItemFromArray, requestForPrefetchedRowWindow, requestForRowWindow, resetEidosFileVirtualizerMeasurements, roundedRect, rowFromWindow, rowRangeCount, rowSelectionRanges, selectEidosFileRecordCardFields, translateEidosFileUI, useEidosFile, useEidosFileBoundedVirtualizer, useEidosFileCalendarExecution, useEidosFileFieldPropertyControls, useEidosFileFormulaDay, useEidosFileGridTheme, useEidosFileRecordInspectorRow, useEidosFileRelationListbox, useEidosFileSearchNavigation, useEidosFileSession, useEidosFileTabCycleShortcut, useEidosFileTabStrip, useEidosFileTableActions, useEidosFileUI, useEidosFileUndo, useEidosUIRuntime, useUndoRedo, visibleEidosFileFields };
 ```
 
 ## ./context
@@ -1473,6 +1510,7 @@ export { EidosFileCsvOperationProgress, EidosFileCsvOperationProgressBar, EidosF
 ```ts
 import { n as EidosFileEditorDataSource } from "./data-source-HASH.mjs";
 import { t as EidosFileRecordFocus } from "./eidos-file-record-focus-HASH.mjs";
+import { i as EidosFileFieldInsertAnchor } from "./eidos-file-field-create-popover-HASH.mjs";
 import { t as EidosFileFormulaEditorAnchor } from "./eidos-file-derived-field-editor-HASH.mjs";
 import { EidosFileFieldInfo, EidosFileRowMutationResult, EidosFileRowQuery, EidosFileRowRange, EidosFileRowsDeleteResult, EidosFileSnapshot, EidosFileTableSnapshot, EidosFileViewInfo, FileEntry } from "@eidos.space/eidos-file";
 import * as _$react_jsx_runtime0 from "react/jsx-runtime";
@@ -1503,7 +1541,8 @@ interface EidosFileDataGridProps {
   onSnapshot?: (snapshot: EidosFileSnapshot) => void;
   onFieldOpen?: (field: EidosFileFieldInfo) => void;
   onFieldClose?: () => void;
-  onFieldAdd?: (position?: number) => void;
+  insertColumnIndex?: number | null;
+  onFieldAdd?: (position?: number, anchor?: EidosFileFieldInsertAnchor) => void;
   onEditFormula?: (field: EidosFileFieldInfo, previewRowId?: string, anchor?: EidosFileFormulaEditorAnchor) => void;
   onEditLookup?: (field: EidosFileFieldInfo) => void;
   onSearchResultCountChange?: (rowCount: number | null) => void;
@@ -1542,6 +1581,7 @@ declare function EidosFileDataGrid({
   onSnapshot,
   onFieldOpen,
   onFieldClose,
+  insertColumnIndex,
   onFieldAdd,
   onEditFormula,
   onEditLookup,
@@ -1685,100 +1725,15 @@ export { EidosFileFeedView, eidosFileFeedCreatedField, eidosFileFeedProjection }
 ## ./eidos-file-field-create-popover
 
 ```ts
-import { EidosFileCreatableFieldType } from "./eidos-file-field-type-picker.mjs";
-import { CreateEidosFileFieldInput, EidosFileFormulaPreview, EidosFileFormulaPreviewInput, EidosFileTableSnapshot } from "@eidos.space/eidos-file";
-import * as _$react_jsx_runtime0 from "react/jsx-runtime";
-
-//#region src/eidos-file-field-create-popover.d.ts
-interface EidosFileFieldCreatePopoverProps {
-  title?: string;
-  description?: string;
-  open: boolean;
-  embedded?: boolean;
-  onOpenChange: (open: boolean) => void;
-  table: EidosFileTableSnapshot;
-  tables: EidosFileTableSnapshot[];
-  disabled?: boolean;
-  allowedTypes?: readonly EidosFileCreatableFieldType[];
-  onCreate: (field: CreateEidosFileFieldInput) => Promise<void> | void;
-  /** Open a dedicated formula editor with the current field name. */
-  onChooseFormula?: (name: string) => void;
-  onPreviewFormula?: (input: EidosFileFormulaPreviewInput) => Promise<EidosFileFormulaPreview>;
-}
-declare function EidosFileFieldCreatePopover({
-  title,
-  description,
-  open,
-  embedded,
-  onOpenChange,
-  table,
-  tables,
-  disabled,
-  allowedTypes,
-  onCreate,
-  onChooseFormula,
-  onPreviewFormula
-}: EidosFileFieldCreatePopoverProps): _$react_jsx_runtime0.JSX.Element;
-//#endregion
-export { EidosFileFieldCreatePopover, EidosFileFieldCreatePopoverProps };
+import { i as EidosFileFieldInsertAnchor, n as EidosFileFieldCreatePopover, r as EidosFileFieldCreatePopoverProps, t as EidosFileFieldCreatePicker } from "./eidos-file-field-create-popover-HASH.mjs";
+export { EidosFileFieldCreatePicker, EidosFileFieldCreatePopover, EidosFileFieldCreatePopoverProps, EidosFileFieldInsertAnchor };
 ```
 
 ## ./eidos-file-field-type-picker
 
 ```ts
-import { CreateEidosFileFieldInput } from "@eidos.space/eidos-file";
-import { ComponentType } from "react";
-import * as _$react_jsx_runtime0 from "react/jsx-runtime";
-
-//#region src/eidos-file-field-type-picker.d.ts
-type EidosFileCreatableFieldType = CreateEidosFileFieldInput["type"];
-/** Icon for a creatable or system Field type, undefined for unknown types. */
-declare function eidosFileFieldTypeIcon(type: string): ComponentType<{
-  className?: string;
-}> | undefined;
-/** Shared visual identity for every field-type choice and selected value. */
-declare function EidosFileFieldTypeIcon({
-  type,
-  className
-}: {
-  type: EidosFileCreatableFieldType;
-  className?: string;
-}): _$react_jsx_runtime0.JSX.Element;
-interface EidosFileFieldTypeOption {
-  value: EidosFileCreatableFieldType;
-  label: string;
-  description: string;
-  keywords: string[];
-  icon: ComponentType<{
-    className?: string;
-  }>;
-}
-interface EidosFileFieldTypeGroup {
-  label: string;
-  options: EidosFileFieldTypeOption[];
-}
-declare const EIDOS_FILE_FIELD_TYPE_GROUPS: EidosFileFieldTypeGroup[];
-/**
- * Canonical presentation order for Field types. Surfaces should filter this
- * registry by capability instead of maintaining their own display order.
- */
-declare const EIDOS_FILE_FIELD_TYPE_OPTIONS: EidosFileFieldTypeOption[];
-declare function eidosFileFieldTypeOptions<Type extends EidosFileCreatableFieldType>(allowedTypes: readonly Type[]): Array<EidosFileFieldTypeOption & {
-  value: Type;
-}>;
-declare function EidosFileFieldTypePicker({
-  value,
-  onChange,
-  allowedTypes,
-  disabled
-}: {
-  value: EidosFileCreatableFieldType;
-  onChange: (value: EidosFileCreatableFieldType) => void;
-  allowedTypes?: readonly EidosFileCreatableFieldType[];
-  disabled?: boolean;
-}): _$react_jsx_runtime0.JSX.Element | null;
-//#endregion
-export { EIDOS_FILE_FIELD_TYPE_GROUPS, EIDOS_FILE_FIELD_TYPE_OPTIONS, EidosFileCreatableFieldType, EidosFileFieldTypeIcon, EidosFileFieldTypeOption, EidosFileFieldTypePicker, eidosFileFieldTypeIcon, eidosFileFieldTypeOptions };
+import { a as EidosFileFieldTypeOption, c as eidosFileFieldTypeLabel, i as EidosFileFieldTypeIcon, l as eidosFileFieldTypeOptions, n as EIDOS_FILE_FIELD_TYPE_OPTIONS, o as EidosFileFieldTypePicker, r as EidosFileCreatableFieldType, s as eidosFileFieldTypeIcon, t as EIDOS_FILE_FIELD_TYPE_GROUPS } from "./eidos-file-field-type-picker-HASH.mjs";
+export { EIDOS_FILE_FIELD_TYPE_GROUPS, EIDOS_FILE_FIELD_TYPE_OPTIONS, EidosFileCreatableFieldType, EidosFileFieldTypeIcon, EidosFileFieldTypeOption, EidosFileFieldTypePicker, eidosFileFieldTypeIcon, eidosFileFieldTypeLabel, eidosFileFieldTypeOptions };
 ```
 
 ## ./eidos-file-form-view
@@ -1825,6 +1780,7 @@ declare const EidosFileGalleryView: _$react.NamedExoticComponent<{
   disabled?: boolean;
   reloadToken?: number;
   searchResultIndex?: number | null;
+  selectionScope?: object;
   recordFocus?: EidosFileRecordFocus;
   loadPage: (offset: number, limit: number, totalHint?: number, cursor?: string) => Promise<EidosFileRowPage>;
   loadRow?: (rowId: string) => Promise<EidosFileRow | null>;
@@ -1853,7 +1809,7 @@ export { EidosFileGalleryView };
 
 ```ts
 import { t as EidosFileRecordFocus } from "./eidos-file-record-focus-HASH.mjs";
-import { EidosFileFieldInfo, EidosFileRelationValue, EidosFileRow, EidosFileRowGroupCount, EidosFileRowMutationResult, EidosFileRowPage, EidosFileSqlPrimitive, EidosFileTableSnapshot, EidosFileViewInfo, FileEntry } from "@eidos.space/eidos-file";
+import { EidosFileFieldInfo, EidosFileRelationValue, EidosFileRow, EidosFileRowGroupCount, EidosFileRowMutationResult, EidosFileRowPage, EidosFileSqlPrimitive, EidosFileTableSnapshot, EidosFileViewInfo, EidosFileViewRowPlacement, FileEntry } from "@eidos.space/eidos-file";
 import * as _$react from "react";
 import { ReactNode } from "react";
 
@@ -1861,6 +1817,8 @@ import { ReactNode } from "react";
 declare const EidosFileKanbanView: _$react.NamedExoticComponent<{
   table: EidosFileTableSnapshot;
   view: EidosFileViewInfo;
+  onMoveCards?: (ids: string[], changedIds: string[], field: EidosFileFieldInfo, value: string | null, placement?: EidosFileViewRowPlacement) => Promise<void>;
+  selectionQueryKey?: string;
   disabled?: boolean;
   reloadToken?: number;
   searchResultIndex?: number | null;
@@ -3079,6 +3037,8 @@ type KanbanCardProps = {
   children?: ReactNode;
   className?: string;
   disabled?: boolean;
+  selectedIds?: ReadonlySet<string>;
+  onOrderKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
 };
 declare const KanbanCard: ({
   id,
@@ -3087,7 +3047,9 @@ declare const KanbanCard: ({
   parent,
   children,
   className,
-  disabled
+  disabled,
+  onOrderKeyDown,
+  selectedIds
 }: KanbanCardProps) => _$react_jsx_runtime0.JSX.Element;
 type KanbanCardsProps = {
   children: ReactNode;

@@ -75,9 +75,12 @@ export class EidosFileMutationHistory {
     this.source = new Proxy(raw, {
       get: (target, key) => {
         if (key === "updateRow") return this.updateRow
+        if (key === "updateRows" && target.updateRows)
+          return this.trackedUpdateRows
         if (key === "insertRow") return this.insertRow
         if (key === "reorderViewRows" && target.reorderViewRows)
           return this.reorderViewRows
+        if (key === "pasteRows" && target.pasteRows) return this.pasteRows
         if (methods.has(key)) return methods.get(key)
         const value: unknown = Reflect.get(target, key, target)
         if (typeof value !== "function") return value
@@ -178,6 +181,15 @@ export class EidosFileMutationHistory {
       return result
     })
 
+  private pasteRows: NonNullable<EidosFileEditorDataSource["pasteRows"]> = (
+    ...args
+  ) =>
+    this.enqueue(async () => {
+      const result = await this.raw.pasteRows!(...args)
+      this.barrier()
+      return result
+    })
+
   private reorderViewRows: NonNullable<
     EidosFileEditorDataSource["reorderViewRows"]
   > = (...args) =>
@@ -198,6 +210,26 @@ export class EidosFileMutationHistory {
     const inverse: UpdateStep[] = []
     return {
       apply: async () => {
+        if (this.raw.updateRows && steps.length > 1) {
+          while (cursor < steps.length) {
+            const chunk = steps.slice(cursor, cursor + 100)
+            const { results } = await this.raw.updateRows(tableId, chunk)
+            inverse.unshift(
+              ...chunk
+                .map((step, index) => ({
+                  rowId: step.rowId,
+                  fields: step.expected,
+                  expected: this.pick(
+                    results[index]!.row,
+                    Object.keys(step.fields)
+                  ),
+                }))
+                .reverse()
+            )
+            cursor += chunk.length
+          }
+          return this.updateCommand(tableId, inverse)
+        }
         if (!this.raw.getRow)
           throw new Error("This data source cannot read records for undo")
         for (let i = cursor; i < steps.length; i += 1) {
@@ -231,6 +263,32 @@ export class EidosFileMutationHistory {
     }
   }
 
+  private trackedUpdateRows: NonNullable<
+    EidosFileEditorDataSource["updateRows"]
+  > = (...args) =>
+    this.enqueue(async () => {
+      const [tableId, updates] = args
+      const batch = await this.raw.updateRows!(...args)
+      const inverse = this.inverseUpdates(updates, batch)
+      if (inverse.length) this.record(this.updateCommand(tableId, inverse))
+      return batch
+    })
+
+  private inverseUpdates(
+    updates: EidosFileHistoryRowUpdate[],
+    batch: { before: EidosFileRow[]; results: EidosFileRowMutationResult[] }
+  ): UpdateStep[] {
+    const inverse: UpdateStep[] = []
+    for (const [i, update] of updates.entries()) {
+      const keys = Object.keys(update.fields)
+      const fields = this.pick(batch.before[i]!, keys)
+      const expected = this.pick(batch.results[i]!.row, keys)
+      if (keys.some((key) => !equalValue(fields[key], expected[key])))
+        inverse.unshift({ rowId: update.rowId, fields, expected })
+    }
+    return inverse
+  }
+
   private pick(
     row: EidosFileRow,
     keys: string[]
@@ -246,12 +304,22 @@ export class EidosFileMutationHistory {
   private async applyUpdates(
     tableId: string,
     updates: EidosFileHistoryRowUpdate[],
-    record: (command: Command) => void
+    record: (command: Command) => void,
+    preferBatch = updates.length > 1
   ): Promise<EidosFileRowMutationResult[]> {
     const results: EidosFileRowMutationResult[] = []
     const inverse: UpdateStep[] = []
     let reversible = true
     try {
+      if (this.raw.updateRows && preferBatch) {
+        for (let index = 0; index < updates.length; index += 100) {
+          const chunk = updates.slice(index, index + 100)
+          const batch = await this.raw.updateRows(tableId, chunk)
+          results.push(...batch.results)
+          inverse.unshift(...this.inverseUpdates(chunk, batch))
+        }
+        return results
+      }
       for (const update of updates) {
         const previous = await this.raw.getRow?.(tableId, update.rowId)
         const result = await this.raw.updateRow(
@@ -296,7 +364,12 @@ export class EidosFileMutationHistory {
       if (placement && !this.raw.reorderViewRows)
         throw new Error("Manual ordering is unavailable")
       try {
-        await this.applyUpdates(tableId, updates, (cmd) => inverses.push(cmd))
+        await this.applyUpdates(
+          tableId,
+          updates,
+          (cmd) => inverses.push(cmd),
+          true
+        )
         if (placement) {
           const result = await this.raw.reorderViewRows!(viewId, ids, placement)
           if (result.changed) {

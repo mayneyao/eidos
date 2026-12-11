@@ -6,6 +6,7 @@ import type {
   ContentLinkUpdateResult,
 } from "./content-link-updates"
 import type { FileMetaPatch } from "@eidos.space/plugin-sdk"
+import type { EidosFileEditorDataSource } from "@eidos.space/eidos-file-ui"
 import type { EidosLiteMenuOrders } from "./menu-orders"
 import type {
   FileHistoryPage,
@@ -1771,6 +1772,16 @@ export interface EidosLiteUrlImageResolution {
 }
 
 interface RuntimeCustomCalls {
+  updateRows: {
+    args: Parameters<NonNullable<EidosFileEditorDataSource["updateRows"]>>
+    result: Awaited<
+      ReturnType<NonNullable<EidosFileEditorDataSource["updateRows"]>>
+    >
+  }
+  pasteRows: {
+    args: Parameters<NonNullable<EidosFileEditorDataSource["pasteRows"]>>
+    result: Awaited<ReturnType<EidosFileDataSource["insertRow"]>>
+  }
   readContentLinkDocuments: {
     args: []
     result: ContentLinkSnapshot
@@ -1884,6 +1895,8 @@ export const RUNTIME_MUTATION_METHODS = [
   "writeTableActionRow",
   "undoTableActionRow",
   "insertRow",
+  "pasteRows",
+  "updateRows",
   "reorderViewRows",
   "updateRow",
   "deleteRowRanges",

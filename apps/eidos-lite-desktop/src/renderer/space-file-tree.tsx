@@ -98,7 +98,6 @@ export interface SpaceTreeRenameRequest {
 
 export interface SpaceFileTreeModel {
   paths: string[]
-  initialExpandedPaths: string[]
   entryByTreePath: Map<string, SpaceTreeEntry>
 }
 
@@ -144,11 +143,6 @@ function projectPendingMove(
   return {
     paths: [...entries.keys()],
     entryByTreePath: entries,
-    initialExpandedPaths: move.paths.reduce(
-      (paths, source) =>
-        remappedTreePaths(paths, source, droppedTreePath(source, move.target)),
-      tree.initialExpandedPaths
-    ),
   }
 }
 
@@ -322,31 +316,23 @@ export function buildSpaceFileTreeModel(
     ? ALL_EXPLORER_FILES
     : fileFilter
   const paths: string[] = []
-  const initialExpandedPaths: string[] = []
   const entryByTreePath = new Map<string, SpaceTreeEntry>()
 
-  const visit = (entry: SpaceTreeEntry, depth: number) => {
+  const visit = (entry: SpaceTreeEntry) => {
     const treePath = toTreePath(entry, rootDirectory)
     paths.push(treePath)
     entryByTreePath.set(treePath, entry)
-    if (
-      entry.kind === "directory" &&
-      depth === 0 &&
-      entry.childrenLoaded !== false
-    ) {
-      initialExpandedPaths.push(treePath)
-    }
     entry.children
       ?.slice()
       .sort((a, b) => compareExplorerEntries(a, b, sort))
-      .forEach((child) => visit(child, depth + 1))
+      .forEach(visit)
   }
 
   filterExplorerNames(filterExplorerEntries(entries, localFilter), nameQuery)
     .slice()
     .sort((a, b) => compareExplorerEntries(a, b, sort))
-    .forEach((entry) => visit(entry, 0))
-  return { paths, initialExpandedPaths, entryByTreePath }
+    .forEach(visit)
+  return { paths, entryByTreePath }
 }
 
 export function SpaceFileTree({
@@ -909,7 +895,7 @@ export function SpaceFileTree({
         ? tree.paths.filter(
             (path) => path.endsWith("/") && expanded(path) === true
           )
-        : tree.initialExpandedPaths
+        : []
     const collapsedPaths =
       !filteringNames && treeInitializedRef.current
         ? tree.paths.filter((path) => {

@@ -270,7 +270,7 @@ describe("EidosFileViewTabs", () => {
 
     await act(async () => {
       document.body
-        .querySelectorAll<HTMLElement>("button.mb-3")
+        .querySelectorAll<HTMLElement>('[role="dialog"] button')
         .forEach((item) => {
           if (item.textContent?.trim() === "Cards") item.click()
         })

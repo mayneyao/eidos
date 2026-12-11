@@ -1,4 +1,10 @@
+import type { EidosFileFieldInsertAnchor } from "./eidos-file-field-create-popover"
 import { useCallback, useMemo, useRef, useState } from "react"
+import {
+  GridRangeWrites,
+  valuesForPastedRow,
+  type GridPaste,
+} from "./grid-range-writes"
 import type {
   EidosFileColumnStatConfig,
   EidosFileFieldInfo,
@@ -75,7 +81,8 @@ export interface EidosFileDataGridProps {
   onSnapshot?: (snapshot: EidosFileSnapshot) => void
   onFieldOpen?: (field: EidosFileFieldInfo) => void
   onFieldClose?: () => void
-  onFieldAdd?: (position?: number) => void
+  insertColumnIndex?: number | null
+  onFieldAdd?: (position?: number, anchor?: EidosFileFieldInsertAnchor) => void
   onEditFormula?: (
     field: EidosFileFieldInfo,
     previewRowId?: string,
@@ -199,6 +206,7 @@ export function EidosFileDataGrid({
   onSnapshot,
   onFieldOpen,
   onFieldClose,
+  insertColumnIndex = null,
   onFieldAdd,
   onEditFormula,
   onEditLookup,
@@ -207,7 +215,7 @@ export function EidosFileDataGrid({
   onImportFiles,
   onImportDroppedFiles,
 }: EidosFileDataGridProps) {
-  const { interactionMode } = useEidosFileUI()
+  const { interactionMode, translate: t } = useEidosFileUI()
   const creationContext = useEidosFileCreationContext()
   const calendar = useEidosFileCalendarExecution()
   const sharedUndo = useEidosFileUndo()
@@ -435,6 +443,167 @@ export function EidosFileDataGrid({
     [enqueueRowWrite, onMutation, sharedUndo?.history, source, table]
   )
 
+  const rangeWrites = useMemo(() => {
+    const tableId = table.table.id
+    async function update(
+      updates: {
+        rowId: string
+        fields: Record<string, EidosFileSqlPrimitive>
+      }[]
+    ) {
+      if (sharedUndo?.history.source === source) {
+        const results = await sharedUndo.history.updateRows(tableId, updates)
+        const last = results.at(-1)
+        if (last) onMutation?.(last)
+      } else if (source.updateRows) {
+        for (let index = 0; index < updates.length; index += 100) {
+          const { results } = await source.updateRows(
+            tableId,
+            updates.slice(index, index + 100)
+          )
+          const last = results.at(-1)
+          if (last) onMutation?.(last)
+        }
+      } else {
+        for (const { rowId, fields } of updates) {
+          const result = await source.updateRow(tableId, rowId, fields, query)
+          onMutation?.(result)
+        }
+      }
+    }
+    return {
+      edit: source.updateRows
+        ? (
+            field: EidosFileFieldInfo,
+            rows: EidosFileRow[],
+            value: EidosFileSqlPrimitive
+          ) =>
+            enqueueRowWrite(() =>
+              update(
+                rows.map((row) => ({
+                  rowId: String(row._id),
+                  fields: { [eidosFileFieldKey(field)]: value },
+                }))
+              )
+            )
+        : undefined,
+      paste: (plan: GridPaste) =>
+        enqueueRowWrite(async () => {
+          const fields = [...plan.fields]
+          for (const [i, field] of plan.newFields.entries()) {
+            const snapshot = await source.addField(
+              tableId,
+              field,
+              view
+                ? { viewId: view.id, index: plan.appendFieldIndex + i }
+                : undefined
+            )
+            onSnapshot?.(snapshot)
+            const added = snapshot.tables
+              .find((entry) => entry.table.id === tableId)
+              ?.fields.find((candidate) => candidate.name === field.name)
+            if (!added) throw new Error("The new field is unavailable")
+            fields.push(added)
+          }
+          const readValues = (i: number) =>
+            valuesForPastedRow(
+              fields,
+              plan.values[i]!,
+              plan.existing[i],
+              creationContext.timeZone,
+              creationContext.timeZoneData
+            )
+          if (source.pasteRows) {
+            const maxRows = Math.max(
+              1,
+              Math.min(100, Math.floor(25000 / Math.max(fields.length, 1)))
+            )
+            for (let index = 0; index < plan.values.length; ) {
+              const offset = index
+              const rows = []
+              let size = 0
+              while (index < plan.values.length && index - offset < maxRows) {
+                // Leave room for escaping, field IDs and the Runtime envelope.
+                const nextSize = plan.values[index]!.reduce(
+                  (sum, value) => sum + value.length * 6 + 128,
+                  0
+                )
+                if (index > offset && size + nextSize > 4 * 1024 * 1024) break
+                size += nextSize
+                const existing = plan.existing[index]
+                const fields = readValues(index++)
+                if (!existing || Object.keys(fields).length)
+                  rows.push({
+                    fields,
+                    ...(existing ? { rowId: String(existing._id) } : {}),
+                  })
+              }
+              if (!rows.length) continue
+              try {
+                const result = await source.pasteRows(
+                  tableId,
+                  rows,
+                  creationContext,
+                  query
+                )
+                onMutation?.(result)
+              } catch (error) {
+                throw new Error(
+                  t("Pasted {count} of {total} rows. {error}", {
+                    count: offset,
+                    total: plan.values.length,
+                    error:
+                      error instanceof Error ? error.message : String(error),
+                  }),
+                  { cause: error }
+                )
+              }
+            }
+            return
+          }
+          const values = plan.values.map((_, index) => readValues(index))
+          await update(
+            plan.existing.flatMap((row, i) =>
+              Object.keys(values[i]!).length
+                ? [{ rowId: String(row._id), fields: values[i]! }]
+                : []
+            )
+          )
+          for (
+            let index = plan.existing.length;
+            index < values.length;
+            index++
+          ) {
+            const result = await source
+              .insertRow(tableId, values[index]!, creationContext, query)
+              .catch((error: unknown) => {
+                throw new Error(
+                  t("Pasted {count} of {total} rows. {error}", {
+                    count: index,
+                    total: values.length,
+                    error:
+                      error instanceof Error ? error.message : String(error),
+                  }),
+                  { cause: error }
+                )
+              })
+            onMutation?.(result)
+          }
+        }),
+    }
+  }, [
+    creationContext,
+    enqueueRowWrite,
+    onMutation,
+    onSnapshot,
+    query,
+    sharedUndo,
+    source,
+    t,
+    table,
+    view,
+  ])
+
   const deleteField = useCallback(
     async (field: EidosFileFieldInfo) => {
       const snapshot = await source.deleteField(
@@ -531,13 +700,7 @@ export function EidosFileDataGrid({
               }
             })
         : undefined,
-    [
-      deleteUndoCommand,
-      disabled,
-      enqueueRowWrite,
-      manualOrderViewId,
-      source,
-    ]
+    [deleteUndoCommand, disabled, enqueueRowWrite, manualOrderViewId, source]
   )
 
   const deleteRows = useCallback(
@@ -561,8 +724,9 @@ export function EidosFileDataGrid({
   )
 
   return (
-    <>
+    <GridRangeWrites.Provider value={rangeWrites}>
       <EidosFileGrid
+        insertColumnIndex={insertColumnIndex}
         table={table}
         tables={tables}
         view={view}
@@ -634,6 +798,6 @@ export function EidosFileDataGrid({
           onSnapshot={(snapshot) => onSnapshot?.(snapshot)}
         />
       )}
-    </>
+    </GridRangeWrites.Provider>
   )
 }

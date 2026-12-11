@@ -38,13 +38,14 @@ it("generates mobile-compatible candidates and refreshes them when a new code is
     network.interfaces = {
       TUN: [entry("198.18.0.1")],
       "vEthernet (WSL)": [entry("172.28.0.1")],
-      "Wi-Fi": [entry("192.168.1.20")],
+      "Wi-Fi": [entry("50.0.1.20")],
     }
     const first = decode((await service.start()).invitation!)
     expect(first.version).toBe(1)
-    expect(new URL(first.url).hostname).toBe("192.168.1.20")
+    expect(new URL(first.url).hostname).toBe("50.0.1.20")
     expect(first.urls.map((url) => new URL(url).hostname)).toEqual([
-      "192.168.1.20",
+      "50.0.1.20",
+      "198.18.0.1",
       "172.28.0.1",
     ])
     network.interfaces = { Ethernet: [entry("10.0.0.20")] }
@@ -60,8 +61,8 @@ it("generates mobile-compatible candidates and refreshes them when a new code is
 
 it("does not offer an unusable code when only unsupported interfaces exist", async () => {
   network.interfaces = {
-    TUN: [entry("198.18.0.1")],
-    Ethernet: [entry("169.254.1.1")],
+    loopback: [entry("127.0.0.1")],
+    Ethernet: [entry("0.0.0.0")],
   }
   const directory = await fs.mkdtemp(
     path.join(os.tmpdir(), "peer-no-lan-test-")

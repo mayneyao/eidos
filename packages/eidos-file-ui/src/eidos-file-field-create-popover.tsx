@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -68,7 +69,13 @@ const LOOKUP_AGGREGATES: Array<{
   { value: "max", label: "Maximum" },
 ]
 
+export interface EidosFileFieldInsertAnchor {
+  columnIndex: number
+  getBoundingClientRect: () => DOMRect
+}
+
 export interface EidosFileFieldCreatePopoverProps {
+  insertAnchor?: Pick<Element, "getBoundingClientRect">
   title?: string
   description?: string
   open: boolean
@@ -87,6 +94,7 @@ export interface EidosFileFieldCreatePopoverProps {
 }
 
 export function EidosFileFieldCreatePopover({
+  insertAnchor,
   title,
   description,
   open,
@@ -123,6 +131,7 @@ export function EidosFileFieldCreatePopover({
   const [lookupTargetField, setLookupTargetField] = useState("")
   const [lookupAggregate, setLookupAggregate] =
     useState<EidosFileLookupAggregate>("first")
+  const [configuring, setConfiguring] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEidosFilePendingEdit(open || embedded || submitting)
@@ -151,8 +160,9 @@ export function EidosFileFieldCreatePopover({
     : (availableTypes?.[0] ?? "text")
 
   // The host can publish a new table snapshot while the form is open.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
+    setConfiguring(false)
     setName("")
     setNameIsAutomatic(false)
     setFieldType(initialFieldType)
@@ -272,16 +282,20 @@ export function EidosFileFieldCreatePopover({
   const busy = disabled || submitting
   const canSubmitType = !availableTypes || availableTypes.includes(fieldType)
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    const trimmedName = name.trim()
+  const submit = async (
+    event?: FormEvent,
+    type = fieldType,
+    defaultName = name
+  ) => {
+    event?.preventDefault()
+    const trimmedName = defaultName.trim()
     if (!trimmedName || busy || !canSubmitType) return
     let field: CreateEidosFileFieldInput
-    if (fieldType === "relation") {
+    if (type === "relation") {
       if (!targetTable) return
       field = {
         name: trimmedName,
-        columnName,
+        columnName: columnNameFor(trimmedName, table.fields),
         type: "relation",
         property: {
           targetTableId: targetTable.table.id,
@@ -290,18 +304,18 @@ export function EidosFileFieldCreatePopover({
           onDelete: "restrict",
         },
       }
-    } else if (fieldType === "formula") {
+    } else if (type === "formula") {
       if (!formula.trim() || !formulaValid) return
       field = {
         name: trimmedName,
-        columnName,
+        columnName: columnNameFor(trimmedName, table.fields),
         type: "formula",
         property: {
           formula: formula.trim(),
           displayType: formulaDisplayType,
         },
       }
-    } else if (fieldType === "lookup") {
+    } else if (type === "lookup") {
       if (
         !selectedRelation ||
         !selectedLookupTarget ||
@@ -311,7 +325,7 @@ export function EidosFileFieldCreatePopover({
       }
       field = {
         name: trimmedName,
-        columnName,
+        columnName: columnNameFor(trimmedName, table.fields),
         type: "lookup",
         property: {
           relationField: selectedRelation.id!,
@@ -326,18 +340,18 @@ export function EidosFileFieldCreatePopover({
     } else {
       field = {
         name: trimmedName,
-        columnName,
-        type: fieldType,
-        ...(fieldType === "select" || fieldType === "multi-select"
+        columnName: columnNameFor(trimmedName, table.fields),
+        type,
+        ...(type === "select" || type === "multi-select"
           ? {
               property: { options },
-              ...(fieldType === "multi-select"
+              ...(type === "multi-select"
                 ? { storageCodec: "json_array" as const }
                 : {}),
             }
-          : fieldType === "number"
+          : type === "number"
             ? { property: numberProperty }
-            : (fieldType === "date" || fieldType === "datetime") &&
+            : (type === "date" || type === "datetime") &&
                 temporalDefault === "now" &&
                 table.temporalDefaultsVersion === 1
               ? { property: { defaultValue: temporalDefault } }
@@ -444,7 +458,7 @@ export function EidosFileFieldCreatePopover({
                     (option) => option.value === type
                   )
                   if (option) {
-                    setName(t(option.label))
+                    setName(type === "lookup" ? t("Lookup") : t(option.label))
                     setNameIsAutomatic(true)
                   }
                 }
@@ -510,12 +524,12 @@ export function EidosFileFieldCreatePopover({
               <p className="text-[11px] leading-4 text-muted-foreground">
                 {t("Related rows use the target table’s Record Label Field.")}
               </p>
-              <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2.5">
+              <div className="flex items-start justify-between gap-3 py-1">
                 <div>
                   <p className="text-xs font-medium">
                     {t("Allow multiple records")}
                   </p>
-                  <p className="text-[10px] leading-4 text-muted-foreground">
+                  <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground">
                     {t("Relation values stay ordered in a JSON array.")}
                   </p>
                 </div>
@@ -709,27 +723,129 @@ export function EidosFileFieldCreatePopover({
       ) : null}
     </>
   )
-  if (embedded) return content
+  const picker = configuring ? (
+    content
+  ) : (
+    <EidosFileFieldCreatePicker
+      name={name}
+      setName={setName}
+      availableTypes={availableTypes}
+      autoFocus={!mobile}
+      busy={busy}
+      error={error}
+      onChoose={(type, fieldName) => {
+        if (type === "formula" && onChooseFormula) {
+          onChooseFormula(fieldName)
+          return
+        }
+        if (type === "formula" || type === "relation" || type === "lookup") {
+          setNameIsAutomatic(!name.trim())
+          setName(fieldName)
+          setFieldType(type)
+          setConfiguring(true)
+          if (mobile && type === "formula") setEditingFormula(true)
+        } else {
+          void submit(undefined, type, fieldName)
+        }
+      }}
+    />
+  )
+  if (embedded) return picker
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverAnchor asChild>
-        <span
-          className="pointer-events-none absolute inset-0"
-          aria-hidden="true"
-        />
-      </PopoverAnchor>
+    <Popover
+      key={insertAnchor ? "grid" : "toolbar"}
+      open={open}
+      onOpenChange={onOpenChange}
+    >
+      {insertAnchor ? (
+        <PopoverAnchor virtualRef={{ current: insertAnchor }} />
+      ) : (
+        <PopoverAnchor asChild>
+          <span
+            className="pointer-events-none absolute inset-0"
+            aria-hidden="true"
+          />
+        </PopoverAnchor>
+      )}
       <PopoverContent
         data-eidos-file-field-create="true"
-        align="end"
+        align={insertAnchor ? "start" : "end"}
         side="bottom"
+        sideOffset={insertAnchor ? 0 : undefined}
+        updatePositionStrategy={insertAnchor ? "always" : undefined}
         className={
           fieldType === "formula"
             ? "max-h-[var(--radix-popover-content-available-height)] w-[600px] max-w-[calc(100vw-24px)] overflow-y-auto p-0"
             : "w-80 max-w-[calc(100vw-24px)] p-0"
         }
       >
-        {content}
+        {picker}
       </PopoverContent>
     </Popover>
+  )
+}
+
+export function EidosFileFieldCreatePicker({
+  name,
+  setName,
+  availableTypes,
+  autoFocus = true,
+  busy,
+  error,
+  onChoose,
+}: {
+  name: string
+  setName(value: string): void
+  availableTypes?: readonly EidosFileCreatableFieldType[]
+  autoFocus?: boolean
+  busy: boolean
+  error: string | null
+  onChoose(type: EidosFileCreatableFieldType, name: string): void
+}) {
+  const { translate: t } = useEidosFileUI()
+  return (
+    <div className="grid">
+      <Input
+        className="h-9 rounded-none border-0 border-b px-2 shadow-none focus-visible:ring-inset"
+        autoFocus={autoFocus}
+        aria-label={t("Name")}
+        placeholder={t("Field name")}
+        value={name}
+        disabled={busy}
+        onChange={(event) => setName(event.target.value)}
+      />
+      <div
+        className="grid grid-cols-2 gap-0.5 overflow-y-auto p-2 max-h-[min(55vh,22rem)]"
+        role="group"
+        aria-label={t("Type")}
+      >
+        {EIDOS_FILE_FIELD_TYPE_OPTIONS.filter(
+          ({ value }) => !availableTypes || availableTypes.includes(value)
+        ).map(({ value, label, icon: Icon }) => (
+          <Button
+            type="button"
+            key={value}
+            variant="ghost"
+            disabled={busy}
+            className="h-8 justify-start gap-2 px-2 text-xs"
+            data-eidos-file-field-type={value}
+            onClick={() =>
+              onChoose(
+                value,
+                name.trim() || (value === "lookup" ? t("Lookup") : t(label))
+              )
+            }
+          >
+            <Icon className="size-3.5" />
+            {t(label)}
+          </Button>
+        ))}
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
   )
 }

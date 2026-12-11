@@ -10,7 +10,8 @@ final class PeerInvitationTests: XCTestCase {
     }
 
     func testUnsupportedPrimaryDoesNotDiscardValidCandidates() throws {
-        let parsed = try PeerInvitation.parse(code("https://198.18.0.1:12345", urls: ["https://192.168.0.109:12345"]))
+        let parsed = try PeerInvitation.parse(code("https://224.0.0.1:12345", urls: ["https://50.0.1.20:12345"]))
+        XCTAssertEqual(try PeerTunnel.endpoint(parsed.candidates[1]).0, "50.0.1.20")
         XCTAssertEqual(parsed.candidates.count, 2)
     }
 
@@ -19,7 +20,7 @@ final class PeerInvitationTests: XCTestCase {
         for urls: Any in ["invalid", Array(repeating: "https://192.168.0.1:12345", count: 9), ["https://192.168.0.1:12345/path"], ["http://192.168.0.1:12345"]] {
             XCTAssertThrowsError(try PeerInvitation.parse(code("https://192.168.0.1:12345", urls: urls)))
         }
-        for host in ["8.8.8.8", "198.18.0.1", "169.254.1.1", "100.64.0.1", "localhost", "192.168.001.1", "192.168.1.1.2", "192..168.1.1"] {
+        for host in ["0.0.0.0", "224.0.0.1", "240.0.0.1", "255.255.255.255", "localhost", "192.168.001.1", "192.168.1.1.2", "192..168.1.1"] {
             XCTAssertThrowsError(try PeerTunnel.endpoint("https://\(host):12345"), host)
         }
     }

@@ -138,7 +138,7 @@ class PeerConnectionTest {
     @Test
     fun cachedEndpointRetriesOnTransportFailure() = runBlocking {
         val initial = PeerConnection.pooled(url, fingerprint, "token-1", "Desktop")
-        val fresh = PeerConnection.pooled("https://192.168.1.99:8443", fingerprint, "token-1", "Desktop")
+        val fresh = PeerConnection.pooled("https://50.0.1.20:8443", fingerprint, "token-1", "Desktop")
         val invalidated = AtomicInteger(0)
         val reconnected = AtomicInteger(0)
         val attempts = AtomicInteger(0)
@@ -163,7 +163,7 @@ class PeerConnectionTest {
         assertEquals(1, reconnected.get())
         assertEquals(2, attempts.get())
         assertSame(fresh, used)
-        assertEquals("https://192.168.1.99:8443", outcome)
+        assertEquals("https://50.0.1.20:8443", outcome)
     }
 
     @Test

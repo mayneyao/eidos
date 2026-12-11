@@ -491,6 +491,7 @@ describe("EidosFileFieldPropertyPanel", () => {
         defaultOption: "Backlog",
       },
       optionValueChanges: [{ from: "Todo", to: "Backlog" }],
+      confirmLossy: true,
     })
   })
 
@@ -569,43 +570,15 @@ describe("EidosFileFieldPropertyPanel", () => {
         options: [{ name: "Complete", color: "green", icon: "check-circle" }],
       },
       optionValueChanges: [{ from: "Done", to: "Complete" }],
+      confirmLossy: true,
     })
+    expect(
+      container.querySelector('input[aria-label="Complete option value"]')
+    ).toBe(optionInput)
   })
 
-  it("shows Runtime impact and requires confirmation before merging option values", async () => {
-    const onUpdate = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new EidosFileSchemaImpactRequiredError({
-          classification: "explicit-lossy",
-          affectedRows: "3",
-          dependencyCount: "1",
-          warnings: [
-            {
-              code: "option-merge-loss",
-              severity: "warning",
-              message: "Existing option values will merge",
-            },
-          ],
-          warningsTruncated: false,
-          valueChanges: [
-            {
-              code: "option-value-renamed",
-              rows: "3",
-              tableId: "0198c72d-82b5-7000-8000-000000000010",
-              fieldId: "0198c72d-82b5-7000-8000-000000000001",
-            },
-            {
-              code: "option-duplicate-collapsed",
-              rows: "1",
-              tableId: "0198c72d-82b5-7000-8000-000000000010",
-              fieldId: "0198c72d-82b5-7000-8000-000000000001",
-            },
-          ],
-          valueChangesTruncated: false,
-        })
-      )
-      .mockResolvedValue(undefined)
+  it("renames and merges option values directly without an intermediate confirmation", async () => {
+    const onUpdate = vi.fn(() => Promise.resolve())
     await act(async () => {
       root.render(
         <EidosFileFieldPropertyPanel
@@ -633,35 +606,10 @@ describe("EidosFileFieldPropertyPanel", () => {
       optionInput?.blur()
       await Promise.resolve()
       await Promise.resolve()
-      await Promise.resolve()
     })
 
-    expect(container.textContent).toContain("Review option rename")
-    expect(container.textContent).toContain("Records updated3")
-    expect(container.textContent).toContain("Affected saved views1")
-    expect(container.textContent).toContain(
-      "Records with duplicate choices collapsed1"
-    )
-    expect(container.textContent).toContain(
-      "The destination value already exists"
-    )
-    const pendingInput = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Done option value"]'
-    )
-    expect(pendingInput?.value).toBe("Done")
-    expect(pendingInput?.disabled).toBe(true)
     expect(onUpdate).toHaveBeenCalledTimes(1)
-
-    const confirm = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "Merge options"
-    )
-    await act(async () => {
-      confirm?.click()
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-
-    expect(onUpdate).toHaveBeenLastCalledWith(expect.any(Object), {
+    expect(onUpdate).toHaveBeenCalledWith(expect.any(Object), {
       property: { options: [{ name: "Complete", color: "green" }] },
       optionValueChanges: [{ from: "Done", to: "Complete" }],
       confirmLossy: true,
@@ -985,7 +933,7 @@ describe("EidosFileFieldPropertyPanel", () => {
     })
 
     expect(container.querySelector('button[role="combobox"]')).toBeNull()
-    expect(container.textContent).toContain("file")
+    expect(container.textContent).toContain("File")
   })
 
   it("preserves a failed type conversion for an in-place retry", async () => {
@@ -1213,10 +1161,8 @@ describe("EidosFileFieldPropertyPanel", () => {
     expect(summary?.textContent).toContain("Links to multiple records")
     expect(summary?.textContent).not.toContain(targetTableId)
     expect(
-      container.querySelector<HTMLDetailsElement>(
-        "[data-eidos-file-technical-details]"
-      )?.open
-    ).toBe(false)
+      container.querySelector("[data-eidos-file-technical-details]")
+    ).toBeNull()
   })
 
   it("summarizes a Lookup with Relation and target field names", async () => {

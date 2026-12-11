@@ -216,6 +216,12 @@ export const EIDOS_FILE_FIELD_TYPE_GROUPS: EidosFileFieldTypeGroup[] = [
 export const EIDOS_FILE_FIELD_TYPE_OPTIONS =
   EIDOS_FILE_FIELD_TYPE_GROUPS.flatMap((group) => group.options)
 
+/** Canonical translated-source label for a field type. */
+export function eidosFileFieldTypeLabel(type: string): string | undefined {
+  return EIDOS_FILE_FIELD_TYPE_OPTIONS.find((option) => option.value === type)
+    ?.label
+}
+
 export function eidosFileFieldTypeOptions<
   Type extends EidosFileCreatableFieldType,
 >(

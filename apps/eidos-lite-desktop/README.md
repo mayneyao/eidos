@@ -13,8 +13,9 @@ codes or editor windows. Explicitly stopping the LAN service disables restart
 restoration and stops sharing all Spaces. Unavailable or replaced folders are
 not shared; an unavailable folder is retried on the next app launch.
 
-Pairing codes use private IPv4 addresses, prefer physical network adapters, and
-include alternatives for computers with multiple adapters. Android verifies the
+Pairing codes use IPv4 addresses assigned to the computer's network adapters,
+including custom Wi-Fi subnets such as `50.0.1.x`. They prefer physical adapters
+and include alternatives when several addresses are available. The phone verifies the
 computer's certificate before choosing an endpoint and requesting approval. Generate
 a new code after changing networks; allow Eidos Lite through the computer's firewall.
 
@@ -102,7 +103,7 @@ must complete before enabling named resources across supported platforms.
 > architecture and verification contract.
 
 Local Spaces, editing, and version history require no account. Eidos Lite uses
-Graft SDK 0.3.42 for durable merge state,
+Graft SDK 0.3.43 for durable merge state,
 policy-governed SQLite resolution, sparse large-database merge execution,
 cooperative cancellation, and safe retry/reopen behavior.
 Eidos Sync remains an invite-only private preview: users
@@ -344,7 +345,7 @@ credentials. The titlebar and Sync panel expose queued, running, retry-wait,
 and paused states. Local-only Spaces still neither log in nor create a Sync
 queue.
 
-Graft runs through the `@eidos.space/graft@0.3.42` Node-API SDK contract.
+Graft runs through the `@eidos.space/graft@0.3.43` Node-API SDK contract.
 The SDK and its five native packages use exact registry versions recorded in
 the lockfile. Production and release builds reject local dependency overrides
 and require the installed native addon to provide the encrypted-session API.

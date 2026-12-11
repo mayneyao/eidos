@@ -1,3 +1,132 @@
+/* Shared compact geometry for table and view settings. */
+.eidos-settings-popover,
+.eidos-settings-dialog,
+.eidos-view-config {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.eidos-settings-dialog {
+  animation: none !important;
+  border-radius: 8px;
+}
+
+.eidos-settings-popover {
+  border-radius: 6px;
+}
+
+.eidos-config-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 32%) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.eidos-config-row > * {
+  min-width: 0;
+}
+
+.eidos-config-row > :is(span:first-child, label:first-child, p.font-medium) {
+  grid-column: 1;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.eidos-config-row > :is(span:not(:first-child), p:not(.font-medium)) {
+  grid-column: 2;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.eidos-config-row > label.flex {
+  grid-column: 1 / -1;
+}
+
+.eidos-config-row > :is(input, button[role="combobox"]) {
+  border-radius: 4px;
+}
+
+.eidos-view-config [aria-label][role="group"].grid-cols-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.eidos-view-config [role="group"].grid-cols-4 > button {
+  display: flex;
+  min-height: 1.75rem;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.375rem;
+  padding-inline: 0.5rem;
+  border-radius: 4px;
+}
+
+.eidos-view-config [role="group"].grid-cols-4 > button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+  background: color-mix(in srgb, var(--primary) 9%, var(--background));
+}
+.eidos-field-property-row {
+  display: grid;
+  grid-template-columns: 5.25rem minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.5rem;
+  row-gap: 0.125rem;
+}
+
+.eidos-field-property-row > * {
+  min-width: 0;
+}
+
+.eidos-field-property-label {
+  grid-column: 1;
+  color: var(--muted-foreground);
+  font-weight: 400;
+  line-height: 1.75rem;
+  white-space: nowrap;
+}
+
+.eidos-field-property-row
+  > :not(.eidos-field-property-label):nth-child(n + 2) {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.eidos-field-property-control {
+  height: 1.75rem;
+  border-color: transparent;
+  border-radius: 0.25rem;
+  background: transparent;
+  padding-inline: 0.5rem;
+  transition: none;
+}
+
+.eidos-field-property-control:not(:focus-visible) {
+  box-shadow: none;
+}
+
+.eidos-field-property-control:hover {
+  background: var(--accent);
+}
+
+.eidos-field-property-control:focus-visible {
+  border-color: var(--ring);
+  background: var(--background);
+}
+
+.eidos-options-editor [data-eidos-file-option-row] {
+  transition: none !important;
+}
+
+@media (pointer: fine) {
+  .eidos-field-properties-body [class~="group/option"] {
+    min-height: 1.75rem;
+  }
+  .eidos-field-properties-body [class~="group/option"] > input {
+    height: 1.5rem;
+  }
+}
+
 /* A single dense desktop form presentation. Hosts own the label/value layout. */
 .eidos-field-compact {
   min-width: 0;
@@ -333,7 +462,7 @@
   }
 
   .eidos-file-detail-panel {
-    width: 20rem;
+    width: 18rem;
     min-width: 18rem;
     flex-shrink: 0;
   }
@@ -428,7 +557,7 @@
       z-index: 30;
       inset-block: 0;
       inset-inline-end: 0;
-      width: min(20rem, 100cqi);
+      width: min(18rem, 100cqi);
       min-width: 0;
       max-width: 100cqi;
       box-shadow: -0.75rem 0 1.75rem
@@ -1728,8 +1857,11 @@
   text-align: left;
   padding: 12px;
 }
-.mobile-table-settings > label {
+.mobile-table-settings > label,
+.eidos-mobile-view-name {
   display: grid;
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+  align-items: center;
   gap: 8px;
 }
 .mobile-table-settings > label.mobile-table-content-option {
@@ -1787,6 +1919,7 @@
   gap: 8px;
 }
 .eidos-mobile-view-name input {
+  flex: 1;
   min-width: 0;
   padding: 8px 12px;
   border: 1px solid var(--border);

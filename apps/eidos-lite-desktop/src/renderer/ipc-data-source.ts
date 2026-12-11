@@ -187,6 +187,13 @@ export class IpcEidosFileDataSource implements EidosFileEditorDataSource {
   insertRow(...args: Parameters<EidosFileDataSource["insertRow"]>) {
     return this.mutate("insertRow", args)
   }
+  pasteRows(...args: RuntimeCalls["pasteRows"]["args"]) {
+    return this.mutate("pasteRows", args)
+  }
+
+  updateRows(...args: RuntimeCalls["updateRows"]["args"]) {
+    return this.mutate("updateRows", args)
+  }
 
   reorderViewRows(
     ...args: Parameters<NonNullable<EidosFileDataSource["reorderViewRows"]>>

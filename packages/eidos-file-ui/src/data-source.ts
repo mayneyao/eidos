@@ -5,6 +5,16 @@ import type {
 
 /** Editor-level additions built from normative Runtime mutations. */
 export interface EidosFileEditorDataSource extends EidosFileDataSource {
+  /** Commit a chunk of pasted records in one Runtime mutation. Returns the last affected record and the table count. */
+  pasteRows?(
+    tableId: string,
+    rows: {
+      rowId?: string
+      fields: Parameters<EidosFileDataSource["insertRow"]>[1]
+    }[],
+    creationContext?: Parameters<EidosFileDataSource["insertRow"]>[2],
+    query?: Parameters<EidosFileDataSource["insertRow"]>[3]
+  ): ReturnType<EidosFileDataSource["insertRow"]>
   reorderTables?(tableIds: string[]): Promise<EidosFileSnapshot>
   /** Whether any row in the full Table has SQL NULL for this Field. */
   hasNullValues?(tableId: string, fieldId: string): Promise<boolean>

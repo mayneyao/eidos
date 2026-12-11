@@ -77,7 +77,7 @@ type FieldEditorProps = {
   /** The host creates the catalog option and selects it for this record. */
   onCreateOption?: (name: string) => Promise<void>
   onEnter?: () => void
-  commitRef?: MutableRefObject<(() => boolean) | null>
+  commitRef?: MutableRefObject<((explicit?: boolean) => boolean) | null>
 }
 
 /** Compact is a shared form presentation, independent of host or feature. */
@@ -221,9 +221,15 @@ function FieldEditorControl({
     setUrlError(false)
   }, [row._id, field.type, timeZone, value, calendarTimeZoneData])
 
-  const commitDraft = () => {
+  const commitDraft = (explicit = false) => {
     if (disabled || readOnly) return false
-    if (draft === draftOrigin.current.display) return true
+    if (draft === draftOrigin.current.display) {
+      if (explicit)
+        void onChange(
+          typeof value === "boolean" ? Number(value) : (value ?? null)
+        )
+      return true
+    }
     let next: EidosFileSqlPrimitive = draft.trim().length > 0 ? draft : null
     if (
       field.type === "text" ||
@@ -275,7 +281,7 @@ function FieldEditorControl({
     }
     setDatetimeError(null)
     setNumberError(null)
-    if (!Object.is(value, next)) void onChange(next)
+    if (explicit || !Object.is(value, next)) void onChange(next)
     return true
   }
   const commitOnBlur = () => {

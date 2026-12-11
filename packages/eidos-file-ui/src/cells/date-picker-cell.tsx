@@ -34,6 +34,7 @@ import {
 } from "./grid-editor-surface"
 
 interface DatePickerCellProps {
+  readonly finishOnDaySelect?: boolean
   readonly kind: "date-picker-cell"
   readonly date: Date | undefined
   readonly displayDate: string
@@ -53,6 +54,7 @@ function toDateInputValue(date: Date): string {
 }
 
 interface DatePickerEditorProps {
+  finishOnDaySelect?: boolean
   format: "date" | "datetime-local"
   date: Date | undefined
   timeZone?: string
@@ -236,8 +238,13 @@ function DatePickerEditor(props: DatePickerEditorProps) {
               }
               month={month}
               onMonthChange={setMonth}
-              onSelect={(nextDate) => {
+              onSelect={(nextDate, clickedDay) => {
                 if (readOnly) return
+                if (format === "date" && props.finishOnDaySelect) {
+                  setOpen(false)
+                  onFinishedEditing(clickedDay)
+                  return
+                }
                 if (!nextDate || format === "date") {
                   commitDate(nextDate)
                   return
@@ -344,6 +351,7 @@ export const EidosFileDatePickerCellEditor: ProvideEditorComponent<
 
   return (
     <DatePickerEditor
+      finishOnDaySelect={cellData.finishOnDaySelect}
       format={format}
       date={date}
       timeZone={timeZone}

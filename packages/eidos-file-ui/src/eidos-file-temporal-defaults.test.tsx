@@ -188,7 +188,7 @@ it("keeps the control off system/read-only fields and services without the capab
   }
 })
 
-it("saves the selected rule when creating a new Date field", async () => {
+it("creates a Date field directly from the picker", async () => {
   const onCreate = vi.fn(async () => undefined)
   await act(async () =>
     root.render(
@@ -203,18 +203,16 @@ it("saves the selected rule when creating a new Date field", async () => {
       />
     )
   )
-  await choose("Default value", "Current date")
   await act(async () => inputValue(container.querySelector("input")!, "Due"))
   await act(async () =>
     container
-      .querySelector("form")!
-      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+      .querySelector<HTMLButtonElement>('[data-eidos-file-field-type="date"]')!
+      .click()
   )
   expect(onCreate).toHaveBeenCalledWith(
     expect.objectContaining({
       name: "Due",
       type: "date",
-      property: { defaultValue: "now" },
     })
   )
 })
