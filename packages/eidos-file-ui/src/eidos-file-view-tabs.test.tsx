@@ -376,6 +376,22 @@ describe("EidosFileViewTabs", () => {
     })
     expect(document.body.textContent).toContain("Layout")
     expect(document.body.textContent).toContain("Back")
+    const settings = document.body.querySelector(".eidos-view-settings")
+    expect(settings?.firstElementChild?.textContent?.trim()).toBe("Back")
+    const selectTriggers = Array.from(
+      settings?.querySelectorAll<HTMLElement>(
+        ".eidos-view-settings-select-trigger"
+      ) ?? []
+    )
+    expect(selectTriggers.length).toBeGreaterThan(0)
+    expect(
+      selectTriggers.every(
+        (trigger) =>
+          trigger.classList.contains("w-fit") &&
+          trigger.classList.contains("flex-none") &&
+          !trigger.classList.contains("w-full")
+      )
+    ).toBe(true)
   })
 
   it("shows card settings directly in the view editor", async () => {

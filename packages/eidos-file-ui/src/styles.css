@@ -104,37 +104,42 @@
   opacity: 0.45;
 }
 
-.eidos-view-settings-select-trigger {
+.eidos-view-setting-row .eidos-view-settings-select-trigger,
+.eidos-view-setting-row > :last-child > button {
   width: auto;
   max-width: 100%;
+  flex: 0 0 auto;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.eidos-view-setting-row .eidos-view-settings-select-trigger {
   border-color: transparent;
   background: transparent;
   padding-inline: 4px;
   border-radius: 4px;
 }
 
-.eidos-view-settings-select-trigger:hover {
+.eidos-view-setting-row .eidos-view-settings-select-trigger:hover {
   background: transparent;
   color: var(--foreground);
 }
 
-.eidos-view-settings-select-trigger:focus {
+.eidos-view-setting-row .eidos-view-settings-select-trigger:focus {
   box-shadow: none;
 }
 
-.eidos-view-settings-select-trigger:focus-visible {
+.eidos-view-setting-row .eidos-view-settings-select-trigger:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 
-.eidos-view-settings-select-trigger > svg {
+.eidos-view-setting-row .eidos-view-settings-select-trigger > svg {
   margin-left: 0;
   transition: opacity 120ms ease;
 }
 
-.eidos-view-settings-select-trigger:hover > svg {
+.eidos-view-setting-row .eidos-view-settings-select-trigger:hover > svg {
   opacity: 0.8;
 }
 
@@ -246,6 +251,12 @@
   padding-inline: 0.25rem;
 }
 
+.eidos-field-property-row .eidos-field-property-select-trigger {
+  width: fit-content;
+  max-width: 100%;
+  flex: 0 0 auto;
+}
+
 .eidos-field-property-select-trigger > span {
   min-width: 0;
   overflow: hidden;
@@ -279,7 +290,9 @@
 
 .eidos-field-inline-config
   .eidos-field-property-row
-  > :not(.eidos-field-property-label):nth-child(n + 2) {
+  > :not(.eidos-field-property-label):not(
+    .eidos-field-property-select-trigger
+  ):nth-child(n + 2) {
   min-width: 0;
   flex: 1 1 10rem;
 }

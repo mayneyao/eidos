@@ -153,9 +153,6 @@ export function EidosFileFieldSettingsContent({
     onEditFormula,
     onEditLookup,
   })
-  const FieldTypeIcon = eidosFileFieldTypeIcon(field.type) ?? Columns3
-  const fieldTypeLabel =
-    eidosFileFieldTypeLabel(field.type) ?? field.type.replace(/-/g, " ")
   const hasSpecificSettings =
     field.type === "select" ||
     field.type === "multi-select" ||
@@ -181,13 +178,6 @@ export function EidosFileFieldSettingsContent({
           <ArrowLeft className="h-3.5 w-3.5" />
           {t("Back")}
         </Button>
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <FieldTypeIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate text-sm font-medium">{field.name}</span>
-          <span className="shrink-0 text-[10px] text-muted-foreground">
-            {t(fieldTypeLabel)}
-          </span>
-        </div>
         {controls.busy ? (
           <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
         ) : null}

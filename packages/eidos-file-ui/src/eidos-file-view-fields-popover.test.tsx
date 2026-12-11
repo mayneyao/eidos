@@ -292,12 +292,13 @@ describe("EidosFileViewFieldsPopover", () => {
     await clickButton("Edit Assets properties")
     expect(onFieldOpen).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain("Change type")
-    expect(
+    const backButton =
       document.body.querySelector('button[aria-label="Back"]') ??
-        Array.from(document.body.querySelectorAll("button")).find(
-          (button) => button.textContent?.trim() === "Back"
-        )
-    ).not.toBeUndefined()
+      Array.from(document.body.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "Back"
+      )
+    expect(backButton).not.toBeUndefined()
+    expect(backButton?.closest("header")?.textContent?.trim()).toBe("Back")
     expect(
       document.body.querySelector('[aria-label="Search fields"]')
     ).toBeNull()

@@ -1234,13 +1234,6 @@ export function EidosFileViewSelector({
                 <ArrowLeft className="h-3.5 w-3.5" />
                 {t("Back")}
               </button>
-              <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium">
-                <EidosFileViewTypeIcon
-                  type={managedView.type}
-                  className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                />
-                <span className="truncate">{managedView.name}</span>
-              </span>
             </div>
 
             <EidosFileViewSettingRow
@@ -1278,7 +1271,7 @@ export function EidosFileViewSelector({
                       }}
                     >
                       <SelectTrigger
-                        className="eidos-view-settings-select-trigger h-7 w-full min-w-0 text-xs"
+                        className="eidos-view-settings-select-trigger h-7 w-fit max-w-full flex-none text-xs"
                         aria-label={t("View layout")}
                       >
                         <SelectValue />
@@ -1320,7 +1313,7 @@ export function EidosFileViewSelector({
                     <EidosFileViewSettingRow label={t("Sort")}>
                       <button
                         type="button"
-                        className="flex h-7 w-full items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex h-7 w-fit shrink-0 items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                         aria-label={t("Sort")}
                         disabled={
                           disabled ||
@@ -1341,7 +1334,7 @@ export function EidosFileViewSelector({
                     <EidosFileViewSettingRow label={t("Filter")}>
                       <button
                         type="button"
-                        className="flex h-7 w-full items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex h-7 w-fit shrink-0 items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                         aria-label={t("Filter")}
                         disabled={
                           disabled ||
@@ -1386,7 +1379,7 @@ export function EidosFileViewSelector({
                         }
                       >
                         <SelectTrigger
-                          className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                          className="eidos-view-settings-select-trigger h-7 w-fit max-w-full flex-none text-xs"
                           aria-label={t("Grid row density")}
                         >
                           <SelectValue />
@@ -1462,7 +1455,7 @@ export function EidosFileViewSelector({
                         }
                       >
                         <SelectTrigger
-                          className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                          className="eidos-view-settings-select-trigger h-7 w-fit max-w-full flex-none text-xs"
                           aria-label={t("Kanban group field")}
                         >
                           <SelectValue
@@ -1518,7 +1511,7 @@ export function EidosFileViewSelector({
                         }
                       >
                         <SelectTrigger
-                          className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                          className="eidos-view-settings-select-trigger h-7 w-fit max-w-full flex-none text-xs"
                           aria-label={t("Calendar layout")}
                         >
                           <SelectValue />
@@ -1553,7 +1546,7 @@ export function EidosFileViewSelector({
                         }
                       >
                         <SelectTrigger
-                          className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                          className="eidos-view-settings-select-trigger h-7 w-fit max-w-full flex-none text-xs"
                           aria-label={t("Calendar date field")}
                         >
                           <SelectValue placeholder={t("Choose a date field")} />
@@ -1872,7 +1865,7 @@ export function EidosFileViewSelector({
                 }
               >
                 <SelectTrigger
-                  className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                  className="eidos-view-settings-select-trigger h-7 w-fit max-w-full flex-none text-xs"
                   aria-label={t("{view} card cover", {
                     view:
                       managedView.type === "kanban"
@@ -1934,7 +1927,7 @@ export function EidosFileViewSelector({
                 }
               >
                 <SelectTrigger
-                  className="eidos-view-settings-select-trigger h-7 w-full text-xs"
+                  className="eidos-view-settings-select-trigger h-7 w-fit max-w-full flex-none text-xs"
                   aria-label={t("Card size")}
                 >
                   <SelectValue />
