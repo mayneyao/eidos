@@ -238,8 +238,9 @@
 }
 
 .eidos-field-property-select-trigger {
-  width: auto;
+  width: fit-content;
   max-width: 100%;
+  flex: 0 0 auto;
   justify-content: flex-end;
   gap: 0.375rem;
   padding-inline: 0.25rem;

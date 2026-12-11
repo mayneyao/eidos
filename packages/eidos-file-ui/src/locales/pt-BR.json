@@ -439,6 +439,7 @@
   "Add an empty table to this Eidos File.": "Adicione uma tabela vazia a este Eidos File.",
   "Back to table options": "Voltar para as opções da tabela",
   "Name": "Nome",
+  "Used as the field name in tables and forms.": "Usado como nome do campo em tabelas e formulários.",
   "Actions": "Ações",
   "Projects": "Projetos",
   "Create": "Criar",

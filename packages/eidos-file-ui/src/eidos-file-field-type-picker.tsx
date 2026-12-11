@@ -238,11 +238,13 @@ export function EidosFileFieldTypePicker({
   onChange,
   allowedTypes,
   disabled = false,
+  compact = false,
 }: {
   value: EidosFileCreatableFieldType
   onChange: (value: EidosFileCreatableFieldType) => void
   allowedTypes?: readonly EidosFileCreatableFieldType[]
   disabled?: boolean
+  compact?: boolean
 }) {
   const { translate: t, interactionMode } = useEidosFileUI()
   const [open, setOpen] = useState(false)
@@ -306,21 +308,35 @@ export function EidosFileFieldTypePicker({
           aria-expanded={open}
           data-eidos-file-field-type-trigger={value}
           disabled={disabled}
-          className="flex h-9 w-full items-center gap-2 rounded-md border border-border/70 bg-background px-3 text-left text-xs shadow-none outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+          className={cn(
+            "flex items-center text-xs shadow-none outline-none disabled:opacity-50",
+            compact
+              ? "eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end gap-1.5 px-1 text-muted-foreground hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+              : "h-9 w-full gap-2 rounded-md border border-border/70 bg-background px-3 text-left hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring"
+          )}
           aria-label={t("Field type")}
         >
           <EidosFileFieldTypeIcon
             type={selected.value}
-            className="h-4 w-4 text-muted-foreground"
+            className={cn(
+              "shrink-0 text-muted-foreground",
+              compact ? "h-3.5 w-3.5" : "h-4 w-4"
+            )}
           />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">
+          {compact ? (
+            <span className="min-w-0 truncate font-medium text-foreground">
               {t(selected.label)}
             </span>
-            <span className="block truncate text-[10px] text-muted-foreground">
-              {t(selected.description)}
+          ) : (
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">
+                {t(selected.label)}
+              </span>
+              <span className="block truncate text-[10px] text-muted-foreground">
+                {t(selected.description)}
+              </span>
             </span>
-          </span>
+          )}
           <Indicator className="h-3.5 w-3.5 text-muted-foreground" />
         </button>
       }

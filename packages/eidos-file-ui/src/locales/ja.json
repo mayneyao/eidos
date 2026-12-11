@@ -439,6 +439,7 @@
   "Add an empty table to this Eidos File.": "この「Eidos File」に空のテーブルを追加してください",
   "Back to table options": "テーブルのオプションに戻る",
   "Name": "名前",
+  "Used as the field name in tables and forms.": "テーブルとフォームでフィールド名として使用されます。",
   "Actions": "操作",
   "Projects": "プロジェクト",
   "Create": "作成",

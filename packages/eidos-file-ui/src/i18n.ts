@@ -498,6 +498,8 @@ const zh: EidosFileUIMessageOverrides = {
   "Add an empty table to this Eidos File.": "向此 Eidos File 添加空白数据表。",
   "Back to table options": "返回数据表选项",
   Name: "名称",
+  "Used as the field name in tables and forms.":
+    "用于数据表和表单中的字段名称。",
   Actions: "操作",
   Projects: "项目",
   Create: "创建",

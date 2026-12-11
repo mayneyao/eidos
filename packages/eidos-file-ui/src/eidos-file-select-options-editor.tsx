@@ -524,7 +524,7 @@ export function EidosFileSelectOptionsEditor({
                 aria-label={t("Default option for new records")}
                 disabled={disabled}
                 className={cn(
-                  "eidos-field-property-control eidos-field-property-select-trigger flex h-7 w-auto max-w-full min-w-0 items-center justify-end gap-1 px-1 text-xs shadow-none outline-none",
+                  "eidos-field-property-control eidos-field-property-select-trigger flex h-7 w-fit max-w-full min-w-0 flex-none items-center justify-end gap-1 px-1 text-xs shadow-none outline-none",
                   "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
                   !selectedDefaultOption && "text-muted-foreground"
                 )}

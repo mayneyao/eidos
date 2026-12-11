@@ -375,7 +375,9 @@ describe("EidosFileFieldPropertyPanel", () => {
     expect(
       selects.every(
         (select) =>
-          select.classList.contains("w-auto") &&
+          select.classList.contains("w-fit") &&
+          select.classList.contains("flex-none") &&
+          !select.classList.contains("w-full") &&
           select
             .closest(".eidos-field-property-row")
             ?.classList.contains("eidos-field-property-row")

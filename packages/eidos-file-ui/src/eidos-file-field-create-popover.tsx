@@ -7,7 +7,7 @@ import {
   useState,
   type FormEvent,
 } from "react"
-import { ArrowLeft } from "lucide-react"
+import { ArrowLeft, Info } from "lucide-react"
 import {
   eidosFileLookupAggregateSupportsTarget,
   eidosFileLookupDisplayType,
@@ -54,6 +54,7 @@ import {
   SelectTrigger,
   SelectValue,
   Switch,
+  Tooltip,
 } from "./ui/primitives"
 
 const LOOKUP_AGGREGATES: Array<{
@@ -72,6 +73,50 @@ const LOOKUP_AGGREGATES: Array<{
 export interface EidosFileFieldInsertAnchor {
   columnIndex: number
   getBoundingClientRect: () => DOMRect
+}
+
+function FieldCreateSettingRow({
+  children,
+  description,
+  htmlFor,
+  label,
+  name,
+}: {
+  children: React.ReactNode
+  description?: string
+  htmlFor?: string
+  label: string
+  name: string
+}) {
+  const { translate: t } = useEidosFileUI()
+  return (
+    <div
+      className="eidos-field-property-row text-xs"
+      data-eidos-file-field-create-row={name}
+    >
+      <div className="flex min-w-0 shrink-0 items-center gap-1">
+        {htmlFor ? (
+          <label className="eidos-field-property-label" htmlFor={htmlFor}>
+            {label}
+          </label>
+        ) : (
+          <span className="eidos-field-property-label">{label}</span>
+        )}
+        {description ? (
+          <Tooltip content={description}>
+            <button
+              type="button"
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 outline-none transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+              aria-label={t("More information")}
+            >
+              <Info className="size-3.5" strokeWidth={1.75} />
+            </button>
+          </Tooltip>
+        ) : null}
+      </div>
+      <div className="flex min-w-0 justify-end">{children}</div>
+    </div>
+  )
 }
 
 export interface EidosFileFieldCreatePopoverProps {
@@ -426,24 +471,29 @@ export function EidosFileFieldCreatePopover({
             mobile && "eidos-mobile-field-create-body"
           )}
         >
-          <label className="grid gap-1.5 text-xs font-medium" htmlFor={nameId}>
-            {t("Name")}
+          <FieldCreateSettingRow
+            description={t("Used as the field name in tables and forms.")}
+            htmlFor={nameId}
+            label={t("Name")}
+            name="name"
+          >
             <Input
               id={nameId}
               value={name}
               autoFocus={!mobile}
               disabled={busy}
               placeholder={t("Status")}
+              className="eidos-field-property-control h-7 min-w-0 text-xs"
               onChange={(event) => {
                 setName(event.target.value)
                 setNameIsAutomatic(false)
               }}
             />
-          </label>
-          <label className="grid gap-1.5 text-xs font-medium">
-            {t("Type")}
+          </FieldCreateSettingRow>
+          <FieldCreateSettingRow label={t("Type")} name="type">
             <EidosFileFieldTypePicker
               value={fieldType}
+              compact
               onChange={(type) => {
                 if (type === "formula" && onChooseFormula) {
                   onChooseFormula(
@@ -466,7 +516,7 @@ export function EidosFileFieldCreatePopover({
               allowedTypes={availableTypes}
               disabled={busy}
             />
-          </label>
+          </FieldCreateSettingRow>
           {fieldType === "select" || fieldType === "multi-select" ? (
             <EidosFileOptionsEditor
               options={options}
@@ -493,9 +543,14 @@ export function EidosFileFieldCreatePopover({
             />
           ) : null}
           {fieldType === "relation" ? (
-            <div className="grid gap-3">
-              <label className="grid gap-1.5 text-xs font-medium">
-                {t("Related table")}
+            <div className="grid gap-2">
+              <FieldCreateSettingRow
+                description={t(
+                  "Related rows use the target table’s Record Label Field."
+                )}
+                label={t("Related table")}
+                name="relation-table"
+              >
                 <Select
                   value={targetTable?.table.id ?? ""}
                   disabled={busy}
@@ -503,7 +558,7 @@ export function EidosFileFieldCreatePopover({
                     setTargetTableId(value)
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs">
                     <SelectValue placeholder={t("Choose a table")} />
                   </SelectTrigger>
                   <SelectContent>
@@ -520,26 +575,19 @@ export function EidosFileFieldCreatePopover({
                     ))}
                   </SelectContent>
                 </Select>
-              </label>
-              <p className="text-[11px] leading-4 text-muted-foreground">
-                {t("Related rows use the target table’s Record Label Field.")}
-              </p>
-              <div className="flex items-start justify-between gap-3 py-1">
-                <div>
-                  <p className="text-xs font-medium">
-                    {t("Allow multiple records")}
-                  </p>
-                  <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground">
-                    {t("Relation values stay ordered in a JSON array.")}
-                  </p>
-                </div>
+              </FieldCreateSettingRow>
+              <FieldCreateSettingRow
+                description={t("Relation values stay ordered in a JSON array.")}
+                label={t("Allow multiple records")}
+                name="relation-multiple"
+              >
                 <Switch
                   checked={multiple}
                   disabled={busy}
                   aria-label={t("Allow multiple related records")}
                   onCheckedChange={setMultiple}
                 />
-              </div>
+              </FieldCreateSettingRow>
             </div>
           ) : null}
           {fieldType === "formula" ? (
@@ -564,9 +612,11 @@ export function EidosFileFieldCreatePopover({
             )
           ) : null}
           {fieldType === "lookup" ? (
-            <div className="grid gap-3">
-              <label className="grid gap-1.5 text-xs font-medium">
-                {t("Relation")}
+            <div className="grid gap-2">
+              <FieldCreateSettingRow
+                label={t("Relation")}
+                name="lookup-relation"
+              >
                 <Select
                   value={selectedRelation?.id ?? ""}
                   disabled={busy}
@@ -575,7 +625,7 @@ export function EidosFileFieldCreatePopover({
                     setLookupTargetField("")
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs">
                     <SelectValue placeholder={t("Choose a relation")} />
                   </SelectTrigger>
                   <SelectContent>
@@ -586,15 +636,17 @@ export function EidosFileFieldCreatePopover({
                     ))}
                   </SelectContent>
                 </Select>
-              </label>
-              <label className="grid gap-1.5 text-xs font-medium">
-                {t("Target field")}
+              </FieldCreateSettingRow>
+              <FieldCreateSettingRow
+                label={t("Target field")}
+                name="lookup-target"
+              >
                 <Select
                   value={selectedLookupTarget?.id ?? ""}
                   disabled={busy}
                   onValueChange={setLookupTargetField}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs">
                     <SelectValue placeholder={t("Choose a target field")} />
                   </SelectTrigger>
                   <SelectContent>
@@ -605,9 +657,11 @@ export function EidosFileFieldCreatePopover({
                     ))}
                   </SelectContent>
                 </Select>
-              </label>
-              <label className="grid gap-1.5 text-xs font-medium">
-                {t("Calculate")}
+              </FieldCreateSettingRow>
+              <FieldCreateSettingRow
+                label={t("Calculate")}
+                name="lookup-calculate"
+              >
                 <Select
                   value={lookupAggregate}
                   disabled={busy}
@@ -615,7 +669,7 @@ export function EidosFileFieldCreatePopover({
                     setLookupAggregate(value as EidosFileLookupAggregate)
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -636,7 +690,7 @@ export function EidosFileFieldCreatePopover({
                     ))}
                   </SelectContent>
                 </Select>
-              </label>
+              </FieldCreateSettingRow>
               {relationFields.length === 0 ? (
                 <p className="text-[11px] leading-4 text-muted-foreground">
                   {t("Add a Relation field before creating a Lookup.")}

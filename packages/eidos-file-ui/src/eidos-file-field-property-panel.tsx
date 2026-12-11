@@ -318,7 +318,7 @@ export function useEidosFileFieldPropertyControls({
               setPendingType(type as MutableEidosFileFieldType)
             }}
           >
-            <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-auto max-w-full justify-end text-xs">
+            <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -467,7 +467,7 @@ export function useEidosFileFieldPropertyControls({
             }}
           >
             <SelectTrigger
-              className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-auto max-w-full justify-end text-xs"
+              className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs"
               aria-label={t("Display")}
             >
               <SelectValue />

@@ -180,6 +180,41 @@ it("uses a short Lookup name before configuring the field", async () => {
   )
 })
 
+it("uses compact setting rows for field creation configuration", async () => {
+  await mount()
+  await choose("relation")
+
+  const rowNames = Array.from(
+    document.body.querySelectorAll<HTMLElement>(
+      "[data-eidos-file-field-create-row]"
+    )
+  ).map((row) => row.dataset.eidosFileFieldCreateRow)
+  expect(rowNames).toEqual(expect.arrayContaining(["name", "type"]))
+  const typeTrigger = document.body.querySelector<HTMLElement>(
+    "[data-eidos-file-field-type-trigger]"
+  )
+  expect(typeTrigger?.classList.contains("w-fit")).toBe(true)
+  expect(typeTrigger?.classList.contains("flex-none")).toBe(true)
+  expect(typeTrigger?.classList.contains("w-full")).toBe(false)
+  expect(
+    typeTrigger?.classList.contains("eidos-field-property-select-trigger")
+  ).toBe(true)
+
+  await enterName("Related records")
+  const tableRow = document.body.querySelector(
+    '[data-eidos-file-field-create-row="relation-table"]'
+  )
+  const multipleRow = document.body.querySelector(
+    '[data-eidos-file-field-create-row="relation-multiple"]'
+  )
+  expect(tableRow).not.toBeNull()
+  expect(multipleRow).not.toBeNull()
+  expect(
+    tableRow?.querySelector(".eidos-field-property-select-trigger")
+  ).not.toBeNull()
+  expect(multipleRow?.querySelector('button[role="switch"]')).not.toBeNull()
+})
+
 it("keeps a manual name after a failed create and closes on retry", async () => {
   const create = vi
     .fn(async () => {})
