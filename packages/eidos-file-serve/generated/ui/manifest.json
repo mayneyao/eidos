@@ -461,7 +461,7 @@
       "packages/eidos-file-ui/vite-source-aliases.ts": "ac2bc0047458593a39b4b079b5c94f510004c3a665ab50e105e67357d3d45ee3",
       "packages/eidos-file-ui/package.json": "c038e87aa97a60ebb5a0378c103ed1a4760bbdbe3ef57da0ac9101aeca9ae1ec",
       "packages/eidos-file/package.json": "57f3865e820bdfa0dd6db3fbf085798a06a96aefae165494ffaa5f4bd9a4358c",
-      "pnpm-lock.yaml": "cbc3d3dc8a9795d0d4845093cf4f2e1fc1d8c92e4b9cdffc8b2c83e171993d93",
+      "pnpm-lock.yaml": "3c37686f09ad2f2c9cb14f315b265d852c982b59a2db809fe950514698f2f8a7",
       "packages/eidos-file-serve/src/app.tsx": "527d47fd53e84f10f842480f368ad506bcc253eded58dbe1d7304cb1006a1f14",
       "packages/eidos-file-serve/src/assets.test.tsx": "16aeadd0a9fe1bcd41cf3dfb178a410bb5696ceb22a2e7ce0016af4776e4b2bd",
       "packages/eidos-file-serve/src/assets.tsx": "16ce0b4bd00ee417068d95557dca63a24c347f65174e37b121e12e4fd360c8ce",
