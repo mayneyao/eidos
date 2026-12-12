@@ -47,7 +47,7 @@ describe("Space file tree theme", () => {
 })
 
 describe("buildSpaceFileTreeModel", () => {
-  it("uses canonical Space paths for files and folders", () => {
+  it("uses canonical Space paths and expands only root directories", () => {
     const entries: SpaceTreeEntry[] = [
       {
         name: "projects",
@@ -91,6 +91,7 @@ describe("buildSpaceFileTreeModel", () => {
       "projects/archive/history.eidos",
       "README.md",
     ])
+    expect(model.initialExpandedPaths).toEqual(["projects/"])
     expect(
       model.entryByTreePath.get("projects/archive/history.eidos")?.kind
     ).toBe("eidos")
