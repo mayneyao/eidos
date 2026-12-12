@@ -6,11 +6,16 @@
 
 从其他表格复制一块数据，选中 Grid 中的起始单元格后粘贴。行数不够时会自动补齐。如果还需要新增列，预览会把它们和已有列并排显示，用绿色标出新增列。核对列名、类型和样例值后，再确认粘贴。
 
+[![Team 右侧用绿色标出了两列新增字段。](https://media.eidos.space/releases/lite/0.43.0/paste-preview/14def357d68f8280e94fe6bac5b94932f2223f0af3d8e262572c697168a6a564/screenshot.webp)](https://media.eidos.space/releases/lite/0.43.0/paste-preview/14def357d68f8280e94fe6bac5b94932f2223f0af3d8e262572c697168a6a564/screenshot.webp)
+
 ### 批量编辑记录
 
 在 Grid 中勾选多行，从视图标签上方的工具栏选择字段，就能一次更新所有选中记录。例如，把几项任务一起标记为已完成，或给它们设置相同的截止日期。
 
 也可以拖出矩形选区，在选区内右键，批量编辑它覆盖的记录。
+
+[![选中 Grid 中的三行，将状态一起改为已完成。](https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/poster.webp)](https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/demo.mp4)\
+[观看演示](https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/demo.mp4)
 
 ### 为每个视图单独排列记录
 
@@ -22,6 +27,9 @@
 
 > **兼容性提示**　首次保存手动排列后，只有支持此功能的客户端才能打开该文件。如果在多台设备上使用同一文件，请先确认各端均已支持。
 
+[![框选两张 Gallery 卡片，拖到第一行插入线的位置。](https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/poster.webp)](https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/demo.mp4)\
+[观看演示](https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/demo.mp4)
+
 ## 改进
 
 - 拖动多条排序规则即可调整优先级。
@@ -30,5 +38,6 @@
 
 ## 问题修复
 
+- 单选字段的默认选项已被删除时，文件仍可正常打开，新记录中的该字段会留空。
 - 开启文本换行后，Grid 中的长中文和不含空格的长单词会按列宽换行，所选行高保持不变。
 - 上次访问的表被删除后，重新打开文件或通过历史记录返回时，会打开文件中仍然存在的表。
