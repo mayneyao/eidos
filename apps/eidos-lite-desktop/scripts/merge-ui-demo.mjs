@@ -6,6 +6,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { loadEnv } from "vite"
+import { configureDevelopmentGraftSdk } from "./graft-snapshot-policy.mjs"
 
 const appRoot = fileURLToPath(new URL("../", import.meta.url))
 const repositoryRoot = path.resolve(appRoot, "../..")
@@ -45,9 +46,11 @@ if (/\s/u.test(outputRoot)) {
   )
   process.exit(1)
 }
-const sdkPath = configured.EIDOS_LITE_GRAFT_SDK_PATH?.trim()
 const environment = { ...process.env, NODE_ENV: "development" }
-if (sdkPath) environment.EIDOS_LITE_GRAFT_SDK_PATH = sdkPath
+const sdkPath = configureDevelopmentGraftSdk(
+  environment,
+  configured.EIDOS_LITE_GRAFT_SDK_PATH
+)
 delete environment.ELECTRON_RUN_AS_NODE
 
 async function portIsOccupied() {

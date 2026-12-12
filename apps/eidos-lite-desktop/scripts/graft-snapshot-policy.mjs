@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import path from "node:path"
 import { parse } from "yaml"
 
@@ -22,4 +22,25 @@ export function readGraftSourceSnapshotPolicy(root) {
       )
     )
   )
+}
+
+// A development .env file can outlive a temporary Graft checkout. Resolve the
+// override before Electron forks so the main process and worker use one SDK.
+export function configureDevelopmentGraftSdk(
+  variables,
+  configuredPath,
+  warn = console.warn
+) {
+  const sdkPath = configuredPath?.trim()
+  if (sdkPath && statSync(sdkPath, { throwIfNoEntry: false })) {
+    variables.EIDOS_LITE_GRAFT_SDK_PATH = sdkPath
+    return sdkPath
+  }
+  if (sdkPath) {
+    warn(
+      `[Lite] EIDOS_LITE_GRAFT_SDK_PATH does not exist (${sdkPath}). Using the installed Graft SDK.`
+    )
+  }
+  delete variables.EIDOS_LITE_GRAFT_SDK_PATH
+  return undefined
 }

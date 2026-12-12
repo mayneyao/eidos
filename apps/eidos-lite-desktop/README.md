@@ -315,7 +315,9 @@ setting in `apps/eidos-lite-desktop/.env.development.local` (gitignored), then
 run `pnpm dev:eidos-lite` normally. Build the SDK in that checkout first with
 `pnpm --dir packages/graft-sdk build:native`. Restart the development app after
 rebuilding its native SDK. An explicit shell setting takes precedence over the
-local environment file.
+local environment file. If the configured path no longer exists, the dev server
+and merge demo warn and use the installed SDK. An existing checkout still
+needs a working native build.
 
 Packaged production builds reject this development override and always resolve
 the pinned published SDK.

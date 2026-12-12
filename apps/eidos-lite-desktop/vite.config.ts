@@ -14,7 +14,10 @@ import {
   type EidosLiteEnvironmentName,
 } from "./src/shared/service-environment"
 import { cleanElectronOutput } from "./src/main/electron-output-cleaner"
-import { readGraftSourceSnapshotPolicy } from "./scripts/graft-snapshot-policy.mjs"
+import {
+  configureDevelopmentGraftSdk,
+  readGraftSourceSnapshotPolicy,
+} from "./scripts/graft-snapshot-policy.mjs"
 import { resolveSparkPublicKey } from "./scripts/spark-key-policy.mjs"
 
 import { withStartupShell } from "./src/main/startup-document"
@@ -117,8 +120,8 @@ export default defineConfig(({ mode, command }) => {
       mode,
       appRoot,
       "EIDOS_LITE_GRAFT_SDK_PATH"
-    ).EIDOS_LITE_GRAFT_SDK_PATH?.trim()
-    if (sdkPath) process.env.EIDOS_LITE_GRAFT_SDK_PATH = sdkPath
+    ).EIDOS_LITE_GRAFT_SDK_PATH
+    configureDevelopmentGraftSdk(process.env, sdkPath)
   }
   const defaultEnvironment: EidosLiteEnvironmentName =
     mode === "eidos-production" || mode === "eidos-release"
