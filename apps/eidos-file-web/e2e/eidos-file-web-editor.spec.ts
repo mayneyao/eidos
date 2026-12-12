@@ -305,6 +305,8 @@ test("bulk edits typed fields on the selected records", async ({
   await page.goto("/")
   await openFixture(page, "project-tracker")
   await expect(page.getByTestId("glide-cell-1-0")).toContainText("Ship Eidos")
+  // Keep the direct edit buttons in view until the narrow toolbar check below.
+  await page.setViewportSize({ width: 1800, height: 720 })
   await page.getByRole("button", { name: "Manage fields" }).click()
   await page.getByRole("button", { name: "Show all", exact: true }).click()
   await page.keyboard.press("Escape")
@@ -407,7 +409,8 @@ test("returns focus to the Grid after a toolbar deletion", async ({ page }) => {
   await openFixture(page, "project-tracker")
   const first = page.getByTestId("glide-cell-1-0")
   await expect(first).toHaveText("Ship Eidos File Web Editor")
-  const third = await page.getByTestId("glide-cell-1-2").innerText()
+  const third = "Project 3"
+  await expect(page.getByTestId("glide-cell-1-2")).toHaveText(third)
   const canvas = page.locator("canvas[data-testid='data-grid-canvas']")
   const box = (await canvas.boundingBox())!
   await page.mouse.click(box.x + 24, box.y + 54)
@@ -431,8 +434,8 @@ test("inserts above and below the focused Grid cell", async ({ page }) => {
     ".eidos-file-content canvas[data-testid='data-grid-canvas']"
   )
   const second = page.getByTestId("glide-cell-1-1")
-  await expect(second).toHaveText("Project 2")
-  const original = await second.innerText()
+  const original = "Project 2"
+  await expect(second).toHaveText(original)
   const box = (await canvas.boundingBox())!
   await page.mouse.click(box.x + 100, box.y + 90)
   await expect
