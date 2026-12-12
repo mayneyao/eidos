@@ -10897,7 +10897,15 @@ body {
 
 .markdown-document ul,
 .markdown-document ol {
-  padding-left: 1.5rem;
+  padding-inline-start: 1.75em;
+}
+
+.markdown-document ul {
+  list-style: disc outside;
+}
+
+.markdown-document ol {
+  list-style: decimal outside;
 }
 
 .markdown-document li + li {

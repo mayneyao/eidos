@@ -76,6 +76,15 @@ function contrast(first: Oklch, second: Oklch): number {
 }
 
 describe("shared Eidos File host theme", () => {
+  it("restores Markdown list markers after Tailwind resets them", () => {
+    expect(liteStyles).toMatch(
+      /\.markdown-document ul\s*\{\s*list-style: disc outside;/
+    )
+    expect(liteStyles).toMatch(
+      /\.markdown-document ol\s*\{\s*list-style: decimal outside;/
+    )
+  })
+
   it("derives the application palette from paired light and dark inputs", () => {
     expect(rootTheme).toContain("--theme-surface: light-dark(")
     expect(rootTheme).toContain("--theme-ink: light-dark(")
