@@ -51,6 +51,7 @@ export function QuickOpen({
   recentFiles,
   activeTableSource,
   mode: requestedMode,
+  initialQuery = "",
   onModeChange,
   onOpen,
   onOpenTable,
@@ -60,6 +61,7 @@ export function QuickOpen({
   recentFiles: RecentFileEntry[]
   activeTableSource?: QuickOpenTableSource | null
   mode?: QuickOpenMode
+  initialQuery?: string
   onModeChange?(mode: QuickOpenMode): void
   onOpen(selection: QuickOpenSelection): void
   onOpenTable?(tableId: string): void
@@ -69,7 +71,7 @@ export function QuickOpen({
   const { t } = useEidosLiteI18n()
   const [localMode, setLocalMode] = useState<QuickOpenMode>("name")
   const mode = requestedMode ?? localMode
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(initialQuery)
   const [options, setOptions] = useState<TextSearchOptions>({})
   const [composing, setComposing] = useState(false)
   const composingRef = useRef(false)

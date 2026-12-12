@@ -35,6 +35,7 @@ function EidosFileKanbanRenderer(props: EidosFileViewRendererProps) {
     reloadToken,
     onMutation,
     onDeleteRow,
+    onDeleteRowIds,
     onError,
   } = props
   const projection = useMemo(
@@ -198,6 +199,7 @@ function EidosFileKanbanRenderer(props: EidosFileViewRendererProps) {
         onImportDroppedFiles={props.onImportDroppedFiles}
         onAddRow={addRow}
         onDeleteRow={onDeleteRow}
+        onDeleteRowIds={onDeleteRowIds}
         onSearchRelation={searchRelation}
         onRowCountChange={props.onSearchResultCountChange}
         onError={onError}

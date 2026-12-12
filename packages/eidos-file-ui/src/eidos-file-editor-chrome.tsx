@@ -278,7 +278,7 @@ export function EidosFileViewTabStrip({
                 onClick={() => onSelect(view.id)}
                 onKeyDown={(event) => navigateTabs(event, index)}
                 className={cn(
-                  "relative flex h-full max-w-48 shrink-0 items-center gap-1.5 px-3 text-[13px] text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50",
+                  "relative flex h-full max-w-48 shrink-0 items-center gap-1.5 px-3 text-[13px] text-muted-foreground outline-hidden enabled:hover:bg-editor-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50",
                   view.id === activeViewId && "text-foreground"
                 )}
               >
@@ -427,7 +427,7 @@ export function EidosFileSheetTabStrip({
                 onClick={() => onSelect(table.id)}
                 onKeyDown={(event) => navigateTabs(event, index)}
                 className={cn(
-                  "relative flex h-full max-w-48 shrink-0 items-center gap-1.5 px-3 text-[13px] text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50",
+                  "relative flex h-full max-w-48 shrink-0 items-center gap-1.5 px-3 text-[13px] text-muted-foreground outline-hidden enabled:hover:bg-editor-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50",
                   table.id === activeTableId && "text-foreground"
                 )}
               >

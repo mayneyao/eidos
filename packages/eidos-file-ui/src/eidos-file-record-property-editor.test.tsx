@@ -104,6 +104,61 @@ describe("record property type editing", () => {
     expect(save).toHaveBeenCalledExactlyOnceWith("中文 draft")
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
+  it.each([true, false])(
+    "clears a repeated rating in an overlay with nullable=%s",
+    async (nullable) => {
+      const save = vi.fn(async () => {})
+      const close = vi.fn()
+      await act(async () =>
+        root.render(
+          <EidosFileRecordPropertyEditor
+            field={{ ...field("rating"), nullable }}
+            row={{ _id: "A", value: 3 }}
+            disabled={false}
+            overlay={{
+              point: { x: 32, y: 48 },
+              label: "Rating",
+              onClose: close,
+              restoreFocus: vi.fn(),
+            }}
+            onChange={save}
+          />
+        )
+      )
+      const current = document.querySelector<HTMLButtonElement>(
+        '[data-eidos-file-grid-editor-surface] button[aria-pressed="true"]'
+      )!
+      expect(document.activeElement).toBe(current)
+      await act(async () => current.click())
+      expect(save).toHaveBeenCalledExactlyOnceWith(nullable ? null : 0)
+      expect(close).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("focuses an input-backed bulk editor when the overlay opens", async () => {
+    await act(async () =>
+      root.render(
+        <EidosFileUIProvider>
+          <EidosFileRecordPropertyEditor
+            field={field("text")}
+            row={{ _id: "A", value: "Initial" }}
+            disabled={false}
+            overlay={{
+              point: { x: 32, y: 48 },
+              label: "Edit Value in 2 records",
+              onClose: vi.fn(),
+              restoreFocus: vi.fn(),
+            }}
+            onChange={vi.fn(async () => {})}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+    const editor = document.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Value"]'
+    )!
+    expect(document.activeElement).toBe(editor)
+  })
   it.each([null, ""])(
     "preserves %j when opening and closing without changing text",
     async (value) => {

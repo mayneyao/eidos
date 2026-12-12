@@ -2,7 +2,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type ReactElement,
 } from "react"
@@ -89,7 +88,10 @@ export function ActionSubmenu({
               event.preventDefault()
           }}
           onKeyDown={(event) => {
-            if (["ArrowRight", "ArrowDown", "Enter", " "].includes(event.key))
+            // Keep vertical navigation in the parent menu. Radix would otherwise
+            // treat ArrowDown as an instruction to open a standalone dropdown.
+            if (event.key === "ArrowDown") event.preventDefault()
+            if (["ArrowRight", "Enter", " "].includes(event.key))
               keyboard.current = true
             if (event.key === "ArrowRight") {
               cancelClose()
@@ -175,10 +177,10 @@ export function ActionSubmenu({
               aria-checked={child.checked}
               disabled={child.disabled}
               onSelect={child.run}
-              className="h-7 text-xs"
+              className="min-w-0"
             >
               {child.icon}
-              {child.title}
+              <span className="min-w-0 truncate">{child.title}</span>
               {child.checked && <Check className="ml-auto size-3.5" />}
             </DropdownMenuItem>
           ))}
@@ -217,7 +219,7 @@ function ActionRow({
       aria-disabled={item.disabled || editing}
       title={item.title}
       className={cn(
-        "flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[3px] px-2 text-left text-xs text-popover-foreground outline-hidden hover:bg-accent focus-visible:bg-accent disabled:opacity-45",
+        "eidos-editor-menu-item min-w-0 flex-auto text-popover-foreground disabled:opacity-45",
         item.group === "destructive" && "text-destructive"
       )}
       onClick={(event) => {
@@ -226,13 +228,13 @@ function ActionRow({
     >
       <span
         aria-hidden="true"
-        className="flex h-3.5 w-3.5 shrink-0 items-center justify-center"
+        className="eidos-command-icon flex size-4 shrink-0 items-center justify-center"
       >
         {item.icon}
       </span>
       <span className="truncate">{item.title}</span>
       {item.shortcut && (
-        <kbd className="ml-auto shrink-0 text-[10px] text-muted-foreground/70">
+        <kbd className="ml-auto shrink-0 font-sans text-xs text-muted-foreground">
           {item.shortcut}
         </kbd>
       )}
@@ -285,30 +287,6 @@ function ActionRow({
       </div>
     </div>
   )
-}
-
-export function eidosFileMenuKeyDown(
-  event: ReactKeyboardEvent<HTMLDivElement>
-) {
-  if ((event.target as HTMLElement).closest("[data-menu-drag-handle]")) return
-  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
-  event.preventDefault()
-  const items = Array.from(
-    event.currentTarget.querySelectorAll<HTMLElement>(
-      '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)'
-    )
-  )
-  if (items.length === 0) return
-  const currentIndex = items.indexOf(document.activeElement as HTMLElement)
-  const nextIndex =
-    event.key === "Home"
-      ? 0
-      : event.key === "End"
-        ? items.length - 1
-        : event.key === "ArrowDown"
-          ? (currentIndex + 1 + items.length) % items.length
-          : (currentIndex - 1 + items.length) % items.length
-  items[nextIndex]?.focus()
 }
 
 export function EidosFileCellActions({
@@ -427,7 +405,7 @@ export function EidosFileCellActions({
             type="button"
             role="menuitem"
             disabled={busy || order.length === 0}
-            className="flex h-7 w-full items-center gap-2 rounded px-2 text-left text-xs text-muted-foreground outline-hidden hover:bg-accent focus-visible:bg-accent disabled:opacity-45"
+            className="eidos-editor-menu-item w-full text-muted-foreground disabled:opacity-45"
             onClick={() => {
               void save([]).catch(() => {})
             }}

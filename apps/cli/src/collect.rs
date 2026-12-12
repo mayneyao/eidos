@@ -538,6 +538,7 @@ fn import_submission(
             changes: vec![RowChange::Create {
                 client_key: submission.submission_id.clone(),
                 values,
+                placement: None,
             }],
         },
     )?;

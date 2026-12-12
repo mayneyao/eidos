@@ -1,146 +1,272 @@
-/* Shared compact geometry for table and view settings. */
+/* Shared desktop editor metrics. Each portal receives its own theme root. */
+:root,
+[data-eidos-file-root] {
+  --editor-menu-radius: 8px;
+  --editor-menu-inset: 4px;
+  --editor-menu-width: 13.75rem;
+  --editor-item-radius: 5px;
+  --editor-command-gap: 8px;
+  --editor-command-icon: 1rem;
+  --editor-command-line: 20px;
+  --editor-hint-size: 0.75rem;
+  --editor-label-size: 0.8125rem;
+  --editor-command-size: 0.875rem;
+  --editor-row-height: 1.75rem;
+  /* Menus, portals and Glide share the host's hover surface. */
+  --editor-hover: var(--surface-hover, var(--muted));
+  --editor-divider: color-mix(in srgb, var(--border) 70%, transparent);
+}
+
 .eidos-settings-popover,
-.eidos-settings-dialog,
 .eidos-view-config {
   font-size: 12px;
   line-height: 16px;
 }
 
-.eidos-settings-dialog {
-  animation: none !important;
-  border-radius: 8px;
+.eidos-settings-popover,
+.eidos-editor-menu,
+[data-mobile-floating="false"].eidos-file-root,
+[data-eidos-file-grid-editor-surface],
+[data-eidos-file-root]:has(> [data-eidos-file-select-viewport]):not(
+    [data-mobile-select]
+  ),
+:is(
+  [data-eidos-file-sort-popover],
+  [data-eidos-file-filter-popover]
+)[data-mobile-floating="false"] {
+  border-radius: var(--editor-menu-radius);
 }
 
-.eidos-settings-popover {
-  border-radius: 6px;
+/* The portal positions the editor. Only the visible surface paints its edge. */
+[data-eidos-file-grid-editor-popover] {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
 }
-
+[data-eidos-file-grid-editor-surface],
+[data-eidos-file-formula-editor][data-mobile-floating="false"],
+[data-eidos-file-record-formula-popover][data-mobile-floating="false"] {
+  border: 1px solid var(--editor-divider);
+  border-radius: var(--editor-menu-radius);
+  box-shadow: var(--floating-surface-shadow);
+  background: var(--popover);
+}
+[data-eidos-file-grid-editor-surface]
+  :is([cmdk-input], input[type="search"]):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .eidos-view-action-menu {
-  --eidos-view-menu-surface: color-mix(
-    in oklab,
-    var(--popover) 97%,
-    oklch(0.96 0.012 80)
-  );
-  --eidos-view-menu-foreground: color-mix(
-    in oklab,
-    var(--popover-foreground) 90%,
-    oklch(0.32 0.022 70)
-  );
-  --eidos-view-menu-muted: color-mix(
-    in oklab,
-    var(--eidos-view-menu-foreground) 62%,
-    transparent
-  );
-  --eidos-view-menu-hover: color-mix(
-    in oklab,
-    var(--eidos-view-menu-foreground) 7%,
-    transparent
-  );
-  --eidos-view-menu-border: color-mix(
-    in oklab,
-    var(--eidos-view-menu-foreground) 10%,
-    transparent
-  );
   overflow: hidden;
-  border: 1px solid var(--eidos-view-menu-border);
-  border-radius: 8px;
-  background: var(--eidos-view-menu-surface);
-  color: var(--eidos-view-menu-foreground);
-  box-shadow: 0 12px 32px
-    color-mix(in oklab, var(--eidos-view-menu-foreground) 13%, transparent);
 }
 
-[data-theme="dark"] .eidos-view-action-menu {
-  --eidos-view-menu-foreground: color-mix(
-    in oklab,
-    var(--popover-foreground) 92%,
-    oklch(0.85 0.018 80)
-  );
-  box-shadow: 0 12px 32px
-    color-mix(in oklab, oklch(0.03 0.008 80) 72%, transparent);
-}
-
+.eidos-editor-menu-item,
 .eidos-view-action-menu-item {
   display: flex;
-  width: 100%;
-  min-height: 28px;
+  min-height: var(--editor-row-height);
   align-items: center;
-  gap: 8px;
-  border-radius: 5px;
-  padding: 2px 8px;
-  color: var(--eidos-view-menu-foreground);
-  font-size: 14px;
+  gap: var(--editor-command-gap);
+  border-radius: var(--editor-item-radius);
+  padding: var(--editor-menu-inset) var(--editor-command-gap);
+  font-size: var(--editor-command-size);
   font-weight: 400;
-  line-height: 20px;
+  line-height: var(--editor-command-line);
   text-align: left;
   white-space: nowrap;
 }
 
-.eidos-view-action-menu-item > svg {
-  width: 16px;
-  height: 16px;
+:is(.eidos-editor-menu-item, .eidos-view-action-menu-item) > svg {
+  width: var(--editor-command-icon);
+  height: var(--editor-command-icon);
   flex: none;
-  color: var(--eidos-view-menu-muted);
+  color: var(--muted-foreground);
   stroke-width: 1.75;
 }
 
-.eidos-view-action-menu-item:hover,
-.eidos-view-action-menu-item:focus-visible {
-  background: var(--eidos-view-menu-hover);
-  color: var(--eidos-view-menu-foreground);
+.eidos-view-action-menu-item > svg.ml-auto {
+  width: 14px;
+  height: 14px;
 }
 
-.eidos-view-action-menu-item:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
+.eidos-command-icon > svg {
+  width: 1rem;
+  height: 1rem;
+  stroke-width: 1.75;
+  color: var(--muted-foreground);
 }
 
-.eidos-view-action-menu-item[data-tone="destructive"]:hover {
+.eidos-editor-menu-item.text-destructive:is(:focus, [data-highlighted])
+  :is(svg, .eidos-command-icon) {
   color: var(--destructive);
+}
+
+.eidos-editor-menu-item:is([data-highlighted], [data-state="open"]),
+button.eidos-editor-menu-item:focus,
+.eidos-view-action-menu-item:focus {
+  background: var(--editor-hover);
+  outline: none;
+}
+
+.eidos-view-action-menu-item[data-tone="destructive"]:focus,
+.eidos-view-action-menu-item[data-tone="destructive"]:focus > svg {
+  color: var(--destructive);
+}
+
+[data-navigation="keyboard"]
+  :is(.eidos-editor-menu-item, .eidos-view-action-menu-item):focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: -1px;
 }
 
 .eidos-view-action-menu-item:disabled {
   cursor: default;
-  opacity: 0.45;
+  opacity: 0.5;
+}
+
+.eidos-editor-label,
+.eidos-file-workbar .eidos-file-workbar-action,
+[data-eidos-file-grid-editor-surface] :is([cmdk-input], input[type="search"]),
+.eidos-settings-back,
+.eidos-view-setting-row,
+.eidos-view-setting-row .eidos-view-settings-select-trigger,
+.eidos-field-property-row,
+.eidos-field-property-control,
+.eidos-settings-segments > button,
+.eidos-options-editor input,
+[data-eidos-file-root]:not([data-mobile-select])
+  > [data-eidos-file-select-viewport]
+  [role="option"] {
+  font-size: var(--editor-label-size);
+  line-height: 18px;
+}
+
+.eidos-file-workbar .eidos-file-workbar-action {
+  font-weight: 400;
+}
+
+.eidos-file-workbar
+  .eidos-file-workbar-action:hover:not(:disabled):not([data-state="open"]),
+.eidos-file-root[data-mobile-floating="false"]
+  [cmdk-item][data-selected="true"],
+[data-eidos-file-grid-editor-surface] [cmdk-item][data-selected="true"],
+[data-eidos-file-root]:not([data-mobile-select])
+  > [data-eidos-file-select-viewport]
+  [role="option"][data-highlighted] {
+  background: var(--editor-hover);
+  color: var(--foreground);
+}
+
+.eidos-view-setting-row :is(label, span).font-medium,
+.eidos-field-inline-config .eidos-field-property-label {
+  color: var(--foreground);
+  font-weight: 400;
 }
 
 .eidos-view-setting-row .eidos-view-settings-select-trigger,
-.eidos-view-setting-row > :last-child > button:not([role="switch"]) {
-  width: auto;
+.eidos-field-property-row .eidos-field-property-select-trigger {
+  width: fit-content;
   max-width: 100%;
-  flex: 0 0 auto;
+  min-width: 0;
+  flex: 0 1 auto;
   justify-content: flex-end;
   gap: 6px;
-}
-
-.eidos-view-setting-row .eidos-view-settings-select-trigger {
   border-color: transparent;
   background: transparent;
   padding-inline: 4px;
   border-radius: 4px;
-}
-
-.eidos-view-setting-row .eidos-view-settings-select-trigger:hover {
-  background: transparent;
-  color: var(--foreground);
-}
-
-.eidos-view-setting-row .eidos-view-settings-select-trigger:focus {
   box-shadow: none;
 }
 
-.eidos-view-setting-row .eidos-view-settings-select-trigger:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
+:is(
+    .eidos-view-settings-select-trigger,
+    .eidos-field-property-select-trigger,
+    .eidos-query-choice
+  )
+  > svg {
+  flex: none;
 }
 
-.eidos-view-setting-row .eidos-view-settings-select-trigger > svg {
-  margin-left: 0;
-  transition: opacity 120ms ease;
+:is(.eidos-view-settings-select-trigger, .eidos-field-property-select-trigger)
+  > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.eidos-view-setting-row .eidos-view-settings-select-trigger:hover > svg {
-  opacity: 0.8;
+:is(.eidos-view-setting-row, .eidos-field-property-row)
+  :is(
+    .eidos-view-settings-select-trigger,
+    .eidos-field-property-select-trigger
+  ):is(:hover, [data-state="open"]) {
+  background: var(--editor-hover);
+}
+
+.eidos-view-setting-row .eidos-view-settings-select-trigger:focus-visible,
+.eidos-field-property-row .eidos-field-property-select-trigger:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: -1px;
+}
+
+.eidos-field-inline-config input.eidos-field-property-control,
+.eidos-view-setting-row input.eidos-field-property-control {
+  text-align: right;
+  padding-inline: 4px;
+}
+
+.eidos-field-inline-config .eidos-field-property-row > .eidos-settings-segments,
+.eidos-field-inline-config .eidos-field-property-row > [role="switch"] {
+  flex: none;
+}
+
+.eidos-settings-segments {
+  max-width: 65%;
+}
+
+:is(
+  [data-eidos-file-sort-popover],
+  [data-eidos-file-filter-popover]
+)[data-mobile-floating="false"] {
+  & .eidos-query-choice {
+    width: fit-content;
+    max-width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+    gap: 6px;
+    padding-inline: 6px;
+    border-color: transparent;
+    background: transparent;
+    font-size: var(--editor-label-size);
+    line-height: 18px;
+    box-shadow: none;
+  }
+
+  & .eidos-query-choice > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  & .eidos-query-choice:is(:hover, [data-state="open"]) {
+    background: var(--editor-hover);
+  }
+
+  & .eidos-query-choice:focus-visible {
+    outline: 1px solid var(--ring);
+    outline-offset: -1px;
+  }
+
+  & .eidos-query-footer {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--editor-divider);
+  }
+
+  & .eidos-query-footer button {
+    font-size: var(--editor-label-size);
+    font-weight: 400;
+  }
 }
 
 .eidos-config-row {
@@ -214,7 +340,8 @@
   white-space: nowrap;
 }
 
-.eidos-field-property-row > :not(.eidos-field-property-label):nth-child(n + 2) {
+.eidos-field-property-row
+  > :where(:not(.eidos-field-property-label):nth-child(n + 2)) {
   flex: 0 1 auto;
   margin-left: auto;
   min-width: 0;
@@ -234,34 +361,12 @@
 }
 
 .eidos-field-property-control:hover {
-  background: var(--accent);
+  background: var(--editor-hover);
 }
 
 .eidos-field-property-control:focus-visible {
   border-color: var(--ring);
   background: var(--background);
-}
-
-.eidos-field-property-select-trigger {
-  width: fit-content;
-  max-width: 100%;
-  flex: 0 0 auto;
-  justify-content: flex-end;
-  gap: 0.375rem;
-  padding-inline: 0.25rem;
-}
-
-.eidos-field-property-row .eidos-field-property-select-trigger {
-  width: fit-content;
-  max-width: 100%;
-  flex: 0 0 auto;
-}
-
-.eidos-field-property-select-trigger > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .eidos-field-create-name-input:focus-visible {
@@ -271,37 +376,121 @@
   border-bottom-color: var(--border);
 }
 
-.eidos-field-property-row-stacked {
-  flex-wrap: wrap;
+.eidos-field-settings-header,
+.eidos-field-form-heading {
+  min-width: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--editor-divider);
 }
-
-.eidos-field-property-description {
-  flex-basis: 100%;
-  margin-left: 0;
-  text-align: right;
-}
-
-.eidos-field-inline-config .eidos-field-property-row {
+.eidos-field-settings-header {
   display: flex;
-  min-height: 1.75rem;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.eidos-field-inline-config .eidos-field-property-label {
-  flex: 0 0 auto;
-  line-height: 1.5rem;
+  gap: var(--editor-command-gap);
+  min-height: 36px;
+  padding-block: var(--editor-menu-inset);
+  font-size: var(--editor-label-size);
+  line-height: 18px;
   font-weight: 500;
 }
-
-.eidos-field-inline-config
-  .eidos-field-property-row
-  > :not(.eidos-field-property-label):not(
-    .eidos-field-property-select-trigger
-  ):nth-child(n + 2) {
+.eidos-field-settings-header .eidos-settings-back {
+  margin-left: -6px;
+  font-weight: 400;
+  flex: none;
+}
+.eidos-field-settings-footer,
+.eidos-field-form-actions {
+  border-top: 1px solid var(--editor-divider);
+  padding: var(--editor-menu-inset);
+}
+.eidos-field-settings-footer .eidos-editor-menu-item > svg {
+  color: currentColor;
+}
+.eidos-field-form-actions {
+  border-end-start-radius: var(--editor-menu-radius);
+  border-end-end-radius: var(--editor-menu-radius);
+  background: var(--popover);
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px;
+}
+.eidos-field-form-actions button {
+  min-height: var(--editor-row-height);
+  height: auto;
+  padding: 4px 10px;
+  font-size: var(--editor-label-size);
+  line-height: 18px;
+  border-radius: var(--editor-item-radius);
+}
+.eidos-field-inline-config,
+.eidos-field-specific {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  flex: 1 1 10rem;
+  gap: 2px;
+}
+.eidos-field-inline-config {
+  padding: 8px 12px;
+}
+.eidos-field-specific:empty {
+  display: none;
+}
+.eidos-field-specific:not(:empty) {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--editor-divider);
+}
+.eidos-field-inline-config .eidos-view-setting-row {
+  padding-inline: 0;
+}
+.eidos-field-inline-config .eidos-field-property-row {
+  min-height: var(--editor-row-height);
+  gap: var(--editor-command-gap);
+}
+.eidos-field-inline-config .eidos-field-property-label,
+.eidos-field-create-body [data-eidos-file-field-create-row] > :first-child {
+  flex: none;
+  max-width: 55%;
+  line-height: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.eidos-field-create-body
+  [data-eidos-file-field-create-row]
+  .eidos-field-property-label {
+  flex: 0 1 auto;
+  max-width: none;
+}
+.eidos-field-inline-config .eidos-field-property-row > input,
+.eidos-field-create-body
+  [data-eidos-file-field-create-row="name"]
+  > :last-child {
+  flex: 1 1 0;
+}
+.eidos-field-inline-config
+  :is(.eidos-field-property-control, .eidos-settings-segments > button) {
+  border-radius: var(--editor-item-radius);
+}
+.eidos-field-inline-config .eidos-field-property-control:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+.eidos-field-inline-config .eidos-options-editor h3 {
+  font-size: var(--editor-label-size);
+  font-weight: 400;
+}
+.eidos-field-inline-config .eidos-options-editor h3 + span {
+  font-size: var(--editor-hint-size);
+  font-variant-numeric: tabular-nums;
+}
+.eidos-field-inline-config .eidos-field-property-row > dd {
+  margin: 0;
 }
 
 .eidos-options-editor [data-eidos-file-option-row] {
@@ -432,7 +621,7 @@
 }
 .eidos-field-compact
   :is([role="group"] > button, .eidos-field-clear):hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--editor-hover);
 }
 .eidos-field-compact .eidos-field-clear svg {
   width: 12px;
@@ -452,6 +641,8 @@
 }
 
 .eidos-multi-options {
+  display: flex;
+  flex-direction: column;
   max-height: min(20rem, var(--radix-popover-content-available-height));
   overflow-y: auto;
 }
@@ -475,7 +666,7 @@
   overflow-wrap: anywhere;
 }
 .eidos-multi-option-create:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--editor-hover);
 }
 .eidos-multi-option-create:focus-visible {
   outline: 2px solid var(--ring);
@@ -487,6 +678,7 @@
 
 @theme inline {
   --color-background: var(--background);
+  --color-editor-hover: var(--editor-hover, var(--muted));
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -671,6 +863,34 @@
       color-mix(in srgb, var(--foreground) 12%, transparent);
   }
 
+  .eidos-file-record-panel .eidos-record-actions {
+    display: flex;
+  }
+  .eidos-file-record-panel .eidos-record-back {
+    display: none;
+  }
+  @container eidos-file-detail-layout (max-width: 815px) {
+    .eidos-file-record-panel {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      border-inline-start: 0;
+      box-shadow: none;
+    }
+    .eidos-file-record-panel .eidos-record-actions {
+      display: contents;
+    }
+    .eidos-file-record-panel .eidos-record-close {
+      order: -1;
+    }
+    .eidos-file-record-panel .eidos-record-dismiss {
+      display: none;
+    }
+    .eidos-file-record-panel .eidos-record-back {
+      display: inline-flex;
+    }
+  }
+
   @container eidos-file-record-panel (min-width: 480px) {
     .eidos-file-record-field {
       grid-template-columns: minmax(9rem, 0.4fr) minmax(0, 1fr);
@@ -705,8 +925,14 @@
     max-height: 12.5rem;
   }
 
+  .eidos-file-formula-reference-browser:not([data-mobile-formula-references])
+    .eidos-file-formula-reference-list {
+    height: clamp(8rem, 30vh, 12.5rem);
+  }
+
   .eidos-file-formula-display-select {
-    width: 7rem;
+    width: auto;
+    max-width: 8rem;
     flex-shrink: 0;
   }
 
@@ -736,8 +962,12 @@
   }
 
   @container eidos-file-formula-composer (max-width: 420px) {
+    .eidos-file-formula-display-row:not(.flex-col)
+      .eidos-formula-display-label {
+      display: none;
+    }
     .eidos-file-formula-display-select {
-      width: 6rem;
+      max-width: 6rem;
     }
   }
 
@@ -1115,6 +1345,12 @@
 [data-eidos-file-filter-popover] {
   container: eidos-filters / inline-size;
 }
+/* Keep the action in the same keyboard list while only the fields scroll. */
+.eidos-filter-field-list [cmdk-list-sizer] {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
 .eidos-filter-rule {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.65fr) 28px;
 }
@@ -1266,7 +1502,7 @@
   color: var(--muted-foreground);
 }
 .eidos-relative-date-month button:hover {
-  background: var(--accent);
+  background: var(--editor-hover);
 }
 .eidos-relative-date-month button:focus-visible {
   outline: 2px solid var(--ring);
@@ -1477,7 +1713,7 @@
 }
 .eidos-date-filter-calendar
   button[name="day"]:not([aria-selected="true"]):hover {
-  background: var(--muted);
+  background: var(--editor-hover);
 }
 .eidos-date-filter-calendar
   button[name="day"]:not([aria-selected="true"]):focus-visible {

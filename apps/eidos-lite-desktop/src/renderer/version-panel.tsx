@@ -9,7 +9,14 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 import { loadFileHistoryBatch } from "./load-file-history"
+import { translateEidosLite, type EidosLiteLocale } from "../shared/i18n"
+import { commitTitle, versionTime } from "./version-presentation"
 import { useEidosLiteI18n } from "./i18n"
+import {
+  useContextMenuPosition,
+  trackMenuPointer,
+  navigateMenu,
+} from "./menu-navigation"
 import type { SpaceVersionHistory } from "../shared/contracts"
 import {
   Check,
@@ -20,6 +27,7 @@ import {
   CloudDownload,
   CloudUpload,
   Database,
+  Ellipsis,
   FileText,
   GitBranch,
   GitCommitHorizontal,
@@ -335,12 +343,21 @@ export function mergeVersionDiffPages(
   }
 }
 
-function commitTime(timestampMs: number): string {
-  if (!timestampMs) return "Unknown time"
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(timestampMs))
+function CommitInfo({ commit }: { commit: SpaceVersionCommit }) {
+  const { locale, t } = useEidosLiteI18n()
+  return (
+    <span>
+      {commit.timestampMs
+        ? versionTime(commit.timestampMs, locale)
+        : t("Unknown time")}{" "}
+      ·{" "}
+      {commit.fileCountKnown === false
+        ? t("files on demand")
+        : commit.files === 1
+          ? t("1 file")
+          : t("{count} files", { count: commit.files })}
+    </span>
+  )
 }
 
 interface HistorySyncPresentation {
@@ -350,47 +367,72 @@ interface HistorySyncPresentation {
 }
 
 export function historySyncPresentation(
-  sync: SpaceSyncHistoryStatus
+  sync: SpaceSyncHistoryStatus,
+  locale: EidosLiteLocale = "en"
 ): HistorySyncPresentation {
+  const t = (key: string, values?: Record<string, string>) =>
+    translateEidosLite(locale, key, values)
   const checked = sync.checkedAtMs
-    ? `Last checked ${commitTime(sync.checkedAtMs)}.`
-    : "Open Sync to check the cloud."
+    ? t("Last checked {time}.", {
+        time: versionTime(sync.checkedAtMs, locale),
+      })
+    : t("Open Sync to check the cloud.")
   switch (sync.state) {
     case "up_to_date":
       return {
         tone: sync.state,
-        title: "Latest saved version is in the cloud",
+        title: t("Latest saved version is in the cloud"),
         detail: checked,
       }
     case "ahead":
       return {
         tone: sync.state,
-        title: `${sync.ahead.toLocaleString()} local saved ${sync.ahead === 1 ? "version" : "versions"} waiting to upload`,
+        title:
+          sync.ahead === 1
+            ? t("1 local saved version waiting to upload")
+            : t("{count} local saved versions waiting to upload", {
+                count: sync.ahead.toLocaleString(locale),
+              }),
         detail: checked,
       }
     case "behind":
       return {
         tone: sync.state,
-        title: `Cloud has ${sync.behind.toLocaleString()} newer saved ${sync.behind === 1 ? "version" : "versions"}`,
-        detail: `Open Sync to download the latest changes. ${checked}`,
+        title:
+          sync.behind === 1
+            ? t("Cloud has 1 newer saved version")
+            : t("Cloud has {count} newer saved versions", {
+                count: sync.behind.toLocaleString(locale),
+              }),
+        detail: t("Open Sync to download the latest changes.") + " " + checked,
       }
     case "diverged":
       return {
         tone: sync.state,
-        title: "This device and the cloud both have new saved versions",
-        detail: `${sync.ahead.toLocaleString()} local-only · ${sync.behind.toLocaleString()} cloud-only. Open Sync to review them safely. ${checked}`,
+        title: t("This device and the cloud both have new saved versions"),
+        detail:
+          t(
+            "{local} local-only · {remote} cloud-only. Open Sync to review them safely.",
+            {
+              local: sync.ahead.toLocaleString(locale),
+              remote: sync.behind.toLocaleString(locale),
+            }
+          ) +
+          " " +
+          checked,
       }
     case "unknown":
       return {
         tone: sync.state,
-        title: "Cloud history has not been checked yet",
+        title: t("Cloud history has not been checked yet"),
         detail: checked,
       }
   }
 }
 
 function HistorySyncSummary({ sync }: { sync: SpaceSyncHistoryStatus }) {
-  const presentation = historySyncPresentation(sync)
+  const { locale } = useEidosLiteI18n()
+  const presentation = historySyncPresentation(sync, locale)
   const Icon =
     sync.state === "ahead"
       ? CloudUpload
@@ -417,9 +459,9 @@ function fileName(path: string): string {
   return path.split("/").at(-1) ?? path
 }
 
-function fileParent(path: string): string {
+function fileParent(path: string): string | null {
   const segments = path.split("/")
-  return segments.length > 1 ? segments.slice(0, -1).join("/") : "Space root"
+  return segments.length > 1 ? segments.slice(0, -1).join("/") : null
 }
 
 function RestoreVersionDialog({
@@ -435,6 +477,7 @@ function RestoreVersionDialog({
   onCancel(): void
   onConfirm(): void
 }) {
+  const { t } = useEidosLiteI18n()
   const dialogRef = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = dialogRef.current
@@ -458,11 +501,11 @@ function RestoreVersionDialog({
       }}
     >
       <header>
-        <strong id="restore-version-title">Restore this version?</strong>
+        <strong id="restore-version-title">{t("Restore this version?")}</strong>
         <button
           type="button"
           className="icon-button"
-          aria-label="Cancel"
+          aria-label={t("Cancel")}
           disabled={busy}
           onClick={onCancel}
         >
@@ -471,15 +514,14 @@ function RestoreVersionDialog({
       </header>
       <div className="restore-version-body" id="restore-version-description">
         <p>
-          Restore the entire Space to <strong>{commit.message}</strong>?
+          {t("Restore the entire Space to {version}?", {
+            version: commitTitle(commit.message, t),
+          })}
         </p>
         <p>
-          {commitTime(commit.timestampMs)} ·{" "}
-          {commit.fileCountKnown === false
-            ? "files on demand"
-            : `${commit.files} ${commit.files === 1 ? "file" : "files"}`}
+          <CommitInfo commit={commit} />
         </p>
-        <p>A new saved version will record the restore.</p>
+        <p>{t("A new saved version will record the restore.")}</p>
         {error ? (
           <p className="restore-version-error" role="alert">
             {error}
@@ -488,7 +530,7 @@ function RestoreVersionDialog({
       </div>
       <footer>
         <button type="button" autoFocus disabled={busy} onClick={onCancel}>
-          Keep current Space
+          {t("Keep current Space")}
         </button>
         <button
           type="button"
@@ -497,7 +539,7 @@ function RestoreVersionDialog({
           onClick={onConfirm}
         >
           {busy ? <LoaderCircle className="spin" /> : <RotateCcw />}
-          {busy ? "Restoring…" : "Restore Space"}
+          {t(busy ? "Restoring…" : "Restore Space")}
         </button>
       </footer>
     </dialog>,
@@ -1199,6 +1241,7 @@ function HistoryDiffList({
   selectedKey: string | null
   onSelect(inspection: VersionInspection): void
 }) {
+  const { t } = useEidosLiteI18n()
   const fileByPath = new Map(diff.files.map((file) => [file.path, file]))
   return (
     <ul className="history-change-list">
@@ -1229,7 +1272,7 @@ function HistoryDiffList({
                 <small>
                   {change.previousPath
                     ? `${change.previousPath} → ${change.path}`
-                    : fileParent(change.path)}
+                    : (fileParent(change.path) ?? t("Space root"))}
                 </small>
               </span>
               <b
@@ -1416,6 +1459,7 @@ export function VersionPanel({
     y: number
   } | null>(null)
   const restoreMenuRef = useRef<HTMLDivElement>(null)
+  useContextMenuPosition(restoreMenuRef, restoreMenu)
   const restoreMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
     if (!restoreMenu) return
@@ -1425,7 +1469,13 @@ export function VersionPanel({
     )
     ;(action ?? menu)?.focus()
     const dismiss = (event: PointerEvent) => {
-      if (!restoreMenuRef.current?.contains(event.target as Node))
+      if (
+        !restoreMenuRef.current?.contains(event.target as Node) &&
+        !(
+          restoreMenuTriggerRef.current?.classList.contains("commit-actions") &&
+          restoreMenuTriggerRef.current.contains(event.target as Node)
+        )
+      )
         setRestoreMenu(null)
     }
     const keydown = (event: KeyboardEvent) => {
@@ -2226,19 +2276,19 @@ export function VersionPanel({
       >
         <header>
           <div>
-            <strong>Versions</strong>
+            <strong>{t("Versions")}</strong>
           </div>
           <button
             type="button"
             className="icon-button"
             onClick={onClose}
-            aria-label="Close versions"
+            aria-label={t("Close versions")}
           >
             <X />
           </button>
         </header>
         <div className="version-loading" role="status">
-          <LoaderCircle className="spin" /> Checking local history…
+          <LoaderCircle className="spin" /> {t("Checking local history…")}
         </div>
       </aside>
     )
@@ -2253,13 +2303,13 @@ export function VersionPanel({
       >
         <header>
           <div>
-            <strong>Versions</strong>
+            <strong>{t("Versions")}</strong>
           </div>
           <button
             type="button"
             className="icon-button"
             onClick={onClose}
-            aria-label="Close versions"
+            aria-label={t("Close versions")}
           >
             <X />
           </button>
@@ -2276,10 +2326,11 @@ export function VersionPanel({
           <div className="version-setup-intro">
             <GitBranch aria-hidden="true" />
             <div>
-              <strong>Start local versions</strong>
+              <strong>{t("Start local versions")}</strong>
               <p>
-                Save the first version of this Space. This stays local and does
-                not require an account.
+                {t(
+                  "Save the first version of this Space. This stays local and does not require an account."
+                )}
               </p>
             </div>
           </div>
@@ -2375,7 +2426,7 @@ export function VersionPanel({
             ) : (
               <GitBranch />
             )}
-            {busy === "enable" ? "Enabling…" : "Enable versioning"}
+            {busy === "enable" ? t("Enabling…") : t("Enable versioning")}
           </button>
         </section>
         {ignoreBuilderOpen && ignoreRules ? (
@@ -2398,15 +2449,15 @@ export function VersionPanel({
     >
       <header>
         <div>
-          <strong>Versions</strong>
+          <strong>{t("Versions")}</strong>
         </div>
         <div className="version-header-actions">
           <button
             type="button"
             className="icon-button"
             onClick={refreshVersionData}
-            aria-label="Refresh versions"
-            title="Refresh versions"
+            aria-label={t("Refresh versions")}
+            title={t("Refresh versions")}
             disabled={modeLoading || space.graft.checking}
             data-refresh-versions
           >
@@ -2424,30 +2475,53 @@ export function VersionPanel({
             type="button"
             className="icon-button"
             onClick={onClose}
-            aria-label="Close versions"
+            aria-label={t("Close versions")}
           >
             <X />
           </button>
         </div>
       </header>
 
-      <div className="version-tabs" role="tablist">
+      <div
+        className="version-tabs"
+        role="tablist"
+        aria-label={t("Versions")}
+        onKeyDown={(event) => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+            return
+          event.preventDefault()
+          const next =
+            event.key === "Home"
+              ? "changes"
+              : event.key === "End"
+                ? "history"
+                : mode === "history"
+                  ? "changes"
+                  : "history"
+          changeMode(next)
+          event.currentTarget
+            .querySelectorAll<HTMLButtonElement>('[role="tab"]')
+            [next === "changes" ? 0 : 1]?.focus()
+        }}
+      >
         <button
           type="button"
           role="tab"
           aria-selected={mode === "changes"}
+          tabIndex={mode === "changes" ? 0 : -1}
           onClick={() => changeMode("changes")}
         >
-          Changes
-          {hasLocalChanges ? <span /> : null}
+          {t("Changes")}
+          {changedPathCount > 0 ? <span>{changedPathCount}</span> : null}
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={mode === "history"}
+          tabIndex={mode === "history" ? 0 : -1}
           onClick={() => changeMode("history")}
         >
-          History
+          {t("History")}
         </button>
       </div>
 
@@ -2481,7 +2555,7 @@ export function VersionPanel({
         ) : null}
         {modeLoading && !changes && commits.length === 0 ? (
           <div className="version-loading" role="status">
-            <LoaderCircle className="spin" /> Loading version data…
+            <LoaderCircle className="spin" /> {t("Loading version data…")}
           </div>
         ) : mode === "changes" ? (
           <>
@@ -2489,14 +2563,28 @@ export function VersionPanel({
               {hasLocalChanges ? <GitCommitHorizontal /> : <Check />}
               <div>
                 <strong>
-                  {hasLocalChanges
-                    ? `${changedPathCount} changed ${changedPathCount === 1 ? "file" : "files"}${changedRowCount ? ` · ${changedRowCount} loaded row changes` : ""}`
-                    : "No local changes"}
+                  {hasLocalChanges ? (
+                    <>
+                      {changedPathCount === 1
+                        ? t("1 changed file")
+                        : t("{count} changed files", {
+                            count: changedPathCount,
+                          })}
+                      {changedRowCount
+                        ? " · " +
+                          t("{count} loaded row changes", {
+                            count: changedRowCount,
+                          })
+                        : null}
+                    </>
+                  ) : (
+                    t("No local changes")
+                  )}
                 </strong>
                 <p>
                   {hasLocalChanges
                     ? t("Click to review; check files to save separately.")
-                    : "The Space matches its latest saved version."}
+                    : t("The Space matches its latest saved version.")}
                 </p>
               </div>
               <button
@@ -2554,7 +2642,9 @@ export function VersionPanel({
                     disabled={paginationLoading}
                     onClick={() => void loadMoreChanges()}
                   >
-                    {paginationLoading ? "Loading…" : "Load more changed files"}
+                    {t(
+                      paginationLoading ? "Loading…" : "Load more changed files"
+                    )}
                   </button>
                 ) : null}
               </div>
@@ -2584,12 +2674,12 @@ export function VersionPanel({
                   </button>
                   <span>{`${checkpointCount} ${t("selected")}`}</span>
                 </div>
-                <label htmlFor="checkpoint-message">Version note</label>
+                <label htmlFor="checkpoint-message">{t("Version note")}</label>
                 <input
                   id="checkpoint-message"
                   value={checkpointMessage}
                   maxLength={200}
-                  placeholder="What changed? (optional)"
+                  placeholder={t("What changed? (optional)")}
                   disabled={busy !== null}
                   onChange={(event) => setCheckpointMessage(event.target.value)}
                 />
@@ -2610,7 +2700,7 @@ export function VersionPanel({
                     <LoaderCircle className="spin" />
                   ) : null}
                   {busy === "checkpoint"
-                    ? "Saving…"
+                    ? t("Saving…")
                     : `${t("Save selected files")} (${checkpointCount})`}
                 </button>
               </section>
@@ -2623,6 +2713,7 @@ export function VersionPanel({
             ) : null}
             {commits.map((commit) => {
               const expanded = selectedCommit?.id === commit.id
+              const title = commitTitle(commit.message, t)
               const cloudCheckpoint = space.graft.sync?.remoteHead === commit.id
               const localCheckpoint = space.graft.currentHead === commit.id
               return (
@@ -2659,18 +2750,14 @@ export function VersionPanel({
                       }}
                     >
                       <span>
-                        <strong>{commit.message}</strong>
+                        <strong title={commit.message}>{title}</strong>
                         <small className="commit-metadata">
-                          {commitTime(commit.timestampMs)} ·{" "}
-                          {commit.fileCountKnown === false
-                            ? "files on demand"
-                            : `${commit.files} ${commit.files === 1 ? "file" : "files"}`}
+                          <CommitInfo commit={commit} />
                           {localCheckpoint ? (
                             <span
                               className="commit-cloud-marker"
                               title={t("Current local version")}
                             >
-                              {" · "}
                               {t("Current local version")}
                             </span>
                           ) : null}
@@ -2679,18 +2766,39 @@ export function VersionPanel({
                               className="commit-cloud-marker"
                               title={t("Remote version at the last check")}
                             >
-                              {" · "}
                               {t("Current remote version")}
                             </span>
                           ) : null}
                         </small>
                       </span>
+                      <ChevronRight aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="commit-actions icon-button"
+                      aria-label={`${t("Version actions")} · ${title}`}
+                      title={t("Version actions")}
+                      aria-haspopup="menu"
+                      aria-expanded={restoreMenu?.commit.id === commit.id}
+                      onClick={(event) => {
+                        if (restoreMenu?.commit.id === commit.id) {
+                          setRestoreMenu(null)
+                          return
+                        }
+                        const trigger = event.currentTarget
+                        restoreMenuTriggerRef.current = trigger
+                        const rect = trigger.getBoundingClientRect()
+                        setRestoreMenu({ commit, x: rect.left, y: rect.bottom })
+                      }}
+                    >
+                      <Ellipsis aria-hidden="true" />
                     </button>
                     {expanded ? (
                       <div className="commit-expanded">
                         {selectionLoading && !selectedDiff ? (
                           <p className="commit-loading">
-                            <LoaderCircle className="spin" /> Loading changes…
+                            <LoaderCircle className="spin" />{" "}
+                            {t("Loading changes…")}
                           </p>
                         ) : selectedDiff ? (
                           <>
@@ -2709,9 +2817,11 @@ export function VersionPanel({
                                 disabled={paginationLoading}
                                 onClick={() => void loadMoreSelectedDiff()}
                               >
-                                {paginationLoading
-                                  ? "Loading…"
-                                  : "Load more changed files"}
+                                {t(
+                                  paginationLoading
+                                    ? "Loading…"
+                                    : "Load more changed files"
+                                )}
                               </button>
                             ) : null}
                           </>
@@ -2737,33 +2847,26 @@ export function VersionPanel({
                   disabled={paginationLoading}
                   onClick={() => void loadMoreHistory()}
                 >
-                  {paginationLoading ? "Loading…" : "Load older versions"}
+                  {t(paginationLoading ? "Loading…" : "Load older versions")}
                 </button>
               </li>
             ) : null}
           </ol>
         ) : (
-          <p className="version-empty-copy">No saved versions yet.</p>
+          <p className="version-empty-copy">{t("No saved versions yet.")}</p>
         )}
       </div>
       {restoreMenu
         ? createPortal(
             <div
               ref={restoreMenuRef}
+              data-lite-menu
               className="space-context-menu version-restore-menu"
               role="menu"
-              aria-label="Version actions"
+              aria-label={t("Version actions")}
               tabIndex={-1}
-              style={{
-                left: Math.max(
-                  8,
-                  Math.min(restoreMenu.x, window.innerWidth - 250)
-                ),
-                top: Math.max(
-                  8,
-                  Math.min(restoreMenu.y, window.innerHeight - 100)
-                ),
-              }}
+              onPointerMove={trackMenuPointer}
+              onKeyDown={navigateMenu}
             >
               <button
                 type="button"
@@ -2779,10 +2882,10 @@ export function VersionPanel({
                   setRestoreMenu(null)
                 }}
               >
-                <RotateCcw /> Restore this version…
+                <RotateCcw /> {t("Restore this version…")}
               </button>
               {restoreUnavailableReason ? (
-                <p>{restoreUnavailableReason}</p>
+                <p>{t(restoreUnavailableReason)}</p>
               ) : null}
             </div>,
             document.body

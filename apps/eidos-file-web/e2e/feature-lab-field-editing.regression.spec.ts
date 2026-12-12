@@ -75,11 +75,11 @@ async function toggleMultiSelectOption(
     const option = page
       .locator("[data-radix-popper-content-wrapper]")
       .last()
-      .getByRole("checkbox", { name: optionName, exact: true })
+      .getByRole("option", { name: optionName })
     if (!(await option.isVisible())) await trigger.click()
     await expect(option).toBeVisible({ timeout: 2_000 })
     await option.click()
-    await page.keyboard.press("Escape")
+    await trigger.click()
     await expect(trigger).not.toHaveText(before ?? "", { timeout: 2_000 })
   }).toPass({ timeout: 15_000 })
 }
@@ -95,13 +95,14 @@ async function selectRelationOption(
     await expect(option).toBeVisible({ timeout: 2_000 })
   }).toPass({ timeout: 15_000 })
   await option.click()
+  await trigger.click()
 }
 
 async function openGalleryRecord(page: Page, title: string): Promise<void> {
   const open = page.getByRole("button", { name: `Open ${title}` })
   const card = page.locator("[data-eidos-file-row-id]").filter({ has: open })
   await card.hover()
-  await open.click()
+  await card.click()
 }
 
 test("gates Feature Lab query controls by logical field capability", async ({
@@ -153,13 +154,13 @@ test("gates Feature Lab query controls by logical field capability", async ({
   await expect(mina).toBeVisible()
   await mina.click()
   await page.keyboard.press("Escape")
-  await filter.getByRole("button", { name: "Apply", exact: true }).click()
+  await expect(filter).toContainText("Mina Park")
+  await page.keyboard.press("Escape")
   await expect(filter).toBeHidden()
 
   await page.getByRole("button", { name: "Sort Eidos File rows" }).click()
   const sort = page.locator("[data-eidos-file-sort-popover]")
   await sort.getByRole("button", { name: "Add sort" }).click()
-  await sort.getByRole("combobox", { name: "Sort field 1" }).click()
   await expect(
     page.getByRole("option", { name: "Weighted budget", exact: true })
   ).toBeVisible()
@@ -216,15 +217,18 @@ test("edits every writable Feature Lab field through the Chromium editor", async
 
   const budget = inspector.getByRole("textbox", { name: "Budget" })
   await expect(budget).toHaveAttribute("inputmode", "decimal")
+  await budget.click()
   await budget.fill("1000.5")
   await budget.press("Enter")
-  await expect(budget).toHaveValue("1000.5")
+  await expect(budget).toHaveValue("$1,000.50")
 
   const progress = inspector.getByRole("textbox", { name: "Progress" })
   await expect(progress).toHaveAttribute("inputmode", "decimal")
+  await progress.click()
   await progress.fill("")
   await progress.press("Enter")
   await expect(progress).toHaveValue("")
+  await progress.click()
   await progress.fill("0.25")
   await progress.press("Enter")
   await expect(progress).toHaveValue("0.25")
@@ -233,6 +237,7 @@ test("edits every writable Feature Lab field through the Chromium editor", async
   )
 
   const samples = inspector.getByRole("textbox", { name: "Samples" })
+  await samples.click()
   await samples.fill("41")
   await samples.press("Enter")
   await expect(samples).toHaveValue("41")
@@ -240,9 +245,9 @@ test("edits every writable Feature Lab field through the Chromium editor", async
     "42"
   )
 
-  const stage = inspector.getByRole("combobox", { name: "Stage" })
+  const stage = inspector.getByRole("button", { name: "Stage", exact: true })
   await stage.click()
-  await page.getByRole("option", { name: "Review", exact: true }).click()
+  await page.getByRole("option", { name: /Review/ }).click()
   await expect(stage).toContainText("Review")
 
   const signals = inspector.getByRole("button", {
@@ -256,31 +261,37 @@ test("edits every writable Feature Lab field through the Chromium editor", async
   await toggleMultiSelectOption(page, signals, "Speed")
   await expect(signals).toContainText("Speed")
 
-  const approved = inspector.getByRole("combobox", { name: "Approved" })
-  const approvedBefore = (await approved.textContent())?.trim() === "Checked"
+  const approved = inspector.getByRole("checkbox", { name: "Approved" })
+  const approvedBefore = await approved.isChecked()
   await approved.click()
-  const approvedAfter = approvedBefore ? "Unchecked" : "Checked"
-  await page.getByRole("option", { name: approvedAfter, exact: true }).click()
-  await expect(approved).toHaveText(approvedAfter)
+  await expect(approved).toBeChecked({ checked: !approvedBefore })
 
-  const confidence = inspector.getByRole("textbox", { name: "Confidence" })
-  await expect(confidence).toHaveAttribute("inputmode", "numeric")
-  await confidence.fill("4")
-  await confidence.press("Enter")
-  await expect(confidence).toHaveValue("4")
+  const confidence = inspector.getByRole("group", { name: "Confidence" })
+  const four = confidence.getByRole("button", { name: "Rate 4" })
+  await four.click()
+  await expect(four).toHaveAttribute("aria-pressed", "true")
 
-  const startDate = inspector.getByRole("textbox", { name: "Start date" })
-  await startDate.fill("2028-02-29")
-  await startDate.press("Enter")
-  await expect(startDate).toHaveValue("2028-02-29")
+  const dateInput = page.getByRole("dialog").last().getByRole("textbox")
+  const startDate = inspector.getByRole("button", {
+    name: "Start date",
+    exact: true,
+  })
+  await startDate.click()
+  await dateInput.fill("2028-02-29")
+  await dateInput.press("Enter")
+  await expect(startDate).toHaveText("2028-02-29")
   await expect(await fieldRow(inspector, "Next review")).toContainText(
     "3/14/2028"
   )
 
-  const reviewAt = inspector.getByRole("textbox", { name: "Review at" })
-  await reviewAt.fill("2028-02-29T23:45")
-  await reviewAt.press("Enter")
-  await expect(reviewAt).toHaveValue("2028-02-29T23:45")
+  const reviewAt = inspector.getByRole("button", {
+    name: "Review at",
+    exact: true,
+  })
+  await reviewAt.click()
+  await dateInput.fill("2028-02-29T23:45")
+  await dateInput.press("Enter")
+  await expect(reviewAt).toContainText("2028-02-29 23:45")
 
   const website = inspector.getByRole("textbox", { name: "Website" })
   await website.fill("https://example.com/feature-lab?qa=1#all-fields")
@@ -313,10 +324,11 @@ test("edits every writable Feature Lab field through the Chromium editor", async
     exact: true,
   })
   await collaborators.click()
-  await page.getByRole("button", { name: "Clear", exact: true }).click()
-  await expect(collaborators).toContainText("No linked records")
+  await page.getByRole("button", { name: /^Clear selection/ }).click()
+  await collaborators.click()
+  await expect(collaborators).toContainText("Empty")
   await selectRelationOption(page, collaborators, "Theo Martin")
-  await page.keyboard.press("Escape")
+
   await expect(collaborators).toContainText("Theo Martin")
   await expect(await fieldRow(inspector, "Contributor names")).toContainText(
     "Theo Martin"
@@ -336,17 +348,22 @@ test("edits every writable Feature Lab field through the Chromium editor", async
   await selectRelationOption(page, reference, "Runtime conformance")
   await expect(reference).toContainText("Runtime conformance")
 
-  await inspector.getByRole("button", { name: "Remove Eidos File 1.0" }).click()
+  const assets = inspector.getByRole("button", { name: "Assets", exact: true })
+  await assets.click()
+  const removeFirst = page.getByRole("button", {
+    name: "Remove Eidos File 1.0",
+  })
+  await removeFirst.click()
+  await expect(removeFirst).toHaveCount(0)
+  await page.getByRole("button", { name: "Remove feature-lab-2.png" }).click()
   await expect(
-    inspector.getByRole("button", { name: "Remove Eidos File 1.0" })
-  ).toHaveCount(0)
-  await inspector
-    .getByRole("button", { name: "Remove feature-lab-2.png" })
-    .click()
-  await expect(inspector.getByText("No files", { exact: true })).toBeVisible()
+    page.getByText("No files attached", { exact: true })
+  ).toBeVisible()
   await expect(
-    inspector.getByRole("button", { name: "Add files" })
+    page.getByRole("button", { name: "Add files", exact: true })
   ).toHaveCount(0)
+  await assets.click()
+  await expect(assets).toHaveText("Add files")
 
   await expect(page.getByText("Unable to save record")).toHaveCount(0)
   await expect(page.getByText("Could not save this Grid change")).toHaveCount(0)
@@ -371,7 +388,7 @@ test("edits every writable Feature Lab field through the Chromium editor", async
   await expect(
     inspector.getByRole("button", { name: "Collaborators", exact: true })
   ).toContainText("Theo Martin")
-  await expect(inspector.getByText("No files", { exact: true })).toBeVisible()
+  await expect(assets).toHaveText("Add files")
   expect(pageErrors).toEqual([])
 })
 
@@ -390,7 +407,7 @@ test("keeps system fields read-only in the unified field manager", async ({
   await page.getByRole("tab", { name: "Grid", exact: true }).click()
   await page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage properties" })
+    .getByRole("button", { name: "Manage fields" })
     .click()
 
   const systemFields = page.locator("[data-eidos-file-system-field]")
@@ -435,11 +452,11 @@ test("keeps system fields read-only in the unified field manager", async ({
   await expect(recordIdVisibility).toBeChecked()
   await page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage properties" })
+    .getByRole("button", { name: "Manage fields" })
     .click()
   await page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage properties" })
+    .getByRole("button", { name: "Manage fields" })
     .click()
   await expect(
     page.getByRole("checkbox", { name: "Show Record ID" })
@@ -462,13 +479,12 @@ test("replaces a Formula expression after inserting a function", async ({
   })
   await page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage properties" })
+    .getByRole("button", { name: "Manage fields" })
     .click()
   await page.getByRole("button", { name: "New field" }).click()
 
   const creator = page.locator("[data-eidos-file-field-create='true']")
   await creator.getByLabel("Name").fill("Formula replacement")
-  await creator.locator("[data-eidos-file-field-type-trigger]").click()
   await page.locator("[data-eidos-file-field-type='formula']").click()
   await creator.locator('[data-formula-reference="function:abs"]').click()
 

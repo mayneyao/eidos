@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import {
+  useId,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react"
 import {
   compileEidosFileFormula,
   compileEidosFileFormulaFields,
@@ -13,12 +20,15 @@ import {
   Check,
   FunctionSquare,
   LoaderCircle,
+  Search,
   Variable,
+  X,
 } from "lucide-react"
 
 import { useEidosFileUI } from "./context"
 import { useEidosFileCalendarExecution } from "./eidos-file-calendar-context"
 import {
+  eidosFileFieldTypeIcon,
   eidosFileFieldTypeOptions,
   EidosFileFieldTypeIcon,
 } from "./eidos-file-field-type-picker"
@@ -197,17 +207,44 @@ export function EidosFileFormulaComposer({
   )
   const completions = useMemo(
     () =>
-      eidosFileFormulaCompletions(fields, columnName, calendar !== undefined),
-    [calendar, columnName, fields]
+      eidosFileFormulaCompletions(
+        fields,
+        columnName,
+        calendar !== undefined
+      ).map((item) =>
+        item.kind === "field" ? item : { ...item, info: t(item.info) }
+      ),
+    [calendar, columnName, fields, t]
+  )
+  const [query, setQuery] = useState("")
+  const referenceListId = useId()
+  const search = query.trim().toLowerCase()
+  const matches = useMemo(
+    () =>
+      search
+        ? completions.filter((item) =>
+            [
+              item.label,
+              item.displayLabel,
+              item.kind === "field" ? t(item.info) : item.info,
+            ].some((value) => value?.toLowerCase().includes(search))
+          )
+        : completions,
+    [completions, search, t]
   )
   const selectedCompletion =
-    completions.find((completion) => completion.id === selectedReferenceId) ??
-    null
+    matches.find((completion) => completion.id === selectedReferenceId) ??
+    (search ? matches[0] : null)
+  const activeIndex = selectedCompletion
+    ? matches.indexOf(selectedCompletion)
+    : -1
+  const ReferenceIcon =
+    selectedCompletion?.kind === "field"
+      ? (eidosFileFieldTypeIcon(selectedCompletion.info) ?? Variable)
+      : FunctionSquare
 
   useEffect(() => {
-    if (mobile) return
-    const timer = window.setTimeout(() => editorRef.current?.focus(), 100)
-    return () => window.clearTimeout(timer)
+    if (!mobile) editorRef.current?.focus()
   }, [editorRef, mobile])
 
   useEffect(() => {
@@ -263,7 +300,10 @@ export function EidosFileFormulaComposer({
           onValidityChange?.(false)
         })
     }, 350)
-    return () => window.clearTimeout(timer)
+    return () => {
+      window.clearTimeout(timer)
+      validationSequence.current++
+    }
   }, [
     calendar,
     columnName,
@@ -288,11 +328,12 @@ export function EidosFileFormulaComposer({
     setSelectedReferenceId(completion.id)
     referenceNodes.current
       .get(completion.id)
-      ?.scrollIntoView({ block: "nearest" })
+      ?.scrollIntoView?.({ block: "nearest" })
   }
 
   const insertCompletion = (completion: EidosFileFormulaCompletion) => {
     if (disabled) return
+    setQuery("")
     editorRef.current?.insertText(
       completion.insert,
       completion.cursorOffset ?? 0
@@ -320,19 +361,25 @@ export function EidosFileFormulaComposer({
             placeholder={t("Enter a Formula expression")}
           />
         </div>
-        <div className="flex items-start gap-4 border-t px-3 py-2">
+        <div className="flex items-start gap-2 border-t px-3 py-1.5">
+          {status === "valid" && preview?.samples.length ? (
+            <span className="py-1 text-xs leading-5 text-muted-foreground">
+              {t("Preview")}
+            </span>
+          ) : null}
           <div
             className={cn(
               "flex min-w-0 flex-1 items-start gap-2 py-1 text-xs",
               status === "error" && "text-destructive"
             )}
+            role="status"
             aria-live="polite"
             data-eidos-file-formula-status={status}
           >
             {status === "checking" ? (
               <LoaderCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
             ) : status === "valid" ? (
-              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
             ) : status === "error" ? (
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             ) : (
@@ -364,11 +411,9 @@ export function EidosFileFormulaComposer({
               mobile ? "flex-col items-end" : "items-center"
             )}
           >
-            {mobile ? (
-              <span className="text-xs text-muted-foreground">
-                {t("Display as")}
-              </span>
-            ) : null}
+            <span className="eidos-formula-display-label shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+              {t("Display as")}
+            </span>
             <Select
               value={displayType}
               disabled={disabled}
@@ -379,7 +424,7 @@ export function EidosFileFormulaComposer({
               <SelectTrigger
                 aria-label={t("Display as")}
                 title={t("Display as")}
-                className="eidos-file-formula-display-select h-7 whitespace-nowrap text-xs"
+                className="eidos-file-formula-display-select eidos-editor-label h-7 w-fit gap-1 whitespace-nowrap border-transparent bg-transparent px-1 hover:bg-editor-hover"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -406,51 +451,141 @@ export function EidosFileFormulaComposer({
         data-mobile-formula-references={mobile ? "" : undefined}
       >
         <div className="min-w-0 border-r">
-          <p className="border-b px-3 py-2 text-xs font-medium">
-            {t("Fields & functions")}
-          </p>
-          <div className="eidos-file-formula-reference-list overflow-y-auto py-1">
-            {completions.length ? (
-              completions.map((completion) => (
+          {mobile ? (
+            <p className="border-b px-3 py-2 text-xs font-medium">
+              {t("Fields & functions")}
+            </p>
+          ) : (
+            <div className="flex h-9 items-center gap-2 border-b px-3 text-muted-foreground">
+              <Search className="size-4 shrink-0" aria-hidden="true" />
+              <span className="sr-only">{t("Fields & functions")}</span>
+              <input
+                data-formula-search=""
+                aria-label={t("Search fields and functions")}
+                role="combobox"
+                aria-expanded="true"
+                aria-controls={referenceListId}
+                aria-activedescendant={
+                  activeIndex < 0
+                    ? undefined
+                    : referenceListId + "-" + activeIndex
+                }
+                className="eidos-editor-label h-7 min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
+                value={query}
+                placeholder={t("Search fields and functions")}
+                disabled={disabled}
+                onChange={(event) => {
+                  setQuery(event.target.value)
+                  setSelectedReferenceId(null)
+                }}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229)
+                    return
+                  if (event.key === "Escape" && query) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    setQuery("")
+                    return
+                  }
+                  if (event.key === "Enter") {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    const match = selectedCompletion ?? matches[0]
+                    if (match) insertCompletion(match)
+                    return
+                  }
+                  if (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+                    return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const next =
+                    matches[
+                      Math.max(
+                        0,
+                        Math.min(
+                          matches.length - 1,
+                          activeIndex + (event.key === "ArrowDown" ? 1 : -1)
+                        )
+                      )
+                    ]
+                  if (next) {
+                    setSelectedReferenceId(next.id)
+                    referenceNodes.current
+                      .get(next.id)
+                      ?.scrollIntoView?.({ block: "nearest" })
+                  }
+                }}
+              />
+              {query ? (
                 <button
-                  key={completion.id}
-                  ref={(node) => {
-                    if (node) referenceNodes.current.set(completion.id, node)
-                    else referenceNodes.current.delete(completion.id)
-                  }}
                   type="button"
-                  disabled={disabled}
-                  data-formula-reference={completion.id}
-                  className={cn(
-                    "flex min-h-8 w-full items-start gap-2 px-2.5 py-1.5 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
-                    selectedReferenceId === completion.id && "bg-accent"
-                  )}
-                  onMouseEnter={() => setSelectedReferenceId(completion.id)}
-                  onFocus={() => setSelectedReferenceId(completion.id)}
-                  onClick={() => insertCompletion(completion)}
+                  className="rounded p-1 hover:bg-editor-hover"
+                  aria-label={t("Clear search")}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => setQuery("")}
                 >
-                  {completion.kind === "field" ? (
-                    <Variable className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  ) : (
-                    <FunctionSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  )}
-                  <span className="min-w-0">
-                    <span className="block truncate font-mono text-[11px]">
-                      {completion.displayLabel ?? completion.label}
-                    </span>
-                    <span
-                      className={cn(
-                        "block truncate text-[10px] text-muted-foreground",
-                        completion.kind === "field" && "capitalize"
-                      )}
-                    >
-                      {completion.kind === "field"
-                        ? t(completion.info)
-                        : completion.info}
-                    </span>
-                  </span>
+                  <X className="size-3.5" />
                 </button>
-              ))
+              ) : null}
+            </div>
+          )}
+          <div
+            id={referenceListId}
+            role={mobile ? undefined : "listbox"}
+            aria-label={t("Fields & functions")}
+            className="eidos-file-formula-reference-list overflow-y-auto overscroll-contain p-1"
+          >
+            {matches.length ? (
+              matches.map((completion, index) => {
+                const Icon =
+                  completion.kind === "field"
+                    ? (eidosFileFieldTypeIcon(completion.info) ?? Variable)
+                    : FunctionSquare
+                return (
+                  <button
+                    key={completion.id}
+                    ref={(node) => {
+                      if (node) referenceNodes.current.set(completion.id, node)
+                      else referenceNodes.current.delete(completion.id)
+                    }}
+                    type="button"
+                    disabled={disabled}
+                    data-formula-reference={completion.id}
+                    id={referenceListId + "-" + index}
+                    role={mobile ? undefined : "option"}
+                    aria-selected={
+                      mobile ? undefined : selectedCompletion === completion
+                    }
+                    tabIndex={mobile ? undefined : -1}
+                    onMouseDown={(event) => event.preventDefault()}
+                    className={cn(
+                      "eidos-editor-label flex w-full items-center gap-2 rounded-[var(--editor-item-radius)] px-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+                      mobile ? "min-h-11" : "min-h-7",
+                      selectedCompletion === completion && "bg-editor-hover"
+                    )}
+                    onMouseEnter={() => setSelectedReferenceId(completion.id)}
+                    onFocus={() => setSelectedReferenceId(completion.id)}
+                    onClick={() => insertCompletion(completion)}
+                  >
+                    <Icon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+                      <span
+                        className={cn(
+                          "truncate",
+                          completion.kind !== "field" && "font-mono text-xs"
+                        )}
+                      >
+                        {completion.displayLabel ?? completion.label}
+                      </span>
+                      {completion.kind === "field" ? (
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {t(completion.info)}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                )
+              })
             ) : (
               <p className="px-3 py-6 text-center text-xs text-muted-foreground">
                 {t("No matching fields or functions.")}
@@ -465,12 +600,8 @@ export function EidosFileFormulaComposer({
           {selectedCompletion ? (
             <>
               <div className="flex items-center gap-2 text-foreground">
-                {selectedCompletion.kind === "field" ? (
-                  <Variable className="h-3.5 w-3.5" />
-                ) : (
-                  <FunctionSquare className="h-3.5 w-3.5" />
-                )}
-                <code className="font-mono text-xs font-medium">
+                <ReferenceIcon className="size-4 shrink-0 text-muted-foreground" />
+                <code className="truncate font-mono text-xs font-medium">
                   {selectedCompletion.displayLabel ?? selectedCompletion.label}
                 </code>
               </div>
@@ -502,11 +633,6 @@ export function EidosFileFormulaComposer({
           )}
         </div>
       </section>
-      {!mobile ? (
-        <p className="border-t px-3 py-2 text-[10px] text-muted-foreground">
-          {t("Press ⌘S or Ctrl+S to save. Escape closes the editor.")}
-        </p>
-      ) : null}
     </div>
   )
 }

@@ -928,7 +928,7 @@ export function EidosFileCalendarView({
     canCreateOnDay(key) ? (
       <button
         type="button"
-        className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground opacity-0 outline-hidden hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 disabled:cursor-wait disabled:opacity-50"
+        className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground opacity-0 outline-hidden hover:bg-editor-hover hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 disabled:cursor-wait disabled:opacity-50"
         aria-label={t("New record on {date}", { date: key })}
         title={t("New record")}
         disabled={creatingDay !== null}
@@ -976,7 +976,7 @@ export function EidosFileCalendarView({
       <button
         type="button"
         className={cn(
-          "w-fit rounded px-1 text-[10px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground",
+          "w-fit rounded px-1 text-[10px] font-medium text-muted-foreground hover:bg-editor-hover hover:text-foreground",
           className
         )}
         disabled={dayPage?.loadingMore}
@@ -1170,8 +1170,10 @@ export function EidosFileCalendarView({
                 key={candidate}
                 type="button"
                 className={cn(
-                  "h-6 rounded px-2 text-[11px] font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
-                  layout === candidate && "bg-accent text-accent-foreground"
+                  "h-6 rounded px-2 text-[11px] font-medium text-muted-foreground outline-hidden focus-visible:ring-1 focus-visible:ring-ring",
+                  layout === candidate
+                    ? "bg-accent text-accent-foreground"
+                    : "hover:bg-editor-hover hover:text-foreground"
                 )}
                 aria-pressed={layout === candidate}
                 disabled={disabled}

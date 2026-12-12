@@ -10,12 +10,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./ui/primitives"
+import { SettingsInfo } from "./ui/settings"
 import { Switch } from "./ui/primitives"
 
-import {
-  EIDOS_FILE_OPTION_COLORS,
-  type EidosFileNumberProperty,
-} from "./eidos-file-field-properties"
+import type { EidosFileNumberProperty } from "./eidos-file-field-properties"
+import { EidosFileOptionColorSelect } from "./eidos-file-option-color-select"
 
 export function EidosFileNumberPropertiesEditor({
   property: sourceProperty,
@@ -34,6 +33,7 @@ export function EidosFileNumberPropertiesEditor({
   const [divideBy, setDivideBy] = useState(String(sourceProperty.divideBy))
   const skipDivideByCommitRef = useRef(false)
   const divideById = useId()
+  const showNumberId = useId()
 
   useEffect(() => {
     propertyRef.current = sourceProperty
@@ -74,8 +74,8 @@ export function EidosFileNumberPropertiesEditor({
   }
 
   return (
-    <section className={cn("grid gap-2", className)}>
-      <h3 className="text-xs font-medium">{t("Number display")}</h3>
+    <section className={cn("eidos-number-settings grid gap-0.5", className)}>
+      <h3 className="sr-only">{t("Number display")}</h3>
       <label className="eidos-field-property-row text-xs">
         <span className="eidos-field-property-label">{t("Format")}</span>
         <Select
@@ -97,16 +97,21 @@ export function EidosFileNumberPropertiesEditor({
       </label>
       <div className="eidos-field-property-row text-xs">
         <span className="eidos-field-property-label">{t("Show as")}</span>
-        <div className="grid grid-cols-2 rounded bg-muted/30 p-0.5">
+        <div
+          role="group"
+          aria-label={t("Show as")}
+          className="eidos-settings-segments grid grid-cols-2 rounded-md bg-muted p-0.5"
+        >
           {(["number", "bar"] as const).map((showAs) => (
             <button
               key={showAs}
+              aria-pressed={property.showAs === showAs}
               type="button"
               className={cn(
-                "h-7 rounded-[3px] text-xs capitalize focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                "h-7 truncate rounded px-2 text-xs capitalize focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
                 property.showAs === showAs
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-popover text-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-editor-hover hover:text-foreground"
               )}
               disabled={disabled}
               onClick={() => update({ showAs })}
@@ -130,11 +135,16 @@ export function EidosFileNumberPropertiesEditor({
               value={divideBy}
               disabled={disabled}
               inputMode="decimal"
-              className="eidos-field-property-control h-7 text-xs"
+              className="eidos-field-property-control h-7 text-right text-xs tabular-nums"
               onChange={(event) => setDivideBy(event.target.value)}
               onBlur={commitDivideBy}
               onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur()
+                if (event.nativeEvent.isComposing || event.keyCode === 229)
+                  return
+                if (event.key === "Enter") {
+                  event.preventDefault()
+                  event.currentTarget.blur()
+                }
                 if (event.key === "Escape") {
                   skipDivideByCommitRef.current = true
                   setDivideBy(String(property.divideBy))
@@ -145,37 +155,25 @@ export function EidosFileNumberPropertiesEditor({
           </label>
           <label className="eidos-field-property-row text-xs">
             <span className="eidos-field-property-label">{t("Bar color")}</span>
-            <Select
+            <EidosFileOptionColorSelect
               value={property.color}
               disabled={disabled}
               onValueChange={(color) => update({ color })}
-            >
-              <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {EIDOS_FILE_OPTION_COLORS.map((color) => (
-                  <SelectItem key={color.name} value={color.name}>
-                    <span className="capitalize">{t(color.name)}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            />
           </label>
           <div className="eidos-field-property-row text-xs">
-            <div className="eidos-field-property-label grid gap-0.5 whitespace-normal">
-              <span>{t("Show number")}</span>
-            </div>
-            <div className="flex min-w-0 items-center justify-between gap-3">
-              <span className="text-[11px] leading-4 text-muted-foreground">
-                {t("Keep the value visible beside the bar.")}
-              </span>
-              <Switch
-                checked={property.showNumber}
-                disabled={disabled}
-                onCheckedChange={(showNumber) => update({ showNumber })}
+            <div className="eidos-field-property-label flex items-center gap-1">
+              <label htmlFor={showNumberId}>{t("Show number")}</label>
+              <SettingsInfo
+                description={t("Keep the value visible beside the bar.")}
               />
             </div>
+            <Switch
+              id={showNumberId}
+              checked={property.showNumber}
+              disabled={disabled}
+              onCheckedChange={(showNumber) => update({ showNumber })}
+            />
           </div>
         </>
       ) : null}

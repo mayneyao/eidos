@@ -886,6 +886,11 @@ default semantics 的 unknown preserved settings data。缺少该 member 表示�
 Select create-time default。它是 canonical Field metadata，不会填充或改写任何
 existing cell；create-time mutation 行为由 Eidos Runtime 1.0 定义。
 
+当 string `defaultOption` 与当前 Select catalog 不匹配时，Reader 仍必须能够
+打开文件。此类悬空引用必须视为不存在 create-time default，并应作为非致命的
+validation warning 报告。Writer 不得在普通 schema mutation 中创建或保留悬空
+引用；Writer 必须清除它、替换为有效 option name，或拒绝该 mutation。
+
 可写的普通 stored Date / Datetime Field 可以声明 `settings.defaultValue` 为
 string `"now"`；缺省或 JSON null 关闭规则。其他值、表达式，以及其他 Field type、
 system、derived 或只读 Field 上的非 null `defaultValue` 均无效。它是 ordinary
@@ -1391,11 +1396,11 @@ COLLATE BINARY)` 以及每张非虚拟用户表上的删行清理触发器
 `eidos__view_row_order_delete__<table-id-hex>` 实现视图级手动记录排序：
 
 - `eidos__view_row_orders(view_id, row_id, order_key, updated_at)` 为 `STRICT,
-  WITHOUT ROWID`，主键为 `(view_id, row_id)`，并带 `FOREIGN KEY(view_id)
-  REFERENCES eidos__views(id) ON DELETE CASCADE`。
+WITHOUT ROWID`，主键为 `(view_id, row_id)`，并带 `FOREIGN KEY(view_id)
+REFERENCES eidos__views(id) ON DELETE CASCADE`。
 - `order_key` 为 1..256 字节 ASCII Base62（`0-9A-Za-z`），按 `COLLATE BINARY`
   排序且不得以 `'0'` 结尾。同一视图内允许存在相同的 `order_key`，由 `row_id
-  COLLATE BINARY` 确定性决胜。
+COLLATE BINARY` 确定性决胜。
 - 首次持久化视图手动行序时，必须在同一修订号检查事务中原子安装该特性声明、位置表、
   覆盖索引和所有非虚拟用户表的删行触发器。打开、读取或无关写入不得安装。安装后，清空
   位置表或删除最后一个排序视图不会移除声明或对象。

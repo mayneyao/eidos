@@ -248,6 +248,18 @@ it("follows the active View and keeps recording disclosures and system hiding ou
       dialog().querySelector('[data-eidos-file-detail-panel="field"]')
     ).toBeNull()
     expect(dialog().textContent).toContain("Field changes affect every record")
+    const page = dialog().querySelector(
+      '[data-eidos-file-field-settings="text"]'
+    )
+    expect(
+      page?.querySelector(
+        '[role="combobox"] [data-eidos-file-field-type-icon="text"]'
+      )
+    ).not.toBeNull()
+    expect(
+      page?.querySelector(".eidos-field-specific")?.childElementCount
+    ).toBe(0)
+    expect(dialog().textContent).not.toContain("Edit property")
     const name = dialog().querySelector<HTMLInputElement>("input")!
     await input(name, "Stage")
     await act(async () =>
@@ -443,6 +455,18 @@ it("follows the active View and keeps recording disclosures and system hiding ou
       )
       expect(buttonText("Create field", editorPopover)?.disabled).toBe(false)
     })
+    const formulaName = editorPopover.querySelector<HTMLInputElement>("input")!
+    await input(formulaName, "title")
+    expect(buttonText("Create field", editorPopover)?.disabled).toBe(true)
+    expect(formulaName.getAttribute("aria-invalid")).toBe("true")
+    expect(
+      editorPopover.querySelector('[aria-label="Formula expression"]')
+        ?.textContent
+    ).toBe('"Title"')
+    await input(formulaName, "Computed label")
+    await vi.waitFor(() =>
+      expect(buttonText("Create field", editorPopover)?.disabled).toBe(false)
+    )
     await click(buttonText("Create field", editorPopover))
     await vi.waitFor(() => expect(document.activeElement).toBe(add))
     await click(byLabel("Edit Computed label properties"))

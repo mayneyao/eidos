@@ -46,7 +46,7 @@ import {
 import { externalChangeAffectsEidosFile } from "./file-metadata-actions"
 import { SPACE_FILE_METADATA_PATH } from "../shared/file-metadata"
 import { SPARK_ACTIVATION_REQUIRED } from "../shared/spark"
-import { WorkspaceHeading } from "./workspace-heading"
+import { WorkspaceHeading, WorkspaceSearchActions } from "./workspace-heading"
 import { FileClipboardStatus } from "./file-clipboard-status"
 import { ExplorerFilterBar } from "./explorer-filter-bar"
 import { SpaceSwitcher } from "./space-switcher"
@@ -126,6 +126,11 @@ import { isMarkdownTextFile } from "./text-editor-options"
 import type { EidosFileWorkbench as EidosFileWorkbenchImplementation } from "./eidos-file-workbench"
 import { IpcEidosFileDataSource } from "./ipc-data-source"
 import { useEidosLiteI18n } from "./i18n"
+import {
+  navigateMenu,
+  trackMenuPointer,
+  useContextMenuPosition,
+} from "./menu-navigation"
 import {
   canNavigateHistory,
   NAVIGATION_EVENT,
@@ -990,8 +995,11 @@ function WorkspaceApp({
     if (!cachedFilesRef.current.some((file) => file.sessionId === sessionId))
       await window.eidosLite.closeEidosFile(sessionId)
   }, [])
-  const [quickOpenVisible, setQuickOpenVisible] = useState(false)
-  const [quickOpenMode, setQuickOpenMode] = useState<QuickOpenMode>("name")
+  const [quickOpen, setQuickOpen] = useState<{
+    mode: QuickOpenMode
+    initialQuery?: string
+  } | null>(null)
+  const quickOpenVisible = quickOpen !== null
   const [explorerSearchVisible, setExplorerSearchVisible] = useState(false)
   const [explorerFileFilter, setExplorerFileFilter] =
     useState<ExplorerFileFilter>(ALL_EXPLORER_FILES)
@@ -1194,12 +1202,18 @@ function WorkspaceApp({
   const [treeExpansionActions, setTreeExpansionActions] =
     useState<TreeExpansionActions | null>(null)
   const entryContextMenuRef = useRef<HTMLDivElement>(null)
+  useContextMenuPosition(entryContextMenuRef, contextMenu)
+  const entryMenuReturnFocus = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
     const menu = entryContextMenuRef.current
     if (!menu) return
-    const bounds = menu.getBoundingClientRect()
-    menu.style.top = `${Math.max(8, Math.min(bounds.top, window.innerHeight - bounds.height - 8))}px`
-    menu.style.left = `${Math.max(8, Math.min(bounds.left, window.innerWidth - bounds.width - 8))}px`
+    if (!menu.contains(document.activeElement)) {
+      entryMenuReturnFocus.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null
+    }
+    menu.focus({ preventScroll: true })
   }, [contextMenu])
   useEffect(() => {
     setContextMenu(null)
@@ -3526,19 +3540,25 @@ function WorkspaceApp({
         }
         return
       }
-      if (workspaceShortcut === "quick-open" && space) {
-        setQuickOpenMode("name")
-        setQuickOpenVisible(true)
+      if (
+        (workspaceShortcut === "quick-open" ||
+          workspaceShortcut === "search-space-text") &&
+        space
+      ) {
+        if (pathDialog || blocksLocalInteraction(space.operation.phase)) return
+        const focused = document.activeElement
+        setQuickOpen({
+          mode: workspaceShortcut === "quick-open" ? "name" : "text",
+          initialQuery:
+            focused instanceof HTMLInputElement &&
+            focused.closest(".workspace-heading-search")
+              ? focused.value
+              : undefined,
+        })
         return
       }
       if (workspaceShortcut === "command-palette") {
-        setQuickOpenVisible(false)
-        return
-      }
-      if (workspaceShortcut === "search-space-text" && space) {
-        if (pathDialog || blocksLocalInteraction(space.operation.phase)) return
-        setQuickOpenMode("text")
-        setQuickOpenVisible(true)
+        setQuickOpen(null)
         return
       }
       if (workspaceShortcut === "focus-file-content") {
@@ -4198,8 +4218,8 @@ function WorkspaceApp({
       entry,
       entries,
       expansionActions,
-      x: Math.max(8, Math.min(x, window.innerWidth - 200)),
-      y: Math.max(8, Math.min(y, window.innerHeight - 260)),
+      x,
+      y,
     })
   }
   const openRootContextMenu = (x: number, y: number) => {
@@ -4407,6 +4427,16 @@ function WorkspaceApp({
           },
         ]}
       />
+      {explorerSearchVisible ? (
+        <WorkspaceSearchActions
+          macos={macos}
+          keyboardShortcuts={keyboardShortcuts}
+          disabled={localInteractionBlocked || !!pathDialog}
+          onOpen={(mode) =>
+            setQuickOpen({ mode, initialQuery: explorerSearchQuery })
+          }
+        />
+      ) : null}
     </>
   )
   return (
@@ -5072,26 +5102,30 @@ function WorkspaceApp({
               )}
               aria-label={
                 space.graft.checking
-                  ? "Checking version history"
+                  ? t("Checking version history")
                   : !space.graft.available
-                    ? "Version history unavailable"
+                    ? t("Version history unavailable")
                     : versionChangeCount > 0
-                      ? `Version history, ${versionChangeCount} changed ${versionChangeCount === 1 ? "file" : "files"}`
+                      ? `${t("Version history")}, ${versionChangeCount === 1 ? t("1 changed file") : t("{count} changed files", { count: versionChangeCount })}`
                       : space.graft.initialized
-                        ? "Version history"
-                        : "Set up version history"
+                        ? t("Version history")
+                        : t("Set up version history")
               }
               onClick={toggleVersionPanel}
               title={shortcutTitle(
                 space.graft.checking
-                  ? "Checking version history"
+                  ? t("Checking version history")
                   : !space.graft.available
-                    ? (space.graft.error ?? "Version history unavailable")
+                    ? (space.graft.error ?? t("Version history unavailable"))
                     : versionChangeCount > 0
-                      ? `${versionChangeCount} changed ${versionChangeCount === 1 ? "file" : "files"}`
+                      ? versionChangeCount === 1
+                        ? t("1 changed file")
+                        : t("{count} changed files", {
+                            count: versionChangeCount,
+                          })
                       : space.graft.initialized
-                        ? "Version history"
-                        : "Set up version history",
+                        ? t("Version history")
+                        : t("Set up version history"),
                 versionShortcutLabel
               )}
             >
@@ -5226,8 +5260,7 @@ function WorkspaceApp({
                     keyboardShortcuts
                   ),
                   run: () => {
-                    setQuickOpenMode("name")
-                    setQuickOpenVisible(true)
+                    setQuickOpen({ mode: "name" })
                   },
                 },
                 {
@@ -6248,11 +6281,21 @@ function WorkspaceApp({
       {contextMenu ? (
         <div
           ref={entryContextMenuRef}
+          data-lite-menu
           className="space-context-menu"
           role="menu"
-          data-submenu-side={
-            contextMenu.x > window.innerWidth - 360 ? "left" : "right"
-          }
+          tabIndex={-1}
+          onPointerMove={trackMenuPointer}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault()
+              event.stopPropagation()
+              setContextMenu(null)
+              entryMenuReturnFocus.current?.focus({ preventScroll: true })
+              return
+            }
+            navigateMenu(event)
+          }}
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onPointerDown={(event) => event.stopPropagation()}
         >
@@ -6437,11 +6480,12 @@ function WorkspaceApp({
           }}
         />
       ) : null}
-      {quickOpenVisible && space ? (
+      {quickOpen && space ? (
         <QuickOpen
           key={space.id}
-          mode={quickOpenMode}
-          onModeChange={setQuickOpenMode}
+          mode={quickOpen.mode}
+          initialQuery={quickOpen.initialQuery}
+          onModeChange={(mode) => setQuickOpen({ mode })}
           recentFiles={recentFiles}
           activeTableSource={
             activeFile
@@ -6454,10 +6498,10 @@ function WorkspaceApp({
                 }
               : null
           }
-          onClose={() => setQuickOpenVisible(false)}
+          onClose={() => setQuickOpen(null)}
           onOpenText={openTextSearchHit}
           onOpen={(selection) => {
-            setQuickOpenVisible(false)
+            setQuickOpen(null)
             if (selection.kind === "directory") {
               setSidebarCollapsed(false)
               setExplorerSearchQuery("")
@@ -6473,7 +6517,7 @@ function WorkspaceApp({
             })
           }}
           onOpenTable={(tableId) => {
-            setQuickOpenVisible(false)
+            setQuickOpen(null)
             const sessionId = activeFile?.sessionId
             if (!sessionId) return
             setCachedFiles((current) =>

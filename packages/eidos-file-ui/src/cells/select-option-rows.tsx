@@ -198,7 +198,7 @@ function OptionRow({
         if (!busy) onSelect(option.id)
       }}
       style={{ transform: CSS.Transform.toString(transform) }}
-      className="group/option flex h-7 items-center gap-1.5 py-0"
+      className="group/option flex min-h-7 items-center gap-1.5 px-1 py-0.5"
     >
       {save && (
         <button
@@ -207,14 +207,14 @@ function OptionRow({
           {...attributes}
           {...listeners}
           aria-label={t("Reorder {option}", { option: option.name })}
-          className="cursor-grab touch-none text-muted-foreground"
+          className="flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/70 hover:text-foreground focus-visible:outline-1 focus-visible:outline-ring"
           onClick={(e) => e.stopPropagation()}
         >
           <GripVertical className="size-3.5" />
         </button>
       )}
       <SelectOptionItem theme={theme} option={option} />
-      {selected && <Check className="size-3 text-muted-foreground" />}
+      {selected && <Check className="size-3.5 shrink-0 text-primary" />}
       {save && (
         <Popover
           open={open}
@@ -247,7 +247,7 @@ function OptionRow({
               type="button"
               aria-label={t("Edit option {name}", { name: option.name })}
               onClick={(e) => e.stopPropagation()}
-              className="ml-auto rounded px-1 text-muted-foreground hover:bg-background"
+              className="ml-auto flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-editor-hover hover:ring-1 hover:ring-inset hover:ring-border hover:text-foreground focus-visible:outline-1 focus-visible:outline-ring"
             >
               <Ellipsis className="size-4" />
             </button>
@@ -274,7 +274,7 @@ function OptionRow({
                   setOpen(false)
                 }
               }}
-              className="h-7 text-xs"
+              className="eidos-editor-label h-7"
             />
             <div className="px-1.5 py-1 text-xs text-muted-foreground">
               {t("Color")}
@@ -286,10 +286,10 @@ function OptionRow({
                 disabled={busy || !valid}
                 aria-pressed={color.name === option.color}
                 onClick={() => void commit(color.name)}
-                className="flex w-full items-center gap-2 rounded px-2 py-1 text-xs hover:bg-accent"
+                className="eidos-editor-label flex min-h-7 w-full items-center gap-2 rounded px-2 py-1 hover:bg-editor-hover focus-visible:outline-1 focus-visible:outline-ring"
               >
                 <span
-                  className="size-3 rounded-sm"
+                  className="size-3.5 rounded ring-1 ring-inset ring-foreground/10"
                   style={{ backgroundColor: color[theme] }}
                 />
                 {t(color.name)}

@@ -3399,6 +3399,7 @@ mod tests {
                 RowChange::Create {
                     client_key: format!("row-{index}"),
                     values,
+                    placement: None,
                 }
             })
             .collect();

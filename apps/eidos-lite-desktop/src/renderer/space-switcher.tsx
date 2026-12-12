@@ -6,9 +6,11 @@ import {
   CloudDownload,
   FolderOpen,
   FolderPlus,
+  Search,
 } from "lucide-react"
 import type { RecentSpaceEntry } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
+import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 
 export function SpaceSwitcher({
   name,
@@ -124,7 +126,10 @@ export function SpaceSwitcher({
         // Escape the sidebar's paint containment and overflow clipping.
         createPortal(
           <div
+            data-lite-menu
             className="space-switcher-menu"
+            onPointerMove={trackMenuPointer}
+            onKeyDown={navigateMenu}
             ref={menu}
             style={{
               top: position.top,
@@ -136,21 +141,24 @@ export function SpaceSwitcher({
           >
             {uniqueRecents.length > 0 && (
               <>
+                <div className="space-switcher-search">
+                  <Search aria-hidden="true" />
+                  <input
+                    ref={search}
+                    type="search"
+                    aria-label={t("Search Spaces")}
+                    placeholder={t("Search Spaces")}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </div>
                 <small>{t("Recent Spaces")}</small>
-                <input
-                  ref={search}
-                  className="space-switcher-search"
-                  type="search"
-                  aria-label={t("Search Spaces")}
-                  placeholder={t("Search Spaces")}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                />
                 <div className="space-switcher-recents">
                   {matchingRecents.map((recent) => (
                     <button
                       type="button"
                       key={recent.id}
+                      aria-current={recent.id === currentId || undefined}
                       disabled={!recent.available || recent.id === currentId}
                       onClick={() => choose(() => onRecent(recent.id))}
                     >

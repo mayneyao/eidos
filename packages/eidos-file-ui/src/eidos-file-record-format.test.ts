@@ -5,7 +5,10 @@ import {
 } from "@eidos.space/eidos-file"
 import { describe, expect, it } from "vitest"
 
-import { eidosFileRecordFieldText } from "./eidos-file-record-format"
+import {
+  eidosFileRecordFieldText,
+  recordDisplayText,
+} from "./eidos-file-record-format"
 
 function field(
   type: EidosFileFieldInfo["type"],
@@ -39,6 +42,25 @@ describe("eidosFileRecordFieldText", () => {
     owners__display: JSON.stringify([{ id: ownerId, title: "Ada" }]),
     files: encodeEidosFileAttachmentPaths(["assets/spec.pdf"]),
   }
+
+  it("formats derived values for display without changing copied values", () => {
+    const number = field("formula", "amount", { displayType: "number" })
+    const flag = field("formula", "ready", { displayType: "checkbox" })
+    const record = { ...row, amount: 51160.600000000006, ready: false }
+    const t = (key: string) => (key === "Unchecked" ? "未勾选" : key)
+    expect(recordDisplayText(record, number, t, "zh")).toBe("51,160.6")
+    expect(recordDisplayText(record, flag, t, "zh")).toBe("未勾选")
+    expect(
+      recordDisplayText(
+        record,
+        { ...number, property: { displayType: "number", precision: 12 } },
+        t,
+        "en"
+      )
+    ).toBe("51,160.600000000006")
+    expect(eidosFileRecordFieldText(record, number)).toBe("51160.600000000006")
+    expect(eidosFileRecordFieldText(record, flag)).toBe("false")
+  })
 
   it("renders the direct select value", () => {
     expect(

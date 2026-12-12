@@ -893,6 +893,32 @@ describe("VersionPanel table diff", () => {
     host.remove()
   })
 
+  it("keeps translated change tree labels out of file and discard paths", () => {
+    const root = "变更/"
+    expect(buildVersionChangeTreeModel(versionDiff, root).paths).toContain(
+      "变更/notes/readme.md"
+    )
+    expect(
+      versionChangeDiscardTarget(versionDiff, "变更/notes/", root)
+    ).toMatchObject({ kind: "folder", path: "notes" })
+    expect(
+      versionChangeDiscardTarget(versionDiff, "变更/notes/readme.md", root)
+    ).toEqual({ kind: "file", path: "notes/readme.md", fileCount: 1 })
+    expect(versionChangeDiscardTarget(versionDiff, root, root)).toEqual({
+      kind: "all",
+      fileCount: 2,
+    })
+  })
+
+  it("localizes cloud status and preserves counts", () => {
+    expect(
+      historySyncPresentation({ state: "diverged", ahead: 2, behind: 3 }, "zh")
+    ).toMatchObject({
+      title: "本机和云端都有新版本",
+      detail: expect.stringContaining("仅本机 2 个，仅云端 3 个"),
+    })
+  })
+
   it("marks the latest cloud checkpoint without another network read", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
     const host = document.createElement("div")
@@ -978,6 +1004,20 @@ describe("VersionPanel table diff", () => {
       host.querySelector('[data-local-checkpoint="true"]')?.textContent
     ).toContain("Current local version")
     expect(host.textContent).not.toContain("Cloud is saved through")
+    const actions = host.querySelector<HTMLButtonElement>(
+      '[data-cloud-checkpoint="true"] .commit-actions'
+    )!
+    await act(async () => actions.click())
+    expect(actions.getAttribute("aria-expanded")).toBe("true")
+    expect(
+      document.querySelector(".version-restore-menu button:enabled")
+    ).not.toBeNull()
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+    })
+    expect(document.activeElement).toBe(actions)
+    expect(document.querySelector(".version-restore-menu")).toBeNull()
+    expect(getVersionHistory).toHaveBeenCalledOnce()
 
     await act(async () => root.unmount())
     host.remove()

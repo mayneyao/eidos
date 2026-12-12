@@ -1013,6 +1013,13 @@ declared. This member is canonical Field metadata; it does not populate or
 rewrite any existing cell. Its create-time mutation behavior is owned by Eidos
 Runtime 1.0.
 
+Readers MUST remain able to open a file when a string `defaultOption` does not
+match the current Select catalog. Such a dangling reference MUST be treated as
+an absent create-time default and SHOULD be reported as a non-fatal validation
+warning. Writers MUST NOT create or preserve a dangling reference during an
+ordinary schema mutation; they either clear it, replace it with a valid option
+name, or reject the mutation.
+
 A writable stored Date or Datetime Field MAY declare `settings.defaultValue`
 as the string `"now"`. Absence or JSON null disables this rule. Other values,
 expressions, and non-null `defaultValue` settings on other Field types,
@@ -1650,8 +1657,8 @@ COLLATE BINARY)`, and one delete cleanup trigger
 `eidos__view_row_order_delete__<table-id-hex>` per non-virtual user Table:
 
 - `eidos__view_row_orders(view_id, row_id, order_key, updated_at)` is `STRICT,
-  WITHOUT ROWID` with `PRIMARY KEY(view_id, row_id)` and `FOREIGN KEY(view_id)
-  REFERENCES eidos__views(id) ON DELETE CASCADE`.
+WITHOUT ROWID` with `PRIMARY KEY(view_id, row_id)` and `FOREIGN KEY(view_id)
+REFERENCES eidos__views(id) ON DELETE CASCADE`.
 - `order_key` is 1..256 ASCII Base62 (`0-9A-Za-z`) octets ordered by
   `COLLATE BINARY` and MUST NOT end in `'0'`. Equal `order_key` values within a
   View are valid; `row_id COLLATE BINARY` is the deterministic tiebreaker.

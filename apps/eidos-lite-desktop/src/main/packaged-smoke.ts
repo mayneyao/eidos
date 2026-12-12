@@ -1236,7 +1236,11 @@ const rendererProbe = `
   document.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
   )
-  const activeViewTab = document.querySelector("[data-eidos-file-view-id]")
+  await waitFor(
+    () => !csvImportAction.isConnected,
+    "table menu to close before opening view actions"
+  )
+  const activeViewTab = document.querySelector('[data-eidos-file-view-id][aria-selected="true"]')
   if (!activeViewTab) throw new Error("CSV export requires an Eidos File view")
   const viewRect = activeViewTab.getBoundingClientRect()
   activeViewTab.dispatchEvent(

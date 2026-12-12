@@ -103,7 +103,7 @@ must complete before enabling named resources across supported platforms.
 > architecture and verification contract.
 
 Local Spaces, editing, and version history require no account. Eidos Lite uses
-Graft SDK 0.3.43 for durable merge state,
+Graft SDK 0.3.42 for durable merge state,
 policy-governed SQLite resolution, sparse large-database merge execution,
 cooperative cancellation, and safe retry/reopen behavior.
 Eidos Sync remains an invite-only private preview: users
@@ -315,7 +315,9 @@ setting in `apps/eidos-lite-desktop/.env.development.local` (gitignored), then
 run `pnpm dev:eidos-lite` normally. Build the SDK in that checkout first with
 `pnpm --dir packages/graft-sdk build:native`. Restart the development app after
 rebuilding its native SDK. An explicit shell setting takes precedence over the
-local environment file.
+local environment file. If the configured path no longer exists, the dev server
+and merge demo warn and use the installed SDK. An existing checkout still
+needs a working native build.
 
 Packaged production builds reject this development override and always resolve
 the pinned published SDK.
@@ -345,7 +347,7 @@ credentials. The titlebar and Sync panel expose queued, running, retry-wait,
 and paused states. Local-only Spaces still neither log in nor create a Sync
 queue.
 
-Graft runs through the `@eidos.space/graft@0.3.43` Node-API SDK contract.
+Graft runs through the `@eidos.space/graft@0.3.42` Node-API SDK contract.
 The SDK and its five native packages use exact registry versions recorded in
 the lockfile. Production and release builds reject local dependency overrides
 and require the installed native addon to provide the encrypted-session API.

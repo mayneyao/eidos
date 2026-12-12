@@ -63,6 +63,18 @@ function dateTimeInputValue(
   )
 }
 
+function sanitizeNumericDraft(value: string, allowDecimal: boolean): string {
+  const compact = value.replace(/\s+/g, "")
+  const negative = compact.startsWith("-")
+  const unsigned = compact.replace(/-/g, "")
+  if (!allowDecimal)
+    return `${negative ? "-" : ""}${unsigned.replace(/\D/g, "")}`
+  const [integerPart = "", ...fractionParts] = unsigned.split(".")
+  const integer = integerPart.replace(/\D/g, "")
+  const fraction = fractionParts.join("").replace(/\D/g, "")
+  return `${negative ? "-" : ""}${integer}${compact.includes(".") ? `.${fraction}` : ""}`
+}
+
 type FieldEditorProps = {
   field: EidosFileFieldInfo
   row: EidosFileRow
@@ -95,8 +107,14 @@ export function EidosFileRecordFieldEditor(props: FieldEditorProps) {
   )
 }
 
+type InlineOptions = {
+  /** A Grid keystroke replaces the selected value without replacing the saved baseline. */
+  initialDraft?: string
+  overlay?: boolean
+}
+
 export function EidosFileInlineRecordFieldEditor(
-  props: Omit<FieldEditorProps, "appearance">
+  props: Omit<FieldEditorProps, "appearance"> & InlineOptions
 ) {
   return <FieldEditorControl {...props} inspector />
 }
@@ -114,7 +132,9 @@ function FieldEditorControl({
   onCreateOption,
   onEnter,
   commitRef,
-}: FieldEditorProps & { inspector?: boolean }) {
+  initialDraft,
+  overlay,
+}: FieldEditorProps & InlineOptions & { inspector?: boolean }) {
   const {
     activateUrl,
     timeZone,
@@ -126,11 +146,15 @@ function FieldEditorControl({
   const mobileTitle =
     appearance === "record-title" && interactionMode === "mobile"
   const [focused, setFocused] = useState(false)
-  const inlineClass =
-    "min-h-[34px] w-full min-w-0 rounded-md border-0 bg-transparent px-2 py-[7px] text-sm font-normal leading-5 shadow-none enabled:hover:bg-muted focus-visible:bg-muted focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring placeholder:text-muted-foreground/80"
+  const inlineClass = cn(
+    "min-h-[34px] w-full min-w-0 border-0 bg-transparent px-2 py-[7px] text-sm font-normal leading-5 shadow-none placeholder:text-muted-foreground/80",
+    overlay
+      ? "rounded-none focus-visible:ring-0 focus-visible:outline-none"
+      : "rounded-md enabled:hover:bg-editor-hover focus-visible:bg-editor-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+  )
   const value = row[field.tableColumnName]
   const formattedNumber =
-    inspector && field.type === "number" && !focused
+    inspector && field.type === "number" && !overlay && !focused
       ? eidosFileValueToGridCell(
           field,
           value,
@@ -144,13 +168,6 @@ function FieldEditorControl({
           getEidosFileUIFormattingLocale(locale)
         )
       : null
-  const [draft, setDraft] = useState(
-    field.type === "datetime"
-      ? dateTimeInputValue(value, timeZone, calendarTimeZoneData)
-      : value === null || value === undefined
-        ? ""
-        : String(value)
-  )
   const [datetimeError, setDatetimeError] = useState<string | null>(null)
   const [numberError, setNumberError] = useState<string | null>(null)
   const [urlError, setUrlError] = useState(false)
@@ -164,6 +181,16 @@ function FieldEditorControl({
       : value === null || value === undefined
         ? ""
         : String(value)
+  const [draft, setDraft] = useState(() => {
+    if (initialDraft === undefined) return savedDraft
+    if (field.type === "number" || field.type === "integer") {
+      return (
+        sanitizeNumericDraft(initialDraft, field.type === "number") ||
+        savedDraft
+      )
+    }
+    return initialDraft
+  })
   useEidosFilePendingEdit(
     draft !== savedDraft ||
       Boolean(datetimeError || numberError || urlError || optionError) ||
@@ -237,9 +264,17 @@ function FieldEditorControl({
       field.type === "integer"
     ) {
       const cell = eidosFileValueToGridCell(field, draft)
-      if (cell.kind === GridCellKind.Text || cell.kind === GridCellKind.Uri) {
+      if (
+        cell.kind === GridCellKind.Text ||
+        cell.kind === GridCellKind.Uri ||
+        (field.type === "url" && cell.kind === GridCellKind.Custom)
+      ) {
         next = gridCellToEidosFileValue(field, cell)
       }
+    }
+    if (field.type === "integer" && draft === "-") {
+      setNumberError(t("Enter a whole number."))
+      return false
     }
     if (field.type === "number") {
       const number = Number(draft)
@@ -284,7 +319,15 @@ function FieldEditorControl({
     if (explicit || !Object.is(value, next)) void onChange(next)
     return true
   }
-  const commitOnBlur = () => {
+  const commitOnBlur = (event: React.FocusEvent<HTMLElement>) => {
+    if (
+      overlay &&
+      event.relatedTarget instanceof Element &&
+      event.currentTarget
+        .closest("[data-eidos-file-grid-editor-surface]")
+        ?.contains(event.relatedTarget)
+    )
+      return
     if (inspector) setFocused(false)
     if (discardNextBlur.current) {
       discardNextBlur.current = false
@@ -370,7 +413,7 @@ function FieldEditorControl({
             aria-disabled={inspector && readOnly ? true : undefined}
             className={
               inspector
-                ? "flex min-h-[34px] flex-1 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+                ? "flex min-h-[34px] flex-1 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-editor-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
                 : "eidos-field-checkbox flex h-11 min-w-11 items-center justify-start"
             }
             onClick={() => {
@@ -406,7 +449,7 @@ function FieldEditorControl({
                 aria-disabled={inspector && readOnly ? true : undefined}
                 className={
                   inspector
-                    ? "flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+                    ? "flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-editor-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
                     : "eidos-field-clear flex h-11 w-11 items-center justify-center text-muted-foreground"
                 }
                 aria-label={
@@ -560,13 +603,12 @@ function FieldEditorControl({
             )}
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="eidos-multi-options w-64 p-1">
+        <PopoverContent
+          align="start"
+          className="eidos-multi-options w-80 max-w-[calc(100vw-1rem)] p-1"
+        >
           {onCreateOption && (
-            <div
-              className={
-                appearance === "compact" ? "eidos-field-compact mb-1" : "mb-1"
-              }
-            >
+            <div className="shrink-0 border-b border-border/70 p-1 mb-1">
               <Input
                 ref={optionInput}
                 value={optionQuery}
@@ -607,7 +649,7 @@ function FieldEditorControl({
             </div>
           )}
           <div
-            className="grid gap-0.5"
+            className="grid min-h-0 gap-0.5 overflow-y-auto overscroll-contain"
             role={single ? "radiogroup" : undefined}
             aria-label={single ? field.name : undefined}
           >
@@ -616,7 +658,7 @@ function FieldEditorControl({
                 type="button"
                 role="radio"
                 aria-checked={selected.length === 0}
-                className="flex min-h-7 items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="eidos-editor-label flex min-h-7 items-center gap-2 rounded px-2 py-1 text-left hover:bg-editor-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 disabled={disabled || optionBusy}
                 onClick={() => {
                   if (writeLocked) return
@@ -637,11 +679,7 @@ function FieldEditorControl({
               <button
                 key={option.value}
                 type="button"
-                className={
-                  appearance === "compact"
-                    ? "flex min-h-7 items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    : "flex h-8 items-center gap-2 rounded px-2 text-left text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                }
+                className="eidos-editor-label flex min-h-7 items-center gap-2 rounded px-2 py-1 text-left hover:bg-editor-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 role={single ? "radio" : "checkbox"}
                 aria-checked={selectedSet.has(option.value)}
                 disabled={disabled || optionBusy}
@@ -793,6 +831,7 @@ function FieldEditorControl({
   ) {
     const maximum =
       typeof field.settings?.max === "number" ? field.settings.max : 5
+    const selectedRating = overlay ? Number(draft) : Number(value)
     return (
       <div className="min-w-0">
         <div
@@ -811,16 +850,16 @@ function FieldEditorControl({
                 key={rating}
                 className={
                   inspector
-                    ? "inline-flex h-8 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+                    ? "inline-flex h-8 w-7 items-center justify-center rounded-md outline-none text-muted-foreground hover:bg-editor-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
                     : "flex h-11 min-w-8 flex-1 items-center justify-center"
                 }
                 disabled={disabled}
                 aria-disabled={readOnly || undefined}
                 aria-label={t("Rate {value}", { value: rating })}
-                aria-pressed={Number(value) === rating && value != null}
+                aria-pressed={selectedRating === rating}
                 tabIndex={
                   inspector
-                    ? rating === (Number(value) || 1)
+                    ? rating === (selectedRating || 1)
                       ? 0
                       : -1
                     : undefined
@@ -828,6 +867,26 @@ function FieldEditorControl({
                 onKeyDown={
                   inspector
                     ? (event) => {
+                        if (
+                          event.nativeEvent.isComposing ||
+                          event.keyCode === 229 ||
+                          writeLocked
+                        )
+                          return
+                        if (
+                          /^[1-9]$/.test(event.key) &&
+                          Number(event.key) <= maximum
+                        ) {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          const button =
+                            event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+                              `button[value="${event.key}"]`
+                            )
+                          button?.focus()
+                          button?.click()
+                          return
+                        }
                         const step =
                           event.key === "ArrowRight" || event.key === "ArrowUp"
                             ? 1
@@ -835,7 +894,7 @@ function FieldEditorControl({
                                 event.key === "ArrowDown"
                               ? -1
                               : 0
-                        if (!step || writeLocked) return
+                        if (!step) return
                         event.preventDefault()
                         const next = Math.min(
                           maximum,
@@ -847,7 +906,8 @@ function FieldEditorControl({
                             `button[value="${next}"]`
                           )
                           ?.focus()
-                        void onChange(next)
+                        if (overlay) setDraft(String(next))
+                        else void onChange(next)
                       }
                     : undefined
                 }
@@ -866,11 +926,11 @@ function FieldEditorControl({
                 <Star
                   size={inspector ? 16 : 22}
                   className={
-                    inspector && Number(value) >= rating
+                    inspector && selectedRating >= rating
                       ? "text-foreground"
                       : undefined
                   }
-                  fill={Number(value) >= rating ? "currentColor" : "none"}
+                  fill={selectedRating >= rating ? "currentColor" : "none"}
                 />
               </button>
             )
@@ -941,7 +1001,9 @@ function FieldEditorControl({
         placeholder={placeholder}
         aria-invalid={
           (field.type === "datetime" && Boolean(datetimeError)) ||
-          ((field.type === "number" || field.type === "rating") &&
+          ((field.type === "number" ||
+            field.type === "integer" ||
+            field.type === "rating") &&
             Boolean(numberError))
         }
         disabled={disabled}
@@ -963,10 +1025,20 @@ function FieldEditorControl({
         ].join(" ")}
         onFocus={inspector ? () => setFocused(true) : undefined}
         onChange={(event) => {
-          setDraft(event.target.value)
+          const next =
+            field.type === "integer"
+              ? sanitizeNumericDraft(event.target.value, false)
+              : field.type === "number"
+                ? sanitizeNumericDraft(event.target.value, true)
+                : event.target.value
+          setDraft(next)
           if (field.type === "url") setUrlError(false)
           if (field.type === "datetime") setDatetimeError(null)
-          if (field.type === "number" || field.type === "rating") {
+          if (
+            field.type === "number" ||
+            field.type === "integer" ||
+            field.type === "rating"
+          ) {
             setNumberError(null)
           }
         }}
@@ -1016,7 +1088,7 @@ function FieldEditorControl({
             {activateUrl && eidosFileUrlIsActivatable(draft) ? (
               <button
                 type="button"
-                className="eidos-field-url-action absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+                className="eidos-field-url-action absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-editor-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
                 aria-label={t("Open URL")}
                 title={t("Open URL")}
                 disabled={disabled}
@@ -1060,7 +1132,11 @@ function FieldEditorControl({
         </div>
       )
     }
-    if (field.type === "number" || field.type === "rating") {
+    if (
+      field.type === "number" ||
+      field.type === "integer" ||
+      field.type === "rating"
+    ) {
       return (
         <div className="min-w-0">
           {input}

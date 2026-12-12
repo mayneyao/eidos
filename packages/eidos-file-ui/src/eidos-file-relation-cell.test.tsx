@@ -160,6 +160,23 @@ describe("Eidos File relation cell", () => {
     )
     expect(onFinishedEditing).not.toHaveBeenCalled()
 
+    // The previous options must not be selectable during the debounce window.
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(combobox, "Lin")
+      combobox?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(combobox?.getAttribute("aria-busy")).toBe("true")
+    act(() => {
+      combobox?.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "Enter" })
+      )
+    })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onFinishedEditing).not.toHaveBeenCalled()
+
     act(() => {
       combobox?.dispatchEvent(
         new KeyboardEvent("keydown", {

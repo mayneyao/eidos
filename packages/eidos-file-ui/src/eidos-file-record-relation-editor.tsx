@@ -147,7 +147,9 @@ export function EidosFileRecordRelationEditor({
       >
         <Link2 className="h-3.5 w-3.5 text-muted-foreground" />
         <span
-          className={mobile ? "text-base font-medium" : "text-xs font-medium"}
+          className={
+            mobile ? "text-base font-medium" : "eidos-editor-label font-medium"
+          }
         >
           {t("Link records")}
         </span>
@@ -181,7 +183,9 @@ export function EidosFileRecordRelationEditor({
           aria-controls={listboxId}
           aria-activedescendant={activeDescendantId}
           aria-busy={loading}
-          className={mobile ? "h-11 pl-8 text-base" : "h-8 pl-8 text-xs"}
+          className={
+            mobile ? "h-11 pl-8 text-base" : "eidos-editor-label h-8 pl-8"
+          }
           placeholder={t("Search records")}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -275,7 +279,10 @@ export function EidosFileRecordRelationEditor({
             : t("No linked records")}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80 p-0">
+      <PopoverContent
+        align="start"
+        className="w-80 max-w-[calc(100vw-1rem)] p-0"
+      >
         {content}
       </PopoverContent>
     </Popover>

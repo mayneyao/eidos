@@ -235,6 +235,7 @@ export type KanbanProviderProps = {
   onDragStart?: (event: DragStartEvent) => void
   onDragCancel?: (event: DragCancelEvent) => void
   className?: string
+  longPressToDrag?: boolean
 }
 
 const cardCollision: CollisionDetection = (args) => {
@@ -287,6 +288,7 @@ export const KanbanProvider = ({
   onDragStart,
   onDragCancel,
   className,
+  longPressToDrag = false,
 }: KanbanProviderProps) => {
   const [activeLabel, setActiveLabel] = useState<string | null>(null)
   const feedbackStoreRef = useRef<KanbanFeedbackStore | null>(null)
@@ -296,7 +298,11 @@ export const KanbanProvider = ({
   }
   const feedbackStore = feedbackStoreRef.current
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(PointerSensor, {
+      activationConstraint: longPressToDrag
+        ? { delay: 300, tolerance: 8 }
+        : { distance: 6 },
+    }),
     useSensor(KeyboardSensor)
   )
 

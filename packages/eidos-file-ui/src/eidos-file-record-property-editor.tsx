@@ -37,8 +37,9 @@ import { eidosFileRecordFieldText } from "./eidos-file-record-format"
 import { EidosFileInlineRecordFieldEditor } from "./eidos-file-record-field-editor"
 import { useEidosFileGridThemeForElement } from "./theme-internal"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
-import { Button, Popover, PopoverAnchor, PopoverContent } from "./ui/primitives"
+import { Button, Popover, PopoverAnchor } from "./ui/primitives"
 import {
+  EidosFileGridEditorSurface,
   EidosFileValueEditorHost,
   EidosFileValueEditorTrigger,
   EidosFileGridEditorPopoverContent,
@@ -126,7 +127,21 @@ export function EidosFileRecordPropertyEditor(
     case "rating":
     case "checkbox":
       if (props.overlay)
-        return <InlineFieldOverlay {...props} overlay={props.overlay} />
+        return (
+          <InlineFieldOverlay
+            field={field}
+            row={row}
+            disabled={disabled}
+            readOnly={readOnly}
+            label={props.overlay.label}
+            point={props.overlay.point}
+            restoreFocus={props.overlay.restoreFocus}
+            onFinish={(value) => {
+              props.overlay?.onClose()
+              if (value !== undefined) void onChange(value).catch(onError)
+            }}
+          />
+        )
       return (
         <EidosFileInlineRecordFieldEditor
           key={`${field.id}:${field.type}`}
@@ -157,90 +172,175 @@ export function EidosFileRecordPropertyEditor(
   }
 }
 
-function InlineFieldOverlay({
+type Movement = readonly [-1 | 0 | 1, -1 | 0 | 1]
+
+/** Single and bulk cells share the same controls as an expanded record.
+ * The overlay owns dismissals so a blur cannot also commit a cancelled draft. */
+export function InlineFieldOverlay({
   field,
   row,
   disabled,
   readOnly,
-  onChange,
-  onError,
-  overlay,
-}: RecordPropertyEditorProps & {
-  overlay: NonNullable<RecordPropertyEditorProps["overlay"]>
+  label,
+  point,
+  restoreFocus,
+  onFinish,
+  grid,
+}: Pick<
+  RecordPropertyEditorProps,
+  "field" | "row" | "disabled" | "readOnly"
+> & {
+  label: string
+  point: { x: number; y: number }
+  restoreFocus?: () => void
+  onFinish: (value?: EidosFileSqlPrimitive, movement?: Movement) => void
+  grid?: {
+    initialDraft?: string
+    highlight: boolean
+    selection?: number | readonly [number, number]
+  }
 }) {
+  const { translate: t } = useEidosFileUI()
   const commit = useRef<((explicit?: boolean) => boolean) | null>(null)
+  const surface = useRef<HTMLDivElement>(null)
   const closed = useRef(false)
   const outside = useRef(false)
-  const close = () => {
+  const movement = useRef<Movement>([0, 0])
+  const finish = (value?: EidosFileSqlPrimitive) => {
     if (closed.current) return
     closed.current = true
-    overlay.onClose()
+    onFinish(value, movement.current)
   }
+  const submit = (move: Movement, explicit: boolean) => {
+    if (closed.current) return true
+    movement.current = move
+    if (commit.current?.(explicit) === false) {
+      movement.current = [0, 0]
+      return false
+    }
+    finish()
+    return true
+  }
+  const focusEditor = () => {
+    if (closed.current) return
+    const editor = surface.current?.querySelector<
+      HTMLInputElement | HTMLTextAreaElement
+    >("input:not(:disabled), textarea:not(:disabled)")
+    if (!editor) {
+      surface.current
+        ?.querySelector<HTMLButtonElement>(
+          'button[tabindex="0"],button:not([tabindex]):not(:disabled)'
+        )
+        ?.focus({ preventScroll: true })
+      return
+    }
+    editor.focus({ preventScroll: true })
+    const range = grid?.selection
+    if (range !== undefined) {
+      editor.setSelectionRange(
+        typeof range === "number" ? range : range[0],
+        typeof range === "number" ? editor.value.length : range[1]
+      )
+    } else if (grid?.highlight) editor.select()
+    else if (editor.selectionStart !== null)
+      editor.setSelectionRange(editor.value.length, editor.value.length)
+  }
+  useEffect(() => {
+    focusEditor()
+    queueMicrotask(focusEditor)
+  }, [field.id, field.type])
   return (
     <Popover
       open
       onOpenChange={(open) => {
-        if (!open) close()
+        if (!open) finish()
       }}
     >
-      <PopoverAnchor asChild>
-        <span
-          className="pointer-events-none fixed size-px"
-          style={{ left: overlay.point.x, top: overlay.point.y }}
-        />
-      </PopoverAnchor>
-      <PopoverContent
-        align="start"
-        sideOffset={0}
-        collisionPadding={12}
-        aria-label={overlay.label}
-        className="w-64 max-w-[calc(100vw-1rem)] p-0"
+      <PopoverAnchor
+        virtualRef={{
+          current: {
+            getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0),
+          },
+        }}
+      />
+      <EidosFileGridEditorPopoverContent
+        ref={surface}
+        aria-label={label}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          focusEditor()
+          queueMicrotask(focusEditor)
+        }}
         onEscapeKeyDown={(event) => {
           event.preventDefault()
-          close()
+          if (!event.isComposing && event.keyCode !== 229) finish()
         }}
         onInteractOutside={(event) => {
           outside.current = true
-          if (commit.current?.() === false) {
+          if (!submit([0, 0], false)) {
             outside.current = false
             event.preventDefault()
-            return
+            queueMicrotask(focusEditor)
           }
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          if (!outside.current) overlay.restoreFocus()
+          if (!outside.current) restoreFocus?.()
         }}
         onKeyDownCapture={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            event.stopPropagation()
+            return
+          }
           if (
-            !commit.current ||
-            event.nativeEvent.isComposing ||
-            event.keyCode === 229 ||
+            event.target instanceof HTMLButtonElement &&
+            event.key === "Enter"
+          ) {
+            event.stopPropagation()
+            return
+          }
+          if (event.key === "Escape") {
+            event.preventDefault()
+            event.stopPropagation()
+            finish()
+            return
+          }
+          const enter = event.key === "Enter" && !event.shiftKey
+          if (
+            event.key !== "Tab" &&
             !(
-              event.target instanceof HTMLInputElement ||
-              event.target instanceof HTMLTextAreaElement
-            ) ||
-            (event.key !== "Tab" && (event.key !== "Enter" || event.shiftKey))
+              enter &&
+              commit.current &&
+              (event.target instanceof HTMLInputElement ||
+                event.target instanceof HTMLTextAreaElement)
+            )
           )
             return
           event.preventDefault()
           event.stopPropagation()
-          if (commit.current(true)) close()
+          submit(enter ? [0, 1] : [event.shiftKey ? -1 : 1, 0], !grid)
         }}
       >
-        <EidosFileInlineRecordFieldEditor
-          field={field}
-          row={row}
-          disabled={disabled}
-          readOnly={readOnly}
-          commitRef={commit}
-          onChange={async (value) => {
-            if (closed.current) return
-            close()
-            await onChange(value).catch(onError)
-          }}
-        />
-      </PopoverContent>
+        <EidosFileGridEditorSurface
+          className={
+            field.type === "rating" || field.type === "checkbox"
+              ? "w-fit"
+              : "max-h-[var(--radix-popover-content-available-height)] overflow-y-auto"
+          }
+        >
+          <EidosFileInlineRecordFieldEditor
+            field={field}
+            row={row}
+            disabled={disabled}
+            placeholder={t("Empty")}
+            readOnly={readOnly}
+            overlay
+            initialDraft={grid?.initialDraft}
+            commitRef={commit}
+            onChange={async (value) => finish(value)}
+          />
+        </EidosFileGridEditorSurface>
+      </EidosFileGridEditorPopoverContent>
     </Popover>
   )
 }

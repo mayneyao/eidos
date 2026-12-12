@@ -27,6 +27,11 @@ import { fileManagerMessage } from "../shared/platform-copy"
 import { explorerPasteTarget } from "./explorer-clipboard"
 import { ExplorerClipboardMenu } from "./explorer-clipboard-menu"
 import { useEidosLiteI18n } from "./i18n"
+import {
+  navigateMenu,
+  trackMenuPointer,
+  useContextMenuPosition,
+} from "./menu-navigation"
 import { SpaceEntryOpenActions } from "./space-entry-open-menu"
 import {
   TreeExpansionMenu,
@@ -378,18 +383,7 @@ export function ExplorerRootContextMenu({
 }) {
   const menu = useRef<HTMLDivElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
-  useLayoutEffect(() => {
-    const place = () => {
-      const element = menu.current
-      if (!element) return
-      const bounds = element.getBoundingClientRect()
-      element.style.left = `${Math.max(8, Math.min(position.x, window.innerWidth - bounds.width - 8))}px`
-      element.style.top = `${Math.max(8, Math.min(position.y, window.innerHeight - bounds.height - 8))}px`
-    }
-    place()
-    window.addEventListener("resize", place)
-    return () => window.removeEventListener("resize", place)
-  })
+  useContextMenuPosition(menu, position)
   useLayoutEffect(() => {
     // Moving focus before paint also dismisses an open SpaceSwitcher through
     // its existing outside-focus handler, so the two popups never overlap.
@@ -409,8 +403,10 @@ export function ExplorerRootContextMenu({
   return (
     <div
       ref={menu}
+      data-lite-menu
       className="space-context-menu space-root-context-menu"
       role="menu"
+      onPointerMove={trackMenuPointer}
       style={{ left: position.x, top: position.y }}
       onPointerDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.preventDefault()}
@@ -428,27 +424,7 @@ export function ExplorerRootContextMenu({
           close()
           return
         }
-        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
-        event.preventDefault()
-        event.stopPropagation()
-        const buttons = [
-          ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-            'button[role="menuitem"]:not(:disabled)'
-          ),
-        ]
-        const index = buttons.indexOf(
-          document.activeElement as HTMLButtonElement
-        )
-        const next =
-          event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? buttons.length - 1
-              : (index +
-                  (event.key === "ArrowDown" ? 1 : -1) +
-                  buttons.length) %
-                buttons.length
-        buttons[next]?.focus({ preventScroll: true })
+        navigateMenu(event)
       }}
     >
       <ExplorerRootContextMenuItems {...items} onClose={close} />

@@ -2364,6 +2364,7 @@ export function App() {
             />
           ) : (
             <EidosFileViewTabs
+              source={editorSource}
               views={activeTable.views}
               fields={activeTable.fields}
               activeView={activeView}

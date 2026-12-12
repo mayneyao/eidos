@@ -1,3 +1,4 @@
+import { editorMenuKeyDown, editorMenuPointerMove } from "./ui/menu-navigation"
 import {
   forwardRef,
   useEffect,
@@ -52,7 +53,6 @@ import { EidosFileFieldFilterEditor } from "./eidos-file-query-toolbar"
 import {
   ActionSubmenu,
   EidosFileCellActions,
-  eidosFileMenuKeyDown,
   type EidosFileCellAction,
 } from "./eidos-file-cell-actions"
 import { eidosFileRecordActions } from "./eidos-file-record-actions"
@@ -86,7 +86,7 @@ export interface EidosFileCellMenuState {
 }
 
 const menuItemClassName =
-  "flex h-7 w-full items-center gap-2 rounded-[3px] px-2 text-left text-xs text-popover-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-45"
+  "eidos-editor-menu-item w-full text-popover-foreground disabled:pointer-events-none disabled:opacity-45"
 
 const MenuItem = forwardRef<
   HTMLButtonElement,
@@ -110,6 +110,7 @@ const MenuItem = forwardRef<
 })
 
 export function EidosFileFieldMenu({
+  onRestoreFocus,
   state,
   open,
   sortDirection,
@@ -134,6 +135,7 @@ export function EidosFileFieldMenu({
   onHide,
   onDelete,
 }: {
+  onRestoreFocus?: () => void
   state: EidosFileFieldMenuState | null
   open: boolean
   sortDirection?: EidosFileSortDirection
@@ -172,6 +174,17 @@ export function EidosFileFieldMenu({
   const [filtering, setFiltering] = useState(false)
   const [editingProperty, setEditingProperty] = useState(false)
   const filterPendingRef = useRef(false)
+  const escaped = useRef(false)
+  useEffect(() => {
+    if (!editingProperty && !filtering) return
+    const root = menuRef.current
+    if (root && !root.contains(document.activeElement))
+      root
+        .querySelector<HTMLElement>(
+          ".eidos-settings-back,button:not(:disabled),input:not(:disabled)"
+        )
+        ?.focus({ preventScroll: true })
+  }, [editingProperty, filtering])
   useEffect(() => {
     setFiltering(false)
     setEditingProperty(false)
@@ -210,15 +223,24 @@ export function EidosFileFieldMenu({
       </PopoverAnchor>
       <PopoverContent
         ref={menuRef}
+        onEscapeKeyDown={() => {
+          escaped.current = !filterPendingRef.current
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!escaped.current || !onRestoreFocus) return
+          escaped.current = false
+          event.preventDefault()
+          onRestoreFocus()
+        }}
         align="start"
         side="bottom"
         sideOffset={2}
         className={cn(
-          "max-w-[calc(100vw-32px)]",
+          "max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-32px)] overflow-y-auto",
           filtering
             ? "w-auto p-0"
             : editingProperty
-              ? "w-72 overflow-y-auto p-0"
+              ? "eidos-settings-popover w-72 overflow-y-auto p-0"
               : "w-56 p-1"
         )}
         role={filtering || editingProperty ? "dialog" : "menu"}
@@ -236,9 +258,10 @@ export function EidosFileFieldMenu({
               )
             : t("Field actions")
         }
-        onKeyDown={
-          filtering || editingProperty ? undefined : eidosFileMenuKeyDown
+        onPointerMove={
+          filtering || editingProperty ? undefined : editorMenuPointerMove
         }
+        onKeyDown={filtering || editingProperty ? undefined : editorMenuKeyDown}
         onFocusOutside={(event) => {
           if (filterPendingRef.current) {
             event.preventDefault()
@@ -299,14 +322,14 @@ export function EidosFileFieldMenu({
         ) : state ? (
           <>
             <div className="px-2 py-1.5">
-              <p className="truncate text-xs font-medium">
+              <p className="truncate text-sm font-medium">
                 {eidosFileFieldDisplayName(state.field)}
               </p>
-              <p className="text-[11px] capitalize text-muted-foreground">
+              <p className="text-xs capitalize text-muted-foreground">
                 {t(state.field.type)}
               </p>
             </div>
-            <div className="my-1 h-px bg-border" role="separator" />
+            <div className="my-1 h-px bg-border/70" role="separator" />
             {onEditProperty || onFieldUpdate ? (
               <MenuItem
                 data-field-edit-property-trigger
@@ -327,7 +350,7 @@ export function EidosFileFieldMenu({
                 {t("Edit property")}
               </MenuItem>
             ) : null}
-            <div className="my-1 h-px bg-border" role="separator" />
+            <div className="my-1 h-px bg-border/70" role="separator" />
             {onFilterChange &&
             eidosFileFieldQueryCapabilities(state.field).filterOperators
               .length > 0 ? (
@@ -373,7 +396,7 @@ export function EidosFileFieldMenu({
                 {t("Clear sort")}
               </MenuItem>
             ) : null}
-            <div className="my-1 h-px bg-border" role="separator" />
+            <div className="my-1 h-px bg-border/70" role="separator" />
             <MenuItem
               disabled={!canEditStructure}
               onClick={() => run(() => onInsert(state.fieldIndex))}
@@ -461,7 +484,7 @@ export function EidosFileFieldMenu({
                 </span>
               </MenuItem>
             ) : null}
-            <div className="my-1 h-px bg-border" role="separator" />
+            <div className="my-1 h-px bg-border/70" role="separator" />
             <MenuItem
               destructive
               disabled={
@@ -538,13 +561,14 @@ export function EidosFileColumnStatMenu({
             ? t("Calculate {field}", { field: state.field.name })
             : t("Calculate")
         }
-        onKeyDown={eidosFileMenuKeyDown}
+        onPointerMove={editorMenuPointerMove}
+        onKeyDown={editorMenuKeyDown}
       >
         {state ? (
           <>
             <button
               type="button"
-              className="mb-1 flex h-7 w-full items-center gap-2 rounded-[3px] px-2 text-left text-xs font-medium outline-hidden hover:bg-accent focus-visible:bg-accent"
+              className="eidos-editor-menu-item mb-1 w-full"
               onClick={onBack}
             >
               <ChevronLeft className="h-3.5 w-3.5" />
@@ -844,7 +868,7 @@ export function EidosFileCellMenu({
         align="start"
         side="bottom"
         sideOffset={2}
-        className="w-56 p-1 has-[[data-menu-reordering=true]]:w-[15.25rem]"
+        className="max-h-[var(--radix-popover-content-available-height)] w-max min-w-56 max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto p-1"
         role="menu"
         aria-label={t("Record actions")}
         ref={menuRef}
@@ -864,7 +888,8 @@ export function EidosFileCellMenu({
           )
         }}
         onCloseAutoFocus={onCloseAutoFocus}
-        onKeyDown={eidosFileMenuKeyDown}
+        onPointerMove={editorMenuPointerMove}
+        onKeyDown={editorMenuKeyDown}
         onEscapeKeyDown={(event) => {
           if (dragging.current) event.preventDefault()
         }}

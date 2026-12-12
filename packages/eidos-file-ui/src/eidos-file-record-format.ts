@@ -11,6 +11,7 @@ import {
   decodeEidosFileRelationDisplay,
 } from "@eidos.space/eidos-file"
 
+import { formatEidosFileNumber } from "./eidos-file-field-properties"
 import { isEidosFileRecordLabelField } from "./eidos-file-field-visibility"
 import { eidosFileDateTimeText } from "./eidos-file-date-time"
 
@@ -164,6 +165,40 @@ export function eidosFileRecordFieldText(
     return dateText(value, false, timeZone, calendarTimeZoneData)
   }
   return scalarText(value)
+}
+
+/** Human-readable values only. Clipboard callers keep the original field text. */
+export function recordDisplayText(
+  row: EidosFileRow,
+  field: EidosFileFieldInfo,
+  translate: (key: string) => string,
+  locale: string,
+  timeZone?: string,
+  calendarTimeZoneData?: string | null
+) {
+  const value = row[field.tableColumnName]
+  const type =
+    field.type === "formula" || field.type === "lookup"
+      ? field.property?.displayType
+      : field.type
+  if (
+    field.storageCodec !== "json_array" &&
+    value !== null &&
+    value !== undefined &&
+    value !== ""
+  ) {
+    if (type === "checkbox")
+      return translate(
+        value === true || value === 1 || value === "1" ? "Checked" : "Unchecked"
+      )
+    if (
+      type === "number" &&
+      typeof value === "number" &&
+      Number.isFinite(value)
+    )
+      return formatEidosFileNumber(value, field, locale)
+  }
+  return eidosFileRecordFieldText(row, field, timeZone, calendarTimeZoneData)
 }
 
 export function eidosFileRecordTitle(

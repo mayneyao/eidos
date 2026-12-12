@@ -58,6 +58,30 @@ describe("SpaceEntryOpenMenuItems", () => {
     expect(onOpen).toHaveBeenCalledWith()
   })
 
+  it("keeps arrow navigation inside Open with and returns to its trigger", async () => {
+    await render(markdownEntry)
+    const trigger = button("Open with")
+    trigger.focus()
+    const press = async (key: string) => {
+      await act(async () => {
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+        )
+      })
+    }
+    for (const close of ["ArrowLeft", "Escape"]) {
+      await press("ArrowRight")
+      expect(document.activeElement).toBe(button("Source"))
+      await press("ArrowUp")
+      expect(document.activeElement).toBe(button("Rich text"))
+      await press("ArrowDown")
+      expect(document.activeElement).toBe(button("Source"))
+      await press(close)
+      expect(document.activeElement).toBe(trigger)
+      expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    }
+  })
+
   it("offers Source and Rich text as per-open Markdown choices", async () => {
     const onOpen = await render(markdownEntry)
 

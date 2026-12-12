@@ -375,6 +375,7 @@ export class EidosFileMutationHistory {
           if (result.changed) {
             if (!result.undoToken || !this.raw.revertRowMutation) {
               this.barrier()
+              this.publish(true)
               return
             }
             inverses.unshift(this.receiptCommand(tableId, result.undoToken))
@@ -387,6 +388,7 @@ export class EidosFileMutationHistory {
             await rollback.apply()
           } catch (rollbackError) {
             this.record(rollback)
+            this.publish(true)
             throw new AggregateError(
               [error, rollbackError],
               "Could not finish the move or fully restore the records"
@@ -396,6 +398,9 @@ export class EidosFileMutationHistory {
         throw error
       }
       if (inverses.length) this.record(sequenceCommands(inverses))
+      // Compound moves bypass the host's row mutation callback. Notify the
+      // editor once the group and manual order are both committed.
+      if (inverses.length || updates.length) this.publish(true)
     })
   }
 

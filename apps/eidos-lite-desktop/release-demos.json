@@ -1,1 +1,229 @@
-[]
+[
+  {
+    "schemaVersion": 1,
+    "releaseTag": "lite-v0.43.0",
+    "capturedAppVersion": "0.42.0",
+    "sourceCommit": "4d99ec8ca5dd627448c8153d670d4faddc87e9ab",
+    "scenarioId": "paste-preview",
+    "media": {
+      "type": "image",
+      "src": "https://media.eidos.space/releases/lite/0.43.0/paste-preview/14def357d68f8280e94fe6bac5b94932f2223f0af3d8e262572c697168a6a564/screenshot.webp",
+      "width": 2528,
+      "height": 1768,
+      "feature": {
+        "en": "Preview new columns before pasting",
+        "zh": "跨表粘贴，预览新增列",
+        "ja": "貼り付け前に新しい列を確認",
+        "ko": "붙여넣기 전에 새 열 미리 보기"
+      },
+      "alt": {
+        "en": "Two new columns appear in green beside Team.",
+        "zh": "Team 右侧用绿色标出了两列新增字段。",
+        "ja": "Team の右側に新しい2列が緑色で表示されます。",
+        "ko": "Team 오른쪽에 새 열 두 개가 녹색으로 표시됩니다."
+      },
+      "caption": {
+        "en": "Eidos Lite 0.42.0 development build on macOS with sample data.",
+        "zh": "使用 macOS 上的 Eidos Lite 0.42.0 开发版及示例数据演示。",
+        "ja": "macOS 版 Eidos Lite 0.42.0 開発ビルドでサンプルデータを使用。",
+        "ko": "macOS용 Eidos Lite 0.42.0 개발 빌드에서 예시 데이터를 사용했습니다."
+      }
+    },
+    "files": [
+      {
+        "file": "screenshot.webp",
+        "type": "image/webp",
+        "sha256": "cd516e2725ed2268238801e05a380ddad917d08851345e59aba7635174820303",
+        "key": "releases/lite/0.43.0/paste-preview/14def357d68f8280e94fe6bac5b94932f2223f0af3d8e262572c697168a6a564/screenshot.webp",
+        "url": "https://media.eidos.space/releases/lite/0.43.0/paste-preview/14def357d68f8280e94fe6bac5b94932f2223f0af3d8e262572c697168a6a564/screenshot.webp",
+        "size": 101802
+      }
+    ],
+    "uploaded": true,
+    "checks": {
+      "files": [
+        {
+          "url": "https://media.eidos.space/releases/lite/0.43.0/paste-preview/14def357d68f8280e94fe6bac5b94932f2223f0af3d8e262572c697168a6a564/screenshot.webp",
+          "status": 200,
+          "contentType": "image/webp",
+          "cacheControl": "public, max-age=31536000, immutable",
+          "cors": "*",
+          "sha256": "cd516e2725ed2268238801e05a380ddad917d08851345e59aba7635174820303"
+        }
+      ]
+    },
+    "verifiedAt": "2026-12-12T11:56:45.745Z",
+    "afterSection": {
+      "en": "Preview new columns before pasting",
+      "zh": "跨表粘贴，预览新增列",
+      "ja": "貼り付け前に新しい列を確認",
+      "ko": "붙여넣기 전에 새 열 미리 보기"
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "releaseTag": "lite-v0.43.0",
+    "capturedAppVersion": "0.42.0",
+    "sourceCommit": "4d99ec8ca5dd627448c8153d670d4faddc87e9ab",
+    "scenarioId": "bulk-edit",
+    "media": {
+      "type": "video",
+      "src": "https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/demo.mp4",
+      "poster": "https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/poster.webp",
+      "duration": 8.5,
+      "width": 2528,
+      "height": 1768,
+      "feature": {
+        "en": "Edit multiple records at once",
+        "zh": "批量编辑记录",
+        "ja": "複数のレコードを一括編集",
+        "ko": "여러 레코드 한 번에 편집"
+      },
+      "alt": {
+        "en": "Select three Grid rows and set their status to Done.",
+        "zh": "选中 Grid 中的三行，将状态一起改为已完成。",
+        "ja": "Grid で3行を選択し、ステータスを一括で完了に変更します。",
+        "ko": "Grid에서 세 행을 선택하고 상태를 완료로 변경합니다."
+      },
+      "caption": {
+        "en": "Eidos Lite 0.42.0 development build on macOS with sample data.",
+        "zh": "使用 macOS 上的 Eidos Lite 0.42.0 开发版及示例数据演示。",
+        "ja": "macOS 版 Eidos Lite 0.42.0 開発ビルドでサンプルデータを使用。",
+        "ko": "macOS용 Eidos Lite 0.42.0 개발 빌드에서 예시 데이터를 사용했습니다."
+      }
+    },
+    "files": [
+      {
+        "file": "demo.mp4",
+        "type": "video/mp4",
+        "sha256": "226281a8e5cab2b9b96a5cc6310293671510ffacede397a674a21bf34dedf8cf",
+        "key": "releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/demo.mp4",
+        "url": "https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/demo.mp4",
+        "size": 904784
+      },
+      {
+        "file": "poster.webp",
+        "type": "image/webp",
+        "sha256": "fb4046bc53480030031b2292a47b96740c7c67bd6113025ccad001d636d34a6b",
+        "key": "releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/poster.webp",
+        "url": "https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/poster.webp",
+        "size": 194708
+      }
+    ],
+    "uploaded": true,
+    "checks": {
+      "files": [
+        {
+          "url": "https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/demo.mp4",
+          "status": 200,
+          "contentType": "video/mp4",
+          "cacheControl": "public, max-age=31536000, immutable",
+          "cors": "*",
+          "sha256": "226281a8e5cab2b9b96a5cc6310293671510ffacede397a674a21bf34dedf8cf"
+        },
+        {
+          "url": "https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/poster.webp",
+          "status": 200,
+          "contentType": "image/webp",
+          "cacheControl": "public, max-age=31536000, immutable",
+          "cors": "*",
+          "sha256": "fb4046bc53480030031b2292a47b96740c7c67bd6113025ccad001d636d34a6b"
+        }
+      ],
+      "range": {
+        "status": 206,
+        "contentRange": "bytes 0-511/904784"
+      }
+    },
+    "verifiedAt": "2026-12-12T11:56:59.836Z",
+    "afterSection": {
+      "en": "Edit multiple records at once",
+      "zh": "批量编辑记录",
+      "ja": "複数のレコードを一括編集",
+      "ko": "여러 레코드 한 번에 편집"
+    }
+  },
+  {
+    "schemaVersion": 1,
+    "releaseTag": "lite-v0.43.0",
+    "capturedAppVersion": "0.42.0",
+    "sourceCommit": "4d99ec8ca5dd627448c8153d670d4faddc87e9ab",
+    "scenarioId": "gallery-order",
+    "media": {
+      "type": "video",
+      "src": "https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/demo.mp4",
+      "poster": "https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/poster.webp",
+      "duration": 10,
+      "width": 2528,
+      "height": 1768,
+      "feature": {
+        "en": "Arrange records independently in each view",
+        "zh": "为每个视图单独排列记录",
+        "ja": "ビューごとにレコードを並べ替える",
+        "ko": "보기별로 레코드 순서 지정"
+      },
+      "alt": {
+        "en": "Select two Gallery cards and drag them to the insertion line in the first row.",
+        "zh": "框选两张 Gallery 卡片，拖到第一行插入线的位置。",
+        "ja": "Gallery でカードを2枚選択し、1行目の挿入線までドラッグします。",
+        "ko": "Gallery에서 카드 두 장을 선택해 첫 줄의 삽입선으로 드래그합니다."
+      },
+      "caption": {
+        "en": "Eidos Lite 0.42.0 development build on macOS with sample data.",
+        "zh": "使用 macOS 上的 Eidos Lite 0.42.0 开发版及示例数据演示。",
+        "ja": "macOS 版 Eidos Lite 0.42.0 開発ビルドでサンプルデータを使用。",
+        "ko": "macOS용 Eidos Lite 0.42.0 개발 빌드에서 예시 데이터를 사용했습니다."
+      }
+    },
+    "files": [
+      {
+        "file": "demo.mp4",
+        "type": "video/mp4",
+        "sha256": "e73c0c44841ad0a1027767cfbcc01754490b48a6a8588cb33ed5e475c80d18ce",
+        "key": "releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/demo.mp4",
+        "url": "https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/demo.mp4",
+        "size": 1057948
+      },
+      {
+        "file": "poster.webp",
+        "type": "image/webp",
+        "sha256": "591fda8d5a6cf1e54a3ce4b8c20f3ef94dfd91120eeca9d460884af56e07372b",
+        "key": "releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/poster.webp",
+        "url": "https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/poster.webp",
+        "size": 175158
+      }
+    ],
+    "uploaded": true,
+    "checks": {
+      "files": [
+        {
+          "url": "https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/demo.mp4",
+          "status": 200,
+          "contentType": "video/mp4",
+          "cacheControl": "public, max-age=31536000, immutable",
+          "cors": "*",
+          "sha256": "e73c0c44841ad0a1027767cfbcc01754490b48a6a8588cb33ed5e475c80d18ce"
+        },
+        {
+          "url": "https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/poster.webp",
+          "status": 200,
+          "contentType": "image/webp",
+          "cacheControl": "public, max-age=31536000, immutable",
+          "cors": "*",
+          "sha256": "591fda8d5a6cf1e54a3ce4b8c20f3ef94dfd91120eeca9d460884af56e07372b"
+        }
+      ],
+      "range": {
+        "status": 206,
+        "contentRange": "bytes 0-511/1057948"
+      }
+    },
+    "verifiedAt": "2026-12-12T11:57:14.116Z",
+    "afterSection": {
+      "en": "Arrange records independently in each view",
+      "zh": "为每个视图单独排列记录",
+      "ja": "ビューごとにレコードを並べ替える",
+      "ko": "보기별로 레코드 순서 지정"
+    }
+  }
+]

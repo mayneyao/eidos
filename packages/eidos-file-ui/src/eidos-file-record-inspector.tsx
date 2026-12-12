@@ -22,6 +22,7 @@ import {
   decodeEidosFileMultiSelectValues,
 } from "@eidos.space/eidos-file"
 import {
+  ArrowLeft,
   Check,
   Copy,
   ChevronLeft,
@@ -72,6 +73,7 @@ import {
 } from "./eidos-file-field-visibility"
 import {
   eidosFileRecordFieldText,
+  recordDisplayText,
   eidosFileRecordTitle,
 } from "./eidos-file-record-format"
 import { eidosFileUrlIsActivatable } from "./eidos-file-url-activation"
@@ -127,7 +129,12 @@ function MobileRecordValue({
   field: EidosFileFieldInfo
   row: EidosFileRow
 }) {
-  const { translate: t, timeZone, calendarTimeZoneData } = useEidosFileUI()
+  const {
+    translate: t,
+    locale,
+    timeZone,
+    calendarTimeZoneData,
+  } = useEidosFileUI()
   const value = row[field.tableColumnName]
   if (value === null || value === undefined || value === "")
     return <span className="text-muted-foreground/80">{t("Empty")}</span>
@@ -151,7 +158,7 @@ function MobileRecordValue({
     )
   return (
     <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-      {eidosFileRecordFieldText(row, field, timeZone, calendarTimeZoneData)}
+      {recordDisplayText(row, field, t, locale, timeZone, calendarTimeZoneData)}
     </span>
   )
 }
@@ -242,7 +249,7 @@ function CopyableFieldValue({
         className={cn(
           "text-muted-foreground",
           inlineFileActions
-            ? "h-7 w-7 shrink-0"
+            ? "h-7 w-7 shrink-0 text-muted-foreground hover:bg-editor-hover hover:text-foreground"
             : "absolute right-0 -top-0.5 h-6 w-6 opacity-0 group-hover/readonly:opacity-100 group-focus-within/readonly:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
         )}
         aria-label={t("Copy {field}", {
@@ -299,6 +306,7 @@ function FieldValue({
 }) {
   const {
     activateUrl,
+    locale,
     timeZone,
     translate: t,
     calendarTimeZoneData,
@@ -359,7 +367,7 @@ function FieldValue({
     return (
       <button
         type="button"
-        className="flex max-w-full items-center gap-1.5 rounded-[3px] px-1 py-0.5 text-left text-xs text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="flex max-w-full items-center gap-1.5 rounded-[3px] px-1 py-0.5 text-left text-xs text-primary hover:bg-editor-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         onClick={() => {
           try {
             void Promise.resolve(activateUrl(value)).catch(onError)
@@ -373,9 +381,11 @@ function FieldValue({
       </button>
     )
   }
-  const display = eidosFileRecordFieldText(
+  const display = recordDisplayText(
     row,
     field,
+    t,
+    locale,
     timeZone,
     calendarTimeZoneData
   )
@@ -584,6 +594,28 @@ export function EidosFileRecordInspector({
   const recordFields = fieldManagement?.table.fields ?? fields
   const variant = interactionMode === "mobile" ? "page" : requestedVariant
   const isMobile = interactionMode === "mobile"
+  const headerRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (variant !== "panel" || isMobile) return
+    const header = headerRef.current
+    const frame = requestAnimationFrame(() => {
+      if (!header?.isConnected) return
+      const active = document.activeElement
+      if (
+        active === document.body ||
+        active instanceof HTMLCanvasElement ||
+        (active instanceof HTMLElement &&
+          !active.closest(
+            "input,textarea,[contenteditable=true],[role=dialog],[data-eidos-file-detail-panel]"
+          ))
+      ) {
+        header
+          .querySelector<HTMLElement>("[data-eidos-file-record-title]")
+          ?.focus({ preventScroll: true })
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [variant, isMobile])
   const tableId = fieldManagement?.table.table.id ?? fields[0]?.tableId ?? ""
   const view =
     fieldManagement?.view?.tableId === tableId
@@ -1013,7 +1045,7 @@ export function EidosFileRecordInspector({
         type="button"
         variant="ghost"
         size="icon"
-        className="h-7 w-7 shrink-0"
+        className="h-7 w-7 shrink-0 text-muted-foreground hover:bg-editor-hover hover:text-foreground"
         aria-label={t("Previous record")}
         title={t("Previous record")}
         disabled={!onPreviousRecord || recordNavigationDisabled}
@@ -1025,7 +1057,7 @@ export function EidosFileRecordInspector({
         type="button"
         variant="ghost"
         size="icon"
-        className="h-7 w-7 shrink-0"
+        className="h-7 w-7 shrink-0 text-muted-foreground hover:bg-editor-hover hover:text-foreground"
         aria-label={t("Next record")}
         title={t("Next record")}
         disabled={!onNextRecord || recordNavigationDisabled}
@@ -1343,6 +1375,28 @@ export function EidosFileRecordInspector({
           ? "absolute inset-0 z-30 w-full overflow-hidden"
           : "eidos-file-detail-panel eidos-file-record-panel border-l"
       )}
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          !onClose ||
+          savingField !== null ||
+          variant !== "panel"
+        )
+          return
+        if (
+          !(event.target instanceof HTMLElement) ||
+          !event.currentTarget.contains(event.target) ||
+          event.target.closest(
+            "input,textarea,[contenteditable=true],[role=combobox]"
+          )
+        )
+          return
+        event.preventDefault()
+        event.stopPropagation()
+        void closeRecord()
+      }}
       data-eidos-file-detail-panel="record"
       data-eidos-file-record-layout={variant}
       data-mobile-record={interactionMode === "mobile" ? "true" : undefined}
@@ -1446,7 +1500,7 @@ export function EidosFileRecordInspector({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 shrink-0"
+                    className="h-7 w-7 shrink-0 text-muted-foreground hover:bg-editor-hover hover:text-foreground"
                     aria-label={t("Open in side panel")}
                     title={t("Open in side panel")}
                     disabled={savingField !== null}
@@ -1460,7 +1514,7 @@ export function EidosFileRecordInspector({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 shrink-0"
+                    className="h-7 w-7 shrink-0 text-muted-foreground hover:bg-editor-hover hover:text-foreground"
                     aria-label={t("Close record details")}
                     disabled={savingField !== null}
                     onClick={() => void closeRecord()}
@@ -1474,14 +1528,16 @@ export function EidosFileRecordInspector({
         </header>
       ) : (
         <header
-          className="flex min-h-14 items-start gap-2 border-b px-4 py-3"
+          className="flex min-h-11 items-center gap-2 border-b px-4 py-2"
           data-eidos-file-record-panel-header=""
+          ref={headerRef}
         >
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
               <h2
                 ref={measuredTitle.ref}
-                className="line-clamp-3 min-w-0 flex-1 break-words text-sm font-medium"
+                tabIndex={-1}
+                className="outline-none line-clamp-3 min-w-0 flex-1 break-words text-sm font-medium"
                 style={{ ...measuredTitle.style, overflowY: "hidden" }}
                 data-eidos-file-record-title=""
                 title={measuredTitle.overflowing ? title : undefined}
@@ -1491,13 +1547,13 @@ export function EidosFileRecordInspector({
               {loadStatus}
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="eidos-record-actions shrink-0 items-center gap-0.5">
             {onOpenInTab ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 shrink-0"
+                className="h-7 w-7 shrink-0 text-muted-foreground hover:bg-editor-hover hover:text-foreground"
                 aria-label={t("Open record in tab")}
                 title={t("Open in tab")}
                 disabled={savingField !== null}
@@ -1512,7 +1568,7 @@ export function EidosFileRecordInspector({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 shrink-0"
+                className="h-7 w-7 shrink-0 text-muted-foreground hover:bg-editor-hover hover:text-foreground"
                 aria-label={t("Open as full page")}
                 title={t("Open as full page")}
                 disabled={savingField !== null}
@@ -1526,12 +1582,14 @@ export function EidosFileRecordInspector({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 shrink-0"
+                className="eidos-record-close h-7 w-7 shrink-0 text-muted-foreground hover:bg-editor-hover hover:text-foreground"
                 aria-label={t("Close record details")}
+                title={t("Close record details")}
                 disabled={savingField !== null}
                 onClick={() => void closeRecord()}
               >
-                <X className="h-3.5 w-3.5" />
+                <ArrowLeft className="eidos-record-back size-4" />
+                <X className="eidos-record-dismiss h-3.5 w-3.5" />
               </Button>
             ) : null}
           </div>

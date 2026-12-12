@@ -27,6 +27,7 @@ import { SortableContainer } from "./ui/sortable"
 import {
   EIDOS_FILE_GRID_EDITOR_BODY_CLASS_NAME,
   EIDOS_FILE_GRID_EDITOR_FOOTER_CLASS_NAME,
+  GridEditorPortal,
   EidosFileGridEditorHeader,
   EidosFileGridEditorSurface,
   useEidosFileValueEditorReadOnly,
@@ -143,7 +144,7 @@ function EidosFileAttachmentCard({
         opacity: sortable.isDragging ? 0.55 : 1,
       }}
       className={cn(
-        "group flex min-w-0 items-center gap-0.5 rounded px-0.5 hover:bg-accent/60 focus-within:bg-accent/60",
+        "group flex min-w-0 items-center gap-0.5 rounded px-0.5 hover:bg-editor-hover focus-within:bg-editor-hover",
         sortable.isDragging && "bg-accent shadow-sm"
       )}
     >
@@ -250,7 +251,7 @@ export const EidosFileAttachmentCellEditor: ProvideEditorComponent<
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 w-full justify-start gap-1.5 px-1.5 text-xs"
+                className="eidos-editor-label h-7 w-full justify-start gap-1.5 px-1.5 font-normal"
                 disabled={busy}
                 onClick={() => {
                   if (readOnly || busy) return
@@ -311,6 +312,14 @@ export const EidosFileAttachmentCellEditor: ProvideEditorComponent<
   )
 }
 
+const AttachmentOverlay: ProvideEditorComponent<EidosFileAttachmentCell> = (
+  props
+) => (
+  <GridEditorPortal>
+    <EidosFileAttachmentCellEditor {...props} />
+  </GridEditorPortal>
+)
+
 export const EidosFileAttachmentCellRenderer: CustomRenderer<EidosFileAttachmentCell> =
   {
     isMatch: (cell: CustomCell): cell is EidosFileAttachmentCell =>
@@ -337,8 +346,7 @@ export const EidosFileAttachmentCellRenderer: CustomRenderer<EidosFileAttachment
       copyData: "",
       data: { ...cell.data, entries: [] },
     }),
-    provideEditor: () =>
-      eidosFileGridPopupEditor(EidosFileAttachmentCellEditor),
+    provideEditor: () => eidosFileGridPopupEditor(AttachmentOverlay),
     onPaste: (value, data) => {
       const entries = decodeEidosFileValues(value)
       if (entries.length === 0) return undefined

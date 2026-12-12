@@ -95,6 +95,54 @@ function button(label: string) {
     .at(-1)
 }
 
+async function keyboardReorderSort(
+  sortId: string,
+  direction: "ArrowDown" | "ArrowUp"
+) {
+  const row = document.body.querySelector<HTMLElement>(
+    `[data-eidos-file-sortable-sort="${sortId}"]`
+  )
+  const handle = row?.querySelector<HTMLButtonElement>("button")
+  Array.from(
+    document.body.querySelectorAll<HTMLElement>(
+      "[data-eidos-file-sortable-sort]"
+    )
+  ).forEach((item, index) => {
+    item.getBoundingClientRect = () => new DOMRect(0, index * 32, 320, 28)
+  })
+  await act(async () => {
+    handle?.focus()
+    handle?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        code: "Space",
+        key: " ",
+      })
+    )
+    await new Promise((resolve) => window.setTimeout(resolve, 0))
+  })
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        code: direction,
+        key: direction,
+      })
+    )
+    await new Promise((resolve) => window.setTimeout(resolve, 0))
+  })
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        code: "Space",
+        key: " ",
+      })
+    )
+    await new Promise((resolve) => window.setTimeout(resolve, 0))
+  })
+}
+
 describe("shared EidosFileQueryToolbar", () => {
   let container: HTMLDivElement
   let root: Root
@@ -355,6 +403,38 @@ describe("shared EidosFileQueryToolbar", () => {
     })
   })
 
+  it("keeps Add group outside the scrolling search results and reachable from the keyboard", async () => {
+    await act(async () => button("Filter")?.click())
+    const list = document.querySelector<HTMLElement>("[cmdk-list]")!
+    const results = list.querySelector("[data-eidos-filter-fields]")!
+    const action = list.querySelector('[data-value="add-filter-group"]')!
+    expect(results.contains(action)).toBe(false)
+    const input = document.querySelector<HTMLInputElement>("[cmdk-input]")!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(input, "Priority")
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(results.textContent).toContain("Priority")
+    expect(results.textContent).not.toContain("Title")
+    expect(action.closest("[hidden]")).toBeNull()
+    const press = async (key: string) => {
+      await act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true })
+        )
+      })
+    }
+    await press("End")
+    expect(action.getAttribute("aria-selected")).toBe("true")
+    await press("Enter")
+    expect(document.querySelector('[aria-label="Back"]')).toBeTruthy()
+    expect(document.querySelector('[data-value="add-filter-group"]')).toBeNull()
+    expect(onFilterChange).not.toHaveBeenCalled()
+  })
+
   it("keeps an incomplete filter group local until it has a value", async () => {
     await act(async () => button("Filter")?.click())
     await act(async () =>
@@ -513,6 +593,9 @@ describe("shared EidosFileQueryToolbar", () => {
 
     await act(async () => button("Sort")?.click())
     await act(async () => button("Add sort")?.click())
+    await act(async () =>
+      document.querySelector<HTMLElement>("[cmdk-item]")?.click()
+    )
     const sortField = Array.from(
       document.body.querySelectorAll<HTMLElement>('[role="combobox"]')
     ).at(-2)
@@ -770,6 +853,9 @@ describe("shared EidosFileQueryToolbar", () => {
 
     await act(async () => button("Sort")?.click())
     await act(async () => button("Add sort")?.click())
+    await act(async () =>
+      document.querySelector<HTMLElement>("[cmdk-item]")?.click()
+    )
     const sortFields = Array.from(
       document.body.querySelectorAll<HTMLElement>('[role="combobox"]')
     )
@@ -827,8 +913,51 @@ describe("shared EidosFileQueryToolbar", () => {
   it("builds multi-field sort state in an anchored popover", async () => {
     await act(async () => button("Sort")?.click())
     await act(async () => button("Add sort")?.click())
+    await act(async () =>
+      document.querySelector<HTMLElement>("[cmdk-item]")?.click()
+    )
     expect(button("Apply")).toBeUndefined()
     expect(onSortsChange).toHaveBeenCalledWith([
+      { field: fields[0].id, direction: "asc" },
+    ])
+  })
+
+  it("reorders sort rules with a keyboard-accessible drag handle", async () => {
+    await act(async () => {
+      root.render(
+        <EidosFileUIProvider calendarPeriodTimeZoneData={["2026f"]}>
+          <EidosFileQueryToolbar
+            fields={fields}
+            filter={null}
+            sorts={[
+              { field: fields[0].id, direction: "asc" },
+              { field: fields[1].id, direction: "desc" },
+            ]}
+            search=""
+            onSearchChange={onSearchChange}
+            onFilterChange={onFilterChange}
+            onSortsChange={onSortsChange}
+          />
+        </EidosFileUIProvider>
+      )
+      await Promise.resolve()
+    })
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Sort Eidos File rows"]'
+        )
+        ?.click()
+    )
+    const priorityHandle = document.body.querySelector(
+      `[data-eidos-file-sortable-sort="${fields[1].id}"] button`
+    )
+    expect(priorityHandle?.getAttribute("aria-label")).toContain("Priority")
+
+    await keyboardReorderSort(fields[1].id, "ArrowUp")
+
+    expect(onSortsChange).toHaveBeenLastCalledWith([
+      { field: fields[1].id, direction: "desc" },
       { field: fields[0].id, direction: "asc" },
     ])
   })
@@ -843,6 +972,10 @@ describe("shared EidosFileQueryToolbar", () => {
     )
     await act(async () => button("Sort")?.click())
     await act(async () => button("Add sort")?.click())
+    expect(onSortsChange).not.toHaveBeenCalled()
+    await act(async () =>
+      document.querySelector<HTMLElement>("[cmdk-item]")?.click()
+    )
     expect(onSortsChange).toHaveBeenCalledOnce()
     expect(onSortsChange).toHaveBeenLastCalledWith([
       { field: fields[0].id, direction: "asc" },

@@ -350,11 +350,6 @@
   box-sizing: border-box;
   max-height: 68vh;
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--popover);
-  color: var(--ink);
-  box-shadow: var(--elevation-shadow);
 }
 
 .publish-usage-title {
@@ -452,61 +447,8 @@
   justify-self: end;
   position-try-fallbacks: flip-block;
   margin: 4px 0;
-  padding: 4px;
-  min-width: 164px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--popover);
-  color: var(--ink);
-  box-shadow: var(--elevation-shadow);
-}
-
-.publish-management .publish-overflow button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  padding: 6px 8px;
-  font-size: 12px;
-  text-align: start;
-  color: var(--ink);
-}
-
-.publish-management .publish-overflow button svg {
-  color: var(--ink-muted);
-  flex: none;
-}
-
-.publish-management .publish-overflow button:hover:not(:disabled) {
-  background: var(--surface-hover);
-}
-
-.publish-management .publish-overflow button:hover:not(:disabled) svg {
-  color: var(--ink);
-}
-
-.publish-overflow-sep {
-  border: 0;
-  border-top: 1px solid var(--hairline);
-  margin: 4px 0;
-}
-
-.publish-management .publish-overflow button.publish-unpublish-option {
-  color: var(--danger);
-}
-
-.publish-management .publish-overflow button.publish-unpublish-option svg {
-  color: var(--danger);
-}
-
-.publish-management
-  .publish-overflow
-  button.publish-unpublish-option:hover:not(:disabled) {
-  background: var(--danger-surface);
-  color: var(--danger);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
 }
 
 .publish-management .publish-overflow .publish-collection-detail {

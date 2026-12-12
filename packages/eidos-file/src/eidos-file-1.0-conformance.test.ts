@@ -18,6 +18,7 @@ import {
 import {
   assertEidosFileSelectDefaultOption,
   assertEidosFileSelectOptions,
+  parseEidosFileSelectDefaultOption,
 } from "./select-options"
 
 const ID = "0198c72d-82b5-7968-b163-98be4b7477df"
@@ -94,6 +95,12 @@ describe("Eidos File 1.0 primitive contracts", () => {
         options,
       })
     ).toThrow(/configured option/)
+    expect(
+      parseEidosFileSelectDefaultOption({ defaultOption: "Todo", options })
+    ).toBe("Todo")
+    expect(
+      parseEidosFileSelectDefaultOption({ defaultOption: "Missing", options })
+    ).toBeNull()
     expect(() =>
       assertEidosFileSelectOptions({
         options: [{ name: "Todo" }, { name: "Todo" }],

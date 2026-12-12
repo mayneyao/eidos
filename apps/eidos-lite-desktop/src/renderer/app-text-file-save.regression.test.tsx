@@ -994,6 +994,15 @@ it("preserves date/plugin switching while tree filtering and modal search own se
   }
   const space = { ...staleSpace, entries: [...staleSpace.entries, folder] }
   const paths = vi.fn(async () => [{ ...folder, score: 1 }])
+  const searchText = vi.fn(async (requestId: string) => ({
+    requestId,
+    done: true,
+    stopped: null,
+    hits: [],
+    scanned: 0,
+    skipped: 0,
+    errors: 0,
+  }))
   const preview = vi.fn(async () => initial)
   const showModal = Object.getOwnPropertyDescriptor(
     HTMLDialogElement.prototype,
@@ -1037,6 +1046,9 @@ it("preserves date/plugin switching while tree filtering and modal search own se
     listExplorerFiles: listFiles,
     filterSpaceFiles: async () => space.entries,
     searchSpacePaths: paths,
+    searchSpaceText: searchText,
+    onTextSearchProgress: () => () => {},
+    cancelTextSearch: async () => {},
     onWorkspaceShortcutCommand: (
       listener: (command: EidosLiteShortcutCommand) => void
     ) => {
@@ -1100,6 +1112,7 @@ it("preserves date/plugin switching while tree filtering and modal search own se
     await vi.waitFor(() =>
       expect(chooseExplorer).toHaveBeenLastCalledWith(null)
     )
+    expect(host.querySelector(".workspace-search-actions")).toBeNull()
     await click("Filter tree by name")
     const filter = host.querySelector<HTMLInputElement>(
       'input[aria-label="Filter tree by name"]'
@@ -1124,8 +1137,41 @@ it("preserves date/plugin switching while tree filtering and modal search own se
         for (const listener of [...shortcuts]) listener(command)
       })
     }
+    expect(searchText).not.toHaveBeenCalled()
+    expect(paths).not.toHaveBeenCalled()
+    await click("Search file contents")
+    const searchInput = host.querySelector<HTMLInputElement>("dialog input")!
+    expect(searchInput.value).toBe("old")
+    expect(document.activeElement).toBe(searchInput)
+    await vi.waitFor(() =>
+      expect(searchText).toHaveBeenCalledWith(expect.any(String), "old", {})
+    )
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(searchInput, "changed")
+      searchInput.dispatchEvent(new Event("input", { bubbles: true }))
+      searchInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      )
+    })
+    expect(host.querySelector("dialog")).toBeNull()
+    expect(filter.value).toBe("old")
+    await click("Find by name or path")
+    expect(host.querySelector<HTMLInputElement>("dialog input")?.value).toBe(
+      "old"
+    )
+    await vi.waitFor(() => expect(paths).toHaveBeenCalledWith("old", 50, true))
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>('dialog [aria-label="Close search"]')!
+        .click()
+    )
+    filter.focus()
     await invoke("search-space-text")
     const dialog = host.querySelector("dialog")!
+    expect(dialog.querySelector("input")?.value).toBe("old")
     expect(
       dialog.querySelector('[aria-label="Search saved text"]')
     ).not.toBeNull()
@@ -1155,6 +1201,7 @@ it("preserves date/plugin switching while tree filtering and modal search own se
     await click("Tags")
     await invoke("quick-open")
     const input = host.querySelector<HTMLInputElement>("dialog input")!
+    expect(input.value).toBe("")
     await act(async () => {
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,

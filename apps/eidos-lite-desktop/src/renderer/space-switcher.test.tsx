@@ -93,6 +93,15 @@ it("searches a large recent list by name or path and keeps one entry per folder"
     expect(document.activeElement).toBe(search)
     expect(list.querySelectorAll("button")).toHaveLength(100)
     expect(list.querySelector("button")!.disabled).toBe(true)
+    const press = (key: string) =>
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+      )
+    press("Home")
+    expect(document.activeElement).toBe(search)
+    press("ArrowDown")
+    expect(document.activeElement).toBe(list.querySelector("button:enabled"))
+    search.focus()
     const filter = async (value: string) => {
       await act(async () => {
         Object.getOwnPropertyDescriptor(

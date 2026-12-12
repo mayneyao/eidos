@@ -5,8 +5,23 @@ import {
   type RefObject,
   type ReactNode,
 } from "react"
-import { X, Plus, Search, Database, Filter } from "lucide-react"
+import {
+  X,
+  Plus,
+  Search,
+  Database,
+  Filter,
+  FileSearch,
+  FolderSearch,
+} from "lucide-react"
+import type { EidosLiteKeyboardShortcuts } from "../shared/keyboard-shortcuts"
+import type { QuickOpenMode } from "./use-quick-open-search"
+import {
+  workspaceShortcutAriaKeyShortcuts,
+  workspaceShortcutLabel,
+} from "./workspace-shortcuts"
 import { useEidosLiteI18n } from "./i18n"
+import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 import type { ExplorerSort } from "./explorer-sort"
 import { ExplorerSortMenu } from "./explorer-sort-menu"
 import {
@@ -14,6 +29,73 @@ import {
   countExplorerFilterRules,
   type ExplorerFileFilter,
 } from "./explorer-file-filter"
+
+export function WorkspaceSearchActions({
+  macos,
+  keyboardShortcuts,
+  disabled,
+  onOpen,
+}: {
+  macos: boolean
+  keyboardShortcuts: EidosLiteKeyboardShortcuts
+  disabled: boolean
+  onOpen(mode: QuickOpenMode): void
+}) {
+  const { t } = useEidosLiteI18n()
+  const actions = [
+    {
+      mode: "text",
+      command: "search-space-text",
+      icon: FileSearch,
+      label: t("Search file contents"),
+      description: t(
+        "Saved Markdown and text files only. Unsaved drafts and Eidos tables are not searched."
+      ),
+    },
+    {
+      mode: "name",
+      command: "quick-open",
+      icon: FolderSearch,
+      label: t("Find by name or path"),
+      description: t("Quick Open"),
+    },
+  ] as const
+  return (
+    <div
+      className="workspace-search-actions"
+      role="group"
+      aria-label={t("Search")}
+    >
+      {actions.map(({ mode, command, icon: Icon, label, description }) => {
+        const shortcut = workspaceShortcutLabel(
+          command,
+          macos,
+          keyboardShortcuts
+        )
+        return (
+          <button
+            key={mode}
+            type="button"
+            disabled={disabled}
+            aria-label={label}
+            aria-description={description}
+            aria-keyshortcuts={workspaceShortcutAriaKeyShortcuts(
+              command,
+              macos,
+              keyboardShortcuts
+            )}
+            title={description}
+            onClick={() => onOpen(mode)}
+          >
+            <Icon aria-hidden="true" />
+            <span>{label}</span>
+            {shortcut !== "—" && <kbd>{shortcut}</kbd>}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 export function WorkspaceHeading({
   name,
@@ -230,7 +312,7 @@ export function WorkspaceHeading({
             title={
               shortcut
                 ? `${t("Filter tree by name")} (${shortcut})`
-                : t("Filter tree by name")
+                : t("Search")
             }
           >
             <Search size={14} />
@@ -277,6 +359,13 @@ export function WorkspaceHeading({
                 setMenuOpen(false)
             }}
             onKeyDown={(event) => {
+              if (menuOpen)
+                navigateMenu(
+                  event,
+                  event.currentTarget.querySelector<HTMLElement>(
+                    ".workspace-heading-menu-content"
+                  )
+                )
               if (event.key === "Escape" && menuOpen) {
                 event.preventDefault()
                 event.stopPropagation()
@@ -298,7 +387,9 @@ export function WorkspaceHeading({
             </button>
             {menuOpen ? (
               <div
+                data-lite-menu
                 className="workspace-heading-menu-content"
+                onPointerMove={trackMenuPointer}
                 role="group"
                 aria-label={t("Create")}
               >

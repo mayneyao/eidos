@@ -1121,6 +1121,7 @@ fn parse_row_query(
         .map(|reference| resolve_field_in_table(fields, table_id, &reference))
         .collect::<Result<Vec<_>>>()?;
     Ok(RowQuery {
+        manual_order_view_id: None,
         filter,
         search: search.map(|text| SearchSpec {
             text,
@@ -1406,8 +1407,7 @@ fn apply(args: ApplyArgs) -> Result<CommandOutput> {
         &fields,
         &RowQuery {
             filter: Some(match_filter),
-            search: None,
-            sort: None,
+            ..Default::default()
         },
         &ReadRowsOptions {
             projection: Some(Vec::new()),
@@ -1481,8 +1481,7 @@ fn apply(args: ApplyArgs) -> Result<CommandOutput> {
                 field_id: "_id".into(),
                 values: row_ids.iter().cloned().map(Value::String).collect(),
             }),
-            search: None,
-            sort: None,
+            ..Default::default()
         },
         &ReadRowsOptions {
             projection: Some(returning),
@@ -1562,7 +1561,11 @@ fn rows_add_with_options(file: PathBuf, args: RowAddArgs, dry_run: bool) -> Resu
                 .remove("_clientKey")
                 .and_then(|value| value.as_str().map(ToOwned::to_owned))
                 .unwrap_or_else(|| format!("row-{}", index + 1));
-            RowChange::Create { client_key, values }
+            RowChange::Create {
+                client_key,
+                values,
+                placement: None,
+            }
         })
         .collect();
     let result = mutate_rows_via_runtime(
@@ -1804,8 +1807,7 @@ fn rows_upsert(file: PathBuf, args: RowUpsertArgs) -> Result<CommandOutput> {
             &fields,
             &RowQuery {
                 filter: Some(filter),
-                search: None,
-                sort: None,
+                ..Default::default()
             },
             &ReadRowsOptions {
                 projection: Some(Vec::new()),
@@ -1838,7 +1840,11 @@ fn rows_upsert(file: PathBuf, args: RowUpsertArgs) -> Result<CommandOutput> {
         } else {
             let client_key = format!("upsert-{}", index + 1);
             plan.push(json!({"index": index + 1, "action": "create", "clientKey": client_key}));
-            changes.push(RowChange::Create { client_key, values });
+            changes.push(RowChange::Create {
+                client_key,
+                values,
+                placement: None,
+            });
         }
     }
 

@@ -19,6 +19,7 @@ import { XIcon } from "lucide-react"
 import { useEidosFileUI } from "../context"
 import { cn } from "../lib/cn"
 import {
+  Button,
   Command,
   CommandEmpty,
   CommandGroup,
@@ -30,6 +31,7 @@ import { Popover } from "../ui/primitives"
 import { SelectOptionItem } from "../ui/select-option-item"
 
 import {
+  EIDOS_FILE_GRID_EDITOR_FOOTER_CLASS_NAME,
   EidosFileGridEditorPopoverContent,
   EidosFileGridEditorSurface,
   EidosFileValueEditorTrigger,
@@ -110,10 +112,9 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
     if (readOnly || !value) return
     setInputValue("")
     const set = new Set<string>(selectedValues)
-    if (!set.has(value)) {
-      set.add(value)
-      setNewValues(Array.from(set))
-    }
+    if (set.has(value)) set.delete(value)
+    else set.add(value)
+    setNewValues(Array.from(set))
     inputRef.current?.focus()
   }
   const [inputValue, setInputValue] = React.useState("")
@@ -174,7 +175,7 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
       e.preventDefault()
       e.stopPropagation()
       setOpen(false)
-      onFinishedEditing(cell, [0, 0])
+      onFinishedEditing(undefined, [0, 0])
       return
     }
     if (e.key === "Enter") {
@@ -206,9 +207,14 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
           })
         }}
         onPointerDownOutside={handleSave}
+        onEscapeKeyDown={(event) => {
+          event.preventDefault()
+          setOpen(false)
+          onFinishedEditing(undefined, [0, 0])
+        }}
       >
         <EidosFileGridEditorSurface
-          className="w-[300px] max-h-[390px]"
+          className="max-h-[390px]"
           onKeyDown={finishByTab}
         >
           <Command
@@ -247,7 +253,7 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
                     onKeyDown={handleBackspace}
                     value={inputValue}
                     onValueChange={setInputValue}
-                    className="h-6 border-none p-0 text-xs focus:ring-0 focus-visible:ring-0"
+                    className="h-7 border-none p-0 text-xs focus:ring-0 focus-visible:ring-0"
                   />
                 </div>
               </div>
@@ -323,6 +329,21 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
               </p>
             )}
           </Command>
+          {!readOnly && (
+            <div className={EIDOS_FILE_GRID_EDITOR_FOOTER_CLASS_NAME}>
+              <span>Esc · {t("Cancel")}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="ml-auto h-7 px-2 text-xs text-foreground"
+                disabled={creating}
+                onClick={handleSave}
+              >
+                {t("Done")}
+              </Button>
+            </div>
+          )}
         </EidosFileGridEditorSurface>
       </EidosFileGridEditorPopoverContent>
     </Popover>

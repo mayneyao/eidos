@@ -12,6 +12,7 @@ import {
 } from "@eidos.space/eidos-file"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { CardOrderContext } from "./card-row-order"
 import { EidosFileGalleryView } from "./eidos-file-gallery-view"
 import { EidosFileEditorView } from "./eidos-file-editor-view"
 import type { EidosFileEditorDataSource } from "./data-source"
@@ -283,6 +284,194 @@ describe("EidosFileGalleryView", () => {
     expect(onAddRow).not.toHaveBeenCalled()
     expect(onOpenRecord).not.toHaveBeenCalled()
   })
+
+  const pointer = (target: EventTarget, type: string, x: number) => {
+    const event = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: x,
+      clientY: 12,
+    })
+    Object.defineProperties(event, {
+      isPrimary: { value: true },
+      pointerId: { value: 1 },
+      pointerType: { value: "mouse" },
+    })
+    target.dispatchEvent(event)
+  }
+
+  it.each(["standard", "cover-only"])(
+    "moves the entire %s selection in view order in one write and keeps it selected",
+    async (cardDisplay) => {
+      let rows = ["a", "b", "c", "d"].map((_id) => ({ _id, title: _id }))
+      const reorderViewRows = vi.fn(async () => {
+        rows = [rows[1]!, rows[3]!, rows[0]!, rows[2]!]
+        return { changed: true }
+      })
+      const source = {
+        getPage: vi.fn(async (_tableId, offset, limit) => ({
+          tableId: "tasks",
+          offset,
+          limit,
+          total: rows.length,
+          rows,
+        })),
+        reorderViewRows,
+      } as unknown as EidosFileEditorDataSource
+      await act(async () => {
+        root.render(
+          <EidosFileEditorView
+            source={source}
+            table={{ ...table, viewRowOrderVersion: 1, rowCount: rows.length }}
+            view={{ ...view, properties: { ...view.properties, cardDisplay } }}
+            plugins={[eidosFileGalleryPlugin]}
+          />
+        )
+      })
+      const card = (id: string) =>
+        container.querySelector<HTMLElement>(
+          `[data-card-order-handle="${id}"]`
+        )!
+      for (const id of ["c", "a"]) {
+        act(() => {
+          card(id).dispatchEvent(
+            new MouseEvent("click", {
+              bubbles: true,
+              cancelable: true,
+              metaKey: true,
+            })
+          )
+        })
+      }
+      const measure = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: HTMLElement) {
+          const id = this.closest("article")?.dataset.eidosFileRowId
+          if (this.dataset.cardDropEdge === "after") {
+            if (id === "a") return new DOMRect(100, 0, 50, 100)
+            if (id === "d") return new DOMRect(200, 0, 50, 100)
+          }
+          return new DOMRect()
+        })
+      try {
+        const surface = card("c").querySelector(
+          cardDisplay === "cover-only" ? "button" : "h3"
+        )!
+        act(() => pointer(surface, "pointerdown", 10))
+        act(() => pointer(document, "pointermove", 35))
+        expect(document.body.textContent).toContain("2 records")
+        act(() => pointer(document, "pointermove", 125))
+        expect(container.querySelector("[data-card-insertion-line]")).toBeNull()
+        act(() => pointer(document, "pointermove", 225))
+        expect(
+          container.querySelector("[data-card-insertion-line]")
+        ).toBeTruthy()
+        await act(async () => pointer(document, "pointerup", 225))
+        expect(reorderViewRows).toHaveBeenCalledExactlyOnceWith(
+          view.id,
+          ["a", "c"],
+          {
+            position: "after",
+            anchorRowId: "d",
+          }
+        )
+        expect(
+          [...container.querySelectorAll("[data-card-order-handle]")].map(
+            (el) => el.getAttribute("data-card-order-handle")
+          )
+        ).toEqual(["b", "d", "a", "c"])
+        expect(card("a").dataset.eidosFileSelected).toBe("true")
+        expect(card("c").dataset.eidosFileSelected).toBe("true")
+      } finally {
+        measure.mockRestore()
+      }
+    }
+  )
+
+  it.each(["standard", "cover-only"])(
+    "keeps the same insertion line across both sides of a %s card gap without opening the card",
+    async (cardDisplay) => {
+      const open = vi.fn()
+      const place = vi.fn(async () => true)
+      const rows = [
+        { _id: "a", title: "A" },
+        { _id: "b", title: "B" },
+        { _id: "c", title: "C" },
+      ]
+      await act(async () => {
+        root.render(
+          <CardOrderContext.Provider
+            value={{
+              viewId: view.id,
+              step: vi.fn(),
+              follow: vi.fn(),
+              place,
+              drop: () => false,
+            }}
+          >
+            <EidosFileGalleryView
+              table={table}
+              view={{
+                ...view,
+                properties: { ...view.properties, cardDisplay },
+              }}
+              loadPage={async (offset, limit) => ({
+                tableId: "tasks",
+                offset,
+                limit,
+                total: rows.length,
+                rows,
+              })}
+              onOpenRecord={open}
+            />
+          </CardOrderContext.Provider>
+        )
+      })
+      const card = container.querySelector<HTMLElement>(
+        '[data-card-order-handle="a"]'
+      )!
+      const surface = card.querySelector(
+        cardDisplay === "cover-only" ? "button" : "h3"
+      )!
+      act(() => pointer(surface, "pointerdown", 10))
+      act(() => pointer(document, "pointermove", 13))
+      expect(card.dataset.eidosFileCardDragging).toBeUndefined()
+      // Give jsdom two adjacent hit areas for B's right and C's left edge.
+      const measure = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: HTMLElement) {
+          const id = this.closest("article")?.dataset.eidosFileRowId
+          if (id === "b" && this.dataset.cardDropEdge === "after")
+            return new DOMRect(100, 0, 50, 100)
+          if (id === "c" && this.dataset.cardDropEdge === "before")
+            return new DOMRect(150, 0, 50, 100)
+          return new DOMRect()
+        })
+      try {
+        act(() => pointer(document, "pointermove", 35))
+        expect(card.dataset.eidosFileCardDragging).toBe("true")
+        act(() => pointer(document, "pointermove", 149))
+        const line = container.querySelector<HTMLElement>(
+          "[data-card-insertion-line]"
+        )!
+        expect(line.parentElement).toBe(card.parentElement)
+        expect(line.style.gridColumn).toBe("2 / span 1")
+        expect(line.style.left).toBe("calc(100% + 6px)")
+        act(() => pointer(document, "pointermove", 151))
+        expect(container.querySelector("[data-card-insertion-line]")).toBe(line)
+        expect(line.style.gridColumn).toBe("2 / span 1")
+        expect(line.style.left).toBe("calc(100% + 6px)")
+        act(() => pointer(document, "pointercancel", 151))
+        expect(container.querySelector("[data-card-insertion-line]")).toBeNull()
+      } finally {
+        measure.mockRestore()
+      }
+      expect(card.dataset.eidosFileCardDragging).toBeUndefined()
+      expect(place).not.toHaveBeenCalled()
+      expect(open).not.toHaveBeenCalled()
+    }
+  )
 
   it("selects stable IDs without opening records and clears on an effective query change", async () => {
     const onOpenRecord = vi.fn()

@@ -361,9 +361,16 @@ it("uses the table's Select value control with catalog colors for custom propert
       document.querySelector<HTMLInputElement>("[cmdk-input]")!,
       "Status"
     )
-    expect(document.querySelectorAll("[cmdk-item]")).toHaveLength(1)
+    const results = document.querySelector("[data-eidos-filter-fields]")!
+    expect(results.querySelectorAll("[cmdk-item]")).toHaveLength(1)
+    expect(results.querySelector("[cmdk-item]")?.textContent).toContain(
+      "Status"
+    )
     expect(
-      document
+      document.querySelector('[data-value="add-filter-group"]')
+    ).toBeTruthy()
+    expect(
+      results
         .querySelector("[cmdk-group][hidden]")
         ?.querySelector("[cmdk-group-heading]")?.textContent
     ).toBe("File properties")

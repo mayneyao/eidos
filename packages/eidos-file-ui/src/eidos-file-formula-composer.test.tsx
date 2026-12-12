@@ -97,6 +97,10 @@ describe("EidosFileFormulaComposer", () => {
     })
 
     expect(container.querySelector(".cm-editor")).not.toBeNull()
+    // A mismatched Lezer parser and highlighter can leave plain, editable text
+    // while the CodeMirror highlighting plugin has already crashed.
+    const tokens = Array.from(container.querySelectorAll(".cm-line span"))
+    expect(tokens.some((token) => token.textContent === "2")).toBe(true)
     expect(
       container.querySelector(".eidos-file-formula-reference-browser")
     ).not.toBeNull()
@@ -142,6 +146,40 @@ describe("EidosFileFormulaComposer", () => {
     expect(container.textContent).toContain(
       "Returns a one-based SQLite substring; negative values are supported."
     )
+  })
+
+  it("filters references, respects composition and inserts at the editor cursor", async () => {
+    await act(async () => root.render(<ComposerHarness initialFormula="" />))
+    const search = container.querySelector<HTMLInputElement>(
+      "[data-formula-search]"
+    )!
+    const formula = container.querySelector("[data-formula-value]")!
+    act(() => {
+      search.focus()
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(search, "rou")
+      search.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(container.querySelectorAll("[data-formula-reference]")).toHaveLength(
+      1
+    )
+    const enter = (isComposing: boolean) =>
+      act(() => {
+        search.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            isComposing,
+          })
+        )
+      })
+    enter(true)
+    expect(formula.textContent).toBe("")
+    enter(false)
+    expect(formula.textContent).toBe("ROUND()")
+    expect(document.activeElement).toBe(container.querySelector(".cm-content"))
   })
 
   it("keeps parse errors visible for recovery", async () => {

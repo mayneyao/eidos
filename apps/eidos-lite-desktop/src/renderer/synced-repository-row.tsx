@@ -14,6 +14,7 @@ import type {
   EidosSyncRepositoryManagement,
 } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
+import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 
 const UUID_SUFFIX =
   /(?:^|-)([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -223,7 +224,12 @@ export function SyncedRepositoryRow({
             >
               <MoreHorizontal aria-hidden="true" />
             </summary>
-            <div className="synced-repository-actions">
+            <div
+              data-lite-menu
+              className="synced-repository-actions"
+              onPointerMove={trackMenuPointer}
+              onKeyDown={navigateMenu}
+            >
               <button
                 type="button"
                 disabled={menuDisabled}

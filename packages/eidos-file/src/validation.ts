@@ -67,7 +67,6 @@ import {
 import { isCanonicalEidosFileJson, parseEidosFileJson } from "./canonical-json"
 import {
   assertEidosFileMultiSelectHasNoDefaultOption,
-  assertEidosFileSelectDefaultOption,
   assertEidosFileSelectOptions,
 } from "./select-options"
 import {
@@ -1259,9 +1258,28 @@ export function validateEidosFile(
       }
       if (row.type === "select" || row.type === "multi-select") {
         try {
-          assertEidosFileSelectOptions(settings)
+          const options = assertEidosFileSelectOptions(settings)
           if (row.type === "select") {
-            assertEidosFileSelectDefaultOption(settings)
+            const defaultOption = settings.defaultOption
+            if (
+              defaultOption !== undefined &&
+              typeof defaultOption !== "string"
+            ) {
+              throw new Error(
+                "Select Field settings.defaultOption must be a string"
+              )
+            }
+            if (
+              typeof defaultOption === "string" &&
+              !options.some((option) => option.name === defaultOption)
+            ) {
+              add(
+                warnings,
+                "dangling-select-default-option",
+                `Select Field ${row.name} has a defaultOption that is not configured; it will be ignored`,
+                EIDOS_FILE_FIELDS_TABLE
+              )
+            }
           } else {
             assertEidosFileMultiSelectHasNoDefaultOption(settings)
           }

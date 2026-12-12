@@ -104,7 +104,7 @@ const zh: EidosFileUIMessageOverrides = {
   "This year (UTC)": "本年（UTC）",
   "Dates outside 1970–2499 are read-only here. Your saved value is unchanged.":
     "此处只能查看 1970–2499 年以外的日期。已保存的值保持不变。",
-  "Find a field…": "搜索属性…",
+  "Find a field…": "搜索字段…",
   "Filtered property unavailable": "筛选的属性已不可用",
   "Filter operator": "筛选运算符",
   "Checkbox condition": "勾选条件",
@@ -143,6 +143,10 @@ const zh: EidosFileUIMessageOverrides = {
   Fit: "完整显示",
   "For example: Projects": "例如：项目",
   "Group field": "分组字段",
+  Link: "链接",
+  Image: "图片",
+  "Images load when visible, if allowed by this app.":
+    "应用允许时，图片进入可见区域后才会加载。",
   "Image display": "图片显示",
   Large: "大",
   "Layout settings": "布局设置",
@@ -239,6 +243,7 @@ const zh: EidosFileUIMessageOverrides = {
   "Search options…": "搜索选项…",
   Checked: "已勾选",
   Unchecked: "未勾选",
+  "Enter a whole number.": "请输入整数。",
   "Enter a finite number.": "请输入有限数值。",
   Value: "值",
   is: "是",
@@ -457,6 +462,11 @@ const zh: EidosFileUIMessageOverrides = {
   "{count} more": "还有 {count} 条",
   "Card cover": "卡片封面",
   "Card appearance": "卡片外观",
+  Undo: "撤销",
+  "Available fields": "可用字段",
+  Hidden: "已隐藏",
+  "Enable to show on cards": "勾选后启用并在卡片中显示",
+  "Collapse empty covers": "收起空封面",
   "Card fields": "卡片字段",
   "Card content": "卡片内容",
   "Choose visible fields for each card and drag to set their order.":
@@ -541,6 +551,8 @@ const zh: EidosFileUIMessageOverrides = {
   "All values": "所有值",
   "Add a Relation field before creating a Lookup.":
     "请先添加关联字段，再创建查找字段。",
+  "A field with this name already exists. Choose another name.":
+    "同名字段已存在，请换一个名称。",
   "Field name": "字段名称",
   "Field type": "字段类型",
   Settings: "设置",
@@ -637,11 +649,107 @@ const zh: EidosFileUIMessageOverrides = {
     "开始输入即可校验并预览公式。",
   "Display as": "显示为",
   "Controls the read-only cell format.": "控制只读单元格的显示格式。",
+  "SQLite ACOS math function.": "返回反余弦值，单位为弧度。",
+  "SQLite ACOSH math function.": "返回反双曲余弦值。",
+  "SQLite ASIN math function.": "返回反正弦值，单位为弧度。",
+  "SQLite ASINH math function.": "返回反双曲正弦值。",
+  "SQLite ATAN math function.": "返回反正切值，单位为弧度。",
+  "SQLite ATAN2 math function.": "根据纵坐标和横坐标返回方位角，单位为弧度。",
+  "SQLite ATANH math function.": "返回反双曲正切值。",
+  "SQLite COS math function.": "计算弧度的余弦值。",
+  "SQLite COSH math function.": "返回双曲余弦值。",
+  "SQLite DEGREES math function.": "将弧度转换为角度。",
+  "SQLite EXP math function.": "计算自然常数 e 的指定次幂。",
+  "Builds a JSON array from up to sixteen scalar values.":
+    "将最多 16 个标量值组合成 JSON 数组。",
+  "Returns the first JSON syntax error position, or zero for JSON or JSON5.":
+    "返回 JSON 首个语法错误的位置。有效的 JSON 或 JSON5 返回 0。",
+  "Builds JSON text from unique, nonempty literal keys and scalar values.":
+    "使用不重复的非空键名和标量值构建 JSON 对象。",
+  "Encodes a scalar as JSON text.": "将标量值编码为 JSON 文本。",
+  "Checks whether text is strict JSON.": "检查文本是否符合严格的 JSON 语法。",
+  "SQLite LN math function.": "计算自然对数。",
+  "Base-ten logarithm of x, or logarithm of x in base b with LOG(b, x).":
+    "默认计算以 10 为底的对数。使用 LOG(b, x) 指定底数 b。",
+  "SQLite LOG10 math function.": "计算以 10 为底的对数。",
+  "SQLite LOG2 math function.": "计算以 2 为底的对数。",
+  "SQLite MOD math function.": "计算两数相除的余数。",
+  "SQLite PI math function.": "返回圆周率 π。",
+  "SQLite POW math function.": "计算第一个数的指定次幂。",
+  "SQLite POWER math function.": "计算第一个数的指定次幂，与 POW 相同。",
+  "SQLite RADIANS math function.": "将角度转换为弧度。",
+  "SQLite SIN math function.": "计算弧度的正弦值。",
+  "SQLite SINH math function.": "返回双曲正弦值。",
+  "SQLite SQRT math function.": "计算平方根。",
+  "SQLite TAN math function.": "计算弧度的正切值。",
+  "SQLite TANH math function.": "返回双曲正切值。",
+  "SQLite TRUNC math function.": "向零取整，舍去小数部分。",
+  "SQLite absolute value for an Integer or Number.": "返回数值的绝对值。",
+  "SQLite ceiling of an Integer or Number.": "向上取整。",
+  "Alias of SQLite CEIL.": "向上取整，与 CEIL 相同。",
+  "Builds text from one or more Unicode code points.":
+    "将一个或多个 Unicode 码点转换为文本。",
+  "Returns the first non-null value.": "返回第一个非空值。",
+  "Converts values to text, skips nulls, and concatenates them.":
+    "将各值转换为文本后拼接，跳过空值。",
+  "Concatenates non-null values with a separator.": "用指定分隔符拼接非空值。",
+  "Returns a SQLite calendar date using literal safe modifiers.":
+    "按指定的日期修饰符返回日历日期。",
+  "Returns a SQLite UTC date-time using literal safe modifiers.":
+    "按指定的日期修饰符返回 UTC 日期和时间。",
+  "Returns the current calendar date in the query's time zone.":
+    "返回查询所在时区的当天日期。",
+  "SQLite floor of an Integer or Number.": "向下取整。",
+  "Formats values with SQLite printf formatting rules.":
+    "按 SQLite 的 printf 规则格式化数值或文本。",
+  "Returns the first value unless it is null.":
+    "如果第一个值为空，返回第二个值，否则返回第一个值。",
+  "Returns one of two same-typed values based on a condition.":
+    "根据条件从两个相同类型的值中选择一个。",
+  "Returns the one-based position of text inside text.":
+    "查找子串首次出现的位置，从 1 开始计数。",
+  "Returns SQLite text length in Unicode code points.":
+    "按 Unicode 码点计算文本长度。",
+  "Lowercases ASCII letters using SQLite built-in behavior.":
+    "将 ASCII 字母转换为小写。",
+  "Returns the SQLite scalar maximum; null propagates.":
+    "返回最大值。任一参数为空时，结果为空。",
+  "Returns the SQLite scalar minimum; null propagates.":
+    "返回最小值。任一参数为空时，结果为空。",
+  "Returns null when two comparable values are equal.":
+    "两个值相等时返回空值，否则返回第一个值。",
+  "Alias of SQLite FORMAT.": "格式化数值或文本，与 FORMAT 相同。",
+  "Replaces every matching text occurrence.": "替换文本中所有匹配的内容。",
+  "Rounds a numeric value with optional decimal precision.":
+    "将数值四舍五入，可指定保留的小数位数。",
+  "Returns -1, 0, or 1 for a numeric value.": "根据数值的正负返回 −1、0 或 1。",
+  "Formats a date-time with a literal SQLite format.":
+    "按指定的 SQLite 格式输出日期和时间。",
+  "Returns a one-based SQLite substring; negative values are supported.":
+    "截取文本。起始位置从 1 开始，负数表示从末尾计数。",
+  "Alias of SQLite SUBSTR.": "截取文本，与 SUBSTR 相同。",
+  "Trims spaces or a supplied character set from both ends.":
+    "移除文本两端的空格或指定字符。",
+  "Returns the SQLite storage class name for a value.":
+    "返回值的 SQLite 存储类型名称。",
+  "Returns the Unicode code point of the first character.":
+    "返回首个字符的 Unicode 码点。",
+  "Returns Unix seconds for a date or date-time.":
+    "将日期或时间转换为以秒为单位的 Unix 时间戳。",
+  "Uppercases ASCII letters using SQLite built-in behavior.":
+    "将 ASCII 字母转换为大写。",
+  "Converts a scalar to TEXT, INTEGER, or REAL.":
+    "将值转换为文本、整数或实数。",
+  "Selects a same-typed result with searched CASE WHEN branches.":
+    "依次检查 WHEN 条件，返回首个匹配的结果。各分支的结果类型需要一致。",
+  "Tests whether a scalar value is null.": "检查值是否为空。",
+  "Tests whether a scalar value is not null.": "检查值是否非空。",
+  "Search fields and functions": "搜索字段或函数",
   "Fields & functions": "字段与函数",
   "No matching fields or functions.": "没有匹配的字段或函数。",
   Reference: "参考",
   "Select a field or function to inspect it, or type in the editor to use autocomplete.":
-    "选择字段或函数查看详情，也可以在编辑器中输入以使用自动补全。",
+    "搜索字段或函数，用 ↑ ↓ 查看说明，按回车插入。也可以直接在公式中输入并使用自动补全。",
   "Press ⌘S or Ctrl+S to save. Escape closes the editor.":
     "按 ⌘S 或 Ctrl+S 保存，按 Escape 关闭编辑器。",
   "Edit option {name}": "编辑选项「{name}」",
@@ -677,6 +785,7 @@ const zh: EidosFileUIMessageOverrides = {
   "Keep the value visible beside the bar.": "在进度条旁保留数值。",
   default: "默认",
   gray: "灰色",
+  brown: "棕色",
   red: "红色",
   orange: "橙色",
   yellow: "黄色",
@@ -684,6 +793,7 @@ const zh: EidosFileUIMessageOverrides = {
   blue: "蓝色",
   purple: "紫色",
   pink: "粉色",
+  cyan: "青色",
   Empty: "空",
   "Open {title}": "打开{title}",
   "More actions for {title}": "{title}的更多操作",

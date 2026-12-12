@@ -84,8 +84,8 @@ export function EidosFileFormModeToolbar({
       <button
         type="button"
         className={cn(
-          "flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium outline-hidden hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
-          mode === "build" && "bg-accent"
+          "flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium outline-hidden focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+          mode === "build" ? "bg-accent" : "hover:bg-editor-hover"
         )}
         aria-pressed={mode === "build"}
         disabled={disabled}
@@ -97,8 +97,8 @@ export function EidosFileFormModeToolbar({
       <button
         type="button"
         className={cn(
-          "flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium outline-hidden hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
-          mode === "preview" && "bg-accent"
+          "flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium outline-hidden focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+          mode === "preview" ? "bg-accent" : "hover:bg-editor-hover"
         )}
         aria-pressed={mode === "preview"}
         disabled={disabled}
@@ -280,7 +280,7 @@ function SortableFormBlock({
         <button
           ref={sortable.setActivatorNodeRef}
           type="button"
-          className="flex h-7 w-7 cursor-grab items-center justify-center rounded text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
+          className="flex h-7 w-7 cursor-grab items-center justify-center rounded text-muted-foreground outline-hidden hover:bg-editor-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
           aria-label={t("Reorder {field}", { field: field.name })}
           disabled={disabled}
           {...sortable.attributes}
@@ -334,7 +334,7 @@ function FormInsertMenu({
           <span className="h-px flex-1 bg-border/0 transition-colors group-hover/insert:bg-border group-focus-visible/insert:bg-border" />
           <span
             className={cn(
-              "flex items-center justify-center gap-1 rounded-full text-[11px] transition-colors group-hover/insert:bg-accent group-hover/insert:text-foreground group-focus-visible/insert:ring-1 group-focus-visible/insert:ring-ring",
+              "flex items-center justify-center gap-1 rounded-full text-[11px] transition-colors group-hover/insert:bg-editor-hover group-hover/insert:text-foreground group-focus-visible/insert:ring-1 group-focus-visible/insert:ring-ring",
               final
                 ? "h-9 w-9 bg-muted/70 text-foreground"
                 : "h-7 min-w-7 px-1.5 opacity-0 group-hover/insert:opacity-100 group-focus-visible/insert:opacity-100"
@@ -370,7 +370,7 @@ function FormInsertMenu({
               <button
                 key={field.id}
                 type="button"
-                className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-xs outline-hidden hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring"
+                className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-xs outline-hidden hover:bg-editor-hover focus-visible:ring-1 focus-visible:ring-ring"
                 onClick={() => {
                   onShowField(field)
                   setOpen(false)
@@ -395,7 +395,7 @@ function FormInsertMenu({
         <div className="border-t p-1.5">
           <button
             type="button"
-            className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-xs font-medium outline-hidden hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
+            className="flex h-8 w-full items-center gap-2 rounded px-2 text-left text-xs font-medium outline-hidden hover:bg-editor-hover focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
             onClick={() => {
               handingOffFocusRef.current = true
               setOpen(false)
@@ -446,7 +446,7 @@ function QuestionOptionsPopover({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex h-7 w-7 items-center justify-center rounded-md bg-muted/70 text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+          className="flex h-7 w-7 items-center justify-center rounded-md bg-muted/70 text-muted-foreground outline-hidden hover:bg-editor-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
           aria-label={t("Question options for {field}", {
             field: config.label ?? field.name,
           })}
@@ -467,7 +467,7 @@ function QuestionOptionsPopover({
           </div>
           <button
             type="button"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground outline-hidden hover:bg-editor-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
             aria-label={t("Close")}
             onClick={() => setOpen(false)}
           >
@@ -522,7 +522,7 @@ function QuestionOptionsPopover({
           {onFieldOpen ? (
             <button
               type="button"
-              className="flex h-9 w-full items-center gap-2 rounded px-2 text-left text-xs outline-hidden hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring"
+              className="flex h-9 w-full items-center gap-2 rounded px-2 text-left text-xs outline-hidden hover:bg-editor-hover focus-visible:ring-1 focus-visible:ring-ring"
               onClick={() => {
                 setOpen(false)
                 onFieldOpen()
@@ -534,7 +534,7 @@ function QuestionOptionsPopover({
           ) : null}
           <button
             type="button"
-            className="flex h-9 w-full items-center gap-2 rounded px-2 text-left text-xs text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+            className="flex h-9 w-full items-center gap-2 rounded px-2 text-left text-xs text-muted-foreground outline-hidden hover:bg-editor-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
             disabled={disabled}
             onClick={() => {
               setOpen(false)

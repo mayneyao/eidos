@@ -141,6 +141,36 @@ describe("EidosFileEditorView registry", () => {
     container.remove()
   })
 
+  it("focuses the scroll viewport on entry and leaves keyboard focus on controls during reload", async () => {
+    function Cards() {
+      return (
+        <div data-eidos-file-view-focus tabIndex={-1}>
+          <button tabIndex={0}>Open record</button>
+        </div>
+      )
+    }
+    const render = (reloadToken: number) =>
+      act(async () => {
+        root.render(
+          <EidosFileEditorView
+            source={source}
+            table={table}
+            view={{ ...view, type: "gallery" }}
+            renderers={{ gallery: Cards }}
+            reloadToken={reloadToken}
+          />
+        )
+      })
+    await render(0)
+    expect(document.activeElement).toBe(
+      container.querySelector("[data-eidos-file-view-focus]")
+    )
+    const button = container.querySelector("button")!
+    button.focus()
+    await render(1)
+    expect(document.activeElement).toBe(button)
+  })
+
   it("shares one history across renderer unmounts, consumes each key once, and isolates files and readonly views", async () => {
     let rows: EidosFileRow[] = [
       { _id: "a", title: "A" },

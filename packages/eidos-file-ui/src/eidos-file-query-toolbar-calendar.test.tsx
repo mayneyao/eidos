@@ -120,14 +120,6 @@ describe("calendar filter feedback", () => {
       )
     )
   }
-  async function apply(locale: EidosFileUILocale = "en") {
-    await click(
-      [...document.querySelectorAll("button")].find(
-        (element) =>
-          element.textContent?.trim() === translateEidosFileUI(locale, "Apply")
-      )
-    )
-  }
   function assertSingleModel() {
     expect(document.querySelectorAll("select")).toHaveLength(0)
     expect(document.body.textContent).not.toMatch(
@@ -149,8 +141,7 @@ describe("calendar filter feedback", () => {
     await mount(group(rule("is-empty")), "America/New_York")
     await select("Filter operator", "Is relative to today")
     assertSingleModel()
-    await apply()
-    expect(change).toHaveBeenCalledWith(
+    expect(change).toHaveBeenLastCalledWith(
       group(rule("is-in-calendar-period", calendar))
     )
   })
@@ -159,13 +150,12 @@ describe("calendar filter feedback", () => {
     async (timeZone) => {
       await mount(group(rule("is-empty")), timeZone)
       await select("Filter operator", "Is relative to today")
-      await apply()
-      expect(change).toHaveBeenCalledWith(
+      expect(change).toHaveBeenLastCalledWith(
         group(rule("is-in-calendar-period", calendar))
       )
     }
   )
-  it("keeps period semantics during an unrelated Apply without a second time-zone authority", async () => {
+  it("keeps period semantics when editing another condition without a second time-zone authority", async () => {
     const title: EidosFileFilterRule = {
       type: "rule",
       field: fields[2]!.id,
@@ -186,9 +176,11 @@ describe("calendar filter feedback", () => {
         "value"
       )!.set!.call(input, "updated")
       input.dispatchEvent(new Event("input", { bubbles: true }))
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      )
     })
-    await apply()
-    expect(change).toHaveBeenCalledWith(
+    expect(change).toHaveBeenLastCalledWith(
       group(rule("is-in-calendar-period", calendar), {
         ...title,
         value: "updated",
@@ -202,8 +194,7 @@ describe("calendar filter feedback", () => {
     )
     await select("Period relation", "Next")
     await select("Calendar unit", "week")
-    await apply()
-    expect(change).toHaveBeenCalledWith(
+    expect(change).toHaveBeenLastCalledWith(
       group(rule("is-in-calendar-period", { unit: "week", offset: 1 }))
     )
   })
@@ -261,8 +252,7 @@ describe("calendar filter feedback", () => {
           (node) => node.textContent?.trim() === t("year")
         )
       )
-      await apply(locale)
-      expect(change).toHaveBeenCalledWith(
+      expect(change).toHaveBeenLastCalledWith(
         group(rule("is-in-calendar-period", { unit: "year", offset: -1 }))
       )
     }
@@ -284,8 +274,7 @@ describe("calendar filter feedback", () => {
       document.querySelector('button[aria-label="Period relation"]')
         ?.textContent
     ).toContain("This")
-    await apply()
-    expect(change).toHaveBeenCalledWith(
+    expect(change).toHaveBeenLastCalledWith(
       group(rule("is-in-calendar-period", { unit: "year", offset: 0 }))
     )
   })

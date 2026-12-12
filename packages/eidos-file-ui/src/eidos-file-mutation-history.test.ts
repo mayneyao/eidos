@@ -48,6 +48,7 @@ async function fixture() {
     source,
     history: eidosFileMutationHistory(source),
     tableId: table.table.id,
+    viewId: table.views[0]!.id,
     title,
     integer,
     ids: rows.map((row) => String(row._id)),
@@ -105,8 +106,42 @@ it("restores group values when saving a Kanban insertion point fails", async () 
       original.map((r) => r[f.title])
     )
     expect(updateRows).toHaveBeenCalledTimes(2)
+    expect(f.history.getSnapshot().revision).toBe(0)
     expect(updateRow).not.toHaveBeenCalled()
     expect(f.history.getSnapshot().canUndo).toBe(false)
+  } finally {
+    f.close()
+  }
+})
+
+it("undoes and redoes the group write and placement as a single Kanban action", async () => {
+  const f = await fixture()
+  try {
+    const ids = f.ids.slice(0, 2)
+    const read = async () =>
+      (
+        await f.source.getPage(f.tableId, 0, 100, {
+          manualOrderViewId: f.viewId,
+        })
+      ).rows.map((row) => row[f.title])
+    const before = await read()
+    await f.history.moveKanbanCards(
+      f.tableId,
+      f.viewId,
+      ids,
+      ids.map((rowId, index) => ({
+        rowId,
+        fields: { [f.title]: `Moved ${index}` },
+      })),
+      { position: "after", anchorRowId: f.ids[2]! }
+    )
+    const after = ["Record 2", "Moved 0", "Moved 1"]
+    expect(await read()).toEqual(after)
+    expect(f.history.getSnapshot().revision).toBe(1)
+    expect(await f.history.undo()).toBe(true)
+    expect(await read()).toEqual(before)
+    expect(await f.history.redo()).toBe(true)
+    expect(await read()).toEqual(after)
   } finally {
     f.close()
   }
@@ -124,6 +159,7 @@ it("moves a multi-card selection with one atomic Runtime mutation and batches un
     }))
 
     await f.history.moveKanbanCards(f.tableId, "test-view", ids, updates)
+    expect(f.history.getSnapshot().revision).toBe(1)
 
     expect(mutateRows).toHaveBeenCalledTimes(1)
     expect(mutateRows.mock.calls[0]![0]).toMatchObject({

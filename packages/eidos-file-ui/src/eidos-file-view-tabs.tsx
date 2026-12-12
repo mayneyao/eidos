@@ -115,6 +115,7 @@ export function EidosFileViewTabs({
         top: rect.top,
         width: rect.width,
       },
+      returnFocus: () => tabElement.focus({ preventScroll: true }),
       focusName,
       panel,
       requestId: requestIdRef.current,

@@ -17,6 +17,7 @@ import type {
   EidosFileRowGroupCount,
   EidosFileRowMutationResult,
   EidosFileRowPage,
+  EidosFileRowsDeleteResult,
   EidosFileRelationValue,
   EidosFileSort,
   EidosFileSqlPrimitive,
@@ -90,7 +91,7 @@ interface EidosFileKanbanLoadFailure extends EidosFileRowWindowRequest {
   message: string
 }
 
-interface EidosFileKanbanGroup {
+export interface EidosFileKanbanGroup {
   key: string
   value: string | null
   name: string
@@ -147,7 +148,7 @@ function kanbanMutationErrorMessage(error: unknown, fallback: string): string {
   return eidosFileErrorMessage(error, fallback)
 }
 
-function groupSpecs(
+export function eidosFileKanbanGroupSpecs(
   options: EidosFileSelectOption[],
   emptyGroupName = "No status"
 ): EidosFileKanbanGroup[] {
@@ -185,6 +186,49 @@ function groupSpecs(
       needsReload: false,
     },
   ]
+}
+
+function groupSpec(
+  value: string | null,
+  emptyGroupName: string
+): EidosFileKanbanGroup {
+  return {
+    key: groupKey(value),
+    value,
+    name: value ?? emptyGroupName,
+    color: "gray",
+    rows: [],
+    startOffset: 0,
+    total: 0,
+    loaded: false,
+    hasLoadedOnce: false,
+    refreshAfterCounts: false,
+    loadFailure: null,
+    loading: false,
+    loadingMore: false,
+    needsReload: false,
+  }
+}
+
+export function eidosFileKanbanGroupsWithCounts(
+  specs: EidosFileKanbanGroup[],
+  counts: EidosFileRowGroupCount[],
+  emptyGroupName: string
+) {
+  const knownKeys = new Set(specs.map((spec) => spec.key))
+  const countedGroups = counts
+    .filter((group) => group.total > 0)
+    .map((group) => {
+      const value = group.value === null ? null : String(group.value)
+      return { key: groupKey(value), value, total: group.total }
+    })
+  const unknownSpecs = countedGroups
+    .filter((group) => !knownKeys.has(group.key))
+    .map((group) => groupSpec(group.value, emptyGroupName))
+  return {
+    groups: [...specs.slice(0, -1), ...unknownSpecs, ...specs.slice(-1)],
+    totals: new Map(countedGroups.map((group) => [group.key, group.total])),
+  }
 }
 
 function reconcileKanbanGroupSpec(
@@ -305,46 +349,44 @@ function optimisticBatchMove(
     )
   }
 
-  const optimisticRows = entries.map((entry) => ({
-    ...entry.row,
-    [groupColumnName]: targetValue,
-  }))
-  const targetWindowAnchored =
-    target.startOffset !== 0 && target.rows.length > 0
-  let targetRows = targetWindowAnchored
-    ? target.rows
-    : target.rows.filter((candidate) => !movedIds.has(String(candidate._id)))
-  if (!targetWindowAnchored) {
-    let insertIndex: number | null
-    if (placement?.position === "start") {
-      insertIndex = 0
-    } else if (placement?.position === "end") {
-      insertIndex = targetRows.length
-    } else if (
-      placement?.position === "before" ||
-      placement?.position === "after"
-    ) {
-      const anchorIndex = targetRows.findIndex(
-        (candidate) => String(candidate._id) === placement.anchorRowId
-      )
-      insertIndex =
-        anchorIndex < 0
-          ? null
-          : anchorIndex + (placement.position === "after" ? 1 : 0)
+  let targetRows = target.rows
+  if (placement) {
+    const optimisticRows = entries.map((entry) => ({
+      ...entry.row,
+      [groupColumnName]: targetValue,
+    }))
+    const retained = target.rows.filter((row) => !movedIds.has(String(row._id)))
+    let index = -1
+    if (placement.position === "start") {
+      if (target.startOffset === 0) index = 0
+    } else if (placement.position === "end") {
+      if (target.startOffset + target.rows.length === target.total)
+        index = retained.length
     } else {
-      insertIndex = optimisticMoveInsertIndex(
-        sorts,
-        targetRows,
-        target.total + movedEntries.length,
-        String(optimisticRows[0]?._id ?? "")
+      const anchor = retained.findIndex(
+        (row) => String(row._id) === placement.anchorRowId
       )
+      if (anchor >= 0) index = anchor + (placement.position === "after" ? 1 : 0)
     }
-    if (insertIndex === null) insertIndex = targetRows.length
-    targetRows = [
-      ...targetRows.slice(0, insertIndex),
-      ...optimisticRows,
-      ...targetRows.slice(insertIndex),
-    ].slice(0, KANBAN_MAX_WINDOW_ROWS)
+    if (index >= 0) {
+      retained.splice(index, 0, ...optimisticRows)
+      targetRows = retained.slice(0, KANBAN_MAX_WINDOW_ROWS)
+    }
+  } else if (target.startOffset === 0 && !sorts.length) {
+    const rows = [...target.rows]
+    let total = target.total
+    for (const { row } of movedEntries) {
+      const index = optimisticMoveInsertIndex(
+        sorts,
+        rows,
+        total,
+        String(row._id)
+      )
+      if (index !== null)
+        rows.splice(index, 0, { ...row, [groupColumnName]: targetValue })
+      total += 1
+    }
+    targetRows = rows.slice(0, KANBAN_MAX_WINDOW_ROWS)
   }
 
   return groups.map((group) => {
@@ -353,6 +395,7 @@ function optimisticBatchMove(
       return {
         ...group,
         rows: targetRows,
+        nextCursor: undefined,
         total: group.total + movedEntries.length,
         loaded: true,
         hasLoadedOnce: true,
@@ -369,16 +412,21 @@ function optimisticBatchMove(
       rows: group.rows.filter(
         (candidate) => !movedIds.has(String(candidate._id))
       ),
+      nextCursor: undefined,
       total: Math.max(0, group.total - movedFromGroup),
       loaded: true,
       hasLoadedOnce: true,
       refreshAfterCounts: false,
-      needsReload: true,
     }
   })
 }
 
 const SelectedCards = createContext<ReadonlySet<string>>(new Set())
+const KanbanRecordActionsContext = createContext<{
+  getActionRowIds(row: EidosFileRow): readonly string[]
+  onDeleteRowIds?: (row: EidosFileRow, rowIds: readonly string[]) => void
+  actionScope: object
+} | null>(null)
 
 const EidosFileKanbanCardItem = memo(function EidosFileKanbanCardItem({
   row,
@@ -415,6 +463,7 @@ const EidosFileKanbanCardItem = memo(function EidosFileKanbanCardItem({
 }) {
   const selection = useContext(SelectedCards)
   const selected = selection.has(String(row._id))
+  const recordActions = useContext(KanbanRecordActionsContext)
   const { translate: t } = useEidosFileUI()
   const onOrderKeyDown = useCardOrderKey(row, disabled ? undefined : index)
   return (
@@ -448,6 +497,9 @@ const EidosFileKanbanCardItem = memo(function EidosFileKanbanCardItem({
         focused={focused}
         onOpen={onOpen}
         onDelete={disabled ? undefined : onDelete}
+        getActionRowIds={recordActions?.getActionRowIds}
+        onDeleteRowIds={disabled ? undefined : recordActions?.onDeleteRowIds}
+        actionScope={recordActions?.actionScope}
         moveOptions={moveOptions}
         disabledMoveOptionId={groupKey}
         moveDisabled={disabled}
@@ -1053,6 +1105,7 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
   onCellEdit,
   onAddRow,
   onDeleteRow,
+  onDeleteRowIds,
   onImportFiles,
   onImportDroppedFiles,
   onSearchRelation,
@@ -1104,6 +1157,9 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     title: string
   ) => Promise<EidosFileRowMutationResult>
   onDeleteRow?: (row: EidosFileRow) => Promise<void>
+  onDeleteRowIds?: (
+    rowIds: readonly string[]
+  ) => Promise<EidosFileRowsDeleteResult>
   undoableDelete?: boolean
   onImportFiles?: (options?: { imagesOnly?: boolean }) => Promise<FileEntry[]>
   onImportDroppedFiles?: (
@@ -1140,8 +1196,19 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     () => options.map((option) => `${option.value}:${option.color}`).join("|"),
     [options]
   )
-  const [groups, setGroups] = useState<EidosFileKanbanGroup[]>(() =>
-    groupField ? groupSpecs(options, t("No status")) : []
+  const [savedGroups, setGroups] = useState<EidosFileKanbanGroup[]>(() =>
+    groupField ? eidosFileKanbanGroupSpecs(options, t("No status")) : []
+  )
+  // Keep the last confirmed windows intact. A rejected move only removes
+  // its projection, so other writes that finished meanwhile survive.
+  const [pendingMove, setPendingMove] = useState<{
+    keys: ReadonlySet<string>
+    apply: (current: EidosFileKanbanGroup[]) => EidosFileKanbanGroup[]
+  } | null>(null)
+  const movingGroupKeys = pendingMove?.keys ?? null
+  const groups = useMemo(
+    () => (pendingMove ? pendingMove.apply(savedGroups) : savedGroups),
+    [pendingMove, savedGroups]
   )
   const groupsRef = useRef(groups)
   groupsRef.current = groups
@@ -1151,17 +1218,24 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
   const boardGroups = useMemo(
     () =>
       countsLoaded && view.properties?.showEmptyGroups === false
-        ? groups.filter((group) => group.total > 0)
+        ? groups.filter(
+            (group, index) =>
+              group.total > 0 || (pendingMove && savedGroups[index].total > 0)
+          )
         : groups,
-    [countsLoaded, groups, view.properties?.showEmptyGroups]
+    [
+      countsLoaded,
+      groups,
+      pendingMove,
+      savedGroups,
+      view.properties?.showEmptyGroups,
+    ]
   )
   const groupCount = boardGroups.length
   const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(
     new Set()
   )
   const [dragging, setDragging] = useState(false)
-  const [movingGroupKeys, setMovingGroupKeys] =
-    useState<ReadonlySet<string> | null>(null)
   const columnWidth = cardWidth(view)
   const positions = useRef(new Map<string, { group: string; index: number }>())
   const selection = useEidosFileGallerySelection({
@@ -1208,13 +1282,26 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
       return { logicalScrollOffset: 0, cards }
     },
   })
+  const selectionRef = useRef(selection)
+  selectionRef.current = selection
+  const actionScope = useMemo(
+    () => ({}),
+    [groupFieldName, reloadToken, selectionQueryKey, view.id]
+  )
   useEffect(() => {
     for (const id of positions.current.keys())
       if (!selection.selectedIds.has(id)) positions.current.delete(id)
   }, [selection.selectedIds])
-  const moveInFlightRef = useRef(false)
+  const scope = useMemo(
+    () => ({ writes: 0, moving: false, counting: false, refresh: false }),
+    [table.table.id, view.id, groupFieldName, selectionQueryKey]
+  )
+  const activeScope = useRef<typeof scope | null>(scope)
   const [moveAnnouncement, setMoveAnnouncement] = useState("")
-  const [deleteRow, setDeleteRow] = useState<EidosFileRow | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{
+    row: EidosFileRow
+    rowIds: readonly string[]
+  } | null>(null)
   const {
     inspectedRow,
     inspectorLoading,
@@ -1318,9 +1405,9 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
           size: collapsedGroupKeys.has(group.key) ? 48 : columnWidth,
           start: estimatedColumnStarts[index] ?? 0,
         }))
-  const virtualColumnSignature = renderedColumns
-    .map((column) => column.index)
-    .join("|")
+  const virtualColumnSignature = JSON.stringify(
+    renderedColumns.map((column) => [column.index, column.key])
+  )
   const firstRenderedColumnIndex = renderedColumns[0]?.index ?? 0
   const lastRenderedColumnIndex =
     renderedColumns.at(-1)?.index ?? firstRenderedColumnIndex
@@ -1355,45 +1442,90 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     []
   )
 
-  useEffect(() => {
+  const invalidateReads = useCallback(() => {
     generationRef.current += 1
     loadingInitialGroupsRef.current.clear()
     loadingMoreGroupsRef.current.clear()
-    const generation = generationRef.current
+  }, [])
+
+  useLayoutEffect(() => {
+    activeScope.current = scope
+    setPendingMove(null)
+    setMoveAnnouncement("")
+    setDeleteTarget(null)
     closeInspectorRow()
+    setCountsLoaded(false)
+    setGroups(
+      groupField ? eidosFileKanbanGroupSpecs(options, t("No status")) : []
+    )
     onRowCountChangeRef.current?.(null)
+    return () => {
+      activeScope.current = null
+      invalidateReads()
+    }
+  }, [scope, closeInspectorRow, invalidateReads])
+
+  // A move can produce separate snapshots for the field update and the
+  // ordering write. Read the final state once, after all writes settle.
+  const runWrite = useCallback(
+    async <T,>(write: () => Promise<T>) => {
+      scope.writes += 1
+      if (
+        scope.counting ||
+        loadingInitialGroupsRef.current.size ||
+        loadingMoreGroupsRef.current.size
+      ) {
+        invalidateReads()
+        scope.counting = false
+        scope.refresh = true
+      }
+      try {
+        return await write()
+      } finally {
+        scope.writes -= 1
+        if (
+          activeScope.current === scope &&
+          scope.writes === 0 &&
+          scope.refresh
+        ) {
+          setCountsRetryToken((token) => token + 1)
+        }
+      }
+    },
+    [scope, invalidateReads]
+  )
+
+  useEffect(() => {
+    if (scope.writes) {
+      scope.refresh = true
+      return
+    }
+    scope.refresh = false
+    invalidateReads()
+    const generation = generationRef.current
     if (!groupField) {
       setGroups([])
       setCountsLoaded(false)
       setCountsError(null)
       return
     }
-    const specs = groupSpecs(options, t("No status"))
-    setGroups((current) => {
-      const currentByKey = new Map(current.map((group) => [group.key, group]))
-      const next = specs.map((spec) =>
-        reconcileKanbanGroupSpec(currentByKey.get(spec.key), spec)
-      )
-      return next.every((group, index) => group === current[index])
-        ? current
-        : next
-    })
-    setCountsLoaded(false)
+    const specs = eidosFileKanbanGroupSpecs(options, t("No status"))
+    // Recorded values may have no catalog option. Replacing the board with
+    // just the catalog here collapses its width and clamps scrollLeft to zero.
+    scope.counting = true
     setCountsError(null)
     void loadGroupCounts(groupField)
       .then((counts) => {
         if (generation !== generationRef.current) return
-        const totals = new Map(
-          counts.map((group) => [
-            groupKey(group.value === null ? null : String(group.value)),
-            group.total,
-          ])
-        )
+        scope.counting = false
+        const emptyGroupName = specs.at(-1)?.name ?? t("No status")
+        const { groups: specsWithRecordedGroups, totals } =
+          eidosFileKanbanGroupsWithCounts(specs, counts, emptyGroupName)
         setGroups((current) => {
           const currentByKey = new Map(
             current.map((group) => [group.key, group])
           )
-          const next = specs.map((spec) => {
+          const next = specsWithRecordedGroups.map((spec) => {
             const existing = currentByKey.get(spec.key)
             const total = totals.get(spec.key) ?? 0
             if (total === 0) {
@@ -1414,7 +1546,8 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
               needsReload: wasLoaded,
             }
           })
-          return next.every((group, index) => group === current[index])
+          return next.length === current.length &&
+            next.every((group, index) => group === current[index])
             ? current
             : next
         })
@@ -1423,7 +1556,14 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
       })
       .catch((error) => {
         if (generation !== generationRef.current) return
-        setCountsLoaded(false)
+        scope.counting = false
+        setGroups((current) =>
+          current.map((group) =>
+            group.loading || group.loadingMore
+              ? { ...group, loading: false, loadingMore: false }
+              : group
+          )
+        )
         setCountsError(
           eidosFileErrorMessage(
             error,
@@ -1432,11 +1572,13 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
         )
       })
     return () => {
-      generationRef.current += 1
+      scope.counting = false
+      invalidateReads()
     }
   }, [
     groupField,
-    closeInspectorRow,
+    scope,
+    invalidateReads,
     loadGroupCounts,
     optionSignature,
     countsRetryToken,
@@ -1459,6 +1601,9 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     ) => {
       if (
         !groupField ||
+        scope.writes > 0 ||
+        scope.counting ||
+        scope.refresh ||
         group.loading ||
         group.loadingMore ||
         (!retry &&
@@ -1564,7 +1709,7 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
         }
       }
     },
-    [groupField, loadGroupPage]
+    [groupField, loadGroupPage, scope]
   )
 
   const loadInitialGroup = useCallback(
@@ -1630,7 +1775,7 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
   )
 
   useEffect(() => {
-    if (!countsLoaded || dragging || groupCount === 0) return
+    if (!countsLoaded || dragging || movingGroupKeys || groupCount === 0) return
     const keepStart = Math.max(
       0,
       firstRenderedColumnIndex - KANBAN_COLUMN_CACHE_MARGIN
@@ -1640,11 +1785,14 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
       lastRenderedColumnIndex + KANBAN_COLUMN_CACHE_MARGIN
     )
 
+    const retained = new Set(
+      boardGroups.slice(keepStart, keepEnd + 1).map((group) => group.key)
+    )
     setGroups((current) => {
       let changed = false
-      const next = current.map((group, index) => {
+      const next = current.map((group) => {
         if (
-          (index >= keepStart && index <= keepEnd) ||
+          retained.has(group.key) ||
           group.rows.length === 0 ||
           group.loading ||
           group.loadingMore
@@ -1668,6 +1816,8 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     countsLoaded,
     dragging,
     firstRenderedColumnIndex,
+    movingGroupKeys,
+    virtualColumnSignature,
     groupCount,
     lastRenderedColumnIndex,
   ])
@@ -1762,12 +1912,28 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     ? boardGroups.findIndex((group) => group.key === focusedGroup?.key)
     : -1
 
+  // A changed column index after a write is not a new navigation request.
+  const focusRequest = useMemo(
+    () =>
+      recordFocus || (searchResultIndex != null && searchResultIndex >= 0)
+        ? {}
+        : null,
+    [scope, recordFocus?.token, searchResultIndex]
+  )
+  const revealedRequest = useRef<object | null>(null)
   useEffect(() => {
-    if (!focusedGroup || focusedGroupPosition < 0) return
+    if (
+      !focusRequest ||
+      focusRequest === revealedRequest.current ||
+      !focusedGroup ||
+      focusedGroupPosition < 0
+    )
+      return
     setGroupCollapsed(focusedGroup.key, false)
     let active = true
     queueMicrotask(() => {
       if (active) {
+        revealedRequest.current = focusRequest
         columnVirtualizer.scrollToIndex(focusedGroupPosition, { align: "auto" })
       }
     })
@@ -1778,14 +1944,76 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     columnVirtualizer,
     focusedGroup?.key,
     focusedGroupPosition,
-    recordFocus?.token,
+    focusRequest,
     setGroupCollapsed,
   ])
+
+  const startMove = useCallback(
+    (
+      ids: string[],
+      target: EidosFileKanbanGroup,
+      keys: ReadonlySet<string>,
+      placement: EidosFileViewRowPlacement | undefined,
+      save: () => Promise<void | { row: EidosFileRow }>,
+      single?: { title: string; source: string }
+    ) => {
+      if (!groupField) return
+      if (scope.moving) {
+        setMoveAnnouncement("Another record move is still saving.")
+        return
+      }
+      scope.moving = true
+      const apply = (current: EidosFileKanbanGroup[]) =>
+        optimisticBatchMove(
+          current,
+          ids,
+          target.key,
+          target.value,
+          groupField.tableColumnName,
+          view.sorts,
+          placement
+        ) ?? current
+      setPendingMove({ keys, apply })
+      setMoveAnnouncement(
+        single ? `${single.title} is moving to ${target.name}.` : ""
+      )
+      void runWrite(async () => {
+        try {
+          const result = await save()
+          if (activeScope.current !== scope) return
+          setGroups((current) => {
+            const next = apply(current)
+            return result ? replaceLoadedRow(next, ids[0], result.row) : next
+          })
+          if (single)
+            setMoveAnnouncement(
+              `${single.title} moved from ${single.source} to ${target.name}.`
+            )
+        } catch (error) {
+          if (activeScope.current !== scope) return
+          const message = eidosFileErrorMessage(
+            error,
+            "Unable to save the move"
+          )
+          setMoveAnnouncement(
+            single
+              ? `${single.title} could not be moved to ${target.name}: ${message}. The change was reverted.`
+              : message
+          )
+          onError?.(error)
+        } finally {
+          scope.moving = false
+          if (activeScope.current === scope) setPendingMove(null)
+        }
+      })
+    },
+    [groupField, scope, runWrite, view.sorts, onError]
+  )
 
   const moveRecord = useCallback(
     (rowId: string, targetKey: string) => {
       if (!groupField || disabled) return false
-      if (moveInFlightRef.current) {
+      if (scope.moving) {
         setMoveAnnouncement("Another record move is still saving.")
         return true
       }
@@ -1798,135 +2026,17 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
         (candidate) => String(candidate._id) === rowId
       )
       if (!source || !target || !row || source.key === target.key) return false
-
-      const optimistic = {
-        ...row,
-        [groupField.tableColumnName]: target.value,
-      }
-      moveInFlightRef.current = true
-      setMovingGroupKeys(new Set([source.key, target.key]))
-      setGroups((current) =>
-        current.map((group) => {
-          if (group.key === source.key) {
-            return {
-              ...group,
-              rows: group.rows.filter(
-                (candidate) => String(candidate._id) !== rowId
-              ),
-              total: Math.max(0, group.total - 1),
-            }
-          }
-          if (group.key === target.key) {
-            // A scrolled column keeps its window anchored: wiping the rows and
-            // restarting at offset 0 would flash the column back to the top
-            // before the authoritative reload lands.
-            const anchored = group.startOffset !== 0 && group.rows.length > 0
-            const retainedRows = anchored
-              ? group.rows
-              : group.rows.filter(
-                  (candidate) => String(candidate._id) !== rowId
-                )
-            const insertIndex = anchored
-              ? null
-              : optimisticMoveInsertIndex(
-                  view.sorts,
-                  retainedRows,
-                  group.total,
-                  String(optimistic._id)
-                )
-            return {
-              ...group,
-              rows:
-                insertIndex === null
-                  ? retainedRows
-                  : [
-                      ...retainedRows.slice(0, insertIndex),
-                      optimistic,
-                      ...retainedRows.slice(insertIndex),
-                    ].slice(0, KANBAN_MAX_WINDOW_ROWS),
-              startOffset: anchored ? group.startOffset : 0,
-              total: group.total + 1,
-              loaded: true,
-              needsReload: true,
-            }
-          }
-          return group
-        })
+      startMove(
+        [rowId],
+        target,
+        new Set([source.key, target.key]),
+        undefined,
+        () => onCellEdit(row, groupField, target.value),
+        { title: eidosFileRecordTitle(row, table.fields), source: source.name }
       )
-      const title = eidosFileRecordTitle(row, table.fields)
-      setMoveAnnouncement(`${title} is moving to ${target.name}.`)
-      void Promise.resolve()
-        .then(() => onCellEdit(row, groupField, target.value))
-        .then((result) => {
-          setGroups((current) =>
-            current.map((group) =>
-              group.key === target.key
-                ? {
-                    ...group,
-                    rows: group.rows.map((candidate) =>
-                      String(candidate._id) === rowId ? result.row : candidate
-                    ),
-                  }
-                : group
-            )
-          )
-          setMoveAnnouncement(
-            `${title} moved from ${source.name} to ${target.name}.`
-          )
-        })
-        .catch((error) => {
-          const sourceIndex = source.rows.findIndex(
-            (candidate) => String(candidate._id) === rowId
-          )
-          setGroups((current) =>
-            current.map((group) => {
-              if (group.key === source.key) {
-                if (
-                  group.rows.some(
-                    (candidate) => String(candidate._id) === rowId
-                  )
-                ) {
-                  return group
-                }
-                const rows = [...group.rows]
-                rows.splice(Math.min(sourceIndex, rows.length), 0, row)
-                return {
-                  ...group,
-                  rows,
-                  total: group.total + 1,
-                }
-              }
-              if (group.key === target.key) {
-                const containedOptimisticRow = group.rows.some(
-                  (candidate) => String(candidate._id) === rowId
-                )
-                return {
-                  ...group,
-                  rows: group.rows.filter(
-                    (candidate) => String(candidate._id) !== rowId
-                  ),
-                  total: containedOptimisticRow
-                    ? Math.max(0, group.total - 1)
-                    : group.total,
-                  loaded: true,
-                  needsReload: true,
-                }
-              }
-              return group
-            })
-          )
-          setMoveAnnouncement(
-            `${title} could not be moved to ${target.name}: ${eidosFileErrorMessage(error, "Unable to save the move")}. The change was reverted.`
-          )
-          onError?.(error)
-        })
-        .finally(() => {
-          moveInFlightRef.current = false
-          setMovingGroupKeys(null)
-        })
       return true
     },
-    [disabled, groupField, onCellEdit, onError, view.sorts]
+    [disabled, groupField, scope, startMove, onCellEdit, table.fields]
   )
 
   const order = useContext(CardOrderContext)
@@ -1942,7 +2052,6 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
       event.over &&
       (target?.cardEdge || (isSelected && selection.selectedIds.size > 1))
     ) {
-      if (moveInFlightRef.current) return
       const dest = boardGroups.find(
         (g) => g.key === (target?.parent ?? String(event.over!.id))
       )
@@ -1978,38 +2087,16 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
             : { position: target.cardEdge, anchorRowId: target.rowId }
           : undefined
       if (!placement && !changed.length) return
-      const previousGroups = groupsRef.current
-      // Commit the visible column transition before the batch write so the
-      // destination never falls back to its empty loading state.
-      const optimistic = optimisticBatchMove(
-        previousGroups,
+      startMove(
         ids,
-        dest.key,
-        dest.value,
-        groupField.tableColumnName,
-        view.sorts,
-        placement
-      )
-      moveInFlightRef.current = true
-      setMovingGroupKeys(
+        dest,
         new Set([
           dest.key,
           ...ids.map((key) => locations.get(key)?.group ?? dest.key),
-        ])
+        ]),
+        placement,
+        () => onMoveCards(ids, changed, groupField, dest.value, placement)
       )
-      if (optimistic) setGroups(optimistic)
-      void onMoveCards(ids, changed, groupField, dest.value, placement)
-        .catch((error) => {
-          setGroups(previousGroups)
-          setMoveAnnouncement(
-            eidosFileErrorMessage(error, "Unable to save the move")
-          )
-          onError?.(error)
-        })
-        .finally(() => {
-          moveInFlightRef.current = false
-          setMovingGroupKeys(null)
-        })
       return
     }
     if (order?.drop(event)) return
@@ -2026,30 +2113,32 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     async (group: EidosFileKanbanGroup, title: string) => {
       if (disabled) throw new Error("Eidos File is temporarily read-only")
       if (!groupField) return
-      const result = await onAddRow(groupField, group.value, title)
-      setGroups((current) =>
-        current.map((candidate) =>
-          candidate.key === group.key
-            ? (() => {
-                const retainedRows =
-                  candidate.startOffset === 0 ? candidate.rows : []
-                return {
+      await runWrite(async () => {
+        const result = await onAddRow(groupField, group.value, title)
+        if (activeScope.current !== scope) return
+        setGroups((current) =>
+          current.map((candidate) =>
+            candidate.key === group.key
+              ? {
                   ...candidate,
-                  rows: [result.row, ...retainedRows].slice(
-                    0,
-                    KANBAN_MAX_WINDOW_ROWS
-                  ),
-                  startOffset: 0,
+                  rows:
+                    candidate.startOffset === 0
+                      ? [result.row, ...candidate.rows].slice(
+                          0,
+                          KANBAN_MAX_WINDOW_ROWS
+                        )
+                      : candidate.rows,
+                  nextCursor: undefined,
                   total: candidate.total + 1,
                   loaded: true,
                   needsReload: true,
                 }
-              })()
-            : candidate
+              : candidate
+          )
         )
-      )
+      })
     },
-    [disabled, groupField, onAddRow]
+    [disabled, groupField, onAddRow, runWrite, scope]
   )
 
   const editInspectedRecord = async (
@@ -2059,85 +2148,100 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
   ) => {
     if (disabled) throw new Error("Record editing is temporarily unavailable")
     if (!groupField) throw new Error("Kanban group field is unavailable")
-    const result = await onCellEdit(row, field, value)
-    const rowId = String(result.row._id)
-    setGroups((current) => {
-      if (field.tableColumnName !== groupField.tableColumnName) {
-        return replaceLoadedRow(current, rowId, result.row)
-      }
+    return runWrite(async () => {
+      const result = await onCellEdit(row, field, value)
+      if (activeScope.current !== scope) return result
+      const rowId = String(result.row._id)
+      setGroups((current) => {
+        if (field.tableColumnName !== groupField.tableColumnName) {
+          return replaceLoadedRow(current, rowId, result.row)
+        }
 
-      const source = current.find((group) =>
-        group.rows.some((candidate) => String(candidate._id) === rowId)
-      )
-      const nextGroupValue = result.row[groupField.tableColumnName]
-      const target = current.find(
-        (group) =>
-          group.key ===
-          groupKey(
-            nextGroupValue === null || nextGroupValue === undefined
-              ? null
-              : String(nextGroupValue)
+        const nextValue = result.row[groupField.tableColumnName]
+        const target = nextValue == null ? null : String(nextValue)
+        const moved = optimisticBatchMove(
+          current,
+          [rowId],
+          groupKey(target),
+          target,
+          groupField.tableColumnName,
+          view.sorts
+        )
+        return replaceLoadedRow(moved ?? current, rowId, result.row)
+      })
+      replaceInspectorRow(result.row)
+      return result
+    })
+  }
+
+  const getActionRowIds = useCallback((row: EidosFileRow) => {
+    const rowId = String(row._id)
+    const current = selectionRef.current
+    if (current.selectedIds.has(rowId)) return [...current.selectedIds]
+    current.clear()
+    return [rowId]
+  }, [])
+  const requestDeleteRows = useCallback(
+    (row: EidosFileRow, rowIds: readonly string[]) => {
+      const ids = [...new Set(rowIds.map(String))]
+      const rowId = String(row._id)
+      if (!ids.includes(rowId)) ids.unshift(rowId)
+      setDeleteTarget({ row, rowIds: ids })
+    },
+    []
+  )
+  const kanbanRecordActions = useMemo(
+    () => ({
+      getActionRowIds,
+      onDeleteRowIds:
+        onDeleteRowIds && !disabled ? requestDeleteRows : undefined,
+      actionScope,
+    }),
+    [actionScope, disabled, getActionRowIds, onDeleteRowIds, requestDeleteRows]
+  )
+
+  const deleteRecord = async (row: EidosFileRow) => {
+    const target = deleteTarget
+    if (!target) throw new Error("Record deletion is temporarily unavailable")
+    if (disabled || (!onDeleteRow && !onDeleteRowIds))
+      throw new Error("Record deletion is temporarily unavailable")
+    await runWrite(async () => {
+      const rowIds = target.rowIds
+      if (rowIds.length > 1) {
+        if (!onDeleteRowIds)
+          throw new Error("Selected record deletion is unavailable")
+        const result = await onDeleteRowIds(rowIds)
+        if (!result || result.deletedCount !== rowIds.length)
+          throw new Error(
+            "The deletion result did not match the selected records. Refresh before retrying."
           )
-      )
-      if (!source || !target || source.key === target.key) {
-        return replaceLoadedRow(current, rowId, result.row)
+      } else {
+        if (!onDeleteRow) throw new Error("Record deletion is unavailable")
+        await onDeleteRow(row)
       }
-      return current.map((group) => {
-        if (group.key === source.key) {
+      if (activeScope.current !== scope) return
+      selectionRef.current.remove(rowIds)
+      const deletedIds = new Set(rowIds)
+      setGroups((current) =>
+        current.map((group) => {
+          const deletedRows = group.rows.filter((candidate) =>
+            deletedIds.has(String(candidate._id))
+          )
+          if (deletedRows.length === 0) return group
           return {
             ...group,
             rows: group.rows.filter(
-              (candidate) => String(candidate._id) !== rowId
+              (candidate) => !deletedIds.has(String(candidate._id))
             ),
-            total: Math.max(0, group.total - 1),
-          }
-        }
-        if (group.key === target.key) {
-          const retainedRows =
-            group.startOffset === 0
-              ? group.rows.filter(
-                  (candidate) => String(candidate._id) !== rowId
-                )
-              : []
-          return {
-            ...group,
-            rows: [result.row, ...retainedRows].slice(
-              0,
-              KANBAN_MAX_WINDOW_ROWS
-            ),
-            startOffset: 0,
-            total: group.total + 1,
-            loaded: true,
+            nextCursor: undefined,
             needsReload: true,
+            total: Math.max(0, group.total - deletedRows.length),
           }
-        }
-        return group
-      })
+        })
+      )
+      if (inspectedRow && deletedIds.has(String(inspectedRow._id)))
+        closeInspectorRow()
     })
-    replaceInspectorRow(result.row)
-    return result
-  }
-
-  const deleteRecord = async (row: EidosFileRow) => {
-    if (disabled || !onDeleteRow) return
-    await onDeleteRow(row)
-    const rowId = String(row._id)
-    setGroups((current) =>
-      current.map((group) => {
-        const containsRow = group.rows.some(
-          (candidate) => String(candidate._id) === rowId
-        )
-        if (!containsRow) return group
-        return {
-          ...group,
-          rows: group.rows.filter(
-            (candidate) => String(candidate._id) !== rowId
-          ),
-          total: Math.max(0, group.total - 1),
-        }
-      })
-    )
-    if (inspectedRow && String(inspectedRow._id) === rowId) closeInspectorRow()
   }
 
   if (!groupField) {
@@ -2189,11 +2293,12 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
           ref={scrollContainerRef}
           data-eidos-file-kanban-scroll
           data-eidos-file-selection-count={selection.selectedIds.size}
-          tabIndex={0}
+          data-eidos-file-view-focus
+          tabIndex={-1}
           style={selection.marquee ? { userSelect: "none" } : undefined}
           data-eidos-file-cached-group-windows={cachedGroupWindowCount}
           aria-busy={boardBusy}
-          className="relative h-full min-w-0 overflow-x-auto overflow-y-hidden p-3 outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+          className="relative h-full min-w-0 overflow-x-auto overflow-y-hidden p-3 outline-hidden"
         >
           {countsError !== null && !hasUsableBoard ? (
             <div
@@ -2215,78 +2320,89 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
               </Button>
             </div>
           ) : (
-            <SelectedCards.Provider value={selection.selectedIds}>
-              <KanbanProvider
-                onDragEnd={dragEnd}
-                onDragStart={() => setDragging(true)}
-                onDragCancel={() => {
-                  setDragging(false)
-                  setMoveAnnouncement("Record move cancelled.")
-                }}
-                className="relative !block h-full"
-              >
-                <div
-                  className="relative h-full"
-                  style={{
-                    width:
-                      virtualColumns.length > 0
-                        ? columnVirtualizer.getTotalSize()
-                        : estimatedTotalWidth,
+            <KanbanRecordActionsContext.Provider value={kanbanRecordActions}>
+              <SelectedCards.Provider value={selection.selectedIds}>
+                <KanbanProvider
+                  onDragEnd={dragEnd}
+                  onDragStart={() => setDragging(true)}
+                  onDragCancel={() => {
+                    setDragging(false)
+                    setMoveAnnouncement("Record move cancelled.")
                   }}
+                  className="relative !block h-full"
                 >
-                  {renderedColumns.map((virtualColumn) => {
-                    const group = boardGroups[virtualColumn.index]
-                    if (!group) return null
-                    return (
-                      <div
-                        key={group.key}
-                        className="absolute inset-y-0 left-0 [contain:layout_style]"
-                        data-index={virtualColumn.index}
-                        style={{
-                          width: virtualColumn.size,
-                          transform: `translate3d(${virtualColumn.start}px, 0, 0)`,
-                        }}
-                      >
-                        <EidosFileKanbanColumn
-                          group={group}
-                          table={table}
-                          view={view}
-                          cardLayout={cardLayout}
-                          disabled={
-                            disabled || movingGroupKeys?.has(group.key) === true
-                          }
-                          moveBusy={movingGroupKeys?.has(group.key) === true}
-                          width={columnWidth}
-                          color={eidosFileOptionColor(group.color, theme)}
-                          onOpen={openInspectorRow}
-                          onDelete={onDeleteRow ? setDeleteRow : undefined}
-                          moveOptions={moveOptions}
-                          onMove={moveRecord}
-                          focusedRowId={
-                            focusedGroup?.key === group.key &&
-                            (recordFocus || focusedRow)
-                              ? String((recordFocus?.row ?? focusedRow)!._id)
-                              : undefined
-                          }
-                          focusedRowIndex={
-                            focusedGroup?.key === group.key &&
-                            focusedGroupIndex >= 0
-                              ? focusedGroupIndex
-                              : undefined
-                          }
-                          focusedRowToken={recordFocus?.token}
-                          collapsed={collapsedGroupKeys.has(group.key)}
-                          onCollapsedChange={setGroupCollapsed}
-                          onRequestRange={requestGroupRange}
-                          onRetry={retryGroup}
-                          onCreate={createInGroup}
-                        />
-                      </div>
-                    )
-                  })}
-                </div>
-              </KanbanProvider>
-            </SelectedCards.Provider>
+                  <div
+                    className="relative h-full"
+                    style={{
+                      width:
+                        virtualColumns.length > 0
+                          ? columnVirtualizer.getTotalSize()
+                          : estimatedTotalWidth,
+                    }}
+                  >
+                    {renderedColumns.map((virtualColumn) => {
+                      const group = boardGroups[virtualColumn.index]
+                      if (!group) return null
+                      return (
+                        <div
+                          key={group.key}
+                          className="absolute inset-y-0 left-0 [contain:layout_style]"
+                          data-index={virtualColumn.index}
+                          style={{
+                            width: virtualColumn.size,
+                            transform: `translate3d(${virtualColumn.start}px, 0, 0)`,
+                          }}
+                        >
+                          <EidosFileKanbanColumn
+                            group={group}
+                            table={table}
+                            view={view}
+                            cardLayout={cardLayout}
+                            disabled={
+                              disabled ||
+                              movingGroupKeys?.has(group.key) === true
+                            }
+                            moveBusy={movingGroupKeys?.has(group.key) === true}
+                            width={columnWidth}
+                            color={eidosFileOptionColor(group.color, theme)}
+                            onOpen={openInspectorRow}
+                            onDelete={
+                              onDeleteRow
+                                ? (row) =>
+                                    setDeleteTarget({
+                                      row,
+                                      rowIds: [String(row._id)],
+                                    })
+                                : undefined
+                            }
+                            moveOptions={moveOptions}
+                            onMove={moveRecord}
+                            focusedRowId={
+                              focusedGroup?.key === group.key &&
+                              (recordFocus || focusedRow)
+                                ? String((recordFocus?.row ?? focusedRow)!._id)
+                                : undefined
+                            }
+                            focusedRowIndex={
+                              focusedGroup?.key === group.key &&
+                              focusedGroupIndex >= 0
+                                ? focusedGroupIndex
+                                : undefined
+                            }
+                            focusedRowToken={recordFocus?.token}
+                            collapsed={collapsedGroupKeys.has(group.key)}
+                            onCollapsedChange={setGroupCollapsed}
+                            onRequestRange={requestGroupRange}
+                            onRetry={retryGroup}
+                            onCreate={createInGroup}
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                </KanbanProvider>
+              </SelectedCards.Provider>
+            </KanbanRecordActionsContext.Provider>
           )}
           {selection.marquee && (
             <div
@@ -2354,14 +2470,19 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
             onSearchRelation={onSearchRelation}
           />
         ) : null)}
-      {onDeleteRow ? (
+      {onDeleteRow || onDeleteRowIds ? (
         <EidosFileRecordDeleteDialog
           undoableDelete={undoableDelete}
-          row={deleteRow}
+          row={deleteTarget?.row ?? null}
+          count={deleteTarget?.rowIds.length ?? 1}
           fields={table.fields}
-          disabled={disabled}
+          disabled={
+            disabled ||
+            (!!deleteTarget &&
+              (deleteTarget.rowIds.length > 1 ? !onDeleteRowIds : !onDeleteRow))
+          }
           onOpenChange={(open) => {
-            if (!open) setDeleteRow(null)
+            if (!open) setDeleteTarget(null)
           }}
           onDelete={deleteRecord}
           onError={onError}

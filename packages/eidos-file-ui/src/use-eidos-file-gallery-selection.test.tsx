@@ -129,6 +129,21 @@ describe("Gallery pointer selection lifecycle", () => {
     host.remove()
   })
 
+  it("clears native text highlighting when Shift-click selects a card", () => {
+    const title = surface.querySelector("span")!
+    const selection = document.getSelection()!
+    selection.selectAllChildren(title)
+    expect(selection.toString()).toBe("Card A")
+    act(() => {
+      title.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 1, shiftKey: true })
+      )
+    })
+    expect(selected()).toBe("a")
+    expect(selection.toString()).toBe("")
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it("starts after the threshold, retains selection and suppresses the drag's click", () => {
     down()
     move(8, 8)
@@ -169,23 +184,27 @@ describe("Gallery pointer selection lifecycle", () => {
     expect(selected()).toBe("")
   })
 
-  it("starts a marquee from card content while an ordinary card click still opens", () => {
+  it("does not start a marquee from card content", () => {
     const title = host.querySelector("span")!
     pointer("pointerdown", title, 30, 30)
     move(250, 130)
-    expect(selected()).toBe("a,b")
+    expect(host.querySelector("[data-marquee]")).toBeNull()
+    expect(selected()).toBe("")
     up(250, 130)
     act(() =>
       title.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }))
     )
-    expect(open).not.toHaveBeenCalled()
-    pointer("pointerdown", title, 30, 30)
-    up(30, 30)
-    act(() =>
-      title.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }))
-    )
     expect(open).toHaveBeenCalledOnce()
-    expect(selected()).toBe("a,b")
+    expect(capture).not.toHaveBeenCalled()
+  })
+
+  it("starts a marquee from the gap between cards", () => {
+    pointer("pointerdown", surface, 130, 40)
+    move(250, 130)
+    expect(host.querySelector("[data-marquee]")).not.toBeNull()
+    expect(selected()).toBe("b")
+    up(250, 130)
+    expect(capture).toHaveBeenCalledWith(1)
   })
 
   it("suppresses a delayed trailing click until the next deliberate press", async () => {

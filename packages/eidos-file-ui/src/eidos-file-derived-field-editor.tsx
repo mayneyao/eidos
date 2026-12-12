@@ -10,10 +10,14 @@ import {
   type EidosFileTableSnapshot,
 } from "@eidos.space/eidos-file"
 
+import { EidosFileFormulaComposer } from "./eidos-file-formula-composer"
 import {
-  EidosFileFormulaComposer,
-  type EidosFileFormulaInputRef,
-} from "./eidos-file-formula-composer"
+  FormulaHeading,
+  FormulaSaveHint,
+  guardFormulaEscape,
+} from "./formula-editor-chrome"
+import { FieldChoiceLabel } from "./field-settings"
+import { SettingsRow } from "./ui/settings"
 import { useEidosFileUI } from "./context"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import { isEidosFileRecordLabelField } from "./eidos-file-field-visibility"
@@ -72,8 +76,7 @@ export function EidosFileFormulaEditorPopover({
   ) => Promise<EidosFileFormulaPreview>
   onSave: (property: Record<string, unknown>) => Promise<void> | void
 }) {
-  const { translate: t, interactionMode } = useEidosFileUI()
-  const editorRef = useRef<EidosFileFormulaInputRef>(null)
+  const { translate: t } = useEidosFileUI()
   const initializedSessionRef = useRef<string | null>(null)
   const savingRef = useRef(false)
   const [formula, setFormula] = useState("")
@@ -127,9 +130,7 @@ export function EidosFileFormulaEditorPopover({
     setFormulaValid(false)
     setSaving(false)
     setError(null)
-    if (interactionMode === "desktop")
-      window.setTimeout(() => editorRef.current?.focus(), 0)
-  }, [field, open, sessionKey, interactionMode])
+  }, [field, open, sessionKey])
 
   const requestOpenChange = (nextOpen: boolean) => {
     if (!nextOpen && savingRef.current) return
@@ -166,34 +167,10 @@ export function EidosFileFormulaEditorPopover({
           void save()
         }}
       >
-        <div className="flex items-center justify-between gap-3 border-b px-3 py-2">
-          <div className="min-w-0">
-            <h2 className="truncate text-xs font-medium">
-              {t("Edit formula")}
-            </h2>
-            <p className="truncate text-[10px] text-muted-foreground">
-              {field?.name ?? t("Formula")}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={saving}
-              onClick={() => requestOpenChange(false)}
-            >
-              {t("Cancel")}
-            </Button>
-            <Button
-              type="submit"
-              size="xs"
-              disabled={saving || !formula.trim() || !formulaValid}
-            >
-              {saving ? t("Saving…") : t("Save")}
-            </Button>
-          </div>
-        </div>
+        <FormulaHeading
+          name={field?.name ?? t("Formula")}
+          currentRecord={Boolean(previewRowId)}
+        />
         <EidosFileFormulaComposer
           field={field}
           fields={fields}
@@ -201,7 +178,6 @@ export function EidosFileFormulaEditorPopover({
           columnName={field?.tableColumnName ?? "formula"}
           formula={formula}
           displayType={displayType}
-          editorRef={editorRef}
           onFormulaChange={(value) => {
             setFormula(value)
             setError(null)
@@ -221,6 +197,25 @@ export function EidosFileFormulaEditorPopover({
             {error}
           </p>
         ) : null}
+        <div className="eidos-field-form-actions">
+          <FormulaSaveHint />
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={saving}
+            onClick={() => requestOpenChange(false)}
+          >
+            {t("Cancel")}
+          </Button>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={saving || !formula.trim() || !formulaValid}
+          >
+            {saving ? t("Saving…") : t("Save")}
+          </Button>
+        </div>
       </form>
     </>
   )
@@ -254,6 +249,8 @@ export function EidosFileFormulaEditorPopover({
         sideOffset={anchor ? 2 : 0}
         collisionPadding={12}
         data-eidos-file-formula-editor
+        onEscapeKeyDown={guardFormulaEscape}
+        onOpenAutoFocus={(event) => event.preventDefault()}
         className="max-h-[var(--radix-popover-content-available-height)] w-[600px] max-w-[calc(100vw-24px)] overflow-y-auto p-0"
       >
         {content}
@@ -366,8 +363,8 @@ export function EidosFileLookupEditorPopover({
 
   const content = (
     <>
-      <div className="border-b px-4 py-3">
-        <h2 className="text-sm font-semibold">{t("Edit lookup")}</h2>
+      <div className="eidos-field-form-heading">
+        <h2 className="text-sm font-medium">{t("Edit lookup")}</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {t("Derive {name} through an existing relation.", {
             name: field?.name ?? t("a value"),
@@ -375,9 +372,8 @@ export function EidosFileLookupEditorPopover({
         </p>
       </div>
       <form onSubmit={(event) => void submit(event)}>
-        <div className="grid gap-3 px-4 py-3">
-          <label className="grid gap-1.5 text-xs font-medium">
-            {t("Relation")}
+        <div className="eidos-field-inline-config">
+          <SettingsRow label={t("Relation")}>
             <Select
               value={selectedRelation?.id ?? ""}
               disabled={saving}
@@ -386,39 +382,43 @@ export function EidosFileLookupEditorPopover({
                 setTargetField("")
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger
+                aria-label={t("Relation")}
+                className="eidos-view-settings-select-trigger h-7 w-fit"
+              >
                 <SelectValue placeholder={t("Choose a relation")} />
               </SelectTrigger>
               <SelectContent>
                 {relations.map((relation) => (
                   <SelectItem key={relation.id!} value={relation.id!}>
-                    {relation.name}
+                    <FieldChoiceLabel field={relation} />
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          </label>
-          <label className="grid gap-1.5 text-xs font-medium">
-            {t("Target field")}
+          </SettingsRow>
+          <SettingsRow label={t("Target field")}>
             <Select
               value={selectedTarget?.id ?? ""}
               disabled={saving}
               onValueChange={setTargetField}
             >
-              <SelectTrigger>
+              <SelectTrigger
+                aria-label={t("Target field")}
+                className="eidos-view-settings-select-trigger h-7 w-fit"
+              >
                 <SelectValue placeholder={t("Choose a target field")} />
               </SelectTrigger>
               <SelectContent>
                 {targets.map((target) => (
                   <SelectItem key={target.id!} value={target.id!}>
-                    {target.name}
+                    <FieldChoiceLabel field={target} />
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          </label>
-          <label className="grid gap-1.5 text-xs font-medium">
-            {t("Calculate")}
+          </SettingsRow>
+          <SettingsRow label={t("Calculate")}>
             <Select
               value={aggregate}
               disabled={saving}
@@ -426,7 +426,10 @@ export function EidosFileLookupEditorPopover({
                 setAggregate(value as EidosFileLookupAggregate)
               }
             >
-              <SelectTrigger>
+              <SelectTrigger
+                aria-label={t("Calculate")}
+                className="eidos-view-settings-select-trigger h-7 w-fit"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -447,16 +450,18 @@ export function EidosFileLookupEditorPopover({
                 ))}
               </SelectContent>
             </Select>
-          </label>
+          </SettingsRow>
           {error ? (
             <p className="text-xs text-destructive" role="alert">
               {error}
             </p>
           ) : null}
         </div>
-        <div className="flex items-center justify-end gap-2 border-t px-4 py-2.5">
+        <div className="eidos-field-form-actions">
           <Button
             type="button"
+            size="sm"
+            className="h-7 text-xs"
             variant="ghost"
             disabled={saving}
             onClick={() => onOpenChange(false)}
@@ -465,6 +470,8 @@ export function EidosFileLookupEditorPopover({
           </Button>
           <Button
             type="submit"
+            size="sm"
+            className="h-7 text-xs"
             disabled={
               saving ||
               !selectedRelation ||
@@ -487,7 +494,7 @@ export function EidosFileLookupEditorPopover({
       <PopoverContent
         align="end"
         side="bottom"
-        className="w-80 max-w-[calc(100vw-24px)] p-0"
+        className="eidos-settings-popover w-72 max-w-[calc(100vw-24px)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0"
       >
         {content}
       </PopoverContent>

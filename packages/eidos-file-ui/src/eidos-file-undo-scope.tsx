@@ -67,11 +67,16 @@ export function EidosFileUndoScope({
         'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="menu"],[role="dialog"],[role="alertdialog"]'
       )
     )
-      return // Only explicit View navigation changes this key. Data reloads never
-      // reclaim focus; Glide retains its own canvas activation lifecycle.
-    ;(
-      root.current?.querySelector<HTMLElement>('[tabindex="0"]') ?? root.current
-    )?.focus({ preventScroll: true })
+      return
+    // Focus the viewport on view entry only. It receives shortcuts without
+    // adding a Tab stop, and data reloads leave the active control alone.
+    const target =
+      root.current?.querySelector<HTMLElement>(
+        "[data-eidos-file-view-focus]"
+      ) ??
+      root.current?.querySelector<HTMLElement>('[tabindex="0"]') ??
+      root.current
+    target?.focus({ preventScroll: true })
   }, [history, focusKey, focusRequestToken, grid])
   useEidosFilePendingEdit(state.busy)
   useEffect(() => {

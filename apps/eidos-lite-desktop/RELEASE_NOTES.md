@@ -1,30 +1,43 @@
 ## What's new
 
-### Arrange records in each view
+This update makes it easier to bring in data from another spreadsheet, edit records in batches and arrange them differently in each view. We've also redesigned field and view settings, refined editing in cells, expanded records and the Formula editor, and improved menus, themes, search and version history.
 
-Drag rows in a Grid or cards in a Gallery or Kanban view to set their order. Each view remembers its own arrangement. In Grid, check several rows to move them together, even if they are apart. The drag preview shows what you picked up, and a line marks where it will land. You can also move a row with `Alt+↑` or `Alt+↓`, or insert a record above or below it. In Kanban, drag a selection of cards to a specific spot in another group.
+### Preview new columns before pasting
 
-### Paste a range that needs more rows or columns
+Copy a range from another spreadsheet, select the starting cell in Grid and paste. Extra rows are added automatically. If the range needs new columns, a preview shows them in green alongside existing columns. Check the names, types and sample values before you confirm.
 
-Paste a block of cells into Grid and extra rows appear automatically. If the data needs new columns, a preview shows their names, types and sample values alongside the existing column. Review the columns highlighted in green before confirming.
+[![Two new columns appear in green beside Team.](https://media.eidos.space/releases/lite/0.43.0/paste-preview/14def357d68f8280e94fe6bac5b94932f2223f0af3d8e262572c697168a6a564/screenshot.webp)](https://media.eidos.space/releases/lite/0.43.0/paste-preview/14def357d68f8280e94fe6bac5b94932f2223f0af3d8e262572c697168a6a564/screenshot.webp)
 
-### Edit a field across selected records
+### Edit multiple records at once
 
-Check the rows you want to update, then choose a field from the toolbar above the view tabs. Its editor opens so you can set the value for all selected records at once. You can also drag to select a rectangle of cells and right-click inside it to edit the rows it covers.
+Check several rows in Grid and choose a field from the toolbar above the view tabs. You can mark several tasks as done or give them all the same due date in one step.
+
+You can also drag to select a range of cells and right-click inside it to edit the records it covers.
+
+[![Select three Grid rows and set their status to Done.](https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/poster.webp)](https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/demo.mp4)\
+[Watch the demo](https://media.eidos.space/releases/lite/0.43.0/bulk-edit/ee51caf75fa84d8f2f42116d62530dcafcd1f8d8b7becd650f99a9a7bff84f4b/demo.mp4)
+
+### Arrange records independently in each view
+
+Keep a different record order in each view of the same table. Clear the sort rules in the current view to arrange records by hand. Each view remembers its order when you reopen the file.
+
+- **Grid** lets you drag several rows together, even if they aren't adjacent. You can also insert a record above or below a specific row.
+- **Gallery** lets you drag a selection box around several cards and move them together. Other cards stay in place while an insertion line marks the destination. The cards stay selected after you drop them.
+- **Kanban** lets you move several cards to a specific position in another group. One undo restores their original groups and positions. The board keeps your scroll position after you move or delete cards.
+
+> **Compatibility note** — Once you save a manual order, only clients that support this feature can open the file. If you use the file on multiple devices, check that all your clients support manual ordering first.
+
+[![Select two Gallery cards and drag them to the insertion line in the first row.](https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/poster.webp)](https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/demo.mp4)\
+[Watch the demo](https://media.eidos.space/releases/lite/0.43.0/gallery-order/f13f3377512581fd9e035f6fdd472f70c74b088955575c8999dbdf51226149de/demo.mp4)
 
 ## Improvements
 
-- **Add a field where you need it.** Insert a column to the left, to the right or at the end of a Grid. The field picker opens at the new column. Field settings use a compact two-column layout, and table and view tabs can be reordered by dragging the tab itself.
-- **Edit select options in place.** Drag to reorder options, rename an option or change its color independently. In Grid, the first click selects a choice cell and a second click opens its editor.
-- **Move Kanban cards together.** When you drag several cards to another group, the cards and both group counts update together. One undo returns the cards to their previous group.
-- Space folders start collapsed. Expand a folder individually or choose **Expand all folders** from the Space menu.
-- The **Calculate** submenu in a column header shows the calculations available for that field type.
-- LAN pairing invitations now include eligible addresses on custom IPv4 subnets such as `50.0.1.x`. The phone must be able to reach the computer and use a mobile version that supports that subnet.
+- Drag sort rules to change their priority.
+- Drag Select and Multi-select options to reorder them, rename them directly or change their colors independently.
+- LAN pairing invitations now include eligible addresses on custom IPv4 subnets. Your phone must be able to reach the computer and run a mobile version that supports the subnet.
 
 ## Bug fixes
 
-- With text wrapping enabled, Grid now wraps long Chinese text and words without spaces to the column width while keeping the chosen row height. Open the cell to read the full text.
-- Opening **File Properties** for a file moved into the Space outside Lite could report that the file was no longer available while the file list was catching up.
-- If the last table you visited has been deleted, reopening the file or going back in history now takes you to a remaining table.
-- Rapid typing followed by Enter in a Grid cell could lose the text you just entered.
-- Long attachment lists now scroll inside the Files popover while the actions at the bottom stay within reach.
+- Files now open even if a Select field refers to a default option that no longer exists. New records leave that field empty.
+- With text wrapping enabled, Grid now wraps long Chinese text and words without spaces to the column width while keeping the selected row height.
+- If the last table you visited was deleted, reopening the file or going back in history now opens a remaining table.

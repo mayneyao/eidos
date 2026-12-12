@@ -43,6 +43,7 @@ import type {
   PublishManagementData,
 } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
+import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 import "./publish-management.css"
 import { PublishEmptyGuide } from "./publish-site-empty"
 
@@ -645,7 +646,10 @@ export function PublishManagement({
             <div
               id={usageId + "-tools"}
               {...popoverAuto}
+              data-lite-menu
               className="publish-overflow"
+              onPointerMove={trackMenuPointer}
+              onKeyDown={navigateMenu}
             >
               <button
                 type="button"
@@ -1013,7 +1017,10 @@ export function PublishManagement({
                     <div
                       id={usageId + "-site-menu"}
                       {...popoverAuto}
+                      data-lite-menu
                       className="publish-overflow"
+                      onPointerMove={trackMenuPointer}
+                      onKeyDown={navigateMenu}
                       onClick={(e) => e.currentTarget.hidePopover?.()}
                     >
                       {source && (
@@ -1452,7 +1459,10 @@ export function PublishManagement({
                             <div
                               id={menuId}
                               {...popoverAuto}
+                              data-lite-menu
                               className="publish-overflow"
+                              onPointerMove={trackMenuPointer}
+                              onKeyDown={navigateMenu}
                               onClick={(e) => e.currentTarget.hidePopover?.()}
                             >
                               {pub.online && (

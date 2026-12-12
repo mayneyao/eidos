@@ -194,6 +194,98 @@ it
   }
 )
 
+it.runIf(supportsElectron43NodeSqlite)(
+  "opens and writes files with a dangling Select default while ignoring that default",
+  async () => {
+    const database = new DatabaseSync(":memory:")
+    const port = new NodeSqliteConnectionPort(database)
+    const connection = new ConnectionPortEidosFileConnection(port)
+    initializeEidosFileSchema(connection)
+    const runtime = new EidosFileRuntime(connection)
+    try {
+      runtime.createTable({
+        name: "Tasks",
+        fields: [
+          { name: "Title", type: "text", isRecordLabel: true },
+          {
+            name: "Status",
+            type: "select",
+            property: {
+              options: [
+                { color: "gray", name: "Todo" },
+                { color: "green", name: "Done" },
+              ],
+              defaultOption: "Todo",
+            },
+          },
+        ],
+      })
+      const table = database
+        .prepare("SELECT id FROM eidos__tables WHERE name = 'Tasks' LIMIT 1")
+        .get() as { id: string }
+      const fields = database
+        .prepare(
+          "SELECT id, name FROM eidos__fields WHERE table_id = ? AND name IN ('Title', 'Status')"
+        )
+        .all(table.id) as Array<{ id: string; name: string }>
+      const titleId = fields.find((field) => field.name === "Title")!.id
+      const statusId = fields.find((field) => field.name === "Status")!.id
+      database
+        .prepare(
+          `UPDATE eidos__fields
+           SET settings_json = ?
+           WHERE id = ?`
+        )
+        .run(
+          '{"defaultOption":"Missing","options":[{"color":"gray","name":"Todo"},{"color":"green","name":"Done"}]}',
+          statusId
+        )
+
+      expect(validateEidosFile(connection)).toMatchObject({
+        valid: true,
+        errors: [],
+        warnings: [
+          expect.objectContaining({
+            code: "dangling-select-default-option",
+          }),
+        ],
+      })
+      const opened = await Runtime.open(
+        port,
+        runtimeEnvironment(),
+        "readwrite",
+        runtimeFactoryContext
+      )
+      const snapshot = await opened.service.getSnapshot(
+        {},
+        runtimeContext("dangling-default-snapshot")
+      )
+      const inserted = await opened.service.mutateRows(
+        {
+          tableId: table.id,
+          expectedRevision: snapshot.revision,
+          changes: [
+            {
+              kind: "create",
+              clientKey: "dangling-default-row",
+              values: { [titleId]: "New row" },
+            },
+          ],
+          returning: {
+            fields: [statusId],
+            resolveRelations: [],
+          },
+        },
+        runtimeContext("create-with-dangling-default")
+      )
+      expect(inserted.returnedRows?.rows[0]?.values).toEqual([null])
+      await opened.service.close(runtimeContext("close-dangling-default"))
+    } finally {
+      database.close()
+    }
+  }
+)
+
 describe.runIf(supportsElectron43NodeSqlite)(
   "NodeSqliteConnectionPort EA-Connection-1.0",
   () => {

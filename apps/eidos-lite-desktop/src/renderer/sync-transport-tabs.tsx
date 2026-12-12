@@ -1,3 +1,4 @@
+import { Smartphone } from "lucide-react"
 import {
   createContext,
   useContext,
@@ -101,6 +102,7 @@ export function SyncTransportTabs({
           className="sync-inspector-link"
           onClick={() => navigateCurrentWindow({ type: "mobile-guide" })}
         >
+          <Smartphone aria-hidden="true" />
           {t("Open on your phone")}
         </button>
       </section>

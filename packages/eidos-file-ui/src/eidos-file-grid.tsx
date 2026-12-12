@@ -55,6 +55,13 @@ import DataEditor, {
   type Theme,
 } from "@glideapps/glide-data-grid"
 import { GripVertical, Plus, Trash2, X } from "lucide-react"
+import {
+  scalarField,
+  scalarValue,
+  useGridScalarEditor,
+} from "./cells/grid-scalar-editor"
+import { GridSurfaceVisibility } from "./cells/grid-editor-surface"
+import { changeRating, type RatingCell } from "./cells/rating-cell"
 import { GridBulkFieldButtons } from "./grid-bulk-field-buttons"
 import {
   eidosFileValueEditor,
@@ -575,6 +582,16 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   } = useEidosFileUI()
   const displayLocale = getEidosFileUIFormattingLocale(locale)
   useGlideDataGridPortal(themeName)
+  const scalarEditor = useGridScalarEditor()
+  const [surfaceVisible, setSurfaceVisible] = useState(false)
+  const provideEditor = useCallback<
+    NonNullable<DataEditorProps["provideEditor"]>
+  >(
+    (cell) =>
+      scalarEditor.provide(cell) ??
+      (onPendingEditChange ? providePendingEditor(cell) : undefined),
+    [scalarEditor, onPendingEditChange]
+  )
   const containerRef = useRef<HTMLDivElement>(null)
   const {
     suppressTouch,
@@ -1985,6 +2002,21 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         displayLocale
       )
       if (
+        interactionMode !== "mobile" &&
+        cell.allowOverlay &&
+        "readonly" in cell &&
+        !cell.readonly &&
+        (field.type === "text" ||
+          field.type === "integer" ||
+          field.type === "number" ||
+          field.type === "url")
+      ) {
+        Object.assign(cell, {
+          [scalarField]: field,
+          [scalarValue]: row[field.tableColumnName],
+        })
+      }
+      if (
         view?.properties?.textWrapping === true &&
         cell.kind === GridCellKind.Text &&
         cell.allowWrapping === true &&
@@ -2140,6 +2172,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       activateUrl,
       canAlterSchema,
       cacheRevision,
+      interactionMode,
       columns,
       codeFontFamily,
       pastePreview,
@@ -4037,7 +4070,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   const bulkLocked =
     gridWriteLocked || mutationInFlight || Boolean(pendingRowCreateCount)
   const toolbarHost =
-    selectedCount && bulkFields.length && interactionMode !== "mobile"
+    selectedCount &&
+    (selectedCount > 1 || !inspectedRow || inspectedRowId === null) &&
+    bulkFields.length &&
+    interactionMode !== "mobile"
       ? containerRef.current
           ?.closest("[data-eidos-file-editor-shell]")
           ?.querySelector("[data-eidos-file-view-tabs]")
@@ -4133,145 +4169,207 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         onKeyDownCapture={onGridContainerKeyDownCapture}
         onKeyDown={onGridContainerKeyDown}
       >
-        <DataEditor
-          {...gridConfig}
-          onPaste={onGridPaste}
-          ref={gridRef}
-          theme={theme}
-          columns={previewColumns}
-          rows={
-            pastePreview
-              ? Math.max(
-                  rowCount,
-                  pastePreview.start + pastePreview.values.length
-                )
-              : rowCount
-          }
-          rowHeight={
-            interactionMode === "mobile"
-              ? Math.max(48, viewRowHeight(view))
-              : viewRowHeight(view)
-          }
-          freezeColumns={freezeColumns}
-          getCellContent={
-            insertColumnIndex === null
-              ? getCellContent
-              : ([col, row]) =>
-                  col === insertColumnIndex
-                    ? {
-                        kind: GridCellKind.Text,
-                        data: "",
-                        displayData: "",
-                        readonly: true,
-                        allowOverlay: false,
-                      }
-                    : getCellContent([
-                        col > insertColumnIndex ? col - 1 : col,
-                        row,
-                      ])
-          }
-          onVisibleRegionChanged={onVisibleRegionChanged}
-          onItemHovered={onItemHovered}
-          customRenderers={EIDOS_FILE_GRID_CUSTOM_RENDERERS}
-          provideEditor={onPendingEditChange ? providePendingEditor : undefined}
-          onDragOverCell={onDragOverCell}
-          onDragLeave={() => setFileDropHighlights([])}
-          onDrop={onDrop}
-          highlightRegions={[
-            ...searchHighlightRegions,
-            ...draftMoveHighlightRegions,
-            ...fileDropHighlights,
-          ]}
-          fillHandle={!gridWriteLocked}
-          gridSelection={
-            insertColumnIndex !== null
-              ? {
-                  rows: CompactSelection.empty(),
-                  columns: CompactSelection.empty(),
-                }
-              : (history.gridSelection ?? undefined)
-          }
-          onCellEdited={gridWriteLocked ? undefined : onCellEditedWithRetarget}
-          onCellsEdited={gridWriteLocked ? undefined : onCellsEdited}
-          onDelete={
-            gridWriteLocked || !canDeleteRow ? undefined : onDeleteSelection
-          }
-          onGridSelectionChange={handleGridSelectionChangeWithDraftRelease}
-          onCellActivated={onEditFormula ? onCellActivated : undefined}
-          onCellClicked={
-            interactionMode === "mobile"
-              ? ([columnIndex, rowIndex], event) => {
-                  if (rowIndex === rowCountRef.current) {
-                    event.preventDefault()
-                    return
-                  }
-                  if (suppressTouch(event.isTouch)) {
-                    event.preventDefault()
-                    return
-                  }
-                  const field = fields[columnIndex]
-                  const row = rowsRef.current.get(rowIndex)
-                  if (
-                    !field ||
-                    !row ||
-                    (field.type !== "relation" &&
-                      (gridWriteLocked || !isEidosFileFieldWritable(field)))
+        {columns.length === 0 && view && onViewUpdate && (
+          <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="pointer-events-auto bg-background"
+              onClick={() => {
+                const trigger = containerRef.current
+                  ?.closest("[data-eidos-file-editor-shell]")
+                  ?.querySelector<HTMLButtonElement>(
+                    "[data-eidos-file-view-fields-trigger]"
                   )
-                    return
-                  // Every custom cell uses the touch sheet. Standard cells keep
-                  // Glide's in-place editing, including direct checkbox toggles.
-                  const cell = getCellContent([columnIndex, rowIndex])
-                  if (cell.kind !== GridCellKind.Custom) return
-                  if (field.type === "relation" && !onSearchRelation) return
-                  if (cell.readonly && field.type !== "relation") return
-                  event.preventDefault()
-                  setMobileCell({ field, row, rowIndex })
-                }
-              : undefined
-          }
-          onHeaderClicked={onHeaderClicked}
-          onHeaderContextMenu={onHeaderClicked}
-          onCellContextMenu={onCellContextMenu}
-          onColumnResize={onColumnResize}
-          onColumnMoved={onColumnMoved}
-          rowMarkerWidth={
-            canManualRowOrder && interactionMode !== "mobile"
-              ? Math.max(48, String(rowCount).length * 8 + 28)
-              : undefined
-          }
-          onRowAppended={
-            // Glide counts the trailing row whenever this callback exists.
-            // Keep its footprint during a command; appendRow guards the write.
-            interactionMode === "mobile"
-              ? appendRow
-              : gridReadOnly || !canInsertRow
-                ? undefined
-                : appendRow
-          }
-          rightElement={
-            !gridReadOnly && canAlterSchema && onAddField ? (
-              <Button
-                type="button"
-                disabled={rowCommandInFlight}
-                variant="ghost"
-                className="h-9 w-full justify-start rounded-none px-2 text-muted-foreground"
-                aria-label={t("Add field")}
-                title={t("New field")}
-                onClick={(event) => {
-                  if (interactionMode === "mobile") onAddField()
-                  else
-                    startInsert(
-                      columns.length,
-                      event.currentTarget.getBoundingClientRect()
+                if (trigger) {
+                  trigger.focus()
+                  trigger.click()
+                } else void onViewUpdate({ hiddenFields: [] })
+              }}
+            >
+              {t("Manage fields")}
+            </Button>
+          </div>
+        )}
+        <GridSurfaceVisibility.Provider value={setSurfaceVisible}>
+          <DataEditor
+            {...gridConfig}
+            onPaste={onGridPaste}
+            ref={gridRef}
+            theme={theme}
+            columns={previewColumns}
+            rows={
+              pastePreview
+                ? Math.max(
+                    rowCount,
+                    pastePreview.start + pastePreview.values.length
+                  )
+                : rowCount
+            }
+            rowHeight={
+              interactionMode === "mobile"
+                ? Math.max(48, viewRowHeight(view))
+                : viewRowHeight(view)
+            }
+            freezeColumns={freezeColumns}
+            getCellContent={
+              insertColumnIndex === null
+                ? getCellContent
+                : ([col, row]) =>
+                    col === insertColumnIndex
+                      ? {
+                          kind: GridCellKind.Text,
+                          data: "",
+                          displayData: "",
+                          readonly: true,
+                          allowOverlay: false,
+                        }
+                      : getCellContent([
+                          col > insertColumnIndex ? col - 1 : col,
+                          row,
+                        ])
+            }
+            onVisibleRegionChanged={onVisibleRegionChanged}
+            onItemHovered={onItemHovered}
+            drawFocusRing={!surfaceVisible}
+            customRenderers={EIDOS_FILE_GRID_CUSTOM_RENDERERS}
+            provideEditor={provideEditor}
+            isOutsideClick={scalarEditor.isOutsideClick}
+            onKeyDown={(event) => {
+              if (
+                gridWriteLocked ||
+                interactionMode === "mobile" ||
+                insertColumnIndex !== null ||
+                event.rawEvent?.nativeEvent.isComposing ||
+                event.keyCode === 229 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.altKey ||
+                event.shiftKey ||
+                !/^[0-9]$/.test(event.key)
+              )
+                return
+              const current = gridSelectionRef.current?.current
+              if (
+                !current ||
+                current.range.width !== 1 ||
+                current.range.height !== 1 ||
+                fields[current.cell[0]]?.type !== "rating"
+              )
+                return
+              const cell = getCellContent(current.cell)
+              if (
+                cell.kind !== GridCellKind.Custom ||
+                (cell.data as { kind?: string }).kind !== "rating-cell"
+              )
+                return
+              event.cancel()
+              event.preventDefault()
+              const value = changeRating(cell as RatingCell, Number(event.key))
+              if (value) onCellsEdited([{ location: current.cell, value }])
+            }}
+            onDragOverCell={onDragOverCell}
+            onDragLeave={() => setFileDropHighlights([])}
+            onDrop={onDrop}
+            highlightRegions={[
+              ...searchHighlightRegions,
+              ...draftMoveHighlightRegions,
+              ...fileDropHighlights,
+            ]}
+            fillHandle={!gridWriteLocked}
+            gridSelection={
+              insertColumnIndex !== null
+                ? {
+                    rows: CompactSelection.empty(),
+                    columns: CompactSelection.empty(),
+                  }
+                : (history.gridSelection ?? undefined)
+            }
+            onCellEdited={
+              gridWriteLocked ? undefined : onCellEditedWithRetarget
+            }
+            onCellsEdited={gridWriteLocked ? undefined : onCellsEdited}
+            onDelete={
+              gridWriteLocked || !canDeleteRow ? undefined : onDeleteSelection
+            }
+            onGridSelectionChange={handleGridSelectionChangeWithDraftRelease}
+            onCellActivated={onEditFormula ? onCellActivated : undefined}
+            onCellClicked={
+              interactionMode === "mobile"
+                ? ([columnIndex, rowIndex], event) => {
+                    if (rowIndex === rowCountRef.current) {
+                      event.preventDefault()
+                      return
+                    }
+                    if (suppressTouch(event.isTouch)) {
+                      event.preventDefault()
+                      return
+                    }
+                    const field = fields[columnIndex]
+                    const row = rowsRef.current.get(rowIndex)
+                    if (
+                      !field ||
+                      !row ||
+                      (field.type !== "relation" &&
+                        (gridWriteLocked || !isEidosFileFieldWritable(field)))
                     )
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </Button>
-            ) : undefined
-          }
-          rightElementProps={{ fill: true }}
-        />
+                      return
+                    // Every custom cell uses the touch sheet. Standard cells keep
+                    // Glide's in-place editing, including direct checkbox toggles.
+                    const cell = getCellContent([columnIndex, rowIndex])
+                    if (cell.kind !== GridCellKind.Custom) return
+                    if (field.type === "relation" && !onSearchRelation) return
+                    if (cell.readonly && field.type !== "relation") return
+                    event.preventDefault()
+                    setMobileCell({ field, row, rowIndex })
+                  }
+                : undefined
+            }
+            onHeaderClicked={onHeaderClicked}
+            onHeaderContextMenu={onHeaderClicked}
+            onCellContextMenu={onCellContextMenu}
+            onColumnResize={onColumnResize}
+            onColumnMoved={onColumnMoved}
+            rowMarkerWidth={
+              canManualRowOrder && interactionMode !== "mobile"
+                ? Math.max(48, String(rowCount).length * 8 + 28)
+                : undefined
+            }
+            onRowAppended={
+              // Glide counts the trailing row whenever this callback exists.
+              // Keep its footprint during a command; appendRow guards the write.
+              interactionMode === "mobile"
+                ? appendRow
+                : gridReadOnly || !canInsertRow
+                  ? undefined
+                  : appendRow
+            }
+            rightElement={
+              !gridReadOnly && canAlterSchema && onAddField ? (
+                <Button
+                  type="button"
+                  disabled={rowCommandInFlight}
+                  variant="ghost"
+                  className="h-9 w-full justify-start rounded-none px-2 text-muted-foreground"
+                  aria-label={t("Add field")}
+                  title={t("New field")}
+                  onClick={(event) => {
+                    if (interactionMode === "mobile") onAddField()
+                    else
+                      startInsert(
+                        columns.length,
+                        event.currentTarget.getBoundingClientRect()
+                      )
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </Button>
+              ) : undefined
+            }
+            rightElementProps={{ fill: true }}
+          />
+        </GridSurfaceVisibility.Provider>
         {canManualRowOrder &&
           showRowMarkers &&
           interactionMode !== "mobile" &&
@@ -4419,6 +4517,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           </div>
         ) : null}
         <EidosFileFieldMenu
+          onRestoreFocus={restoreGridFocus}
           state={fieldMenu}
           open={fieldMenu !== null}
           sortDirection={fieldSortDirection}
@@ -4733,6 +4832,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                   if (inspectedRowId === undefined)
                     selectInspectedRowIndex(null)
                   onInspectedRowChange?.(null)
+                  restoreGridFocus()
                 }
               : undefined
           }

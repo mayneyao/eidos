@@ -10,7 +10,7 @@ import {
   type CustomRenderer,
   type ProvideEditorComponent,
 } from "@glideapps/glide-data-grid"
-import { Link2, Search } from "lucide-react"
+import { Link, Search, X } from "lucide-react"
 
 import { drawDrilldownCell } from "./cells/grid-cell-helper"
 import { useEidosFileUI } from "./context"
@@ -20,7 +20,6 @@ import { useEidosFileRelationListbox } from "./eidos-file-relation-listbox"
 import { EidosFileRelationOptionList } from "./eidos-file-relation-option-list"
 import {
   EIDOS_FILE_GRID_EDITOR_BODY_CLASS_NAME,
-  EIDOS_FILE_GRID_EDITOR_CONTROL_CLASS_NAME,
   EIDOS_FILE_GRID_EDITOR_FOOTER_CLASS_NAME,
   EidosFileGridEditorHeader,
   EidosFileGridEditorPopoverContent,
@@ -44,25 +43,39 @@ export type EidosFileRelationCell = CustomCell<EidosFileRelationCellData>
 export const EidosFileRelationCellEditor: ProvideEditorComponent<
   EidosFileRelationCell
 > = ({ value: cell, onChange, onFinishedEditing }) => {
-  const readOnly = useEidosFileValueEditorReadOnly()
+  const hostReadOnly = useEidosFileValueEditorReadOnly()
+  const readOnly = hostReadOnly || cell.readonly === true
   const { translate: t } = useEidosFileUI()
   const [query, setQuery] = useState("")
   const [options, setOptions] = useState<EidosFileRelationValue[]>([])
   const [values, setValues] = useState(cell.data.values)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(Boolean(cell.data.onSearch))
+  const [retry, setRetry] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const search = cell.data.onSearch
+  const changeQuery = (next: string) => {
+    if (next === query) return
+    requestRef.current++
+    setOptions([])
+    setLoading(Boolean(search))
+    setError(null)
+    setQuery(next)
+  }
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(true)
   const requestRef = useRef(0)
 
   useEffect(() => {
-    if (!cell.data.onSearch) return
+    if (!search) {
+      setLoading(false)
+      return
+    }
     const request = ++requestRef.current
     const timer = setTimeout(
       () => {
         setLoading(true)
         setError(null)
-        void cell.data
-          .onSearch?.(query)
+        void search(query)
           .then((result) => {
             if (request === requestRef.current) setOptions(result)
           })
@@ -84,7 +97,7 @@ export const EidosFileRelationCellEditor: ProvideEditorComponent<
       clearTimeout(timer)
       if (requestRef.current === request) requestRef.current += 1
     }
-  }, [cell.data, query])
+  }, [search, query, retry])
 
   const selectedIds = useMemo(
     () => new Set(values.map((value) => value.id)),
@@ -94,7 +107,19 @@ export const EidosFileRelationCellEditor: ProvideEditorComponent<
     () => options.filter((option) => !selectedIds.has(option.id)),
     [options, selectedIds]
   )
-  const choices = useMemo(() => [...values, ...available], [available, values])
+  const visibleSelected = useMemo(
+    () =>
+      query.trim()
+        ? values.filter((item) =>
+            item.title.toLowerCase().includes(query.trim().toLowerCase())
+          )
+        : values,
+    [query, values]
+  )
+  const choices = useMemo(
+    () => [...visibleSelected, ...available],
+    [available, visibleSelected]
+  )
   const {
     activeOption,
     activeOptionId,
@@ -106,8 +131,8 @@ export const EidosFileRelationCellEditor: ProvideEditorComponent<
   } = useEidosFileRelationListbox(choices)
 
   useEffect(() => {
-    setActiveOptionId(available[0]?.id ?? values[0]?.id ?? null)
-  }, [available, setActiveOptionId, values])
+    setActiveOptionId(available[0]?.id ?? visibleSelected[0]?.id ?? null)
+  }, [available, setActiveOptionId, visibleSelected])
 
   const update = (values: EidosFileRelationValue[]) => {
     if (readOnly) return
@@ -125,10 +150,11 @@ export const EidosFileRelationCellEditor: ProvideEditorComponent<
       return
     }
     update(cell.data.multiple ? [...values, option] : [option])
+    if (query) changeQuery("")
   }
   const finish = () => {
-    if (readOnly) return
     setOpen(false)
+    if (readOnly) return onFinishedEditing(undefined)
     onFinishedEditing({
       ...cell,
       copyData:
@@ -144,10 +170,20 @@ export const EidosFileRelationCellEditor: ProvideEditorComponent<
       <EidosFileGridEditorPopoverContent
         role="presentation"
         onPointerDownOutside={finish}
+        onEscapeKeyDown={(event) => {
+          event.preventDefault()
+          if (event.isComposing || event.keyCode === 229) return
+          setOpen(false)
+          onFinishedEditing(undefined, [0, 0])
+        }}
       >
         <EidosFileGridEditorSurface
-          className="max-h-[390px] min-h-48"
+          className="max-h-[min(390px,var(--radix-popover-content-available-height))]"
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) {
+              event.stopPropagation()
+              return
+            }
             if (finishByTab(event)) return
             if (
               event.key === "Enter" &&
@@ -163,14 +199,25 @@ export const EidosFileRelationCellEditor: ProvideEditorComponent<
           }}
         >
           <EidosFileGridEditorHeader
-            icon={<Link2 />}
-            title={t("Link records")}
+            icon={<Link />}
+            title={
+              <span className="flex items-center gap-2">
+                <span className="truncate">{t("Link records")}</span>
+                <span className="ml-auto text-xs font-normal text-muted-foreground">
+                  {t(
+                    cell.data.multiple
+                      ? "Links to multiple records"
+                      : "Links to one record"
+                  )}
+                </span>
+              </span>
+            }
           />
-          <div
-            className={`relative ${EIDOS_FILE_GRID_EDITOR_CONTROL_CLASS_NAME}`}
-          >
-            <Search className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <div className="flex min-h-9 shrink-0 items-center gap-2 border-b px-3">
+            <Search className="size-4 shrink-0 text-muted-foreground" />
             <Input
+              ref={inputRef}
+              type="search"
               value={query}
               autoFocus
               role="combobox"
@@ -180,10 +227,14 @@ export const EidosFileRelationCellEditor: ProvideEditorComponent<
               aria-controls={listboxId}
               aria-activedescendant={activeDescendantId}
               aria-busy={loading}
-              className="h-8 pl-8 text-xs"
+              className="eidos-editor-label h-7 min-w-0 flex-1 rounded-none border-0 p-0 focus-visible:ring-0 [&::-webkit-search-cancel-button]:hidden"
               placeholder={t("Search records")}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => changeQuery(event.target.value)}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                  event.stopPropagation()
+                  return
+                }
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                   event.preventDefault()
                   event.stopPropagation()
@@ -199,14 +250,28 @@ export const EidosFileRelationCellEditor: ProvideEditorComponent<
                 if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                   event.preventDefault()
                   event.stopPropagation()
-                  if (event.metaKey || event.ctrlKey || !activeOption) {
+                  if (event.metaKey || event.ctrlKey) {
                     finish()
-                  } else {
+                  } else if (!loading && !error && activeOption) {
                     toggle(activeOption)
                   }
                 }
               }}
             />
+            {query ? (
+              <button
+                type="button"
+                aria-label={t("Clear search")}
+                className="rounded p-1 text-muted-foreground hover:bg-editor-hover"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  changeQuery("")
+                  inputRef.current?.focus()
+                }}
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
           </div>
           <div className={EIDOS_FILE_GRID_EDITOR_BODY_CLASS_NAME}>
             <EidosFileRelationOptionList
@@ -217,13 +282,17 @@ export const EidosFileRelationCellEditor: ProvideEditorComponent<
               multiple={cell.data.multiple}
               optionId={optionId}
               query={query}
-              selectedValues={values}
+              selectedValues={visibleSelected}
+              readOnly={readOnly}
               targetTableId={cell.data.targetTableId}
               onActiveOptionChange={setActiveOptionId}
               onOpenRecord={finish}
               onToggle={toggle}
             />
-            {!loading && !error && available.length === 0 ? (
+            {!loading &&
+            !error &&
+            available.length === 0 &&
+            (!query || !visibleSelected.length) ? (
               <p className="px-2 py-5 text-center text-xs text-muted-foreground">
                 {values.length > 0 && !query
                   ? t("All loaded records are linked")
@@ -239,20 +308,55 @@ export const EidosFileRelationCellEditor: ProvideEditorComponent<
               </p>
             ) : null}
             {error ? (
-              <p className="px-2 py-3 text-xs text-destructive" role="alert">
-                {error}
-              </p>
+              <div
+                className="flex items-center gap-2 px-2 py-3 text-xs"
+                role="alert"
+              >
+                <span className="min-w-0 flex-1 break-words text-destructive">
+                  {error}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setError(null)
+                    setLoading(true)
+                    setRetry((n) => n + 1)
+                    inputRef.current?.focus()
+                  }}
+                >
+                  {t("Retry")}
+                </Button>
+              </div>
             ) : null}
           </div>
           <div
             className={`${EIDOS_FILE_GRID_EDITOR_FOOTER_CLASS_NAME} justify-between`}
           >
-            <span>{t("Arrow keys navigate · Enter selects")}</span>
+            {values.length && !readOnly ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="-ml-1 h-7 px-2 text-xs font-normal hover:bg-editor-hover"
+                onClick={() => {
+                  update([])
+                  inputRef.current?.focus()
+                }}
+              >
+                {t("Clear selection")} · {values.length}
+              </Button>
+            ) : (
+              <span className="min-w-0 truncate">
+                {t("Arrow keys navigate · Enter selects")}
+              </span>
+            )}
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-6 px-2 text-[10px]"
+              className="h-7 px-2 text-xs font-medium text-foreground hover:bg-editor-hover"
               onClick={finish}
             >
               {t("Done")}

@@ -304,9 +304,22 @@ describe("Eidos File Grid adapter", () => {
     ).toBe(0)
   })
 
+  it.each([null, 0, 3])(
+    "keeps a nullable rating of %s distinct from an empty star selection",
+    (value) => {
+      const rating = { ...field("rating"), nullable: true }
+      const cell = eidosFileValueToGridCell(rating, value)
+      if (cell.kind !== GridCellKind.Custom)
+        throw new Error("Expected rating cell")
+      expect(gridCellToEidosFileValue(rating, cell)).toBe(value)
+      expect(cell.copyData).toBe(value === null ? "" : String(value))
+    }
+  )
+
   it("reuses the rich date and rating cells from the existing table", () => {
     expect(eidosFileValueToGridCell(field("rating"), 4)).toMatchObject({
       kind: GridCellKind.Custom,
+      allowOverlay: false,
       data: { kind: "rating-cell", rating: 4 },
     })
     expect(eidosFileValueToGridCell(field("date"), "2026-07-12")).toMatchObject(

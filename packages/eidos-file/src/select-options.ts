@@ -55,12 +55,21 @@ export function assertEidosFileSelectOptions(
   return options
 }
 
-/** Returns the configured create-time default for a Select Field, if present. */
+/**
+ * Returns a usable create-time default for a Select Field.
+ *
+ * A dangling reference is treated as no default so older or externally
+ * produced files remain readable. Write paths use the strict assertion below.
+ */
 export function parseEidosFileSelectDefaultOption(
   property: Record<string, unknown> | null | undefined
 ): string | null {
-  return typeof property?.defaultOption === "string"
-    ? property.defaultOption
+  const rawDefault = property?.defaultOption
+  if (typeof rawDefault !== "string") return null
+  return parseEidosFileSelectOptions(property).some(
+    (option) => option.name === rawDefault
+  )
+    ? rawDefault
     : null
 }
 

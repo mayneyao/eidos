@@ -4,8 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
-  type FormEvent,
   type ReactNode,
 } from "react"
 import type {
@@ -45,6 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./ui/primitives"
+import { SettingsRow } from "./ui/settings"
 import { useEidosFileUI } from "./context"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import {
@@ -53,14 +52,6 @@ import {
   isEidosFileRecordLabelField,
   isEidosFileContentFieldEligible,
 } from "./eidos-file-field-visibility"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "./ui/dialog"
 
 export interface EidosFileSheetTabActions {
   canDelete: boolean
@@ -107,10 +98,9 @@ export interface EidosFileSheetTabsProps {
   renderTab?: EidosFileSheetTabRenderer
 }
 
-interface RenameRequest {
-  anchorRect: Pick<DOMRect, "height" | "left" | "top" | "width">
-  table: EidosFileTableInfo
-}
+type TableEditor =
+  | { mode: "rename"; table: EidosFileTableInfo }
+  | { mode: "settings"; snapshot: EidosFileTableSnapshot }
 
 function EidosFileSheetTabContextMenu({
   tab,
@@ -205,13 +195,16 @@ export function EidosFileSheetTabs({
 }: EidosFileSheetTabsProps) {
   const { translate: t } = useEidosFileUI()
   const rootRef = useRef<HTMLDivElement>(null)
-  const [renameRequest, setRenameRequest] = useState<RenameRequest | null>(null)
+  const [editor, setEditor] = useState<TableEditor | null>(null)
+  const anchor = useRef<HTMLButtonElement | null>(null)
+  const restoreTabFocus = useRef(false)
+  const nameInput = useRef<HTMLInputElement>(null)
+  const titleId = useId()
+  const settingsTarget = editor?.mode === "settings" ? editor.snapshot : null
   const [deleteTarget, setDeleteTarget] = useState<EidosFileTableInfo | null>(
     null
   )
   const [exportingTableId, setExportingTableId] = useState<string | null>(null)
-  const [settingsTarget, setSettingsTarget] =
-    useState<EidosFileTableSnapshot | null>(null)
   const [recordLabelFieldId, setRecordLabelFieldId] = useState("")
   const [contentFieldId, setContentFieldId] = useState("__none__")
   const [name, setName] = useState("")
@@ -219,27 +212,12 @@ export function EidosFileSheetTabs({
     null
   )
   const [error, setError] = useState<string | null>(null)
-  useEidosFilePendingEdit(
-    Boolean(renameRequest || settingsTarget || deleteTarget || busy)
-  )
+  useEidosFilePendingEdit(Boolean(editor || deleteTarget || busy))
   const nameId = useId()
+  const recordLabelTrigger = useRef<HTMLButtonElement>(null)
+  const recordLabelId = useId()
+  const contentId = useId()
   const errorId = useId()
-
-  useEffect(() => {
-    if (!renameRequest) return
-    setName(renameRequest.table.name)
-    setBusy(null)
-    setError(null)
-  }, [renameRequest])
-
-  useEffect(() => {
-    if (!settingsTarget) return
-    const label = settingsTarget.fields.find(isEidosFileRecordLabelField)
-    setRecordLabelFieldId(label ? eidosFileFieldKey(label) : "")
-    setContentFieldId(settingsTarget.table.contentFieldId ?? "__none__")
-    setBusy(null)
-    setError(null)
-  }, [settingsTarget])
 
   const recordLabelFields = useMemo(
     () => settingsTarget?.fields.filter(isEidosFileRecordLabelEligible) ?? [],
@@ -256,51 +234,38 @@ export function EidosFileSheetTabs({
   const currentContentFieldId =
     settingsTarget?.table.contentFieldId ?? "__none__"
 
-  const renameAnchorStyle = useMemo<CSSProperties | undefined>(() => {
-    if (!renameRequest) return undefined
-    return {
-      display: "block",
-      height: renameRequest.anchorRect.height,
-      left: renameRequest.anchorRect.left,
-      pointerEvents: "none",
-      position: "fixed",
-      top: renameRequest.anchorRect.top,
-      width: renameRequest.anchorRect.width,
-    }
-  }, [renameRequest])
-
-  const requestRename = (table: EidosFileTableInfo) => {
-    if (disabled || !onRename) return
+  const openEditor = (next: TableEditor) => {
+    if (disabled || busy) return
+    const table = next.mode === "rename" ? next.table : next.snapshot.table
     const tab = Array.from(
-      rootRef.current?.querySelectorAll<HTMLElement>(
+      rootRef.current?.querySelectorAll<HTMLButtonElement>(
         "[data-eidos-file-table-id]"
       ) ?? []
     ).find((candidate) => candidate.dataset.eidosFileTableId === table.id)
-    const rect = tab?.getBoundingClientRect()
-    if (!rect) return
-    setRenameRequest({
-      anchorRect: {
-        height: rect.height,
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-      },
-      table,
-    })
+    if (!tab) return
+    anchor.current = tab
+    restoreTabFocus.current = true
+    if (next.mode === "rename") {
+      setName(table.name)
+    } else {
+      const label = next.snapshot.fields.find(isEidosFileRecordLabelField)
+      setRecordLabelFieldId(label ? eidosFileFieldKey(label) : "")
+      setContentFieldId(table.contentFieldId ?? "__none__")
+    }
+    setError(null)
+    setEditor(next)
   }
 
-  const submitRename = async (event: FormEvent) => {
-    event.preventDefault()
-    const table = renameRequest?.table
+  const submitRename = async (table: EidosFileTableInfo) => {
     const trimmed = name.trim()
-    if (!table || !onRename || busy || !trimmed || trimmed === table.name) {
+    if (!onRename || busy || !trimmed || trimmed === table.name) {
       return
     }
     setBusy("rename")
     setError(null)
     try {
       await onRename(table, trimmed)
-      setRenameRequest(null)
+      setEditor(null)
     } catch (renameError) {
       setError(
         renameError instanceof Error
@@ -353,7 +318,7 @@ export function EidosFileSheetTabs({
       } else {
         await onSetRecordLabel?.(target, field)
       }
-      setSettingsTarget(null)
+      setEditor(null)
     } catch (settingsError) {
       setError(
         settingsError instanceof Error
@@ -364,6 +329,14 @@ export function EidosFileSheetTabs({
       setBusy(null)
     }
   }
+
+  const saving = busy !== null
+  const canSubmit =
+    editor?.mode === "rename"
+      ? Boolean(name.trim()) && name.trim() !== editor.table.name
+      : Boolean(recordLabelFieldId) &&
+        (recordLabelFieldId !== currentRecordLabelFieldId ||
+          contentFieldId !== currentContentFieldId)
 
   return (
     <>
@@ -405,7 +378,9 @@ export function EidosFileSheetTabs({
                 : undefined,
               exportDisabled: disabled,
               exportingCsv: exportingTableId === table.id,
-              rename: () => requestRename(table),
+              rename: () => {
+                if (onRename) openEditor({ mode: "rename", table })
+              },
               settings:
                 tableSnapshots && (onUpdateTableSettings || onSetRecordLabel)
                   ? () => {
@@ -413,8 +388,7 @@ export function EidosFileSheetTabs({
                         (candidate) => candidate.table.id === table.id
                       )
                       if (!target) return
-                      setError(null)
-                      setSettingsTarget(target)
+                      openEditor({ mode: "settings", snapshot: target })
                     }
                   : undefined,
             }
@@ -428,42 +402,76 @@ export function EidosFileSheetTabs({
       </div>
 
       <Popover
-        open={Boolean(renameRequest)}
+        open={editor !== null}
         onOpenChange={(open) => {
-          if (!open && !busy) {
-            setRenameRequest(null)
-            setError(null)
-          }
+          if (!open && !saving) setEditor(null)
         }}
       >
-        {renameAnchorStyle ? (
-          <PopoverAnchor asChild>
-            <span
-              data-eidos-file-table-rename-anchor
-              aria-hidden="true"
-              style={renameAnchorStyle}
-            />
-          </PopoverAnchor>
-        ) : null}
-        <PopoverContent align="start" side="top" className="w-80 p-0">
-          <div className="border-b px-4 py-3">
-            <h2 className="text-sm font-semibold">{t("Rename table")}</h2>
-            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-              {t("This changes the display name inside the Eidos File.")}
-            </p>
-          </div>
-          <form onSubmit={submitRename}>
-            <div className="px-4 py-3">
-              <label
-                className="grid gap-1.5 text-xs font-medium"
+        {editor && <PopoverAnchor virtualRef={anchor} />}
+        <PopoverContent
+          align="start"
+          side="top"
+          collisionPadding={8}
+          aria-labelledby={titleId}
+          aria-busy={saving}
+          data-eidos-file-table-editor={editor?.mode}
+          className="eidos-settings-popover w-72 max-w-[calc(100vw-1rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-2"
+          onOpenAutoFocus={(event) => {
+            const target = nameInput.current ?? recordLabelTrigger.current
+            if (!target || target.disabled) return
+            event.preventDefault()
+            target.focus({ preventScroll: true })
+          }}
+          onEscapeKeyDown={(event) => {
+            if (saving) event.preventDefault()
+          }}
+          onInteractOutside={(event) => {
+            if (saving) event.preventDefault()
+            else restoreTabFocus.current = false
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            if (restoreTabFocus.current)
+              anchor.current?.focus({ preventScroll: true })
+          }}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!editor || saving || !canSubmit) return
+              if (editor.mode === "rename") void submitRename(editor.table)
+              else void saveTableSettings()
+            }}
+          >
+            <div className="mb-1 flex min-h-7 items-center justify-between gap-2 border-b px-1.5 pb-1.5">
+              <h2 id={titleId} className="shrink-0 text-sm font-medium">
+                {editor?.mode === "rename"
+                  ? t("Rename table")
+                  : t("Table settings")}
+              </h2>
+              {settingsTarget && (
+                <span
+                  className="truncate text-muted-foreground"
+                  title={settingsTarget.table.name}
+                >
+                  {settingsTarget.table.name}
+                </span>
+              )}
+            </div>
+            {editor?.mode === "rename" ? (
+              <SettingsRow
+                label={t("Name")}
                 htmlFor={nameId}
+                description={t(
+                  "This changes the display name inside the Eidos File."
+                )}
               >
-                {t("Name")}
                 <Input
+                  ref={nameInput}
+                  className="eidos-field-property-control h-7 text-right"
                   id={nameId}
                   value={name}
-                  autoFocus
-                  disabled={busy === "rename"}
+                  disabled={saving}
                   aria-describedby={error ? errorId : undefined}
                   aria-invalid={error ? "true" : undefined}
                   onFocus={(event) => event.currentTarget.select()}
@@ -472,153 +480,120 @@ export function EidosFileSheetTabs({
                     setError(null)
                   }}
                 />
-              </label>
-              {error ? (
-                <p
-                  id={errorId}
-                  className="mt-2 break-words text-xs text-destructive"
-                  role="alert"
+              </SettingsRow>
+            ) : (
+              <div className="grid gap-1">
+                <SettingsRow
+                  htmlFor={recordLabelId}
+                  label={t("Record label field")}
+                  description={t(
+                    "Used to identify records in relations and cards."
+                  )}
                 >
-                  {error}
-                </p>
-              ) : null}
-            </div>
-            <div className="flex items-center justify-end gap-2 border-t px-4 py-2.5">
+                  <Select
+                    value={recordLabelFieldId}
+                    disabled={saving}
+                    onValueChange={(value) => {
+                      setRecordLabelFieldId(value)
+                      setError(null)
+                    }}
+                  >
+                    <SelectTrigger
+                      ref={recordLabelTrigger}
+                      id={recordLabelId}
+                      className="eidos-view-settings-select-trigger h-7 w-fit"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {recordLabelFields.map((field) => (
+                        <SelectItem
+                          key={eidosFileFieldKey(field)}
+                          value={eidosFileFieldKey(field)}
+                        >
+                          {field.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </SettingsRow>
+                <SettingsRow
+                  htmlFor={contentId}
+                  label={t("Content field")}
+                  description={t(
+                    "Opens records as pages and renders this Text field as Markdown."
+                  )}
+                >
+                  <Select
+                    value={contentFieldId}
+                    disabled={saving || !onUpdateTableSettings}
+                    onValueChange={(value) => {
+                      setContentFieldId(value)
+                      setError(null)
+                    }}
+                  >
+                    <SelectTrigger
+                      id={contentId}
+                      className="eidos-view-settings-select-trigger h-7 w-fit"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">{t("None")}</SelectItem>
+                      {contentFields.map((field) => (
+                        <SelectItem
+                          key={eidosFileFieldKey(field)}
+                          value={eidosFileFieldKey(field)}
+                        >
+                          {field.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </SettingsRow>
+              </div>
+            )}
+            {error && (
+              <p
+                id={errorId}
+                className="mt-2 break-words px-1.5 text-xs text-destructive"
+                role="alert"
+              >
+                {error}
+              </p>
+            )}
+            <div className="mt-2 flex items-center justify-end gap-2 border-t pt-2">
               <Button
                 type="button"
+                size="sm"
+                className="h-7 text-xs"
                 variant="ghost"
-                disabled={busy === "rename"}
-                onClick={() => setRenameRequest(null)}
+                disabled={saving}
+                onClick={() => setEditor(null)}
               >
                 {t("Cancel")}
               </Button>
               <Button
                 type="submit"
-                disabled={
-                  busy === "rename" ||
-                  !name.trim() ||
-                  name.trim() === renameRequest?.table.name
-                }
+                size="sm"
+                className="h-7 text-xs"
+                disabled={saving || !canSubmit}
               >
-                {busy === "rename" ? (
-                  <>
-                    <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-                    {t("Renaming…")}
-                  </>
-                ) : (
-                  t("Rename")
+                {saving && (
+                  <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
                 )}
+                {editor?.mode === "rename"
+                  ? saving
+                    ? t("Renaming…")
+                    : t("Rename")
+                  : saving
+                    ? t("Saving…")
+                    : t("Save")}
               </Button>
             </div>
           </form>
         </PopoverContent>
       </Popover>
-
-      <Dialog
-        open={Boolean(settingsTarget)}
-        onOpenChange={(open) => {
-          if (!open && busy !== "settings") {
-            setSettingsTarget(null)
-            setError(null)
-          }
-        }}
-      >
-        <DialogContent
-          className="eidos-settings-dialog w-[22rem] max-w-[calc(100vw-2rem)] gap-2 p-3"
-          aria-busy={busy === "settings"}
-        >
-          <DialogHeader className="gap-0.5">
-            <DialogTitle className="text-sm font-medium">
-              {t("Table settings")}
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              {settingsTarget?.table.name}
-            </DialogDescription>
-          </DialogHeader>
-          <label className="eidos-config-row text-xs">
-            <span className="font-medium">{t("Record label field")}</span>
-            <Select
-              value={recordLabelFieldId}
-              disabled={busy === "settings"}
-              onValueChange={setRecordLabelFieldId}
-            >
-              <SelectTrigger className="h-7 min-w-0 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="z-[10020]">
-                {recordLabelFields.map((field) => (
-                  <SelectItem
-                    key={eidosFileFieldKey(field)}
-                    value={eidosFileFieldKey(field)}
-                  >
-                    {field.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <span className="text-[11px] leading-4 text-muted-foreground">
-              {t("Used to identify records in relations and cards.")}
-            </span>
-          </label>
-          <label className="eidos-config-row text-xs">
-            <span className="font-medium">{t("Content field")}</span>
-            <Select
-              value={contentFieldId}
-              disabled={busy === "settings" || !onUpdateTableSettings}
-              onValueChange={setContentFieldId}
-            >
-              <SelectTrigger className="h-7 min-w-0 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="z-[10020]">
-                <SelectItem value="__none__">{t("None")}</SelectItem>
-                {contentFields.map((field) => (
-                  <SelectItem
-                    key={eidosFileFieldKey(field)}
-                    value={eidosFileFieldKey(field)}
-                  >
-                    {field.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <span className="text-[11px] leading-4 text-muted-foreground">
-              {t(
-                "Opens records as pages and renders this Text field as Markdown."
-              )}
-            </span>
-          </label>
-          {error ? (
-            <p className="break-words text-xs text-destructive" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <DialogFooter className="pt-1">
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-7 text-xs"
-              disabled={busy === "settings"}
-              onClick={() => setSettingsTarget(null)}
-            >
-              {t("Cancel")}
-            </Button>
-            <Button
-              type="button"
-              className="h-7 text-xs"
-              disabled={
-                busy === "settings" ||
-                !recordLabelFieldId ||
-                (recordLabelFieldId === currentRecordLabelFieldId &&
-                  contentFieldId === currentContentFieldId)
-              }
-              onClick={() => void saveTableSettings()}
-            >
-              {busy === "settings" ? t("Saving…") : t("Save")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <AlertDialog
         open={Boolean(deleteTarget)}

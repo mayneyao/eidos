@@ -10,8 +10,14 @@ import {
   eidosFileFieldConversionMayRequireLossyConfirmation,
   MUTABLE_BASE_FIELD_TYPES,
 } from "@eidos.space/eidos-file"
-import { Calculator, LoaderCircle, Trash2, Waypoints, X } from "lucide-react"
+import { LoaderCircle, X } from "lucide-react"
 
+import {
+  FieldChoiceLabel,
+  FieldSettingsBody,
+  FieldDeleteAction,
+} from "./field-settings"
+import { SettingsInfo } from "./ui/settings"
 import { Button, Input, ScrollArea } from "./ui/primitives"
 import {
   Select,
@@ -292,7 +298,11 @@ export function useEidosFileFieldPropertyControls({
           onChange={(event) => setName(event.target.value)}
           onBlur={saveName}
           onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur()
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
+            if (event.key === "Enter") {
+              event.preventDefault()
+              event.currentTarget.blur()
+            }
             if (event.key === "Escape") {
               skipNameCommitRef.current = true
               setName(field.name)
@@ -307,7 +317,9 @@ export function useEidosFileFieldPropertyControls({
   const typeControl = (
     <>
       <label className="eidos-field-property-row text-xs">
-        <span className="eidos-field-property-label">{t("Change type")}</span>
+        <span className="eidos-field-property-label">
+          {t(mutable ? "Change type" : "Type")}
+        </span>
         {mutable ? (
           <Select
             value={pendingType ?? field.type}
@@ -331,7 +343,7 @@ export function useEidosFileFieldPropertyControls({
                   <span className="flex items-center gap-2">
                     <EidosFileFieldTypeIcon
                       type={option.value}
-                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                      className="size-4 shrink-0 text-muted-foreground"
                     />
                     <span>{t(option.label)}</span>
                   </span>
@@ -340,9 +352,13 @@ export function useEidosFileFieldPropertyControls({
             </SelectContent>
           </Select>
         ) : (
-          <div className="eidos-field-property-control flex h-7 items-center gap-2 px-2 text-xs text-muted-foreground">
+          <div className="flex h-7 items-center gap-2 px-1 text-muted-foreground">
             {FieldTypeIcon ? (
-              <FieldTypeIcon className="h-3.5 w-3.5 shrink-0" />
+              <FieldTypeIcon
+                aria-hidden="true"
+                data-eidos-file-field-type-icon={field.type}
+                className="size-4 shrink-0"
+              />
             ) : null}
             <span className="truncate">{t(fieldTypeLabel)}</span>
           </div>
@@ -445,8 +461,17 @@ export function useEidosFileFieldPropertyControls({
         />
       ) : null}
       {eidosFileFieldDisplaysUrl(field) ? (
-        <label className="eidos-field-property-row eidos-field-property-row-stacked text-xs">
-          <span className="eidos-field-property-label">{t("Display")}</span>
+        <div className="eidos-field-property-row">
+          <span className="eidos-field-property-label flex items-center gap-1">
+            {t("Display as")}
+            {urlDisplaysImage ? (
+              <SettingsInfo
+                description={t(
+                  "Images load when visible, if allowed by this app."
+                )}
+              />
+            ) : null}
+          </span>
           <Select
             value={urlDisplaysImage ? "image" : "link"}
             disabled={busy}
@@ -468,7 +493,7 @@ export function useEidosFileFieldPropertyControls({
           >
             <SelectTrigger
               className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs"
-              aria-label={t("Display")}
+              aria-label={t("Display as")}
             >
               <SelectValue />
             </SelectTrigger>
@@ -477,12 +502,7 @@ export function useEidosFileFieldPropertyControls({
               <SelectItem value="image">{t("Image")}</SelectItem>
             </SelectContent>
           </Select>
-          {urlDisplaysImage ? (
-            <span className="eidos-field-property-description text-[11px] leading-4 text-muted-foreground">
-              {t("Images load lazily through the active Host policy.")}
-            </span>
-          ) : null}
-        </label>
+        </div>
       ) : null}
       {field.type === "formula" && onEditFormula ? (
         <section className="eidos-field-property-row text-xs">
@@ -491,11 +511,14 @@ export function useEidosFileFieldPropertyControls({
             type="button"
             variant="ghost"
             size="sm"
-            className="eidos-field-property-control h-7 justify-start gap-2 px-2 text-xs"
+            className="eidos-field-property-control h-7 justify-end gap-2 text-xs font-normal hover:bg-editor-hover"
             disabled={busy}
             onClick={() => onEditFormula(field)}
           >
-            <Calculator className="h-3.5 w-3.5" />
+            <EidosFileFieldTypeIcon
+              type="formula"
+              className="size-4 text-muted-foreground"
+            />
             {t("Edit formula")}
           </Button>
         </section>
@@ -508,11 +531,14 @@ export function useEidosFileFieldPropertyControls({
               type="button"
               variant="ghost"
               size="sm"
-              className="eidos-field-property-control h-7 justify-start gap-2 px-2 text-xs"
+              className="eidos-field-property-control h-7 justify-end gap-2 text-xs font-normal hover:bg-editor-hover"
               disabled={busy}
               onClick={() => onEditLookup(field)}
             >
-              <Waypoints className="h-3.5 w-3.5" />
+              <EidosFileFieldTypeIcon
+                type="lookup"
+                className="size-4 text-muted-foreground"
+              />
               {t("Edit lookup")}
             </Button>
           </div>
@@ -586,19 +612,10 @@ export function useEidosFileFieldPropertyControls({
 export function EidosFileFieldPropertyPanel(
   props: EidosFileFieldPropertyPanelProps
 ) {
-  const { field, disabled, onClose, onDelete } = props
+  const { field, onClose, onDelete } = props
   const { translate: t } = useEidosFileUI()
-  const {
-    nameControl,
-    typeControl,
-    optionsControl,
-    settingsControl,
-    error,
-    busy,
-    pendingUpdate,
-    pendingUpdateRef,
-    isRecordLabel,
-  } = useEidosFileFieldPropertyControls(props)
+  const controls = useEidosFileFieldPropertyControls(props)
+  const { error, pendingUpdate, pendingUpdateRef } = controls
   return (
     <aside
       className="eidos-file-detail-panel flex h-full flex-col border-l bg-background"
@@ -607,13 +624,11 @@ export function EidosFileFieldPropertyPanel(
       aria-busy={pendingUpdate ? "true" : undefined}
     >
       <header className="flex min-h-9 items-center gap-2 px-3 py-1">
-        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+        <div className="eidos-editor-label flex min-w-0 flex-1 items-center gap-2">
           <h2 className="shrink-0 text-sm font-medium">{t("Edit property")}</h2>
-          <p className="truncate text-[11px] text-muted-foreground">
-            {field.name}
-          </p>
+          <FieldChoiceLabel field={field} />
         </div>
-        {busy ? (
+        {pendingUpdate ? (
           <LoaderCircle className="h-3.5 w-3.5 animate-spin text-muted-foreground motion-reduce:animate-none" />
         ) : null}
         <Button
@@ -622,9 +637,9 @@ export function EidosFileFieldPropertyPanel(
           size="icon"
           className="h-7 w-7"
           aria-label={t("Close field properties")}
-          disabled={busy}
+          disabled={pendingUpdate}
           onClick={() => {
-            if (!pendingUpdateRef.current && !disabled) onClose()
+            if (!pendingUpdateRef.current) onClose()
           }}
         >
           <X className="h-3.5 w-3.5" />
@@ -639,30 +654,13 @@ export function EidosFileFieldPropertyPanel(
         </p>
       ) : null}
       <ScrollArea className="min-h-0 flex-1">
-        <div className="eidos-field-properties-body grid gap-2 px-3 py-2.5">
-          {nameControl}
-          {typeControl}
-          {optionsControl}
-          {settingsControl}
-        </div>
+        <FieldSettingsBody controls={controls} />
       </ScrollArea>
-      {!isRecordLabel &&
-      field.valueKind !== "system" &&
-      field.settings?.isSystem !== true ? (
-        <footer className="px-2 py-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 justify-start gap-2 text-xs text-muted-foreground hover:text-destructive focus-visible:text-destructive"
-            disabled={busy}
-            onClick={() => onDelete(field)}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            {t("Delete field")}
-          </Button>
-        </footer>
-      ) : null}
+      <FieldDeleteAction
+        field={field}
+        controls={controls}
+        onDelete={() => onDelete(field)}
+      />
     </aside>
   )
 }
