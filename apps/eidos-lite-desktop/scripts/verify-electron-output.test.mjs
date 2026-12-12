@@ -20,6 +20,7 @@ const cleanOutput = [
   "spark-key-build-policy.json",
   "graft-worker.js",
   "main.js",
+  "plugin-decoder-worker.js",
   "preload.js",
   "site-link-preload.cjs",
   "runtime-worker.js",
@@ -44,6 +45,7 @@ const cleanOutput = [
   "lib-BbHDWYRm.js",
   "markdown-link-batch-CXb4AGSb.js",
   "plugin-file-mutations-CCCDorUg.js",
+  "rolldown-runtime-C6GIJ8is.js",
   "rpc-Dd1a7k76.js",
   "space-paths-BmPaz0yN.js",
   "vtab-resolver-Ce6ovDK6.js",
@@ -83,7 +85,7 @@ test("accepts the exact main/worker/preload outputs and the new split chunks", a
   const result = await execute(process.execPath, [verifier, root])
   assert.match(
     result.stdout,
-    /Verified clean Eidos Lite Electron output \(41 files\)/
+    /Verified clean Eidos Lite Electron output \(43 files\)/
   )
 })
 

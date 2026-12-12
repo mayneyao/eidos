@@ -1010,14 +1010,14 @@ export class WindowController {
     beforeLoad?.(window)
     const rendering = this.loadStartupWindow(window)
     void rendering.catch(() => {})
-    const opening = this.bindSpace(window.webContents, root).then(
-      (snapshot) => {
-        if (snapshot && initialEidosFile && !window.isDestroyed()) {
-          this.queueLaunchFile(window.webContents, initialEidosFile)
-        }
-        return snapshot
+    const opening = this.bindSpace(window.webContents, root, {
+      warmFirstFile: Boolean(initialEidosFile),
+    }).then((snapshot) => {
+      if (snapshot && initialEidosFile && !window.isDestroyed()) {
+        this.queueLaunchFile(window.webContents, initialEidosFile)
       }
-    )
+      return snapshot
+    })
     this.settleStartup(window, opening)
     const snapshot = await opening
     if (!snapshot) {
@@ -1192,11 +1192,9 @@ export class WindowController {
         encryption
       )
       assertAdmission?.()
-      const snapshot = await this.bindSpace(
-        webContents,
-        target,
-        assertAdmission
-      )
+      const snapshot = await this.bindSpace(webContents, target, {
+        assertAdmission,
+      })
       // Draft cancellation or an already-open target leaves the original session
       // attached. Never apply the downloaded repository's key to that session.
       if (!snapshot || !encryption) return snapshot
@@ -1945,7 +1943,7 @@ export class WindowController {
   private async bindSpace(
     webContents: WebContents,
     root: string,
-    assertAdmission?: () => void
+    options: { assertAdmission?: () => void; warmFirstFile?: boolean } = {}
   ): Promise<SpaceSnapshot | null> {
     const ownerWindow = BrowserWindow.fromWebContents(webContents)
     if (ownerWindow && this.windowKind.get(ownerWindow) === "properties")
@@ -1954,7 +1952,7 @@ export class WindowController {
       throw new Error("A Space is already opening")
     this.bindingOwners.add(webContents.id)
     try {
-      return await this.bindSpaceNow(webContents, root, assertAdmission)
+      return await this.bindSpaceNow(webContents, root, options)
     } finally {
       this.bindingOwners.delete(webContents.id)
       this.textDraftClose.cancel(webContents)
@@ -1964,7 +1962,10 @@ export class WindowController {
   private async bindSpaceNow(
     webContents: WebContents,
     root: string,
-    assertAdmission?: () => void
+    {
+      assertAdmission,
+      warmFirstFile,
+    }: { assertAdmission?: () => void; warmFirstFile?: boolean }
   ): Promise<SpaceSnapshot | null> {
     this.initialSpaceSnapshots.delete(webContents.id)
     assertAdmission?.()
@@ -1999,7 +2000,7 @@ export class WindowController {
               Promise.reject(new Error("Spark authorization is unavailable")),
             workerPath: this.runtimeWorkerPath(),
           },
-          true
+          warmFirstFile
         )
     this.openingSessions.add(opening)
     try {
@@ -2021,7 +2022,7 @@ export class WindowController {
     }
     let snapshot: SpaceSnapshot
     try {
-      if (shared) shared.runtimePool.warmForFirstOpen()
+      if (shared && warmFirstFile) shared.runtimePool.warmForFirstOpen()
       snapshot = await session.snapshot()
       assertAdmission?.()
     } catch (error) {

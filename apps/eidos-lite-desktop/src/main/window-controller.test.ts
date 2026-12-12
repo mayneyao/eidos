@@ -540,10 +540,7 @@ it("loads the renderer in parallel with restoration and reuses the initial snaps
   const last = session("last")
   mocks.create.mockResolvedValueOnce(last)
   await setup.controller.openDefaultWindow()
-  expect(warm.mock.invocationCallOrder[0]).toBeLessThan(
-    mocks.create.mock.invocationCallOrder.at(-1)!
-  )
-  expect(mocks.create.mock.calls.at(-1)?.[3]).toBe(warm.mock.contexts[0])
+  expect(warm).not.toHaveBeenCalled()
   warm.mockRestore()
   expect(setup.controller.sessionFor(setup.owner)).toBe(last)
   expect(setup.create).toHaveBeenCalledExactlyOnceWith(false, "space")
@@ -558,6 +555,22 @@ it("loads the renderer in parallel with restoration and reuses the initial snaps
   expect(last.snapshot).toHaveBeenCalledOnce()
   await setup.controller.spaceSnapshot(setup.owner)
   expect(last.snapshot).toHaveBeenCalledTimes(2)
+})
+
+it("prewarms the file worker when launched with a specific file", async () => {
+  const setup = defaultWindowFixture()
+  const warm = vi.spyOn(RuntimePool.prototype, "warmForFirstOpen")
+  mocks.create.mockResolvedValueOnce(session("last"))
+  try {
+    await setup.controller.createSpaceWindow("/last", undefined, "notes.eidos")
+    expect(warm).toHaveBeenCalledOnce()
+    expect(mocks.create.mock.calls.at(-1)?.[3]).toBe(warm.mock.contexts[0])
+    expect(setup.controller.takeLaunchEidosFile(setup.owner)).toBe(
+      "notes.eidos"
+    )
+  } finally {
+    warm.mockRestore()
+  }
 })
 
 it("does not wait for plugin backgrounds before making the Space usable", async () => {

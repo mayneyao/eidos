@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { gzipSync } from "node:zlib"
 import { parseManifest } from "./manifest"
-import { decodePackage, encodePackage } from "./package"
+import { decodePackage, decodePackageMetadata, encodePackage } from "./package"
+import { parseJson } from "./json"
 
 const manifest = () => ({
   apiVersion: 1,
@@ -21,6 +22,26 @@ const manifest = () => ({
   placements: [{ location: "file/open", view: "csv", extensions: [".csv"] }],
 })
 describe("manifest and offline envelope", () => {
+  it("reads only declarations from a package for discovery", () => {
+    const bytes = encodePackage(parseManifest(manifest()), {
+      "./main.ts": "export default function mount() {}",
+    })
+    expect(decodePackageMetadata(bytes)).toEqual({
+      manifest: decodePackage(bytes).manifest,
+    })
+    expect(() =>
+      decodePackageMetadata(gzipSync('{"format":1,"format":1}'))
+    ).toThrow("Duplicate")
+  })
+  it("checks decoded keys per object, skipping escaped strings and nested values", () => {
+    const value = [{ a: '{"a":"a"}', b: { a: '\\"' } }, { a: "}" }]
+    expect(parseJson(JSON.stringify(value))).toEqual(value)
+    expect(() => parseJson('{"x":[{"a":1,"\\u0061" \n :2}]}')).toThrow(
+      "Duplicate"
+    )
+    expect(() => parseJson('{"a":{},"a":false}')).toThrow("Duplicate")
+    expect(() => parseJson('{"a":"unterminated}')).toThrow()
+  })
   it("requires API 3.12 and bounds native output frame declarations", () => {
     const value = {
       ...manifest(),

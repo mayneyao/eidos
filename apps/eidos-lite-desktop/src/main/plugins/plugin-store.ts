@@ -11,6 +11,7 @@ import path from "node:path"
 import { randomUUID } from "node:crypto"
 import {
   decodePackage,
+  decodePackageMetadata,
   packageHash,
   type PluginPackage,
 } from "@eidos.space/plugin-runtime/package"
@@ -44,6 +45,18 @@ export const emptyScope = (): PluginSpaceConfig => ({
 })
 const validHash = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
+
+function catalogMetadata({
+  manifest,
+  resources,
+}: Pick<PluginPackage, "manifest" | "resources">) {
+  return {
+    manifest,
+    localization: manifest.i18n
+      ? pluginLanguageData(manifest, resources)
+      : undefined,
+  }
+}
 
 export function reviewFileEditorDefaults(manifest: PluginManifest) {
   const editors = new Map<string, Set<string>>()
@@ -142,53 +155,33 @@ export class PluginStore {
   // UI discovery needs declarations, not a fresh parse of every bundled module.
   // Hashes identify immutable versions. Execution still uses read(), which
   // checks the actual bytes every time it grants a new instance.
-  private readonly manifests = new Map<
+  private readonly metadata = new Map<
     string,
-    Promise<PluginPackage["manifest"]>
+    Promise<ReturnType<typeof catalogMetadata>>
   >()
-  private async languageData(
-    hash: string,
-    manifest: PluginPackage["manifest"]
-  ) {
-    if (!manifest.i18n) return undefined
-    if (!this.packages.has(hash)) {
-      try {
-        await this.read(hash)
-      } catch (error) {
-        if (!this.packages.has(hash)) throw error
-      }
-    }
-    return pluginLanguageData(
-      manifest,
-      this.packages.get(hash)!.value.resources
-    )
-  }
-  private manifest(hash: string): Promise<PluginPackage["manifest"]> {
-    const cached = this.manifests.get(hash)
+  private discover(hash: string) {
+    const cached = this.metadata.get(hash)
     if (cached) return cached
-    const pending = this.read(hash)
-      .then((pkg) => pkg.manifest)
+    const pending = this.verifiedBytes(hash)
+      .then(decodePackageMetadata)
+      .then(catalogMetadata)
       .catch((error) => {
-        // Keep incompatible installations manageable after a host downgrade.
-        // read() has verified the bytes and cached metadata before rejecting execution.
-        const metadata = this.packages.get(hash)?.value.manifest
-        if (
-          error instanceof PluginError &&
-          error.code === "UNSUPPORTED_API" &&
-          metadata
-        )
-          return metadata
-        this.manifests.delete(hash)
+        if (this.metadata.get(hash) === pending) this.metadata.delete(hash)
         throw error
       })
-    this.manifests.set(hash, pending)
+    this.metadata.set(hash, pending)
     return pending
   }
   private readonly trials = new Map<string, string>()
   private writes: Promise<unknown> = Promise.resolve()
   // Development paths are local process state and never persisted as authority.
   readonly development = new Map<string, string>()
-  constructor(readonly directory: string) {}
+  constructor(
+    readonly directory: string,
+    private readonly decode: (
+      bytes: Uint8Array
+    ) => PluginPackage | Promise<PluginPackage> = decodePackage
+  ) {}
   async config(): Promise<Configuration> {
     try {
       const value = object(
@@ -359,7 +352,7 @@ export class PluginStore {
     this.writes = next.catch(() => {})
     return next
   }
-  async read(hash: string): Promise<PluginPackage> {
+  private async verifiedBytes(hash: string) {
     if (!validHash(hash))
       throw new PluginError("INVALID_REQUEST", "Invalid package hash")
     const bytes = await this.readBytes(
@@ -370,6 +363,10 @@ export class PluginStore {
         "INVALID_REQUEST",
         "Plugin package integrity check failed"
       )
+    return bytes
+  }
+  async read(hash: string): Promise<PluginPackage> {
+    const bytes = await this.verifiedBytes(hash)
     const cached = this.packages.get(hash)
     if (cached) {
       assertPluginCompatibility(cached.value.manifest, "eidos-lite")
@@ -377,9 +374,9 @@ export class PluginStore {
       this.packages.set(hash, cached)
       return cached.value
     }
-    const pkg = this.remember(hash, decodePackage(bytes))
+    const pkg = this.remember(hash, await this.decode(bytes))
     assertPluginCompatibility(pkg.manifest, "eidos-lite")
-    this.manifests.set(hash, Promise.resolve(pkg.manifest))
+    this.metadata.set(hash, Promise.resolve(catalogMetadata(pkg)))
     return pkg
   }
   async pageRoute(spaceId: string, key: string): Promise<string> {
@@ -448,7 +445,7 @@ export class PluginStore {
     } finally {
       await fs.rm(temporary, { force: true })
     }
-    this.manifests.set(hash, Promise.resolve(pkg.manifest))
+    this.metadata.set(hash, Promise.resolve(catalogMetadata(pkg)))
     if (!persist) {
       this.remember(hash, pkg)
       if (!(await this.config()).installed[pkg.manifest.id])
@@ -486,7 +483,7 @@ export class PluginStore {
     if (binding) {
       const manifest = enabled
         ? (await this.read(binding.hash)).manifest
-        : await this.manifest(binding.hash)
+        : (await this.discover(binding.hash)).manifest
       if (manifest.theme)
         throw new PluginError(
           "INVALID_REQUEST",
@@ -738,8 +735,9 @@ export class PluginStore {
       let manifest: PluginPackage["manifest"]
       let localization: PluginListing["plugins"][number]["localization"]
       try {
-        manifest = await this.manifest(hash)
-        localization = await this.languageData(hash, manifest)
+        const metadata = await this.discover(hash)
+        manifest = metadata.manifest
+        localization = metadata.localization
         if (manifest.id !== id)
           throw new PluginError(
             "INVALID_REQUEST",
@@ -877,10 +875,8 @@ export class PluginStore {
     for (const [id, binding] of Object.entries(bindings)) {
       if (spaceId && !config.spaces[spaceId]?.plugins[id]?.enabled) continue
       try {
-        const raw = await this.manifest(this.trials.get(id) ?? binding.hash)
-        const data = await this.languageData(
-          this.trials.get(id) ?? binding.hash,
-          raw
+        const { manifest: raw, localization: data } = await this.discover(
+          this.trials.get(id) ?? binding.hash
         )
         const manifest = data ? localizePluginManifest(raw, data, locale) : raw
         if (manifest.id !== id) continue

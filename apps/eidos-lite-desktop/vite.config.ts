@@ -170,6 +170,7 @@ export default defineConfig(({ mode, command }) => {
           entry: [
             "src/main/main.ts",
             "src/runtime/runtime-worker.ts",
+            "src/runtime/plugin-decoder-worker.ts",
             "src/runtime/graft-worker.ts",
           ],
           vite: {

@@ -8,7 +8,38 @@ import { GraftInProcessTransport } from "../graft/graft-in-process-transport"
 import * as filters from "./filter-files"
 import type { ExplorerFilesQuery } from "../../shared/explorer-file-list"
 import { flattenSpaceTree } from "./space-paths"
+import { SpacePathIndex } from "./path-search"
 afterEach(() => vi.restoreAllMocks())
+
+it.each([true, false])(
+  "defers recursive indexing until search (readOnly=%s)",
+  async (readOnly) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "lite-index-"))
+    const state = await fs.mkdtemp(path.join(os.tmpdir(), "lite-index-state-"))
+    const graft = new GraftClient({
+      sdkTransport: new GraftInProcessTransport(),
+    })
+    const scan = vi.spyOn(SpacePathIndex.prototype, "ensureScanned")
+    let session: SpaceSession | undefined
+    try {
+      await fs.mkdir(path.join(root, "nested"))
+      session = await SpaceSession.create(root, state, { graft, readOnly })
+      await session.snapshot()
+      expect(await session.searchPaths("  ")).toEqual([])
+      expect(scan).not.toHaveBeenCalled()
+      await fs.writeFile(path.join(root, "nested", "first.md"), "note")
+      expect(await session.searchPaths("first")).toMatchObject([
+        { relativePath: "nested/first.md" },
+      ])
+      expect(scan).toHaveBeenCalledOnce()
+    } finally {
+      await session?.close()
+      await graft.close()
+      await fs.rm(root, { recursive: true, force: true })
+      await fs.rm(state, { recursive: true, force: true })
+    }
+  }
+)
 
 it("filters system dates and sizes in a read-only Space without opening a metadata catalog", async () => {
   const root = await fs.mkdtemp(

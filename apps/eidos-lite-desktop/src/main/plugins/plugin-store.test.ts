@@ -270,9 +270,10 @@ it("keeps the plugin list usable when an installed theme has the removed manifes
 })
 
 it("discovers editors from verified metadata without repeatedly parsing bundles", async () => {
-  await store.install(bytes(), "a")
+  const hash = await store.install(bytes(), "a")
   const restarted = new PluginStore(directory)
-  const read = vi.spyOn(restarted, "read")
+  const read = vi.spyOn(restarted, "readBytes")
+  const execute = vi.spyOn(restarted, "read")
   await Promise.all([restarted.list("a"), restarted.editors("data.csv", "a")])
   expect(read).toHaveBeenCalledTimes(1)
   await restarted.editors("other.csv", "a")
@@ -283,6 +284,36 @@ it("discovers editors from verified metadata without repeatedly parsing bundles"
   await restarted.install(bytes("2.0.0"), "a")
   expect((await restarted.list("a")).plugins[0].manifest.version).toBe("2.0.0")
   expect(read).toHaveBeenCalledTimes(1)
+  expect(execute).not.toHaveBeenCalled()
+  expect((await restarted.read(hash)).modules["./csv.ts"]).toContain("mount")
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
+it("never promotes discovery metadata to validated code", async () => {
+  const invalid = gzipSync(
+    JSON.stringify({
+      format: 2,
+      manifest,
+      modules: { "./csv.ts": "export default (" },
+    })
+  )
+  const hash = packageHash(invalid)
+  await store.install(bytes(), "a")
+  const config = await store.config()
+  config.installed[manifest.id] = { hash }
+  await fs.writeFile(
+    path.join(directory, "config.json"),
+    JSON.stringify(config)
+  )
+  const file = path.join(directory, "packages", hash + ".eidos-plugin")
+  await fs.writeFile(file, bytes())
+  const restarted = new PluginStore(directory)
+  expect((await restarted.list("a")).plugins[0].unavailable).toBe(true)
+  await fs.writeFile(file, invalid)
+  expect((await restarted.list("a")).plugins[0].manifest.name).toBe("CSV")
+  await expect(restarted.read(hash)).rejects.toMatchObject({
+    code: "SOURCE_INVALID",
+  })
 })
 
 it("still rejects modified package bytes at execution reads after warming metadata", async () => {

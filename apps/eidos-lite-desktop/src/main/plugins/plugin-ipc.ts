@@ -33,6 +33,7 @@ import { parseGitHubPluginLink } from "../../shared/github-plugin-link"
 import { isPublishableFileView } from "../../shared/publish-file-view"
 import type { WindowController } from "../window-controller"
 import { PluginStore, reviewFileEditorDefaults } from "./plugin-store"
+import { PluginDecoder } from "./plugin-decoder"
 import { PluginBackgroundHost } from "./plugin-background"
 import { PluginSidecarHost } from "./plugin-sidecar"
 import {
@@ -100,7 +101,8 @@ export function registerPluginIpc(controller: WindowController): {
   // Isolated dev/smoke profiles own their Electron directory already; only the
   // real Eidos home needs an owner-only permission guarantee.
   if (home.source !== "profile") ensureOwnerOnlyDirectory(fsSync, home.home)
-  const store = new PluginStore(home.plugins)
+  const decoder = new PluginDecoder()
+  const store = new PluginStore(home.plugins, (bytes) => decoder.decode(bytes))
   const preparedPackages = new Map<
     string,
     {
@@ -1818,6 +1820,7 @@ export function registerPluginIpc(controller: WindowController): {
       return encodePackage(pkg.manifest, pkg.modules, pkg.resources)
     },
     close() {
+      decoder.close()
       for (const request of githubPreviews.values()) request.abort()
       githubPreviews.clear()
       preparedPackages.clear()
@@ -1838,8 +1841,7 @@ export function registerPluginIpc(controller: WindowController): {
       for (const owner of owners) service.closeOwner(owner)
     },
     async verifyPackagedSmoke() {
-      // Exercise the same package decoder used by startup discovery from the
-      // packaged main process, where native esbuild must live outside asar.
+      // Check both catalog discovery and the packaged execution decoder.
       const bytes = encodePackage(
         {
           apiVersion: 1,
@@ -1866,10 +1868,14 @@ export function registerPluginIpc(controller: WindowController): {
         },
         { "./view.js": "export default function mount() {}" }
       )
-      await store.install(bytes)
-      const listing = await new PluginStore(store.directory).list()
+      const hash = await store.install(bytes)
+      const restarted = new PluginStore(store.directory, (data) =>
+        decoder.decode(data)
+      )
+      const listing = await restarted.list()
       if (listing.plugins[0]?.manifest.id !== "example.smoke")
         throw new Error("Packaged plugin discovery failed after restart")
+      await restarted.read(hash)
     },
   }
 }

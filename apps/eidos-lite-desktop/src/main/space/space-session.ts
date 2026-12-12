@@ -693,7 +693,6 @@ export class SpaceSession {
     try {
       if (session.readOnly) {
         session.watcher.start()
-        void session.pathIndex.ensureScanned().catch(() => undefined)
         return session
       }
       await session.gate.recoverInterruptedOperation()
@@ -725,7 +724,6 @@ export class SpaceSession {
         connection?.disconnecting
       )
       session.watcher.start()
-      void session.pathIndex.ensureScanned().catch(() => undefined)
       return session
     } catch (error) {
       await session.close().catch(() => undefined)
@@ -755,6 +753,9 @@ export class SpaceSession {
     includeDirectories = false
   ): Promise<SpacePathSearchHit[]> {
     if (this.closed) throw new Error("Space is closed")
+    if (!query.trim()) return []
+    // Build the recursive index on first search. Restoring the Explorer only
+    // needs its visible directories, and changes before this scan are on disk.
     await this.pathIndex.ensureScanned()
     return this.pathIndex.search(query, limit, includeDirectories)
   }

@@ -221,6 +221,20 @@ function entryKind(
   return "file"
 }
 
+const spaceNameOrder = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+})
+
+function compareSpaceEntries(
+  left: SpaceTreeEntry,
+  right: SpaceTreeEntry
+): number {
+  if (left.kind === "directory" && right.kind !== "directory") return -1
+  if (right.kind === "directory" && left.kind !== "directory") return 1
+  return spaceNameOrder.compare(left.name, right.name)
+}
+
 export async function listSpaceDirectory(
   root: string,
   relativeDirectory: string | null,
@@ -298,14 +312,7 @@ export async function listSpaceDirectory(
       })
     }
   }
-  return result.sort((left, right) => {
-    if (left.kind === "directory" && right.kind !== "directory") return -1
-    if (right.kind === "directory" && left.kind !== "directory") return 1
-    return left.name.localeCompare(right.name, undefined, {
-      numeric: true,
-      sensitivity: "base",
-    })
-  })
+  return result.sort(compareSpaceEntries)
 }
 
 export async function listSpaceTree(
@@ -407,14 +414,7 @@ export async function listSpaceTree(
   }
 
   const sortEntries = (entries: SpaceTreeEntry[]): void => {
-    entries.sort((left, right) => {
-      if (left.kind === "directory" && right.kind !== "directory") return -1
-      if (right.kind === "directory" && left.kind !== "directory") return 1
-      return left.name.localeCompare(right.name, undefined, {
-        numeric: true,
-        sensitivity: "base",
-      })
-    })
+    entries.sort(compareSpaceEntries)
     for (const entry of entries) {
       if (entry.children) sortEntries(entry.children)
     }

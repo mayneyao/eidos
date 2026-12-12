@@ -13,7 +13,7 @@ import { validatePluginResources } from "./package-resources"
 export function packageHash(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
 }
-export function parsePackage(value: unknown): PluginPackage {
+function parseEnvelope(value: unknown): PluginPackage {
   const p = record(value)
   if (
     (p.format !== 1 && p.format !== 2 && p.format !== 3) ||
@@ -50,10 +50,18 @@ export function parsePackage(value: unknown): PluginPackage {
     )
   )
     invalid("Package modules do not match declared entries")
-  const ts = loadTypeScript()
-  const { transformSync } = loadEsbuild()
-  for (const [key, code] of Object.entries(modules)) {
-    const text = code as string
+  return {
+    format: p.format,
+    manifest,
+    modules: { ...modules } as Record<string, string>,
+    ...(resources ? { resources: { ...resources } } : {}),
+  }
+}
+export function parsePackage(value: unknown): PluginPackage {
+  const pkg = parseEnvelope(value)
+  for (const [key, text] of Object.entries(pkg.modules)) {
+    const ts = loadTypeScript()
+    const { transformSync } = loadEsbuild()
     try {
       transformSync(text, { loader: "js", format: "esm", logLevel: "silent" })
     } catch {
@@ -70,14 +78,9 @@ export function parsePackage(value: unknown): PluginPackage {
       true
     )
   }
-  return {
-    format: p.format,
-    manifest,
-    modules: { ...modules } as Record<string, string>,
-    ...(resources ? { resources: { ...resources } } : {}),
-  }
+  return pkg
 }
-export function decodePackage(bytes: Uint8Array): PluginPackage {
+function decodeArchive(bytes: Uint8Array): unknown {
   if (bytes.byteLength > PACKAGE_LIMIT)
     throw new PluginError("TOO_LARGE", "Compressed package exceeds 16 MiB")
   let raw: Uint8Array
@@ -87,13 +90,21 @@ export function decodePackage(bytes: Uint8Array): PluginPackage {
     invalid("Invalid or oversized gzip package")
   }
   try {
-    return parsePackage(
-      parseJson(new TextDecoder("utf-8", { fatal: true }).decode(raw))
-    )
+    return parseJson(new TextDecoder("utf-8", { fatal: true }).decode(raw))
   } catch (error) {
     if (error instanceof PluginError) throw error
     invalid("Invalid UTF-8 JSON package")
   }
+}
+/** Catalog display only. Never expose unchecked modules to an execution path. */
+export function decodePackageMetadata(
+  bytes: Uint8Array
+): Pick<PluginPackage, "manifest" | "resources"> {
+  const { manifest, resources } = parseEnvelope(decodeArchive(bytes))
+  return { manifest, ...(resources ? { resources } : {}) }
+}
+export function decodePackage(bytes: Uint8Array): PluginPackage {
+  return parsePackage(decodeArchive(bytes))
 }
 export function encodePackage(
   manifest: PluginManifest,
