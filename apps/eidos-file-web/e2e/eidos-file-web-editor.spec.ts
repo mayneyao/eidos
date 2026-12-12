@@ -122,7 +122,9 @@ test("opens files with an unknown Formula read-only and can browse and download 
   await expect(page.locator(".save-status")).toHaveText("Imported copy")
   await page.getByRole("button", { name: "Add Eidos File table" }).click()
   await page.getByRole("button", { name: /^New table/ }).click()
-  await page.getByLabel("Name").fill("Writable control")
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Writable control")
   await page.getByRole("button", { name: "Create", exact: true }).click()
   await expect(
     page.getByRole("tab", { name: "Writable control", exact: true })
@@ -143,7 +145,9 @@ test("expands a pasted rectangle and bulk edits its records", async ({
   await page.locator("input[type=file]").setInputFiles(fixturePath)
   await page.getByRole("button", { name: "Add Eidos File table" }).click()
   await page.getByRole("button", { name: /^New table/ }).click()
-  await page.getByLabel("Name").fill("Paste records")
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Paste records")
   await page.getByRole("button", { name: "Create", exact: true }).click()
   await expect(
     page.getByRole("tab", { name: "Paste records", exact: true })
@@ -154,7 +158,7 @@ test("expands a pasted rectangle and bulk edits its records", async ({
   const bounds = await canvas.boundingBox()
   if (!bounds) throw new Error("Grid is not visible")
   await page.mouse.click(bounds.x + 110, bounds.y + 54)
-  const input = page.locator("textarea.gdg-input")
+  const input = page.locator("[data-eidos-file-grid-editor-surface] textarea")
   await input.fill("Seed")
   await input.press("Enter")
   await expect(page.getByTestId("glide-cell-1-0")).toHaveText("Seed")
@@ -301,7 +305,7 @@ test("bulk edits typed fields on the selected records", async ({
   await page.goto("/")
   await openFixture(page, "project-tracker")
   await expect(page.getByTestId("glide-cell-1-0")).toContainText("Ship Eidos")
-  await page.getByRole("button", { name: "Manage properties" }).click()
+  await page.getByRole("button", { name: "Manage fields" }).click()
   await page.getByRole("button", { name: "Show all", exact: true }).click()
   await page.keyboard.press("Escape")
   const bounds = (await page
@@ -438,7 +442,7 @@ test("inserts above and below the focused Grid cell", async ({ page }) => {
   await expect(page.getByTestId("glide-cell-1-2")).toHaveText(original)
   await expect(second).toBeFocused()
   await page.keyboard.press("Enter")
-  const editor = page.locator("textarea.gdg-input")
+  const editor = page.locator("[data-eidos-file-grid-editor-surface] textarea")
   await editor.pressSequentially("Inserted above")
   await editor.press("Alt+Shift+ArrowDown")
   await expect(editor).toBeFocused()
@@ -538,7 +542,9 @@ test("keeps the appended record editor aligned with its cell", async ({
   await page.locator("input[type=file]").setInputFiles(fixturePath)
   await page.getByRole("button", { name: "Add Eidos File table" }).click()
   await page.getByRole("button", { name: /^New table/ }).click()
-  await page.getByLabel("Name").fill("Append alignment")
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Append alignment")
   await page.getByRole("button", { name: "Create", exact: true }).click()
   await expect(
     page.getByRole("tab", { name: "Append alignment", exact: true })
@@ -563,7 +569,7 @@ test("keeps the appended record editor aligned with its cell", async ({
       await page.keyboard.press("Control+Enter")
     }
     const editor = page.locator('[id^="gdg-overlay-"]')
-    const input = page.locator("textarea.gdg-input")
+    const input = page.locator("[data-eidos-file-grid-editor-surface] textarea")
     await expect(input).toBeVisible()
     await expect
       .poll(async () => {
@@ -898,9 +904,9 @@ async function toggleFirstComplete(
     { timeout: 30_000 }
   )
 
-  // Desktop's canonical Grid uses a 44px row marker, a 280px title, then
+  // The 2,500-row fixture has a 60px row marker, a 280px title, then
   // 180px property columns. Click the first row's Complete checkbox.
-  await page.mouse.click(bounds.x + 954, bounds.y + 54)
+  await page.mouse.click(bounds.x + 970, bounds.y + 54)
   if (expectSaveState) {
     await expect(page.locator(".save-status")).toContainText(
       /Unsaved|Not saved to a file/
@@ -1339,7 +1345,7 @@ test("creates a new blank Eidos File and saves an editable copy", async ({
 
   await page.getByRole("button", { name: "Add Eidos File table" }).click()
   await page.getByRole("button", { name: /^New table/ }).click()
-  await page.getByLabel("Name").fill("Notes")
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Notes")
   await page.getByRole("button", { name: "Create", exact: true }).click()
   await expect(
     page.getByRole("tab", { name: "Notes", exact: true })
@@ -1409,13 +1415,12 @@ test("searches and filters an imported project file", async ({ page }) => {
   await filterPopover
     .getByRole("option", { name: "Title", exact: true })
     .click()
-  await expect(filterPopover.getByRole("button", { name: "Apply" })).toHaveCSS(
-    "color",
-    "oklch(0.99 0.002 220)"
-  )
+  await expect(
+    filterPopover.getByRole("textbox", { name: "Value" })
+  ).toBeVisible()
   await expect(
     filterPopover.getByRole("combobox", { name: "Filter operator" })
-  ).toHaveCSS("border-top-width", "1px")
+  ).toBeEnabled()
 
   await openFixture(page, "project-tracker")
   await expect(page.locator("[data-testid='glide-cell-1-0']")).toContainText(
@@ -1720,7 +1725,7 @@ test("loads Feature Lab with readable Relations and editable dependencies", asyn
   )
   expect(actionOrder).not.toContain("Property")
 
-  const fieldsButton = page.getByRole("button", { name: "Manage properties" })
+  const fieldsButton = page.getByRole("button", { name: "Manage fields" })
   await expect(fieldsButton).toBeVisible()
   const fieldSearch = page.getByRole("textbox", { name: "Search fields" })
   await expect(async () => {
@@ -1767,21 +1772,19 @@ test("loads Feature Lab with readable Relations and editable dependencies", asyn
   await expect(assetsVisibility).toBeChecked()
   await fieldSearch.fill("")
   await page.getByRole("button", { name: "Edit Assets properties" }).click()
-  await expect(
-    page.locator('[data-eidos-file-detail-panel="field"]')
-  ).toBeVisible()
-  await expect(
-    page.getByRole("button", { name: "Close field properties" })
-  ).toBeVisible()
-  await page.getByRole("button", { name: "Close field properties" }).click()
+  const fieldName = page
+    .getByRole("dialog")
+    .getByRole("textbox", { name: "Name" })
+  await expect(fieldName).toHaveValue("Assets")
+  await page.getByRole("button", { name: "Back", exact: true }).click()
+  await expect(fieldSearch).toBeVisible()
+  await page.keyboard.press("Escape")
 
   await page.getByRole("tab", { name: "By stage", exact: true }).click()
   await fieldsButton.click()
   await page.getByRole("button", { name: "Edit Stage properties" }).click()
-  await expect(
-    page.locator('[data-eidos-file-detail-panel="field"]')
-  ).toBeVisible()
-  await page.getByRole("button", { name: "Close field properties" }).click()
+  await expect(fieldName).toHaveValue("Stage")
+  await page.keyboard.press("Escape")
 
   await page.getByRole("tab", { name: "Lab gallery", exact: true }).click()
   const firstCard = page
@@ -1816,12 +1819,13 @@ test("loads Feature Lab with readable Relations and editable dependencies", asyn
 
   const progress = inspector.getByRole("textbox", { name: "Progress" })
   await expect(progress).toHaveAttribute("inputmode", "decimal")
+  await progress.click()
   await progress.fill("0.5")
   await progress.press("Enter")
   const weightedBudget = inspector.locator(".eidos-file-record-field").filter({
     has: page.getByText("Weighted budget", { exact: true }),
   })
-  await expect(weightedBudget).toContainText("62500.25")
+  await expect(weightedBudget).toContainText("62,500.25")
 
   await page.getByRole("button", { name: "Close record details" }).click()
   await page.getByRole("tab", { name: "Grid", exact: true }).click()
@@ -1846,14 +1850,14 @@ test("loads Feature Lab with readable Relations and editable dependencies", asyn
   if (!gridBoundsWithInspector) throw new Error("Feature Lab Grid disappeared")
   expect(Math.abs(gridBoundsWithInspector.width - bounds.width)).toBeLessThan(1)
 
-  const stage = inspector.getByRole("combobox", { name: "Stage" })
+  const stage = inspector.getByRole("button", { name: "Stage", exact: true })
   await expect(
     stage.locator('[data-eidos-file-option-color="blue"]')
   ).toBeVisible()
   await stage.click()
   const runningOption = page.getByRole("option", {
-    name: "Running",
-    exact: true,
+    name: /Running/,
+    exact: false,
   })
   await expect(
     runningOption.locator('[data-eidos-file-option-color="blue"]')
@@ -1864,6 +1868,7 @@ test("loads Feature Lab with readable Relations and editable dependencies", asyn
   await expect(owner).toHaveText(/Avery Chen/)
   await owner.click()
   await page.getByRole("option", { name: "Mina Park", exact: true }).click()
+  await owner.click()
   await expect(owner).toHaveText(/Mina Park/)
   const relationBackedLoad = inspector
     .locator(".eidos-file-record-field")
@@ -1889,7 +1894,7 @@ test("persists a Grid multi-select edit when its popover closes", async ({
     page.getByRole("tab", { name: "Experiments", exact: true })
   ).toHaveAttribute("aria-selected", "true")
 
-  await page.getByRole("button", { name: "Manage properties" }).click()
+  await page.getByRole("button", { name: "Manage fields" }).click()
   await page.getByRole("textbox", { name: "Search fields" }).fill("Signals")
   const signalsVisibility = page.getByRole("checkbox", {
     name: "Show Signals",
@@ -2047,7 +2052,8 @@ test("uses the filtered row count for the Grid virtual height", async ({
   await filterPopover.getByRole("combobox", { name: "Filter operator" }).click()
   await page.getByRole("option", { name: "is greater than" }).click()
   await filterPopover.getByPlaceholder("Value").fill("10")
-  await filterPopover.getByRole("button", { name: "Apply" }).click()
+  await page.keyboard.press("Escape")
+  await expect(filterPopover).toBeHidden()
 
   const scroller = page.locator(".eidos-file-content .dvn-scroller")
   await expect
@@ -2193,7 +2199,7 @@ test("keeps navigation and editor controls usable on a phone", async ({
   expect(responsiveChrome.actions?.top).toBe(responsiveChrome.views?.bottom)
   expect(responsiveChrome.status?.width).toBe(40)
   expect(responsiveChrome.statusCopyDisplay).toBe("none")
-  expect(responsiveChrome.actionButtons).toHaveLength(4)
+  expect(responsiveChrome.actionButtons).toHaveLength(5)
   expect(
     responsiveChrome.actionButtons.every(
       (button) => button.height >= 40 && button.left >= 0 && button.right <= 320
@@ -2342,7 +2348,9 @@ test("matches Desktop table, view, Grid edit, field placement, and row delete wo
   if (!bounds) throw new Error("The shared Eidos File Grid is not visible")
 
   await page.mouse.dblclick(bounds.x + 44 + 140, bounds.y + 54)
-  const titleEditor = page.locator("textarea.gdg-input")
+  const titleEditor = page.locator(
+    "[data-eidos-file-grid-editor-surface] textarea"
+  )
   await titleEditor.fill("Edited in Web")
   await titleEditor.press("Enter")
   await expect(page.locator("[data-testid='glide-cell-1-0']")).toContainText(
@@ -2355,7 +2363,7 @@ test("matches Desktop table, view, Grid edit, field placement, and row delete wo
   await page.getByRole("menuitem", { name: "Insert field right" }).click()
   const propertyForm = page.locator("[data-eidos-file-field-create='true']")
   await propertyForm.getByLabel("Name").fill("After title")
-  await propertyForm.getByRole("button", { name: "Create field" }).click()
+  await propertyForm.locator("[data-eidos-file-field-type='text']").click()
   await expect(page.locator("[data-testid='glide-cell-3-0']")).toHaveText(
     "Backlog"
   )
@@ -2393,9 +2401,11 @@ test("matches Desktop table, view, Grid edit, field placement, and row delete wo
   ).toBeVisible()
   await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible()
   await page.getByRole("menuitem", { name: "Rename" }).click()
-  await page.getByLabel("Name").fill("Reviewed cards")
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Reviewed cards")
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0)
-  await page.getByLabel("Name").press("Enter")
+  await page.getByRole("textbox", { name: "Name", exact: true }).press("Enter")
   const reviewedCardsTab = page.getByRole("tab", {
     name: "Reviewed cards",
     exact: true,
@@ -2420,7 +2430,9 @@ test("matches Desktop table, view, Grid edit, field placement, and row delete wo
 
   await page.getByRole("button", { name: "Add Eidos File table" }).click()
   await page.getByRole("button", { name: /^New table/ }).click()
-  await page.getByLabel("Name").fill("Browser table")
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Browser table")
   await page.getByRole("button", { name: "Create", exact: true }).click()
   const browserTableTab = page.getByRole("tab", {
     name: "Browser table",
@@ -2435,7 +2447,9 @@ test("matches Desktop table, view, Grid edit, field placement, and row delete wo
     page.getByRole("menuitem", { name: "Delete table" })
   ).toBeVisible()
   await page.getByRole("menuitem", { name: "Rename table" }).click()
-  await page.getByLabel("Name").fill("Reviewed table")
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Reviewed table")
   await page.getByRole("button", { name: "Rename", exact: true }).click()
   const reviewedTableTab = page.getByRole("tab", {
     name: "Reviewed table",
@@ -2462,7 +2476,7 @@ async function openFieldCreator(page: Page, name: string, type: string) {
   const creator = page.locator("[data-eidos-file-field-create='true']")
   const fieldsButton = page
     .locator("[data-eidos-file-workbar-actions]")
-    .getByRole("button", { name: "Manage properties" })
+    .getByRole("button", { name: "Manage fields" })
   await expect(async () => {
     if (!(await creator.isVisible())) {
       await fieldsButton.click()
@@ -2471,11 +2485,8 @@ async function openFieldCreator(page: Page, name: string, type: string) {
     await expect(creator).toBeVisible({ timeout: 2_000 })
   }).toPass({ timeout: 15_000 })
   await creator.getByLabel("Name").fill(name)
-  await creator.locator("[data-eidos-file-field-type-trigger]").click()
   await expect(
-    page.locator(
-      `[data-eidos-file-field-type='${type}'] [data-eidos-file-field-type-icon='${type}']`
-    )
+    page.locator(`[data-eidos-file-field-type='${type}'] svg`)
   ).toBeVisible()
   await page.locator(`[data-eidos-file-field-type='${type}']`).click()
   return creator
@@ -2590,9 +2601,7 @@ test("creates Formula, Relation, and Lookup fields through the shared editor UI"
   )
   await expect(relationCreator).toContainText("Related table")
   await relationCreator
-    .locator("label")
-    .filter({ hasText: "Related table" })
-    .getByRole("combobox")
+    .getByRole("combobox", { name: "Related table", exact: true })
     .click()
   await page
     .getByRole("option", { name: "Projects (this table)", exact: true })
@@ -2606,17 +2615,13 @@ test("creates Formula, Relation, and Lookup fields through the shared editor UI"
     "lookup"
   )
   await lookupCreator
-    .locator("label")
-    .filter({ hasText: "Relation" })
-    .getByRole("combobox")
+    .getByRole("combobox", { name: "Relation", exact: true })
     .click()
   await page
     .getByRole("option", { name: "Related project", exact: true })
     .click()
   await lookupCreator
-    .locator("label")
-    .filter({ hasText: "Target field" })
-    .getByRole("combobox")
+    .getByRole("combobox", { name: "Target field", exact: true })
     .click()
   await page.getByRole("option", { name: "Estimate" }).click()
   await lookupCreator.getByRole("button", { name: "Create field" }).click()
@@ -2723,18 +2728,13 @@ test("shows Relation metadata as readable names instead of identifiers", async (
   await expect(menu).toBeVisible()
   await menu.getByRole("menuitem", { name: "Edit property" }).click()
 
-  const panel = page.locator('[data-eidos-file-detail-panel="field"]')
+  const panel = page.getByRole("dialog", { name: "Edit Projects properties" })
   const relationSummary = panel.locator("[data-eidos-file-relation-summary]")
   await expect(relationSummary).toContainText("Projects")
   await expect(relationSummary).not.toContainText(
     /[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/
   )
-  await expect(
-    panel.locator("[data-eidos-file-technical-details]")
-  ).not.toHaveAttribute("open")
-  await expect(
-    panel.locator("[data-eidos-file-technical-details] code")
-  ).toBeHidden()
+  await expect(panel).not.toContainText(/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}/)
 })
 
 test("clears an existing Relation while background reads settle", async ({
@@ -2774,10 +2774,11 @@ test("clears an existing Relation while background reads settle", async ({
   })
   await expect(relation).toHaveText("Runtime Core")
   await relation.click()
-  await page.getByRole("button", { name: "Clear", exact: true }).click()
+  await page.getByRole("button", { name: "Clear selection · 1" }).click()
+  await relation.click()
 
   await expect(inspector).not.toHaveAttribute("aria-busy", "true")
-  await expect(relation).toHaveText("No linked records")
+  await expect(relation).toHaveText("Empty")
   await expect(page.getByText("Unable to save record")).toHaveCount(0)
   await expect(page.getByRole("alert")).toHaveCount(0)
 
@@ -2786,7 +2787,7 @@ test("clears an existing Relation while background reads settle", async ({
   await openRecord()
   await expect(
     inspector.getByRole("button", { name: "Team", exact: true })
-  ).toHaveText("No linked records")
+  ).toHaveText("Empty")
 })
 
 test("keeps the Formula editor focused and reachable in a dark touch viewport", async ({
@@ -2815,12 +2816,11 @@ test("keeps the Formula editor focused and reachable in a dark touch viewport", 
     })
     await page
       .locator("[data-eidos-file-workbar-actions]")
-      .getByRole("button", { name: "Manage properties" })
+      .getByRole("button", { name: "Manage fields" })
       .click()
     await page.getByRole("button", { name: "New field" }).click()
     const creator = page.locator("[data-eidos-file-field-create='true']")
     await creator.getByLabel("Name").fill("Touch formula")
-    await creator.locator("[data-eidos-file-field-type-trigger]").click()
     await page.locator("[data-eidos-file-field-type='formula']").click()
 
     const expression = creator.getByLabel("Formula expression")
