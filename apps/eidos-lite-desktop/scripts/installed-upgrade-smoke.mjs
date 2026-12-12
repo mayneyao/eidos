@@ -379,7 +379,9 @@ async function fileHashes() {
 
 function storedTableSchema(tables) {
   // Runtime capabilities can change across versions without changing the file.
-  return tables.map(({ temporalDefaultsVersion, ...schema }) => schema)
+  return tables.map(
+    ({ temporalDefaultsVersion, viewRowOrderVersion, ...schema }) => schema
+  )
 }
 
 async function inspect(session) {
