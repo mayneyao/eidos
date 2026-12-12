@@ -1,3 +1,4 @@
+import { encodeEidosFileAttachmentPaths } from "@eidos.space/eidos-file"
 import type {
   EidosFileFieldInfo,
   EidosFileRow,
@@ -7,6 +8,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   createEidosFileRecordCardLayout,
+  layoutForCoverRow,
   eidosFileRecordCardPageProjection,
   isEidosFileRecordCoverField,
   selectEidosFileRecordCardFields,
@@ -49,6 +51,26 @@ function cardLayout(
 }
 
 describe("selectEidosFileRecordCardFields", () => {
+  it("only collapses complete rows of empty covers, preserving aligned and cover-only rows", () => {
+    const layout = cardLayout([], {
+      coverField: { ...recordField(0).field, type: "file" },
+    })
+    const empty = { _id: "1", field_0: "[]" }
+    const image = {
+      _id: "2",
+      field_0: encodeEidosFileAttachmentPaths(["hero.png"]),
+    }
+    expect(layoutForCoverRow(layout, [empty, empty]).coverField).toBeNull()
+    expect(layoutForCoverRow(layout, [empty, image])).toBe(layout)
+    expect(layoutForCoverRow(layout, [image, image])).toBe(layout)
+    expect(layoutForCoverRow(layout, [empty, undefined])).toBe(layout)
+    expect(
+      layoutForCoverRow({ ...layout, coverOnly: true }, [empty]).coverField
+    ).toBe(layout.coverField)
+    expect(layoutForCoverRow(layout, [empty], layout.coverField?.id)).toBe(
+      layout
+    )
+  })
   it("stops reading row values once the card field limit is filled", () => {
     const fields = Array.from({ length: 1_000 }, (_, index) =>
       recordField(index)

@@ -34,7 +34,6 @@ const table: EidosFileTableSnapshot = {
   views: [],
   rowCount: 0,
 }
-const tables = [table]
 let root: Root
 let host: HTMLDivElement
 
@@ -85,8 +84,27 @@ it("keeps the compact field name input free of focus chrome", async () => {
 
 async function mount(
   locale: "en" | "zh" = "en",
-  create = vi.fn(async () => {})
+  create = vi.fn(async () => {}),
+  names: string[] = []
 ) {
+  const current: EidosFileTableSnapshot = {
+    ...table,
+    fields: names.map((name, index) => ({
+      id: `field-${index}`,
+      name,
+      type: "text",
+      tableId: table.table.id,
+      tableName: table.table.rawTableName,
+      tableColumnName: `column_${index}`,
+      property: null,
+      storageCodec: "scalar",
+      valueKind: "source",
+      isHidden: true,
+      isDerived: false,
+      sourceTableColumnName: null,
+      dependsOn: null,
+    })),
+  }
   function Form() {
     const [open, setOpen] = useState(true)
     return (
@@ -97,8 +115,8 @@ async function mount(
         <EidosFileFieldCreatePopover
           open={open}
           onOpenChange={setOpen}
-          table={table}
-          tables={tables}
+          table={current}
+          tables={[current]}
           onCreate={create}
         />
       </EidosFileUIProvider>
@@ -205,6 +223,28 @@ it("uses a short Lookup name before configuring the field", async () => {
   )
 })
 
+it("keeps only manual names when returning to the field type picker", async () => {
+  const create = await mount()
+  const back = () =>
+    act(async () =>
+      document.body
+        .querySelector<HTMLButtonElement>(".eidos-settings-back")!
+        .click()
+    )
+  await choose("relation")
+  await back()
+  expect(nameInput().value).toBe("")
+  await enterName("Project")
+  await choose("relation")
+  expect(nameInput().value).toBe("Project")
+  await enterName("Customer")
+  await back()
+  expect(nameInput().value).toBe("Customer")
+  await choose("lookup")
+  expect(nameInput().value).toBe("Customer")
+  expect(create).not.toHaveBeenCalled()
+})
+
 it("uses compact setting rows for field creation configuration", async () => {
   await mount()
   await choose("relation")
@@ -257,4 +297,84 @@ it("keeps a manual name after a failed create and closes on retry", async () => 
     expect.objectContaining({ name: "Due date", type: "date" })
   )
   expect(nameInput()).toBeNull()
+})
+
+it.each([
+  ["en", "formula", ["FORMULA", "Formula 2", "Formula 4"], "Formula 3"],
+  ["zh", "formula", ["公式"], "公式 2"],
+  ["en", "lookup", ["Lookup"], "Lookup 2"],
+] as const)(
+  "suggests a free %s %s name even when existing fields are hidden",
+  async (locale, type, names, expected) => {
+    await mount(locale, undefined, [...names])
+    await choose(type)
+    expect(nameInput().value).toBe(expected)
+  }
+)
+
+it("blocks a manual duplicate even on form submission and keeps the expression on rename", async () => {
+  const create = await mount("en", undefined, ["Formula"])
+  await choose("formula")
+  const expression = document.querySelector<HTMLTextAreaElement>(
+    '[aria-label="Formula expression"]'
+  )!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )!.set!.call(expression, "'ready'")
+    expression.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await enterName(" fOrMuLa ")
+  expect(nameInput().getAttribute("aria-invalid")).toBe("true")
+  expect(
+    document.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled
+  ).toBe(true)
+  await submit()
+  expect(create).not.toHaveBeenCalled()
+  await enterName("Total")
+  expect(expression.value).toBe("'ready'")
+  expect(document.querySelector('[role="alert"]')).toBeNull()
+  await submit()
+  expect(create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      name: "Total",
+      type: "formula",
+      property: { formula: "'ready'", displayType: "text" },
+    })
+  )
+})
+
+it("numbers quick-create defaults and never silently changes a typed duplicate", async () => {
+  const create = await mount("en", undefined, ["Text", "TEXT 2"])
+  await enterName("text")
+  await choose("text")
+  expect(create).not.toHaveBeenCalled()
+  await enterName("")
+  await choose("text")
+  expect(create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ type: "text", name: "Text 3" })
+  )
+})
+
+it("handles a late SQLite name conflict without exposing the IPC error", async () => {
+  const create = vi
+    .fn(async () => {})
+    .mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'eidos-lite:runtime-call': Error: UNIQUE constraint failed: eidos__fields.table_id, eidos__fields.name"
+      )
+    )
+  await mount("zh", create)
+  await enterName("金额")
+  await choose("number")
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "同名字段"
+  )
+  await enterName("实付金额")
+  expect(document.querySelector('[role="alert"]')).toBeNull()
+  await choose("number")
+  expect(create).toHaveBeenLastCalledWith(
+    expect.objectContaining({ name: "实付金额" })
+  )
 })

@@ -159,10 +159,11 @@ function topLevelParent(path: string): string | null {
 }
 
 export function buildVersionChangeTreeModel(
-  diff: SpaceVersionDiff
+  diff: SpaceVersionDiff,
+  rootPath = VERSION_CHANGES_ROOT_PATH
 ): VersionChangeTreeModel {
   const paths: string[] = []
-  const initialExpandedPaths = new Set<string>([VERSION_CHANGES_ROOT_PATH])
+  const initialExpandedPaths = new Set<string>([rootPath])
   const gitStatus: GitStatusEntry[] = []
   const decorationByPath = new Map<string, string>()
   const targetByTreePath = new Map<string, VersionTreeTarget>()
@@ -176,7 +177,7 @@ export function buildVersionChangeTreeModel(
   }
 
   decorationByPath.set(
-    VERSION_CHANGES_ROOT_PATH,
+    rootPath,
     String(
       diff.totalPaths ??
         (diff.hasMore ? `${diff.paths.length}+` : diff.paths.length)
@@ -189,7 +190,7 @@ export function buildVersionChangeTreeModel(
     const relativeTreePath = eidos
       ? `${change.path.replace(/\/$/, "")}/`
       : change.path
-    const treePath = `${VERSION_CHANGES_ROOT_PATH}${relativeTreePath}`
+    const treePath = `${rootPath}${relativeTreePath}`
     paths.push(treePath)
     gitStatus.push({ path: treePath, status: treeGitStatus(change.change) })
     targetByTreePath.set(treePath, {
@@ -201,7 +202,7 @@ export function buildVersionChangeTreeModel(
 
     const parent = topLevelParent(change.path)
     if (parent) {
-      initialExpandedPaths.add(`${VERSION_CHANGES_ROOT_PATH}${parent}`)
+      initialExpandedPaths.add(`${rootPath}${parent}`)
     }
 
     if (!eidos || !file) continue
@@ -266,24 +267,22 @@ export function versionInspectionFromTarget(
 
 export function versionChangeDiscardTarget(
   diff: SpaceVersionDiff,
-  treePath: string
+  treePath: string,
+  rootPath = VERSION_CHANGES_ROOT_PATH
 ): VersionChangeDiscardTarget | null {
-  if (treePath === VERSION_CHANGES_ROOT_PATH) {
+  if (treePath === rootPath) {
     return versionChangeDiscardAllTarget(diff)
   }
-  const tree = buildVersionChangeTreeModel(diff)
+  const tree = buildVersionChangeTreeModel(diff, rootPath)
   const target = tree.targetByTreePath.get(treePath)
   if (target) {
     if (target.table) return null
     return { kind: "file", path: target.change.path, fileCount: 1 }
   }
-  if (
-    !treePath.startsWith(VERSION_CHANGES_ROOT_PATH) ||
-    !treePath.endsWith("/")
-  ) {
+  if (!treePath.startsWith(rootPath) || !treePath.endsWith("/")) {
     return null
   }
-  const folderPath = treePath.slice(VERSION_CHANGES_ROOT_PATH.length, -1)
+  const folderPath = treePath.slice(rootPath.length, -1)
   const matches = diff.paths.filter(
     (change) =>
       change.path.startsWith(`${folderPath}/`) ||
@@ -341,7 +340,7 @@ const TREE_CSS = `
   }
 
   button[data-type="item"] {
-    border-radius: 3px;
+    border-radius: var(--editor-item-radius);
   }
 
   input[data-tree-checkbox] {
@@ -358,7 +357,7 @@ const TREE_CSS = `
   }
 
   button[data-type="context-menu-trigger"] {
-    border-radius: 3px;
+    border-radius: var(--editor-item-radius);
   }
 
   button[data-type="context-menu-trigger"]:hover,
@@ -373,8 +372,10 @@ const TREE_CSS = `
     display: none !important;
   }
 
-  [data-item-section="decoration"] {
-    font-size: 10px;
+  [data-item-section="content"] { color: var(--ink); }
+  [data-item-section="icon"] { color: var(--ink-muted); }
+  [data-item-section="decoration"], [data-item-section="git"] {
+    font-size: var(--editor-hint-size);
     font-variant-numeric: tabular-nums;
   }
 `
@@ -402,7 +403,12 @@ export function VersionChangeTree({
   checkedPaths?: ReadonlySet<string>
   onTogglePaths?(paths: string[]): void
 }) {
-  const tree = useMemo(() => buildVersionChangeTreeModel(diff), [diff])
+  const { t } = useEidosLiteI18n()
+  const rootPath = t("Changes") + "/"
+  const tree = useMemo(
+    () => buildVersionChangeTreeModel(diff, rootPath),
+    [diff, rootPath]
+  )
   const treeRef = useRef(tree)
   treeRef.current = tree
   const decorationRef = useRef(tree.decorationByPath)
@@ -422,7 +428,7 @@ export function VersionChangeTree({
   const { model } = useFileTree({
     paths: [],
     density: 1,
-    itemHeight: 26,
+    itemHeight: 28,
     initialExpansion: "closed",
     flattenEmptyDirectories: false,
     icons: {
@@ -450,7 +456,11 @@ export function VersionChangeTree({
         onOpen: (item, context) => {
           context.close({ restoreFocus: false })
           if (discardDisabledRef.current) return
-          const target = versionChangeDiscardTarget(diffRef.current, item.path)
+          const target = versionChangeDiscardTarget(
+            diffRef.current,
+            item.path,
+            rootPath
+          )
           if (target) onRequestDiscardRef.current?.(target)
         },
       },
@@ -539,12 +549,12 @@ export function VersionChangeTree({
     width: "100%",
     colorScheme: "inherit",
     "--trees-bg-override": "transparent",
-    "--trees-bg-muted-override": "var(--surface-hover)",
+    "--trees-bg-muted-override": "var(--editor-hover)",
     "--trees-border-color-override": "var(--line)",
     "--trees-fg-override": "var(--ink)",
     "--trees-fg-muted-override": "var(--ink-muted)",
     "--trees-font-family-override": "inherit",
-    "--trees-font-size-override": "11px",
+    "--trees-font-size-override": "var(--editor-label-size)",
     "--trees-focus-ring-color-override": "var(--focus)",
     "--trees-focus-ring-offset-override": "-1px",
     "--trees-focus-ring-width-override": "1px",
@@ -604,7 +614,11 @@ export function VersionChangeList({
   selectionDisabled?: boolean
 }) {
   const { t } = useEidosLiteI18n()
-  const tree = useMemo(() => buildVersionChangeTreeModel(diff), [diff])
+  const rootPath = t("Changes") + "/"
+  const tree = useMemo(
+    () => buildVersionChangeTreeModel(diff, rootPath),
+    [diff, rootPath]
+  )
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   useEffect(() => {
     const target = selectedKey ? tree.targetByTreePath.get(selectedKey) : null
@@ -640,7 +654,7 @@ export function VersionChangeList({
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 26,
+    estimateSize: () => 28,
     getItemKey: (index) => rows[index].key,
     overscan: 8,
   })

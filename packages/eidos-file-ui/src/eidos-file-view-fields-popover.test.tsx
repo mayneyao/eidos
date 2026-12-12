@@ -197,6 +197,51 @@ describe("EidosFileViewFieldsPopover", () => {
     container.remove()
   })
 
+  it("starts on search, suppresses bulk actions while searching and restores visibility", async () => {
+    const input = document.querySelector<HTMLInputElement>(
+      '[aria-label="Search fields"]'
+    )!
+    expect(document.activeElement).toBe(input)
+    const search = async (text: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(input, text)
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+    await search("Assets")
+    expect(document.body.textContent).not.toContain("Hide all")
+    expect(document.body.textContent).not.toContain("Show all")
+    await search("")
+    await clickButton("Hide all")
+    await clickButton("Undo")
+    expect(onUpdate).toHaveBeenLastCalledWith({
+      hiddenFields: view.hiddenFields,
+      properties: { visibleSystemFields: [] },
+    })
+  })
+  it("enables hidden fields directly from the shared card checklist", async () => {
+    await act(async () =>
+      root.render(
+        <EidosFileViewFieldsPopover
+          fields={fields}
+          view={{ ...view, type: "gallery", properties: { cardFields: [] } }}
+          onUpdate={onUpdate}
+        />
+      )
+    )
+    const assets = document.querySelector<HTMLInputElement>(
+      '[aria-label="Show Assets on cards"]'
+    )
+    expect(assets?.checked).toBe(false)
+    await act(async () => assets?.click())
+    expect(onUpdate).toHaveBeenCalledWith({
+      hiddenFields: [],
+      properties: { cardFields: [fields[1]!.id] },
+    })
+  })
+
   it("shows a hidden ordinary field in the active View", async () => {
     const assets = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Show Assets"]'
@@ -291,7 +336,14 @@ describe("EidosFileViewFieldsPopover", () => {
 
     await clickButton("Edit Assets properties")
     expect(onFieldOpen).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain("Change type")
+    const filePage = document.querySelector(
+      '[data-eidos-file-field-settings="file"]'
+    )
+    expect(filePage?.textContent).toContain("Type")
+    expect(filePage?.textContent).not.toContain("Change type")
+    expect(
+      filePage?.querySelector('[data-eidos-file-field-type-icon="file"]')
+    ).not.toBeNull()
     const backButton =
       document.body.querySelector('button[aria-label="Back"]') ??
       Array.from(document.body.querySelectorAll("button")).find(

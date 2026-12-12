@@ -40,7 +40,7 @@ export function PluginTaskCard(props: {
         ref={restore}
         onClick={() => toggle("card")}
         aria-label={t("Restore task")}
-        className="pointer-events-auto flex max-w-full items-center gap-2 rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="pointer-events-auto flex max-w-full items-center gap-2 rounded-[var(--editor-menu-radius)] border border-border bg-popover px-3 py-2 text-[length:var(--editor-label-size)] text-popover-foreground shadow-[var(--floating-surface-shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {props.busy ? (
           <Loader2 className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" />
@@ -57,7 +57,7 @@ export function PluginTaskCard(props: {
   return (
     <section
       aria-label={props.title}
-      className={`pointer-events-auto max-w-full overflow-hidden rounded-md border border-border bg-popover text-xs text-popover-foreground shadow-lg ${mode === "expanded" ? "w-[36rem]" : "w-[21rem]"}`}
+      className={`pointer-events-auto max-w-full overflow-hidden rounded-[var(--editor-menu-radius)] border border-border bg-popover text-[length:var(--editor-label-size)] text-popover-foreground shadow-[var(--floating-surface-shadow)] ${mode === "expanded" ? "w-[36rem]" : "w-[21rem]"}`}
     >
       <header className="flex items-center gap-2 border-b border-border px-3 py-1.5">
         {props.icon}

@@ -241,7 +241,7 @@ it("captures the clicked View, suppresses a stale completion, and allows failure
     expect(f.container.querySelector("button")!.disabled).toBe(false)
     await act(async () => {
       f.container.querySelector("button")!.click()
-      await new Promise((r) => setTimeout(r, 0))
+      await vi.waitFor(() => expect(created).toHaveBeenCalledTimes(1))
     })
     expect(created.mock.lastCall![0].row[f.flag.id]).toBe(false)
     expect(insert.mock.lastCall![3]?.filter).toEqual(next.filter)

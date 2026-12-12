@@ -6,7 +6,13 @@ import {
   PencilLine,
   Eye,
 } from "lucide-react"
-import { useEffect, useState, type ReactNode } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 
 import type {
   EidosLiteMarkdownEditingMode,
@@ -14,6 +20,7 @@ import type {
 } from "../shared/contracts"
 import type { PluginEditorChoice } from "../shared/plugins"
 import { useEidosLiteI18n } from "./i18n"
+import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 import { isMarkdownTextFile } from "./text-editor-options"
 import { PluginFileActions } from "./plugin-manager"
 
@@ -34,6 +41,43 @@ export function SpaceEntryOpenMenuItems({
 }) {
   const { t } = useEidosLiteI18n()
   const [openWithVisible, setOpenWithVisible] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const submenu = useRef<HTMLDivElement>(null)
+  const focusOnOpen = useRef(false)
+  const focusFirst = () => {
+    submenu.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus()
+  }
+  useLayoutEffect(() => {
+    const button = trigger.current
+    const panel = submenu.current
+    if (!openWithVisible || !button || !panel) return
+    const parent = button.closest('[role="menu"]')
+    const place = () => {
+      const anchor = button.getBoundingClientRect()
+      const { width, height } = panel.getBoundingClientRect()
+      const right = anchor.right - 2
+      const left = anchor.left - width + 2
+      const x = right + width <= window.innerWidth - 8 ? right : left
+      panel.style.left = `${Math.max(8, Math.min(x, window.innerWidth - width - 8))}px`
+      panel.style.top = `${Math.max(8, Math.min(anchor.top - 5, window.innerHeight - height - 8))}px`
+    }
+    place()
+    if (focusOnOpen.current) {
+      focusOnOpen.current = false
+      focusFirst()
+    }
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place)
+    observer?.observe(panel)
+    if (parent) observer?.observe(parent)
+    parent?.addEventListener("scroll", place)
+    window.addEventListener("resize", place)
+    return () => {
+      observer?.disconnect()
+      parent?.removeEventListener("scroll", place)
+      window.removeEventListener("resize", place)
+    }
+  }, [openWithVisible, disabled])
   const html = /\.html?$/iu.test(entry.relativePath)
 
   if (entry.kind === "directory") return null
@@ -60,19 +104,36 @@ export function SpaceEntryOpenMenuItems({
           onPointerEnter={() => {
             if (!disabled) setOpenWithVisible(true)
           }}
-          onPointerLeave={() => setOpenWithVisible(false)}
+          onPointerLeave={() => {
+            if (!submenu.current?.contains(document.activeElement))
+              setOpenWithVisible(false)
+          }}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget))
+              setOpenWithVisible(false)
+          }}
         >
           <button
             type="button"
             role="menuitem"
             disabled={disabled}
+            ref={trigger}
             aria-haspopup="menu"
             aria-expanded={openWithVisible}
-            onClick={() => setOpenWithVisible(true)}
+            onClick={(event) => {
+              if (!event.detail && openWithVisible) focusFirst()
+              focusOnOpen.current = !event.detail && !openWithVisible
+              setOpenWithVisible(true)
+            }}
             onKeyDown={(event) => {
               if (event.key === "ArrowRight") {
                 event.preventDefault()
-                setOpenWithVisible(true)
+                event.stopPropagation()
+                if (openWithVisible) focusFirst()
+                else {
+                  focusOnOpen.current = true
+                  setOpenWithVisible(true)
+                }
               }
             }}
           >
@@ -90,7 +151,20 @@ export function SpaceEntryOpenMenuItems({
           </button>
           {openWithVisible && !disabled ? (
             <div
+              ref={submenu}
+              data-lite-menu
               className="space-context-menu-submenu"
+              onPointerMove={trackMenuPointer}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft" || event.key === "Escape") {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setOpenWithVisible(false)
+                  trigger.current?.focus({ preventScroll: true })
+                  return
+                }
+                navigateMenu(event)
+              }}
               role="menu"
               aria-label={`${t("Open with")} ${entry.name}`}
             >

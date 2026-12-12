@@ -14,7 +14,6 @@ import {
   useDndContext,
   type DragEndEvent,
 } from "@dnd-kit/core"
-import { GripVertical } from "lucide-react"
 import type {
   EidosFileRow,
   EidosFileViewRowPlacement,
@@ -28,7 +27,7 @@ type Position = "before" | "after"
 interface CardOrder {
   viewId: string
   drop(event: DragEndEvent): boolean
-  place(id: string, placement: EidosFileViewRowPlacement): Promise<boolean>
+  place(ids: string[], placement: EidosFileViewRowPlacement): Promise<boolean>
   step(
     row: EidosFileRow,
     index: number,
@@ -37,6 +36,9 @@ interface CardOrder {
   ): void
   follow(rowId: string, index: number): void
 }
+export const GalleryOrderSelection = createContext<ReadonlySet<string> | null>(
+  null
+)
 export const CardOrderContext = createContext<CardOrder | null>(null)
 
 export function useCardOrder(props: EidosFileViewRendererProps) {
@@ -84,7 +86,7 @@ export function useCardOrder(props: EidosFileViewRendererProps) {
     )
       return null
     const write = async (
-      id: string,
+      ids: string[],
       anchor: () => Promise<EidosFileViewRowPlacement | undefined>
     ) => {
       if (busy.current) return false
@@ -92,7 +94,7 @@ export function useCardOrder(props: EidosFileViewRendererProps) {
       try {
         const placement = await anchor()
         if (!placement || activeScope.current !== scope) return false
-        const result = await source.reorderViewRows!(view.id, [id], placement)
+        const result = await source.reorderViewRows!(view.id, ids, placement)
         if (result.changed && activeScope.current === scope) {
           if (onSnapshot) {
             const snapshot = await source.getSnapshot()
@@ -110,13 +112,13 @@ export function useCardOrder(props: EidosFileViewRendererProps) {
     }
     return {
       viewId: view.id,
-      place: (id, placement) => write(id, async () => placement),
+      place: (ids, placement) => write(ids, async () => placement),
       drop({ active, over }) {
         const target = over?.data.current
         if (!target?.cardEdge || target.parent !== active.data.current?.parent)
           return false
         if (target.rowId !== active.id)
-          void write(String(active.id), async () => ({
+          void write([String(active.id)], async () => ({
             position: target.cardEdge,
             anchorRowId: target.rowId,
           }))
@@ -150,7 +152,7 @@ export function useCardOrder(props: EidosFileViewRendererProps) {
             handle,
             root,
           }
-        void write(String(row._id), async () => {
+        void write([String(row._id)], async () => {
           const field =
             view.type === "kanban"
               ? table.fields.find(
@@ -198,6 +200,42 @@ export function useCardOrder(props: EidosFileViewRendererProps) {
   return { order, revision }
 }
 
+export function GalleryInsertionLine({
+  rows,
+  gap,
+}: {
+  rows: (EidosFileRow | undefined)[]
+  gap: number
+}) {
+  const { active, over } = useDndContext()
+  const target = over?.data.current
+  if (
+    !active ||
+    target?.parent !== "gallery" ||
+    !target.cardEdge ||
+    target.rowId === String(active.id) ||
+    active.data.current?.selectedIds?.has(target.rowId)
+  )
+    return null
+  const index = rows.findIndex((row) => row && String(row._id) === target.rowId)
+  if (index < 0) return null
+
+  // Both sides of a gutter resolve to the same grid slot. Paint on the row
+  // so the card's rounded overflow clip cannot cut off the line.
+  const slot = index + (target.cardEdge === "after" ? 1 : 0)
+  return (
+    <span
+      aria-hidden="true"
+      data-card-insertion-line
+      className="pointer-events-none absolute inset-y-0 z-10 w-0.5 -translate-x-1/2 bg-primary"
+      style={{
+        gridColumn: `${Math.max(1, slot)} / span 1`,
+        left: slot === 0 ? -gap / 2 : `calc(100% + ${gap / 2}px)`,
+      }}
+    />
+  )
+}
+
 function Edge({
   rowId,
   parent,
@@ -216,12 +254,23 @@ function Edge({
   const { active } = useDndContext()
   const showLine = isOver && !active?.data.current?.selectedIds?.has(rowId)
   const before = position === "before"
+  if (horizontal) {
+    // Extend hit testing into the gutter for both bordered and cover-only cards.
+    return (
+      <span
+        ref={setNodeRef}
+        aria-hidden="true"
+        data-card-drop-edge={position}
+        className={`pointer-events-none absolute inset-y-0 z-10 ${before ? "-left-2 right-1/2" : "-right-2 left-1/2"}`}
+      />
+    )
+  }
   return (
     <span
       ref={setNodeRef}
       data-card-insertion-line={showLine || undefined}
       aria-hidden="true"
-      className={`pointer-events-none absolute z-10 ${horizontal ? (before ? "inset-y-0 left-0 w-1/2 border-l-2" : "inset-y-0 right-0 w-1/2 border-r-2") : before ? "inset-x-0 top-0 h-1/2 border-t-2" : "inset-x-0 bottom-0 h-1/2 border-b-2"} ${showLine ? "border-primary" : "border-transparent"}`}
+      className={`pointer-events-none absolute z-10 ${before ? "inset-x-0 top-0 h-1/2 border-t-2" : "inset-x-0 bottom-0 h-1/2 border-b-2"} ${showLine ? "border-primary" : "border-transparent"}`}
     />
   )
 }
@@ -303,38 +352,41 @@ export function useCardOrderKey(row: EidosFileRow, index: number | undefined) {
   )
 }
 
-export function GalleryOrderHandle({
+export function useGalleryCardOrder({
   row,
   title,
   index,
+  enabled,
 }: {
   row: EidosFileRow
   title: string
   index: number
+  enabled: boolean
 }) {
   const { translate: t } = useEidosFileUI()
-  const { attributes, listeners, setNodeRef } = useDraggable({
-    id: String(row._id),
-    data: { parent: "gallery", name: title, index },
+  const selection = useContext(GalleryOrderSelection)
+  const id = String(row._id)
+  const selectedIds = selection?.has(id) ? selection : undefined
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id,
+    data: {
+      parent: "gallery",
+      name:
+        selectedIds && selectedIds.size > 1
+          ? t("{count} records", { count: selectedIds.size })
+          : title,
+      index,
+      selectedIds,
+    },
+    disabled: !enabled,
   })
   const onKeyDown = useCardOrderKey(row, index)
-  return (
-    <button
-      ref={setNodeRef}
-      {...attributes}
-      {...listeners}
-      type="button"
-      aria-label={t("Drag to reorder {action}", { action: title })}
-      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-      data-card-order-handle={String(row._id)}
-      onKeyDown={(e) => {
-        onKeyDown(e)
-        if (!e.defaultPrevented) listeners?.onKeyDown?.(e)
-      }}
-      onClick={(e) => e.stopPropagation()}
-      className="absolute left-1 top-1 z-[1] grid size-6 cursor-grab touch-none place-items-center rounded bg-background/90 text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 active:cursor-grabbing"
-    >
-      <GripVertical className="size-4" />
-    </button>
-  )
+  return {
+    enabled,
+    attributes,
+    listeners,
+    setNodeRef,
+    isDragging,
+    onKeyDown,
+  }
 }

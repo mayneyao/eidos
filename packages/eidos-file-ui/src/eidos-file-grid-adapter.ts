@@ -28,6 +28,7 @@ import type { RangeCell } from "./cells/range-cell"
 import {
   eidosFileFieldDisplaysUrl,
   eidosFileNumberProperty,
+  formatEidosFileNumber,
   eidosFileSelectOptions,
   eidosFileUrlDisplaysImage,
 } from "./eidos-file-field-properties"
@@ -81,29 +82,6 @@ function localDateString(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0")
   const day = String(date.getDate()).padStart(2, "0")
   return `${year}-${month}-${day}`
-}
-
-function formatEidosFileNumber(
-  value: number,
-  format: string,
-  locale?: string
-): string {
-  if (format === "percent") {
-    return new Intl.NumberFormat(locale, {
-      style: "percent",
-      maximumFractionDigits: 2,
-    }).format(value)
-  }
-  if (format === "currency") {
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: "USD",
-      maximumFractionDigits: 2,
-    }).format(value)
-  }
-  return new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 12,
-  }).format(value)
 }
 
 export function eidosFileGridColumn(field: EidosFileFieldInfo): GridColumn {
@@ -331,13 +309,25 @@ export function eidosFileValueToGridCell(
   }
   if (field.type === "rating") {
     const rating = typeof value === "number" ? value : Number(value)
-    const normalized = Number.isFinite(rating) ? rating : 0
+    const normalized =
+      value == null && field.nullable !== false
+        ? null
+        : Number.isFinite(rating)
+          ? rating
+          : 0
     return {
       kind: GridCellKind.Custom,
-      allowOverlay: true,
+      allowOverlay: false,
       readonly,
-      copyData: String(normalized),
-      data: { kind: "rating-cell", rating: normalized },
+      copyData: normalized === null ? "" : String(normalized),
+      data: {
+        kind: "rating-cell",
+        maximum:
+          typeof field.settings?.max === "number" ? field.settings.max : 5,
+        nullable: field.nullable !== false,
+        rating: normalized ?? 0,
+        ...(normalized === null ? { empty: true } : {}),
+      },
     }
   }
   if (
@@ -423,7 +413,7 @@ export function eidosFileValueToGridCell(
           step: 1,
           value: data,
           label: property.showNumber
-            ? formatEidosFileNumber(data, property.format, locale)
+            ? formatEidosFileNumber(data, field, locale)
             : undefined,
           color: property.color,
         },
@@ -435,9 +425,7 @@ export function eidosFileValueToGridCell(
       readonly,
       data,
       displayData:
-        data === undefined
-          ? ""
-          : formatEidosFileNumber(data, property.format, locale),
+        data === undefined ? "" : formatEidosFileNumber(data, field, locale),
     }
   }
   const text = scalarText(value)
@@ -523,6 +511,8 @@ export function gridCellToEidosFileValue(
       return encodeEidosFileRelationIds(values)
     }
     if (data.kind === "rating-cell") {
+      if (data.empty && data.rating === 0 && field.nullable !== false)
+        return null
       return typeof data.rating === "number" ? data.rating : null
     }
     if (data.kind === "range-cell") {

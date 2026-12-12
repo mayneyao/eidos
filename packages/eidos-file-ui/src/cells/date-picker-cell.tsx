@@ -206,14 +206,14 @@ function DatePickerEditor(props: DatePickerEditorProps) {
                   )
                 }
               }}
-              className="h-8 w-full rounded-md border bg-background px-2.5 text-xs outline-none focus:border-ring focus:ring-0"
+              className="h-8 w-full rounded-md border bg-background px-2.5 text-[13px] outline-none focus:border-ring focus:ring-0"
             />
             {format === "datetime-local" ? (
               <p
                 className={
                   inputError
-                    ? "mt-1 text-[10px] leading-4 text-destructive"
-                    : "mt-1 text-[10px] text-muted-foreground"
+                    ? "mt-1 text-xs leading-4 text-destructive"
+                    : "mt-1 text-xs text-muted-foreground"
                 }
               >
                 {inputError ??
@@ -307,7 +307,7 @@ function DatePickerEditor(props: DatePickerEditorProps) {
               type="button"
               variant="ghost"
               size="sm"
-              className="h-6 px-2 text-[10px]"
+              className="h-7 px-2 text-xs font-normal"
               onClick={handleSave}
             >
               {t("Done")}

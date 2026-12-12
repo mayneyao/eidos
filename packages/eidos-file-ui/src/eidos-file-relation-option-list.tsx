@@ -52,16 +52,17 @@ export function EidosFileRelationOptionList({
             count: selectedValues.length,
           })}
         >
-          <p className="px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+          <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
             {t("Selected · {count}", { count: selectedValues.length })}
           </p>
           {selectedValues.map((option, index) => (
             <div
               key={option.id}
               className={cn(
-                "group flex w-full items-center rounded-sm hover:bg-accent",
-                mobile ? "min-h-12 text-base" : "h-8 text-xs",
-                activeOptionId === option.id && "bg-accent"
+                "group flex w-full items-center rounded",
+                mobile ? "min-h-12 text-base" : "eidos-editor-label min-h-7",
+                activeOptionId === option.id &&
+                  (mobile ? "bg-accent" : "bg-editor-hover")
               )}
               onMouseEnter={() => onActiveOptionChange(option.id)}
             >
@@ -76,7 +77,12 @@ export function EidosFileRelationOptionList({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onToggle(option)}
               >
-                <span className="flex h-4 w-4 items-center justify-center rounded-[3px] bg-foreground text-background">
+                <span
+                  className={cn(
+                    "flex size-4 shrink-0 items-center justify-center bg-primary text-primary-foreground",
+                    multiple ? "rounded" : "rounded-full"
+                  )}
+                >
                   <Check className="h-3 w-3" />
                 </span>
                 <span className="min-w-0 flex-1 truncate">{option.title}</span>
@@ -85,7 +91,7 @@ export function EidosFileRelationOptionList({
                 <button
                   type="button"
                   className={cn(
-                    "mr-1 flex shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                    "mr-1 flex shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-editor-hover hover:ring-1 hover:ring-inset hover:ring-border hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
                     mobile ? "h-12 w-12" : "h-7 w-7"
                   )}
                   aria-label={t("Open linked record {title}", {
@@ -110,7 +116,7 @@ export function EidosFileRelationOptionList({
         </div>
       ) : null}
       <div role="group" aria-label={query ? t("Results") : t("Records")}>
-        <p className="px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
           {query ? t("Results") : t("Records")}
         </p>
         {availableValues.map((option, index) => (
@@ -122,16 +128,22 @@ export function EidosFileRelationOptionList({
             aria-selected={false}
             tabIndex={-1}
             className={cn(
-              "flex w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent disabled:opacity-50",
-              mobile ? "min-h-12 text-base" : "h-8 text-xs",
-              activeOptionId === option.id && "bg-accent"
+              "flex w-full items-center gap-2 rounded-sm px-2 text-left disabled:opacity-50",
+              mobile ? "min-h-12 text-base" : "eidos-editor-label min-h-7",
+              activeOptionId === option.id &&
+                (mobile ? "bg-accent" : "bg-editor-hover")
             )}
-            disabled={disabled}
+            disabled={disabled || readOnly}
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => onActiveOptionChange(option.id)}
             onClick={() => onToggle(option)}
           >
-            <span className="h-4 w-4 rounded-[3px] border" />
+            <span
+              className={cn(
+                "size-4 shrink-0 border border-input",
+                multiple ? "rounded" : "rounded-full"
+              )}
+            />
             <span className="min-w-0 flex-1 truncate">{option.title}</span>
           </button>
         ))}

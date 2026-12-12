@@ -1,3 +1,4 @@
+import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 import { useEffect, useMemo, useState } from "react"
 import { AlertTriangle, Check, LoaderCircle } from "lucide-react"
 
@@ -564,7 +565,12 @@ export function MergeTableDiff({
                 </span>
                 <details className="merge-secondary-details">
                   <summary>Table options</summary>
-                  <div className="merge-secondary-actions">
+                  <div
+                    data-lite-menu
+                    className="merge-secondary-actions"
+                    onPointerMove={trackMenuPointer}
+                    onKeyDown={navigateMenu}
+                  >
                     <button
                       type="button"
                       disabled={

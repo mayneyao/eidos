@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from "react"
 
 import type { EidosLiteUpdateStatus } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
+import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 
 export function SidebarHelp({
   onFeedback,
@@ -141,27 +142,12 @@ export function SidebarHelp({
         <div
           ref={menu}
           id={menuId}
+          data-lite-menu
           className="space-context-menu sidebar-help-menu"
           role="menu"
           aria-label={t("Help")}
-          onKeyDown={(event) => {
-            const buttons = Array.from(
-              event.currentTarget.querySelectorAll<HTMLButtonElement>("button")
-            )
-            const index = buttons.indexOf(
-              document.activeElement as HTMLButtonElement
-            )
-            let next: number
-            if (event.key === "ArrowDown") next = (index + 1) % buttons.length
-            else if (event.key === "ArrowUp")
-              next = (index - 1 + buttons.length) % buttons.length
-            else if (event.key === "Home") next = 0
-            else if (event.key === "End") next = buttons.length - 1
-            else return
-            event.preventDefault()
-            event.stopPropagation()
-            buttons[next]?.focus()
-          }}
+          onKeyDown={navigateMenu}
+          onPointerMove={trackMenuPointer}
         >
           <button
             type="button"

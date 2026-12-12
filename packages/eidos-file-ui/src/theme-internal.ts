@@ -247,7 +247,7 @@ export function resolveEidosFileGridTheme(
     bgCellMedium: muted,
     bgHeader: background,
     bgHeaderHasFocus: accent,
-    bgHeaderHovered: muted,
+    bgHeaderHovered: cssColor(styles, "editor-hover", muted, themeName),
     bgBubble: muted,
     bgBubbleSelected: background,
     bgSearchResult: accent,

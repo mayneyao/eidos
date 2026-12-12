@@ -241,6 +241,76 @@ describe("EidosFileGrid", () => {
     container.remove()
   })
 
+  it("shares the record text control with Grid, preserving the first key, IME and row identity", async () => {
+    const loadPage = createLoadPage()
+    const onCellEdit = createCellEdit()
+    const grid = (
+      <EidosFileGrid
+        table={table}
+        loadPage={loadPage}
+        onCellEdit={onCellEdit}
+      />
+    )
+    await act(async () => root.render(grid))
+    const cell = mocks.props!.getCellContent([0, 0])
+    const provider = mocks.props!.provideEditor?.(cell)
+    const Editor = typeof provider === "object" ? provider.editor : provider
+    if (!Editor) throw new Error("Missing scalar editor")
+    const finish = vi.fn()
+    await act(async () =>
+      root.render(
+        <>
+          {grid}
+          <Editor
+            value={cell}
+            initialValue="K"
+            isHighlighted={false}
+            forceEditMode
+            target={{ x: 60, y: 30, width: 180, height: 36 }}
+            theme={getDefaultTheme()}
+            onChange={vi.fn()}
+            onFinishedEditing={finish}
+          />
+        </>
+      )
+    )
+    const input = document.querySelector<HTMLTextAreaElement>(
+      '[data-eidos-file-grid-editor-surface] textarea[aria-label="Title"]'
+    )!
+    expect(input.value).toBe("K")
+    expect(document.activeElement).toBe(input)
+    for (const opts of [
+      { isComposing: true },
+      { keyCode: 229 },
+      { shiftKey: true },
+    ]) {
+      await act(async () =>
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, ...opts })
+        )
+      )
+    }
+    expect(finish).not.toHaveBeenCalled()
+    await act(async () =>
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          shiftKey: true,
+          bubbles: true,
+        })
+      )
+    )
+    await act(async () => input.blur())
+    expect(finish).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        data: "K",
+        eidosFileRowId: "row_0",
+        eidosFileRowIndex: 0,
+      }),
+      [-1, 0]
+    )
+  })
+
   function rangeSource() {
     const fields = [...table.fields]
     const page = createLoadPage()
@@ -3971,6 +4041,24 @@ describe("EidosFileGrid", () => {
     const calculate = [
       ...document.querySelectorAll<HTMLButtonElement>("button"),
     ].find((button) => button.textContent === "Calculate")!
+    await act(async () => {
+      calculate.focus()
+      calculate.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    })
+    expect(calculate.getAttribute("aria-expanded")).toBe("false")
+    expect(document.activeElement?.textContent).toBe("Delete field")
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })
+      )
+    })
+    expect(document.activeElement).toBe(calculate)
     await act(async () => {
       calculate.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })

@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import {
   EIDOS_FILE_FORM_INPUT_FIELD_TYPES,
   isEidosFileFormInputField,
@@ -11,16 +18,13 @@ import {
   type UpdateEidosFileViewInput,
 } from "@eidos.space/eidos-file"
 import {
-  ArrowLeft,
   Check,
   ChevronRight,
   Columns3,
   GripVertical,
-  LoaderCircle,
   Plus,
   Search,
   Settings2,
-  Trash2,
 } from "lucide-react"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
@@ -28,6 +32,8 @@ import { CSS } from "@dnd-kit/utilities"
 import { useEidosFileUI } from "./context"
 import type { EidosFileEditorDataSource } from "./data-source"
 import { EidosFileFieldDeleteDialog } from "./eidos-file-field-delete-dialog"
+import { cardFieldSelection } from "./eidos-file-record-card-layout"
+import { FieldSettingsPage } from "./field-settings"
 import { useEidosFileFieldPropertyControls } from "./eidos-file-field-property-panel"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import { useViewLayoutUpdates } from "./use-view-layout-updates"
@@ -90,7 +96,7 @@ function SortableFieldRow({
       ref={sortable.setNodeRef}
       data-eidos-file-sortable-field={id}
       className={cn(
-        "group flex min-h-7 items-center gap-1 rounded-md px-1.5 hover:bg-accent",
+        "group flex min-h-7 min-w-0 items-center gap-1 rounded-md px-1.5 hover:bg-editor-hover",
         sortable.isDragging && "z-10 bg-accent shadow-sm"
       )}
       style={{
@@ -141,7 +147,6 @@ export function EidosFileFieldSettingsContent({
   onEditFormula?: (field: EidosFileFieldInfo) => void
   onEditLookup?: (field: EidosFileFieldInfo) => void
 }) {
-  const { translate: t } = useEidosFileUI()
   const [deleteTarget, setDeleteTarget] = useState<EidosFileFieldInfo | null>(
     null
   )
@@ -153,72 +158,17 @@ export function EidosFileFieldSettingsContent({
     onEditFormula,
     onEditLookup,
   })
-  const hasSpecificSettings =
-    field.type === "select" ||
-    field.type === "multi-select" ||
-    field.type === "date" ||
-    field.type === "datetime" ||
-    field.type === "number" ||
-    field.type === "url" ||
-    field.type === "formula" ||
-    field.type === "lookup" ||
-    field.type === "relation"
-
   return (
     <>
-      <header className="flex min-h-10 items-center gap-2 px-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-1.5 text-xs"
-          disabled={controls.busy}
-          onClick={onBack}
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t("Back")}
-        </Button>
-        {controls.busy ? (
-          <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
-        ) : null}
-      </header>
-      {controls.error ? (
-        <p
-          className="border-y bg-destructive/5 px-3 py-2 text-xs leading-4 text-destructive"
-          role="alert"
-        >
-          {controls.error}
-        </p>
-      ) : null}
-      <div className="eidos-field-inline-config grid gap-1.5 p-2">
-        {controls.nameControl}
-        {controls.typeControl}
-        {hasSpecificSettings ? (
-          <div role="separator" className="mx-1 my-0.5 h-px bg-border/70" />
-        ) : null}
-        {controls.optionsControl}
-        {controls.settingsControl}
-      </div>
-      {!controls.isRecordLabel &&
-      field.valueKind !== "system" &&
-      field.settings?.isSystem !== true ? (
-        <footer className="border-t p-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 w-full justify-start gap-2 px-2 text-xs text-muted-foreground hover:text-destructive focus-visible:text-destructive"
-            disabled={controls.busy}
-            onClick={() => {
-              if (deleteWithConfirmation) setDeleteTarget(field)
-              else void onDelete(field)
-            }}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            {t("Delete field")}
-          </Button>
-        </footer>
-      ) : null}
+      <FieldSettingsPage
+        field={field}
+        controls={controls}
+        onBack={onBack}
+        onDelete={() => {
+          if (deleteWithConfirmation) setDeleteTarget(field)
+          else void onDelete(field)
+        }}
+      />
       {deleteWithConfirmation ? (
         <EidosFileFieldDeleteDialog
           field={deleteTarget}
@@ -256,6 +206,7 @@ export function EidosFileViewFieldsPopover({
   onEditFormula,
   onEditLookup,
   embedded = false,
+  cardOnly = false,
   title,
 }: {
   fields: EidosFileFieldInfo[]
@@ -272,6 +223,7 @@ export function EidosFileViewFieldsPopover({
   onEditLookup?: (field: EidosFileFieldInfo) => void
   /** Render the same field list inside a host-owned mobile sheet. */
   embedded?: boolean
+  cardOnly?: boolean
   title?: string
   onFieldAdd?: (
     allowedTypes?: readonly CreateEidosFileFieldInput["type"][]
@@ -289,10 +241,54 @@ export function EidosFileViewFieldsPopover({
     )
   useEidosFilePendingEdit(open || embedded || busy)
   const handingOffFocusRef = useRef(false)
-  const orderedFields = useMemo(
+  const searchRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const returnRef = useRef<{ id: string; index: number; top: number } | null>(
+    null
+  )
+  const [undo, setUndo] = useState<EidosFileViewInfo | null>(null)
+  const [manageAvailable, setManageAvailable] = useState(false)
+  const cardView =
+    (view.type === "gallery" || view.type === "kanban") &&
+    (!embedded || cardOnly)
+  const cardMode = cardView && !manageAvailable
+  const allFields = useMemo(
     () => orderedViewFields(fields, view),
     [fields, view]
   )
+  const cards = useMemo(
+    () => (cardMode ? cardFieldSelection(fields, view) : null),
+    [fields, view, cardMode]
+  )
+  const orderedFields = cards?.ordered ?? allFields
+  useLayoutEffect(() => {
+    if (selectedFieldKey) {
+      panelRef.current
+        ?.querySelector<HTMLElement>(".eidos-settings-back")
+        ?.focus()
+      return
+    }
+    const list = listRef.current,
+      prev = returnRef.current
+    if (!list || !prev) return
+    returnRef.current = null
+    const rows = Array.from(
+      list.querySelectorAll<HTMLElement>("[data-eidos-file-field-properties]")
+    )
+    const target =
+      rows.find((row) => row.dataset.eidosFileFieldProperties === prev.id) ??
+      rows[Math.min(prev.index, rows.length - 1)]
+    list.scrollTop = prev.top
+    ;(target ?? searchRef.current)?.focus({ preventScroll: true })
+    if (
+      target &&
+      (target.offsetTop < list.scrollTop ||
+        target.offsetTop + target.offsetHeight >
+          list.scrollTop + list.clientHeight)
+    )
+      target.scrollIntoView?.({ block: "nearest" })
+  }, [selectedFieldKey])
   const hiddenFields = useMemo(
     () => new Set(view.hiddenFields),
     [view.hiddenFields]
@@ -312,9 +308,11 @@ export function EidosFileViewFieldsPopover({
   const selectedField = selectedFieldKey
     ? fields.find((field) => eidosFileFieldKey(field) === selectedFieldKey)
     : undefined
-  const visibleCount = orderedFields.filter((field) =>
-    fieldIsVisible(field, hiddenFields, visibleSystemFields)
-  ).length
+  const visibleCount =
+    cards?.ids.length ??
+    orderedFields.filter((field) =>
+      fieldIsVisible(field, hiddenFields, visibleSystemFields)
+    ).length
   const allHidden = visibleCount === 0
   const allVisible = visibleCount === orderedFields.length
 
@@ -324,7 +322,27 @@ export function EidosFileViewFieldsPopover({
 
   const toggleField = (field: EidosFileFieldInfo, visible: boolean) => {
     const fieldId = eidosFileFieldKey(field)
+    setUndo(null)
     enqueue((current) => {
+      if (cardMode) {
+        const { ids, unavailable } = cardFieldSelection(fields, current)
+        const next = visible
+          ? [...ids, fieldId]
+          : ids.filter((id) => id !== fieldId)
+        return {
+          ...(visible && current.hiddenFields.includes(fieldId)
+            ? {
+                hiddenFields: current.hiddenFields.filter(
+                  (id) => id !== fieldId
+                ),
+              }
+            : {}),
+          properties: {
+            ...current.properties,
+            cardFields: [...new Set([...next, ...unavailable])],
+          },
+        }
+      }
       if (isOptionalEidosFileSystemField(field)) {
         const next = new Set(eidosFileViewVisibleSystemFields(current))
         if (visible) next.add(fieldId)
@@ -344,6 +362,8 @@ export function EidosFileViewFieldsPopover({
   }
 
   const showAll = () => {
+    searchRef.current?.focus()
+    setUndo(view)
     const configurableIds = new Set(
       orderedFields.map((field) => eidosFileFieldKey(field))
     )
@@ -367,6 +387,8 @@ export function EidosFileViewFieldsPopover({
   }
 
   const hideAll = () => {
+    searchRef.current?.focus()
+    setUndo(view)
     const ordinaryIds = orderedFields
       .filter((field) => !isOptionalEidosFileSystemField(field))
       .map((field) => eidosFileFieldKey(field))
@@ -387,6 +409,20 @@ export function EidosFileViewFieldsPopover({
   }
 
   const reorderFields = (next: EidosFileFieldInfo[]) => {
+    if (cards) {
+      enqueue((current) => ({
+        properties: {
+          ...current.properties,
+          cardFields: [
+            ...next
+              .map(eidosFileFieldKey)
+              .filter((id) => cards.ids.includes(id)),
+            ...cards.unavailable,
+          ],
+        },
+      }))
+      return
+    }
     const knownIds = new Set(
       next.map((candidate) => eidosFileFieldKey(candidate))
     )
@@ -405,50 +441,99 @@ export function EidosFileViewFieldsPopover({
 
   const listContent = (
     <>
-      <div className="flex items-center justify-between gap-3 px-3 pt-3">
-        <div>
-          <p className="text-sm font-medium">{title ?? t("Fields")}</p>
-          <p className="text-[11px] text-muted-foreground">
-            {t("{visible} of {total} visible", {
-              visible: visibleCount,
-              total: orderedFields.length,
-            })}
-          </p>
-          {view.type === "gallery" || view.type === "kanban" ? (
-            <p className="mt-0.5 max-w-52 text-[10px] leading-4 text-muted-foreground">
-              {t("Card content uses visible fields from this list.")}
+      {cardView && !cardOnly && (
+        <div className="flex shrink-0 gap-1 px-2 pt-2">
+          {[false, true].map((available) => (
+            <Button
+              type="button"
+              key={String(available)}
+              variant={manageAvailable === available ? "secondary" : "ghost"}
+              aria-pressed={manageAvailable === available}
+              className="h-7 flex-1 text-[13px]"
+              onClick={() => {
+                setManageAvailable(available)
+                setSearch("")
+                searchRef.current?.focus()
+              }}
+            >
+              {available ? t("Available fields") : t("Card fields")}
+            </Button>
+          ))}
+        </div>
+      )}
+      {!cardOnly && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-3 pt-2">
+          <div>
+            {!cardView && (
+              <p className="text-sm font-medium">{title ?? t("Fields")}</p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {t("{visible} of {total} visible", {
+                visible: visibleCount,
+                total: orderedFields.length,
+              })}
             </p>
-          ) : null}
+          </div>
+          {!normalizedSearch && !cards && (
+            <div className="flex shrink-0 items-center gap-0.5">
+              {undo?.id === view.id && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="h-7 px-1 text-xs"
+                  onClick={() => {
+                    enqueue((current) => ({
+                      hiddenFields: undo.hiddenFields,
+                      properties: {
+                        ...current.properties,
+                        visibleSystemFields:
+                          eidosFileViewVisibleSystemFields(undo),
+                      },
+                    }))
+                    searchRef.current?.focus()
+                    setUndo(null)
+                  }}
+                >
+                  {t("Undo")}
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="h-7 px-2 text-xs font-normal hover:bg-editor-hover"
+                disabled={allHidden}
+                onClick={hideAll}
+              >
+                {t("Hide all")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="h-7 px-2 text-xs font-normal hover:bg-editor-hover"
+                disabled={allVisible}
+                onClick={showAll}
+              >
+                {t("Show all")}
+              </Button>
+            </div>
+          )}
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="h-7 px-2 text-[11px]"
-            disabled={allHidden}
-            onClick={hideAll}
-          >
-            {t("Hide all")}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="h-7 px-2 text-[11px]"
-            disabled={allVisible}
-            onClick={showAll}
-          >
-            {t("Show all")}
-          </Button>
-        </div>
-      </div>
-      <div className="p-2">
+      )}
+      {cards?.coverOnly && (
+        <p className="px-3 py-1 text-xs text-muted-foreground">
+          {t("Cover only")}
+        </p>
+      )}
+      <div className="shrink-0 p-2">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
+            ref={searchRef}
             value={search}
-            className="h-7 border-transparent bg-muted/25 pl-7 text-xs shadow-none hover:bg-accent focus-visible:border-ring focus-visible:bg-background"
+            className="eidos-editor-label h-8 border-transparent bg-muted/50 pl-7 shadow-none hover:bg-editor-hover focus-visible:border-ring focus-visible:bg-background"
             placeholder={t("Search fields")}
             aria-label={t("Search fields")}
             onChange={(event) => setSearch(event.target.value)}
@@ -456,7 +541,11 @@ export function EidosFileViewFieldsPopover({
         </div>
       </div>
       <div
-        className="max-h-80 overflow-x-hidden overflow-y-auto p-1.5"
+        ref={listRef}
+        className={cn(
+          "relative min-h-0 overflow-x-hidden overflow-y-auto p-1.5",
+          cardOnly ? "max-h-48" : "max-h-80"
+        )}
         data-eidos-file-view-fields-list
       >
         {filteredFields.length > 0 ? (
@@ -469,13 +558,12 @@ export function EidosFileViewFieldsPopover({
             onReorder={(next) =>
               reorderFields(next.map((candidate) => candidate.field))
             }
-            className="grid gap-0.5"
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5"
             renderItem={({ id: fieldId, field }) => {
-              const visible = fieldIsVisible(
-                field,
-                hiddenFields,
-                visibleSystemFields
-              )
+              const unavailable = cards && hiddenFields.has(fieldId)
+              const visible = cards
+                ? cards.ids.includes(fieldId)
+                : fieldIsVisible(field, hiddenFields, visibleSystemFields)
               const TypeIcon = eidosFileFieldTypeIcon(field.type) ?? Columns3
               const fieldName = eidosFileFieldDisplayName(field)
               const typeLabel =
@@ -486,13 +574,23 @@ export function EidosFileViewFieldsPopover({
                     aria-hidden="true"
                     className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
                   />
-                  <span className="min-w-0 flex-1 truncate text-left">
+                  <span
+                    title={fieldName}
+                    className="min-w-0 flex-1 truncate text-left"
+                  >
                     {fieldName}
                   </span>
-                  <span className="shrink-0 text-[10px] text-muted-foreground">
-                    {isOptionalEidosFileSystemField(field)
-                      ? t("System")
-                      : t(typeLabel)}
+                  <span
+                    className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground"
+                    title={
+                      unavailable ? t("Enable to show on cards") : undefined
+                    }
+                  >
+                    {unavailable
+                      ? t("Hidden")
+                      : isOptionalEidosFileSystemField(field)
+                        ? t("System")
+                        : t(typeLabel)}
                   </span>
                 </>
               )
@@ -502,9 +600,18 @@ export function EidosFileViewFieldsPopover({
                   label={t("Reorder {field}", {
                     field: eidosFileFieldDisplayName(field),
                   })}
-                  disabled={Boolean(normalizedSearch)}
+                  disabled={
+                    Boolean(normalizedSearch) ||
+                    Boolean(cards && (!visible || cards.coverOnly)) ||
+                    disabled
+                  }
                 >
-                  <label className="flex h-7 w-6 shrink-0 cursor-pointer items-center justify-center">
+                  <label
+                    title={
+                      unavailable ? t("Enable to show on cards") : undefined
+                    }
+                    className="flex h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-ring"
+                  >
                     <span
                       className={cn(
                         "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
@@ -519,9 +626,13 @@ export function EidosFileViewFieldsPopover({
                       type="checkbox"
                       className="sr-only"
                       checked={visible}
-                      aria-label={t("Show {field}", {
-                        field: fieldName,
-                      })}
+                      disabled={disabled || cards?.coverOnly}
+                      aria-label={t(
+                        cards ? "Show {field} on cards" : "Show {field}",
+                        {
+                          field: fieldName,
+                        }
+                      )}
                       onChange={(event) =>
                         toggleField(field, event.currentTarget.checked)
                       }
@@ -530,7 +641,7 @@ export function EidosFileViewFieldsPopover({
                   {onFieldOpen && field.valueKind !== "system" ? (
                     <button
                       type="button"
-                      className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded px-1 text-xs outline-hidden hover:bg-background/70 focus-visible:ring-1 focus-visible:ring-ring"
+                      className="eidos-editor-label flex h-7 min-w-0 flex-1 items-center gap-2 rounded px-1 text-xs outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
                       aria-label={t("Edit {field} properties", {
                         field: fieldName,
                       })}
@@ -539,6 +650,21 @@ export function EidosFileViewFieldsPopover({
                         if (!(await settle())) return
                         clearError()
                         if (!embedded && source && onSnapshot) {
+                          const list = listRef.current
+                          if (list)
+                            returnRef.current = {
+                              id: fieldId,
+                              index: Array.from(
+                                list.querySelectorAll<HTMLElement>(
+                                  "[data-eidos-file-field-properties]"
+                                )
+                              ).findIndex(
+                                (row) =>
+                                  row.dataset.eidosFileFieldProperties ===
+                                  fieldId
+                              ),
+                              top: list.scrollTop,
+                            }
                           setSelectedFieldKey(fieldId)
                           return
                         }
@@ -554,7 +680,7 @@ export function EidosFileViewFieldsPopover({
                     </button>
                   ) : (
                     <div
-                      className="flex h-7 min-w-0 flex-1 items-center gap-2 px-1 text-xs"
+                      className="eidos-editor-label flex h-7 min-w-0 flex-1 items-center gap-2 px-1 text-xs"
                       data-eidos-file-system-field={
                         field.valueKind === "system" ? fieldId : undefined
                       }
@@ -579,12 +705,12 @@ export function EidosFileViewFieldsPopover({
         )}
       </div>
       {onFieldAdd ? (
-        <div className="p-1.5 pt-0.5">
+        <div className="shrink-0 border-t border-border/70 p-1">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 w-full justify-start gap-2 px-2 text-xs"
+            className="eidos-editor-label h-7 w-full justify-start gap-2 px-2 font-normal hover:bg-editor-hover"
             onClick={async () => {
               if (!(await settle())) return
               if (!embedded) {
@@ -651,6 +777,8 @@ export function EidosFileViewFieldsPopover({
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen)
         if (!nextOpen) {
+          returnRef.current = null
+          setManageAvailable(false)
           setSearch("")
           setSelectedFieldKey(null)
           clearError()
@@ -678,7 +806,16 @@ export function EidosFileViewFieldsPopover({
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="max-h-[min(42rem,calc(100vh-2rem))] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto p-0"
+        ref={panelRef}
+        collisionPadding={8}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          searchRef.current?.focus()
+        }}
+        className={cn(
+          "eidos-settings-popover max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[calc(100vw-1rem)] p-0",
+          selectedField ? "overflow-y-auto" : "flex flex-col overflow-hidden"
+        )}
         onCloseAutoFocus={(event) => {
           if (!handingOffFocusRef.current) return
           event.preventDefault()

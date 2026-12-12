@@ -1190,6 +1190,7 @@ export function ServeApp() {
                 />
               ) : (
                 <EidosFileViewTabs
+                  source={client}
                   plugins={editorPlugins}
                   views={activeTable.views}
                   fields={activeTable.fields}

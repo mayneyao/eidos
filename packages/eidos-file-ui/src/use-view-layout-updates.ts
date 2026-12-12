@@ -23,6 +23,8 @@ type Model = {
 function sameLayout(left: EidosFileViewInfo, right: EidosFileViewInfo) {
   const sorted = (values: readonly string[]) => [...values].sort()
   return (
+    JSON.stringify(left.properties?.cardFields) ===
+      JSON.stringify(right.properties?.cardFields) &&
     JSON.stringify(sorted(left.hiddenFields)) ===
       JSON.stringify(sorted(right.hiddenFields)) &&
     JSON.stringify(sorted(eidosFileViewVisibleSystemFields(left))) ===

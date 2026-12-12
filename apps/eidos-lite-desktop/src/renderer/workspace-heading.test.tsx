@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, createRef } from "react"
 import { createRoot } from "react-dom/client"
-import { WorkspaceHeading } from "./workspace-heading"
+import { DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS } from "../shared/keyboard-shortcuts"
+import { WorkspaceHeading, WorkspaceSearchActions } from "./workspace-heading"
 
 vi.mock("./i18n", () => ({
   useEidosLiteI18n: () => ({ t: (text: string) => text }),
@@ -147,6 +148,54 @@ it("keeps the heading management action distinct from the shared root context en
   } finally {
     await act(async () => root.unmount())
     host.remove()
+  }
+})
+
+it("shows clickable Space search modes with platform and customized shortcuts", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const host = document.createElement("div")
+  const root = createRoot(host)
+  const open = vi.fn()
+  try {
+    await act(async () =>
+      root.render(
+        <WorkspaceSearchActions
+          macos
+          keyboardShortcuts={DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS}
+          disabled={false}
+          onOpen={open}
+        />
+      )
+    )
+    const [text, files] = host.querySelectorAll("button")
+    expect(text!.querySelector("kbd")?.textContent).toBe("⌘⇧F")
+    expect(files!.querySelector("kbd")?.textContent).toBe("⌘P")
+    await act(async () => {
+      text!.click()
+      files!.click()
+    })
+    expect(open.mock.calls).toEqual([["text"], ["name"]])
+    await act(async () =>
+      root.render(
+        <WorkspaceSearchActions
+          macos={false}
+          keyboardShortcuts={{
+            ...DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS,
+            "search-space-text": "Mod+Alt+S",
+            "quick-open": null,
+          }}
+          disabled
+          onOpen={open}
+        />
+      )
+    )
+    expect(text!.querySelector("kbd")?.textContent).toBe("Ctrl+Alt+S")
+    expect(text!.getAttribute("aria-keyshortcuts")).toBe("Control+Alt+S")
+    expect(files!.querySelector("kbd")).toBeNull()
+    expect(files!.hasAttribute("aria-keyshortcuts")).toBe(false)
+    expect(text!.disabled).toBe(true)
+  } finally {
+    await act(async () => root.unmount())
   }
 })
 

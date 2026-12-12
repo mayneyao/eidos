@@ -2638,7 +2638,7 @@ export function SyncPanel({
           <div>
             <span className="sync-dialog-copy">
               <span className="sync-dialog-title-line">
-                <strong id="sync-dialog-title">Sync</strong>
+                <strong id="sync-dialog-title">{t("Sync")}</strong>
                 {status.environment === "staging" ? (
                   <span
                     className="environment-badge"
@@ -2907,6 +2907,11 @@ function SyncAccessGate({
                 <SyncServerSelect
                   value="official"
                   disabled={busy !== null}
+                  onManageServers={() =>
+                    void window.eidosLite.openSettingsDestination(
+                      "account-sync"
+                    )
+                  }
                   onChange={(value) => {
                     if (value !== "official") onCustom(value)
                   }}
@@ -2918,17 +2923,6 @@ function SyncAccessGate({
                     </option>
                   ))}
                 </SyncServerSelect>
-                <button
-                  type="button"
-                  className="sync-text-action"
-                  onClick={() =>
-                    void window.eidosLite.openSettingsDestination(
-                      "account-sync"
-                    )
-                  }
-                >
-                  {t("Manage servers")}
-                </button>
               </>
             ) : null}
             {connectionActions ? (
@@ -2953,11 +2947,25 @@ function SyncAccessGate({
               </>
             ) : (
               <>
-                <p className="sync-caption">
-                  {t(
-                    signedOut ? "Sign in to use Sync" : "Sync access required"
-                  )}
-                </p>
+                <div className="sync-access-summary">
+                  <Cloud aria-hidden="true" />
+                  <div>
+                    <h2>
+                      {t(
+                        signedOut
+                          ? "Sign in to use Sync"
+                          : "Sync access required"
+                      )}
+                    </h2>
+                    {mode === "enable" ? (
+                      <p>
+                        {t(
+                          "Sync this Space's files and saved versions across your devices."
+                        )}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
                 <div className="sync-actions">
                   {signedOut ? (
                     <>

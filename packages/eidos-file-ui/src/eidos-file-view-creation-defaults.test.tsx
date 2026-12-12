@@ -15,6 +15,11 @@ import { eidosFileGalleryPlugin } from "./plugins/gallery"
 import { eidosFileCalendarPlugin } from "./plugins/calendar"
 import { eidosFileKanbanPlugin } from "./plugins/kanban"
 import type * as CalendarView from "./eidos-file-calendar-view"
+import {
+  eidosFileKanbanGroupSpecs,
+  eidosFileKanbanGroupsWithCounts,
+} from "./eidos-file-kanban-view"
+import { eidosFileSelectOptions } from "./eidos-file-field-properties"
 
 const capture = vi.hoisted(() => ({
   result: null as EidosFileRowMutationResult | null,
@@ -73,7 +78,8 @@ vi.mock("./eidos-file-calendar-view", async (original) => ({
     </button>
   ),
 }))
-vi.mock("./eidos-file-kanban-view", () => ({
+vi.mock("./eidos-file-kanban-view", async (original) => ({
+  ...(await original()),
   EidosFileKanbanView: ({
     onAddRow,
   }: {
@@ -235,6 +241,94 @@ it("Grid, Gallery, Calendar and Kanban create through captured View filters and 
   } finally {
     await act(async () => root.unmount())
     container.remove()
+    await service.close({ requestId: "close" })
+  }
+})
+
+it("a new Kanban accounts for records with legacy select values", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const port = await createTestWasmConnection()
+  const { service } = await Runtime.create(
+    port,
+    {
+      clock: {
+        nowInstant: () => "2026-11-16T16:00:00.123Z",
+        nowMilliseconds: () => performance.now(),
+      },
+      entropy: {
+        randomBytes: (n) => crypto.getRandomValues(new Uint8Array(n)),
+      },
+    },
+    { title: "Kanban group counts" },
+    {
+      cancellation: { cancelled: () => false, onCancel: () => () => undefined },
+    }
+  )
+  const source = new EidosRuntimeEditorDataSource(
+    service,
+    "kanban-group-counts.eidos"
+  )
+  try {
+    await source.initialize()
+    const snapshot = await source.createTable({
+      name: "Notes",
+      fields: [
+        { name: "Title", type: "text" },
+        {
+          name: "State",
+          type: "select",
+          property: {
+            options: [{ name: "Configured" }],
+          },
+        },
+      ],
+    })
+    const table = snapshot.tables[0]!
+    const title = table.fields.find((field) => field.name === "Title")!
+    const state = table.fields.find((field) => field.name === "State")!
+    for (const [index, value] of [
+      "Configured",
+      "Configured",
+      "Legacy",
+      "Legacy",
+      "Legacy",
+      "Legacy",
+      null,
+    ].entries()) {
+      await source.insertRow(table.table.id, {
+        [title.id]: `Note ${index + 1}`,
+        [state.id]: value,
+      })
+    }
+    const next = await source.createView(table.table.id, {
+      name: "Kanban",
+      type: "kanban",
+      properties: { groupField: state.id },
+    })
+    const created = next.tables
+      .find((candidate) => candidate.table.id === table.table.id)!
+      .views.find((view) => view.name === "Kanban")!
+    const counts = await source.getGroupCounts!(table.table.id, state.id, {
+      filter: created.filter ?? undefined,
+      sorts: created.sorts,
+    })
+    const specs = eidosFileKanbanGroupSpecs(
+      eidosFileSelectOptions(state),
+      "No status"
+    )
+    const { groups, totals } = eidosFileKanbanGroupsWithCounts(
+      specs,
+      counts,
+      "No status"
+    )
+
+    expect([...totals.values()].reduce((sum, total) => sum + total, 0)).toBe(7)
+    expect(groups.map((group) => group.value)).toEqual([
+      "Configured",
+      "Legacy",
+      null,
+    ])
+  } finally {
     await service.close({ requestId: "close" })
   }
 })

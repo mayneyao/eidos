@@ -22,6 +22,8 @@ import {
   isEidosFileCalendarWindowValue,
 } from "@eidos.space/eidos-file"
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpDown,
   Check,
   ChevronDown,
@@ -30,12 +32,15 @@ import {
   ChevronUp,
   ChevronRight,
   Filter,
+  GripVertical,
   MoreHorizontal,
   Plus,
   Search,
   Trash2,
   X,
 } from "lucide-react"
+import { useSortable } from "@dnd-kit/sortable"
+import { CSS } from "@dnd-kit/utilities"
 
 import { cn } from "./lib/cn"
 import { useEidosFileUI } from "./context"
@@ -81,8 +86,9 @@ import { Select as SelectPrimitive } from "radix-ui"
 
 import { EidosFileRelativeDateControls } from "./eidos-file-relative-date-controls"
 import { RelativeDatePreview } from "./eidos-file-relative-date-preview"
+import { SortableContainer } from "./ui/sortable"
 
-function FilterFieldIcon({ field }: { field: EidosFileFieldInfo }) {
+function QueryFieldIcon({ field }: { field: EidosFileFieldInfo }) {
   const Icon = eidosFileFieldTypeIcon(field.type)
   return Icon ? (
     <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -361,12 +367,14 @@ function useOptimisticQueryMutation<T>({
   canPersist,
   fallbackError,
   delay = 160,
+  flushOnUnmount = false,
 }: {
   value: T
   onChange: (value: T) => Promise<void> | void
   equals: (left: T, right: T) => boolean
   canPersist?: (value: T) => boolean
   fallbackError: string
+  flushOnUnmount?: boolean
   delay?: number
 }) {
   const [draft, setDraftState] = useState(value)
@@ -395,7 +403,7 @@ function useOptimisticQueryMutation<T>({
     setPending(true)
     setError(null)
     try {
-      while (mountedRef.current && dirtyRef.current) {
+      while ((mountedRef.current || flushOnUnmount) && dirtyRef.current) {
         const candidate = latestRef.current
         if (callbacksRef.current.canPersist?.(candidate) === false) return
         await callbacksRef.current.onChange(candidate)
@@ -459,6 +467,7 @@ function useOptimisticQueryMutation<T>({
   useEffect(() => {
     mountedRef.current = true
     return () => {
+      if (flushOnUnmount && timerRef.current !== null) void persist()
       mountedRef.current = false
       clearTimer()
     }
@@ -684,9 +693,10 @@ function FilterValueEditor({
             key={option.value}
             type="button"
             className={cn(
-              "rounded-md border p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground",
-              selected.has(option.value) &&
-                "border-foreground/20 bg-secondary text-foreground"
+              "rounded-md border p-0.5 text-muted-foreground hover:text-foreground",
+              selected.has(option.value)
+                ? "border-foreground/20 bg-secondary text-foreground"
+                : "hover:bg-editor-hover"
             )}
             onClick={() => {
               const next = new Set(selected)
@@ -941,7 +951,7 @@ function EidosFileFilterRuleEditor({
           }}
         >
           <SelectTrigger
-            className="h-7 min-w-0 gap-1 text-xs [&>span]:min-w-0 [&>span]:truncate"
+            className="eidos-query-choice h-7 min-w-0 gap-1 text-xs [&>span]:min-w-0 [&>span]:truncate"
             aria-label={t("Field")}
             data-eidos-file-filter-field
           >
@@ -961,7 +971,7 @@ function EidosFileFilterRuleEditor({
                     value={eidosFileFieldKey(candidate)}
                   >
                     <span className="inline-flex max-w-full items-center gap-1.5">
-                      <FilterFieldIcon field={candidate} />
+                      <QueryFieldIcon field={candidate} />
                       <span className="truncate">
                         {eidosFileFieldDisplayName(candidate)}
                       </span>
@@ -1043,7 +1053,7 @@ function EidosFileFilterRuleEditor({
             }}
           >
             <SelectTrigger
-              className="h-auto min-h-7 min-w-0 gap-1 px-2 py-1 text-left text-xs [&>span]:min-w-0 [&>span]:whitespace-normal [&>span]:leading-4 [&>svg]:shrink-0"
+              className="eidos-query-choice h-auto min-h-7 min-w-0 gap-1 px-2 py-1 text-left text-xs [&>span]:min-w-0 [&>span]:whitespace-normal [&>span]:leading-4 [&>svg]:shrink-0"
               aria-label={t("Filter operator")}
             >
               <SelectValue>
@@ -1252,7 +1262,7 @@ export function EidosFileFieldFilterEditor({
             <PopoverContent className="w-44 p-1" align="end">
               <button
                 type="button"
-                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent"
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-editor-hover"
                 onClick={onBack}
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -1261,7 +1271,7 @@ export function EidosFileFieldFilterEditor({
               <button
                 type="button"
                 disabled={disabled || pending}
-                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent"
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-editor-hover"
                 onClick={async () => {
                   setRemoveError(null)
                   const current = valueRef.current
@@ -1384,7 +1394,8 @@ export function EidosFileFieldFilterEditor({
   )
 }
 
-function EidosFileFilterAddMenu({
+function QueryFieldAddMenu({
+  sort = false,
   fields,
   fieldGroup,
   empty,
@@ -1394,14 +1405,52 @@ function EidosFileFilterAddMenu({
 }: {
   fields: EidosFileFieldInfo[]
   fieldGroup?: EidosFileFilterEditorOptions["fieldGroup"]
+  sort?: boolean
   empty: boolean
   canAddGroup: boolean
   onAddRule: (field: EidosFileFieldInfo) => void
-  onAddGroup: (field: EidosFileFieldInfo) => void
+  onAddGroup?: (field: EidosFileFieldInfo) => void
 }) {
   const { translate: t } = useEidosFileUI()
   const [open, setOpen] = useState(false)
   const [addingGroup, setAddingGroup] = useState(false)
+  const showGroupAction = canAddGroup && !addingGroup
+  const fieldChoices = (
+    <>
+      <CommandEmpty>{t("No results")}</CommandEmpty>
+      {groupedFilterFields(fields, fieldGroup).map((group) => (
+        <CommandGroup
+          key={group.label}
+          heading={group.label || undefined}
+          className={
+            group.label
+              ? "[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
+              : undefined
+          }
+        >
+          {group.fields.map((field) => (
+            <CommandItem
+              key={eidosFileFieldKey(field)}
+              value={eidosFileFieldKey(field)}
+              keywords={[eidosFileFieldDisplayName(field)]}
+              onSelect={() => {
+                if (addingGroup) onAddGroup?.(field)
+                else onAddRule(field)
+                setAddingGroup(false)
+                setOpen(false)
+              }}
+              className="gap-2 text-xs"
+            >
+              <QueryFieldIcon field={field} />
+              <span className="truncate">
+                {eidosFileFieldDisplayName(field)}
+              </span>
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      ))}
+    </>
+  )
   const choices = (
     <Command key={addingGroup ? "group" : "condition"}>
       {addingGroup && (
@@ -1423,53 +1472,37 @@ function EidosFileFilterAddMenu({
         placeholder={t("Find a field…")}
         className="h-8 text-xs"
       />
-      <CommandList>
-        <CommandEmpty>{t("No results")}</CommandEmpty>
-        {groupedFilterFields(fields, fieldGroup).map((group) => (
-          <CommandGroup
-            key={group.label}
-            heading={group.label || undefined}
-            className={
-              group.label
-                ? "[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
-                : undefined
-            }
-          >
-            {group.fields.map((field) => (
+      <CommandList
+        className={cn(
+          showGroupAction && "eidos-filter-field-list overflow-hidden",
+          addingGroup &&
+            "max-h-[min(300px,calc(var(--radix-popover-content-available-height,100dvh)-6rem))]"
+        )}
+      >
+        {showGroupAction ? (
+          <>
+            <div
+              data-eidos-filter-fields
+              className="min-h-0 max-h-[calc(var(--radix-popover-content-available-height)-6rem)] overflow-y-auto overscroll-contain"
+            >
+              {fieldChoices}
+            </div>
+            <CommandGroup
+              forceMount
+              className="sticky bottom-0 shrink-0 border-t bg-popover"
+            >
               <CommandItem
-                key={eidosFileFieldKey(field)}
-                value={eidosFileFieldKey(field)}
-                keywords={[eidosFileFieldDisplayName(field)]}
-                onSelect={() => {
-                  if (addingGroup) onAddGroup(field)
-                  else onAddRule(field)
-                  setAddingGroup(false)
-                  setOpen(false)
-                }}
+                value="add-filter-group"
+                onSelect={() => setAddingGroup(true)}
                 className="gap-2 text-xs"
               >
-                <FilterFieldIcon field={field} />
-                <span className="truncate">
-                  {eidosFileFieldDisplayName(field)}
-                </span>
+                <Plus className="h-3.5 w-3.5" />
+                {t("Add group")}
               </CommandItem>
-            ))}
-          </CommandGroup>
-        ))}
-        {canAddGroup && !addingGroup && (
-          <CommandGroup>
-            <CommandItem
-              value="add-filter-group"
-              keywords={[t("Add group")]}
-              onSelect={() => {
-                setAddingGroup(true)
-              }}
-              className="gap-2 text-xs"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {t("Add group")}
-            </CommandItem>
-          </CommandGroup>
+            </CommandGroup>
+          </>
+        ) : (
+          fieldChoices
         )}
       </CommandList>
     </Command>
@@ -1489,9 +1522,10 @@ function EidosFileFilterAddMenu({
           variant="ghost"
           size="sm"
           className="h-7 gap-1 px-2 text-xs"
+          disabled={fields.length === 0}
         >
           <Plus className="h-3.5 w-3.5" />
-          {t("Add filter")}
+          {t(sort ? "Add sort" : "Add filter")}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 p-0">
@@ -1511,7 +1545,9 @@ export function EidosFileFilterGroupEditor({
   renderValue,
   fieldGroup,
   canAdd = true,
+  footerAction,
 }: {
+  footerAction?: ReactNode
   fields: EidosFileFieldInfo[]
   group: EidosFileFilterGroup
   depth: number
@@ -1563,7 +1599,7 @@ export function EidosFileFilterGroupEditor({
               onChange({ ...group, conjunction }, { immediate: true })
             }
           >
-            <SelectTrigger className="h-7 w-28 text-xs">
+            <SelectTrigger className="eidos-query-choice h-7 w-fit text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -1617,52 +1653,65 @@ export function EidosFileFilterGroupEditor({
           )
         )}
       </div>
-      {allowAdd && (
-        <EidosFileFilterAddMenu
-          fields={fields}
-          fieldGroup={fieldGroup}
-          empty={depth === 0 && group.children.length === 0}
-          canAddGroup={
-            depth < MAX_FILTER_GROUP_DEPTH && countFilterNodes(group) < 63
-          }
-          onAddRule={(field) => {
-            onChange(
-              {
-                ...group,
-                children: [...group.children, defaultRule(field, getOperators)],
-              },
-              { immediate: true }
-            )
-          }}
-          onAddGroup={(field) => {
-            onChange(
-              {
-                ...group,
-                children: [
-                  ...group.children,
-                  {
-                    type: "group",
-                    conjunction: "and",
-                    children: [defaultRule(field, getOperators)],
-                  },
-                ],
-              },
-              { immediate: true }
-            )
-          }}
-        />
-      )}
+      <div
+        className={cn(
+          footerAction &&
+            "eidos-query-footer flex flex-wrap items-center justify-between gap-1"
+        )}
+      >
+        {allowAdd && (
+          <QueryFieldAddMenu
+            fields={fields}
+            fieldGroup={fieldGroup}
+            empty={depth === 0 && group.children.length === 0}
+            canAddGroup={
+              depth < MAX_FILTER_GROUP_DEPTH && countFilterNodes(group) < 63
+            }
+            onAddRule={(field) => {
+              onChange(
+                {
+                  ...group,
+                  children: [
+                    ...group.children,
+                    defaultRule(field, getOperators),
+                  ],
+                },
+                { immediate: true }
+              )
+            }}
+            onAddGroup={(field) => {
+              onChange(
+                {
+                  ...group,
+                  children: [
+                    ...group.children,
+                    {
+                      type: "group",
+                      conjunction: "and",
+                      children: [defaultRule(field, getOperators)],
+                    },
+                  ],
+                },
+                { immediate: true }
+              )
+            }}
+          />
+        )}
+        {footerAction}
+      </div>
     </div>
   )
 }
 
 export function EidosFileFilterPopover({
+  embedded = false,
   fields,
   value,
   disabled,
   source,
   onChange,
 }: {
+  embedded?: boolean
   fields: EidosFileFieldInfo[]
   value: EidosFileFilterGroup | null
   disabled?: boolean
@@ -1680,14 +1729,25 @@ export function EidosFileFilterPopover({
   })
   const persistence = useOptimisticQueryMutation<EidosFileFilterGroup>({
     value: value ?? emptyDraft(),
+    flushOnUnmount: embedded,
     equals: (left, right) => JSON.stringify(left) === JSON.stringify(right),
     canPersist: (group) => filterGroupIsComplete(group, availableFields),
     fallbackError: t("Unable to update filters"),
     onChange: (next) => onChange(next.children.length > 0 ? next : null),
   })
   const { draft, pending, error, update, reset, flush, retry } = persistence
-  useEidosFilePendingEdit(open || pending)
+  useEidosFilePendingEdit(embedded || open || pending)
   const editorRef = useRef<HTMLDivElement>(null)
+  const hasRules = draft.children.length > 0
+  useEffect(() => {
+    if (!hasRules || document.activeElement !== document.body) return
+    const root = editorRef.current
+    const control =
+      root?.querySelector<HTMLElement>(
+        "[data-eidos-file-filter-value] input"
+      ) ?? root?.querySelector<HTMLElement>('button[role="combobox"]')
+    control?.focus({ preventScroll: true })
+  }, [hasRules])
   const wasOpenRef = useRef(false)
   useEffect(() => {
     if (open && !wasOpenRef.current) {
@@ -1695,6 +1755,64 @@ export function EidosFileFilterPopover({
     }
     wasOpenRef.current = open
   }, [open, value])
+  const clearAction = (draft.children.length > 0 || value) && (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="ml-auto h-7 gap-1.5 px-2 text-xs text-muted-foreground"
+      disabled={disabled}
+      onClick={() => update(emptyDraft(), { immediate: true })}
+    >
+      {t(mobile ? "Reset" : "Clear")}
+    </Button>
+  )
+  const content = (
+    <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
+      <EidosFileFilterGroupEditor
+        fields={availableFields}
+        group={draft}
+        depth={0}
+        source={source}
+        onChange={update}
+        footerAction={!mobile && clearAction}
+      />
+      {error ? (
+        <div className="mt-3 flex items-start justify-between gap-2">
+          <p
+            className="min-w-0 break-words text-xs text-destructive"
+            role="alert"
+          >
+            {error}
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 px-2 text-xs"
+            onClick={retry}
+          >
+            {t("Retry")}
+          </Button>
+        </div>
+      ) : null}
+      {mobile && clearAction && (
+        <div className="eidos-query-footer flex justify-end">{clearAction}</div>
+      )}
+    </fieldset>
+  )
+  if (embedded)
+    return (
+      <div
+        ref={editorRef}
+        data-eidos-file-filter-popover=""
+        data-mobile-floating="false"
+        className="p-2"
+        aria-busy={pending}
+      >
+        {content}
+      </div>
+    )
   return (
     <Popover
       open={open}
@@ -1735,59 +1853,139 @@ export function EidosFileFilterPopover({
         )}
         aria-busy={pending ? "true" : undefined}
       >
-        <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
-          <EidosFileFilterGroupEditor
-            fields={availableFields}
-            group={draft}
-            depth={0}
-            source={source}
-            onChange={update}
-          />
-          {error ? (
-            <div className="mt-3 flex items-start justify-between gap-2">
-              <p
-                className="min-w-0 break-words text-xs text-destructive"
-                role="alert"
-              >
-                {error}
-              </p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 shrink-0 px-2 text-xs"
-                onClick={retry}
-              >
-                {t("Retry")}
-              </Button>
-            </div>
-          ) : null}
-          {(draft.children.length > 0 || value) && (
-            <div className="eidos-query-footer mt-3 flex justify-end">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1.5 px-2 text-xs"
-                disabled={disabled}
-                onClick={() => update(emptyDraft(), { immediate: true })}
-              >
-                {t(mobile ? "Reset" : "Clear")}
-              </Button>
-            </div>
-          )}
-        </fieldset>
+        {content}
       </PopoverContent>
     </Popover>
   )
 }
 
+type SortableSort = EidosFileSort & { id: string }
+
+function SortableSortRow({
+  sort,
+  index,
+  disabled,
+  availableFields,
+  currentDraft,
+  onFieldChange,
+  onDirectionChange,
+  onRemove,
+}: {
+  sort: SortableSort
+  index: number
+  disabled: boolean
+  availableFields: EidosFileFieldInfo[]
+  currentDraft: EidosFileSort[]
+  onFieldChange: (field: string) => void
+  onDirectionChange: (direction: "asc" | "desc") => void
+  onRemove: () => void
+}) {
+  const { translate: t } = useEidosFileUI()
+  const sortable = useSortable({ id: sort.id, disabled })
+  const currentField = availableFields.find(
+    (field) => eidosFileFieldKey(field) === sort.field
+  )
+  return (
+    <div
+      ref={sortable.setNodeRef}
+      data-eidos-file-sortable-sort={sort.id}
+      className={cn(
+        "grid grid-cols-[20px_minmax(0,1fr)_minmax(0,8.5rem)_28px] items-center gap-1 rounded-md",
+        sortable.isDragging && "z-10 bg-accent shadow-sm"
+      )}
+      style={{
+        opacity: sortable.isDragging ? 0.72 : 1,
+        transform: CSS.Transform.toString(sortable.transform),
+        transition: sortable.transition,
+      }}
+    >
+      <button
+        ref={sortable.setActivatorNodeRef}
+        type="button"
+        className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center text-muted-foreground/50 outline-hidden hover:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-30"
+        aria-label={t("Reorder {field}", {
+          field: currentField ? eidosFileFieldDisplayName(currentField) : "",
+        })}
+        disabled={disabled}
+        {...sortable.attributes}
+        {...sortable.listeners}
+      >
+        <GripVertical className="h-3.5 w-3.5" />
+      </button>
+      <Select value={sort.field} onValueChange={onFieldChange}>
+        <SelectTrigger
+          className="eidos-query-choice h-7 min-w-0 text-xs"
+          aria-label={t("Sort field {index}", { index: index + 1 })}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {availableFields.map((field) => (
+            <SelectItem
+              key={eidosFileFieldKey(field)}
+              value={eidosFileFieldKey(field)}
+              disabled={currentDraft.some(
+                (candidate, candidateIndex) =>
+                  candidateIndex !== index &&
+                  candidate.field === eidosFileFieldKey(field)
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                <QueryFieldIcon field={field} />
+                <span className="truncate">
+                  {eidosFileFieldDisplayName(field)}
+                </span>
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select value={sort.direction} onValueChange={onDirectionChange}>
+        <SelectTrigger
+          className="eidos-query-choice h-7 text-xs"
+          aria-label={t("Sort direction {index}", {
+            index: index + 1,
+          })}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="asc">
+            <span className="flex items-center gap-1">
+              <ArrowUp className="size-3.5 shrink-0 text-muted-foreground" />
+              {t("Ascending")}
+            </span>
+          </SelectItem>
+          <SelectItem value="desc">
+            <span className="flex items-center gap-1">
+              <ArrowDown className="size-3.5 shrink-0 text-muted-foreground" />
+              {t("Descending")}
+            </span>
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7 text-muted-foreground"
+        aria-label={t("Remove sort")}
+        onClick={onRemove}
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  )
+}
+
 export function EidosFileSortPopover({
+  embedded = false,
   fields,
   value,
   disabled,
   onChange,
 }: {
+  embedded?: boolean
   fields: EidosFileFieldInfo[]
   value: EidosFileSort[]
   disabled?: boolean
@@ -1798,12 +1996,17 @@ export function EidosFileSortPopover({
   const [open, setOpen] = useState(false)
   const persistence = useOptimisticQueryMutation<EidosFileSort[]>({
     value,
+    flushOnUnmount: embedded,
     equals: (left, right) => JSON.stringify(left) === JSON.stringify(right),
     fallbackError: t("Unable to update sorts"),
     onChange,
   })
   const { draft, pending, error, update, reset, flush, retry } = persistence
-  useEidosFilePendingEdit(open || pending)
+  const sortableDraft = useMemo(
+    () => draft.map((sort) => ({ ...sort, id: sort.field })),
+    [draft]
+  )
+  useEidosFilePendingEdit(embedded || open || pending)
   const wasOpenRef = useRef(false)
   useEffect(() => {
     if (open && !wasOpenRef.current) {
@@ -1811,6 +2014,144 @@ export function EidosFileSortPopover({
     }
     wasOpenRef.current = open
   }, [open, value])
+  const content = (
+    <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
+      <div className="px-1 py-0.5 text-xs font-medium text-muted-foreground">
+        {t("Sort this view")}
+      </div>
+      <div className="mt-2">
+        {draft.length === 0 ? (
+          <p className="py-3 text-center text-xs text-muted-foreground">
+            {t("Rows use their original order.")}
+          </p>
+        ) : null}
+        {sortableDraft.length ? (
+          <SortableContainer
+            items={sortableDraft}
+            className="space-y-1.5"
+            disabled={disabled}
+            onReorder={(next) => {
+              update(
+                next.map(({ id: _id, ...sort }) => sort),
+                { immediate: true }
+              )
+            }}
+            renderItem={(sort, index) => (
+              <SortableSortRow
+                key={sort.id}
+                sort={sort}
+                index={index}
+                disabled={Boolean(disabled)}
+                availableFields={availableFields}
+                currentDraft={draft}
+                onFieldChange={(field) =>
+                  update(
+                    (current) =>
+                      current.map((candidate, candidateIndex) =>
+                        candidateIndex === index
+                          ? { ...candidate, field }
+                          : candidate
+                      ),
+                    { immediate: true }
+                  )
+                }
+                onDirectionChange={(direction) =>
+                  update(
+                    (current) =>
+                      current.map((candidate, candidateIndex) =>
+                        candidateIndex === index
+                          ? { ...candidate, direction }
+                          : candidate
+                      ),
+                    { immediate: true }
+                  )
+                }
+                onRemove={() =>
+                  update(
+                    (current) =>
+                      current.filter(
+                        (_, candidateIndex) => candidateIndex !== index
+                      ),
+                    { immediate: true }
+                  )
+                }
+              />
+            )}
+          />
+        ) : null}
+      </div>
+      {error ? (
+        <div className="mt-3 flex items-start justify-between gap-2">
+          <p
+            className="min-w-0 break-words text-xs text-destructive"
+            role="alert"
+          >
+            {error}
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 px-2 text-xs"
+            onClick={retry}
+          >
+            {t("Retry")}
+          </Button>
+        </div>
+      ) : null}
+      <div className="eidos-query-footer mt-3 flex items-center justify-between">
+        <QueryFieldAddMenu
+          sort
+          empty={false}
+          canAddGroup={false}
+          fields={availableFields
+            .filter(
+              (field) =>
+                !draft.some((item) => item.field === eidosFileFieldKey(field))
+            )
+            .sort(
+              (a, b) =>
+                Number(isOptionalEidosFileSystemField(a)) -
+                Number(isOptionalEidosFileSystemField(b))
+            )}
+          fieldGroup={(field) =>
+            isOptionalEidosFileSystemField(field) ? t("System") : ""
+          }
+          onAddRule={(field) =>
+            update(
+              (current) => [
+                ...current,
+                { field: eidosFileFieldKey(field), direction: "asc" },
+              ],
+              { immediate: true }
+            )
+          }
+        />
+        {draft.length ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1.5 text-xs text-muted-foreground"
+            onClick={() => update([], { immediate: true })}
+          >
+            {t("Clear")}
+          </Button>
+        ) : null}
+      </div>
+    </fieldset>
+  )
+  if (embedded)
+    return (
+      <div
+        data-eidos-file-sort-popover=""
+        data-mobile-floating="false"
+        className="p-2"
+        aria-busy={pending}
+      >
+        {content}
+      </div>
+    )
   return (
     <Popover
       open={open}
@@ -1846,164 +2187,10 @@ export function EidosFileSortPopover({
         data-eidos-file-sort-popover
         aria-label={t("Sort")}
         align="end"
-        className="w-[360px] p-3"
+        className="w-[360px] max-w-[calc(100vw-1rem)] p-2"
         aria-busy={pending ? "true" : undefined}
       >
-        <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
-          <div className="text-xs font-medium">{t("Sort this view")}</div>
-          <div className="mt-2 space-y-1.5">
-            {draft.length === 0 ? (
-              <p className="py-3 text-center text-xs text-muted-foreground">
-                {t("Rows use their original order.")}
-              </p>
-            ) : null}
-            {draft.map((sort, index) => (
-              <div
-                key={`${sort.field}-${index}`}
-                className="grid grid-cols-[1fr_118px_28px] gap-1.5"
-              >
-                <Select
-                  value={sort.field}
-                  onValueChange={(field) =>
-                    update(
-                      (current) =>
-                        current.map((candidate, candidateIndex) =>
-                          candidateIndex === index
-                            ? { ...candidate, field }
-                            : candidate
-                        ),
-                      { immediate: true }
-                    )
-                  }
-                >
-                  <SelectTrigger
-                    className="h-7 min-w-0 text-xs"
-                    aria-label={t("Sort field {index}", { index: index + 1 })}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableFields.map((field) => (
-                      <SelectItem
-                        key={eidosFileFieldKey(field)}
-                        value={eidosFileFieldKey(field)}
-                        disabled={draft.some(
-                          (candidate, candidateIndex) =>
-                            candidateIndex !== index &&
-                            candidate.field === eidosFileFieldKey(field)
-                        )}
-                      >
-                        {eidosFileFieldDisplayName(field)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={sort.direction}
-                  onValueChange={(direction: "asc" | "desc") =>
-                    update(
-                      (current) =>
-                        current.map((candidate, candidateIndex) =>
-                          candidateIndex === index
-                            ? { ...candidate, direction }
-                            : candidate
-                        ),
-                      { immediate: true }
-                    )
-                  }
-                >
-                  <SelectTrigger
-                    className="h-7 text-xs"
-                    aria-label={t("Sort direction {index}", {
-                      index: index + 1,
-                    })}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="asc">{t("Ascending")}</SelectItem>
-                    <SelectItem value="desc">{t("Descending")}</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 text-muted-foreground"
-                  aria-label={t("Remove sort")}
-                  onClick={() =>
-                    update(
-                      (current) =>
-                        current.filter(
-                          (_, candidateIndex) => candidateIndex !== index
-                        ),
-                      { immediate: true }
-                    )
-                  }
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            ))}
-          </div>
-          {error ? (
-            <div className="mt-3 flex items-start justify-between gap-2">
-              <p
-                className="min-w-0 break-words text-xs text-destructive"
-                role="alert"
-              >
-                {error}
-              </p>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 shrink-0 px-2 text-xs"
-                onClick={retry}
-              >
-                {t("Retry")}
-              </Button>
-            </div>
-          ) : null}
-          <div className="eidos-query-footer mt-3 flex items-center justify-between">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-1 px-2 text-xs"
-              disabled={draft.length >= availableFields.length}
-              onClick={() => {
-                const used = new Set(draft.map((sort) => sort.field))
-                const field = availableFields.find(
-                  (candidate) => !used.has(eidosFileFieldKey(candidate))
-                )
-                if (field) {
-                  update(
-                    (current) => [
-                      ...current,
-                      { field: eidosFileFieldKey(field), direction: "asc" },
-                    ],
-                    { immediate: true }
-                  )
-                }
-              }}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {t("Add sort")}
-            </Button>
-            {draft.length ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1.5 text-xs"
-                onClick={() => update([], { immediate: true })}
-              >
-                {t("Clear")}
-              </Button>
-            ) : null}
-          </div>
-        </fieldset>
+        {content}
       </PopoverContent>
     </Popover>
   )

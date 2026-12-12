@@ -163,7 +163,7 @@ export function EidosFileRecordAttachmentEditor({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 justify-start gap-1.5 px-1.5 text-[11px] text-muted-foreground"
+              className="h-7 justify-start gap-1.5 px-1.5 text-xs font-normal text-muted-foreground"
               disabled={disabled || importing}
               onClick={() => void chooseFiles(true)}
             >
@@ -176,7 +176,7 @@ export function EidosFileRecordAttachmentEditor({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 justify-start gap-1.5 px-1.5 text-[11px] text-muted-foreground"
+              className="h-7 justify-start gap-1.5 px-1.5 text-xs font-normal text-muted-foreground"
               disabled={disabled || importing}
               onClick={() => void chooseFiles()}
             >

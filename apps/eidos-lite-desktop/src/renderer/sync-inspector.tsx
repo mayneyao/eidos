@@ -32,7 +32,9 @@ import {
   IndeterminateSyncProgress,
   SyncTransferStatus,
 } from "./sync-connect-shared"
+import { commitTitle, versionTime } from "./version-presentation"
 import { useEidosLiteI18n } from "./i18n"
+import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 import { SyncMergeWorkspace } from "./sync-merge-workspace"
 import { MergeDisplayOptions } from "./sync-merge-display"
 import { SyncTransportTabs } from "./sync-transport-tabs"
@@ -341,6 +343,22 @@ export function SyncInspector({
                 : history?.checkedAtMs
                   ? CircleCheckBig
                   : Cloud
+  const statusIcon = (
+    <Icon
+      aria-hidden="true"
+      className={active ? "spin" : undefined}
+      data-tone={
+        state.failure || state.readOnly
+          ? "warning"
+          : !active &&
+              !state.checking &&
+              !state.encryptionLocked &&
+              history?.state === "up_to_date"
+            ? "success"
+            : undefined
+      }
+    />
+  )
   const run = () => {
     if (action === "review") onReview?.()
     else if (action === "account") onAccount()
@@ -369,10 +387,14 @@ export function SyncInspector({
             <FileText aria-hidden="true" />
             <div>
               <strong title={version.message}>
-                {version.message || version.id.slice(0, 8)}
+                {version.message
+                  ? commitTitle(version.message, t)
+                  : version.id.slice(0, 8)}
               </strong>
               <small>
-                {new Date(version.timestampMs).toLocaleString(locale)}
+                {version.timestampMs
+                  ? versionTime(version.timestampMs, locale)
+                  : t("Unknown time")}
               </small>
             </div>
           </div>
@@ -458,7 +480,10 @@ export function SyncInspector({
             <div className="sync-minimal-status" aria-live="polite">
               <div>
                 <span>{t("Status")}</span>
-                <strong>{t("Encrypted Sync is locked")}</strong>
+                <strong className="sync-state-value">
+                  {statusIcon}
+                  {t("Encrypted Sync is locked")}
+                </strong>
               </div>
               <div>
                 <span>{t("Server")}</span>
@@ -469,7 +494,8 @@ export function SyncInspector({
             <div className="sync-minimal-status" aria-live="polite">
               <div>
                 <span>{t("Status")}</span>
-                <strong>
+                <strong className="sync-state-value">
+                  {statusIcon}
                   {localChangesFailure
                     ? t("Save local changes to sync")
                     : t(state.failure!.title)}
@@ -489,9 +515,10 @@ export function SyncInspector({
             <div className="sync-minimal-status" aria-live="polite">
               <div>
                 <span>{t("Status")}</span>
-                <strong>
+                <strong className="sync-state-value">
+                  {statusIcon}
                   {active
-                    ? t("Syncing…")
+                    ? t("Syncing")
                     : history?.state === "up_to_date" &&
                         !state.readOnly &&
                         !state.checking
@@ -794,7 +821,10 @@ export function SyncInspector({
             {settings && !merging ? (
               <section
                 ref={settingsRef}
+                data-lite-menu
                 className="sync-inspector-settings"
+                onPointerMove={trackMenuPointer}
+                onKeyDown={navigateMenu}
                 aria-label={t("Account menu")}
                 onClick={(event) => {
                   if (
@@ -908,7 +938,7 @@ export function SyncInspector({
                 }
               >
                 {active
-                  ? t("Syncing…")
+                  ? t("Syncing")
                   : state.readOnly
                     ? t("Manage Sync access")
                     : action === "sync"

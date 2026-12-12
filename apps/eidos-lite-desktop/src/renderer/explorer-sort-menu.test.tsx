@@ -23,6 +23,18 @@ it("selects a sort rule and direction, restores focus, and dismisses with Escape
       '[aria-label="Sort files"]'
     )!
     await act(async () => trigger.click())
+    const press = (key: string) => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+      )
+    }
+    trigger.focus()
+    press("ArrowDown")
+    expect(document.activeElement?.textContent).toBe("Name")
+    press("End")
+    expect(document.activeElement?.textContent).toBe("Descending")
+    press("ArrowDown")
+    expect(document.activeElement?.textContent).toBe("Name")
     expect(host.querySelector('[aria-pressed="true"]')!.textContent).toBe(
       "Name"
     )

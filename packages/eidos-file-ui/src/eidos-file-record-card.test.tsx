@@ -7,8 +7,10 @@ import {
   type EidosFileFieldInfo,
   type EidosFileViewInfo,
 } from "@eidos.space/eidos-file"
+import { DndContext } from "@dnd-kit/core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { CardOrderContext } from "./card-row-order"
 import { EidosFileRecordCard } from "./eidos-file-record-card"
 import { EidosFileTableActionsContext } from "./table-actions"
 
@@ -732,7 +734,7 @@ describe("EidosFileRecordCard", () => {
     expect(onOpen).not.toHaveBeenCalled()
   })
 
-  it("uses one semantic primary action without turning the listitem into a button", () => {
+  it("keeps Gallery actions out of the desktop tab order without turning the listitem into a button", () => {
     const onOpen = vi.fn()
     const row = { _id: "row_1", title: "Write RFC", cover: null }
 
@@ -756,7 +758,7 @@ describe("EidosFileRecordCard", () => {
     )
     expect(card?.getAttribute("role")).toBe("listitem")
     expect(card?.hasAttribute("tabindex")).toBe(false)
-    expect(open?.tabIndex).toBe(0)
+    expect(open?.tabIndex).toBe(-1)
     expect(
       container.querySelectorAll('[aria-label="Open Write RFC"]')
     ).toHaveLength(1)
@@ -768,15 +770,10 @@ describe("EidosFileRecordCard", () => {
     })
     expect(onOpen).toHaveBeenLastCalledWith(row)
 
-    act(() => {
-      open?.focus()
-      open?.click()
-    })
-    expect(document.activeElement).toBe(open)
-    expect(onOpen).toHaveBeenCalledTimes(2)
+    expect(onOpen).toHaveBeenCalledOnce()
   })
 
-  it("floats the shared Gallery and Kanban actions above card content", () => {
+  it("keeps Gallery actions above card content without revealing them on hover", () => {
     act(() => {
       root.render(
         <EidosFileRecordCard
@@ -795,11 +792,112 @@ describe("EidosFileRecordCard", () => {
     expect(actions?.classList).toContain("absolute")
     expect(actions?.classList).toContain("border")
     expect(actions?.classList).toContain("opacity-0")
-    expect(actions?.classList).toContain("group-hover/card:opacity-100")
+    expect(actions?.classList).not.toContain("group-hover/card:opacity-100")
     expect(actions?.querySelectorAll("button")).toHaveLength(2)
+    expect(
+      Array.from(actions?.querySelectorAll("button") ?? []).map(
+        (button) => button.tabIndex
+      )
+    ).toEqual([-1, -1])
     expect(actions?.parentElement?.querySelector("h3")?.contains(actions)).toBe(
       false
     )
+  })
+
+  it("keeps Kanban desktop actions available on hover and from the keyboard", () => {
+    act(() => {
+      root.render(
+        <EidosFileRecordCard
+          row={{ _id: "row_1", title: "Write RFC", cover: null }}
+          fields={fields}
+          view={{ ...view, type: "kanban", properties: null }}
+          onOpen={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      )
+    })
+
+    const actions = container.querySelector<HTMLElement>(
+      "[data-eidos-file-card-actions]"
+    )
+    expect(actions?.classList).toContain("group-hover/card:opacity-100")
+    expect(
+      Array.from(actions?.querySelectorAll("button") ?? []).every(
+        (button) => button.tabIndex === 0
+      )
+    ).toBe(true)
+  })
+
+  it("uses the Gallery card itself for ordering and renders no visible handle", () => {
+    act(() => {
+      root.render(
+        <EidosFileRecordCard
+          row={{ _id: "row_1", title: "Write RFC", cover: null }}
+          fields={fields}
+          view={{ ...view, properties: null }}
+          role="listitem"
+          positionInSet={2}
+          setSize={8}
+          onOpen={vi.fn()}
+        />
+      )
+    })
+
+    const card = container.querySelector<HTMLElement>(
+      '[data-eidos-file-row-id="row_1"]'
+    )
+    expect(card?.dataset.cardOrderHandle).toBeUndefined()
+    expect(card?.querySelector("[data-card-order-handle]")).toBeNull()
+  })
+
+  it("keeps Alt+Arrow ordering on the Gallery card", () => {
+    const step = vi.fn()
+    const row = { _id: "row_1", title: "Write RFC", cover: null }
+
+    act(() => {
+      root.render(
+        <DndContext>
+          <CardOrderContext.Provider
+            value={{
+              viewId: view.id,
+              drop: () => false,
+              place: async () => false,
+              step,
+              follow: () => {},
+            }}
+          >
+            <EidosFileRecordCard
+              row={row}
+              fields={fields}
+              view={{ ...view, properties: null }}
+              role="listitem"
+              positionInSet={2}
+              setSize={8}
+              onOpen={vi.fn()}
+            />
+          </CardOrderContext.Provider>
+        </DndContext>
+      )
+    })
+
+    const card = container.querySelector<HTMLElement>(
+      '[data-eidos-file-row-id="row_1"]'
+    )
+    expect(card?.dataset.cardOrderHandle).toBe("row_1")
+    expect(card?.tabIndex).toBe(0)
+    expect(card?.querySelector("button[data-card-order-handle]")).toBeNull()
+
+    act(() =>
+      card?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    )
+    expect(step).toHaveBeenCalledWith(row, 1, true, card)
   })
 
   it("uses a subtle, icon-free card surface inside Kanban columns", () => {

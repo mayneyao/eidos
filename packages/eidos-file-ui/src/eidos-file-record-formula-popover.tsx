@@ -1,3 +1,8 @@
+import {
+  FormulaHeading,
+  FormulaSaveHint,
+  guardFormulaEscape,
+} from "./formula-editor-chrome"
 import { useCallback, useId, useRef, useState, type RefObject } from "react"
 import type {
   EidosFileFieldInfo,
@@ -6,7 +11,11 @@ import type {
   EidosFileFormulaResultType,
 } from "@eidos.space/eidos-file"
 import { useEidosFileUI } from "./context"
-import { columnNameFor } from "./eidos-file-field-column-name"
+import {
+  columnNameFor,
+  fieldNameTaken,
+  isFieldNameConflict,
+} from "./eidos-file-field-column-name"
 import {
   EidosFileFormulaComposer,
   type EidosFileFormulaInputRef,
@@ -80,7 +89,13 @@ export function EidosFileRecordFormulaPopover({
   const [error, setError] = useState<string | null>(null)
   const columnName =
     field?.tableColumnName ?? columnNameFor(name.trim() || "formula", fields)
-  const canSave = Boolean(name.trim() && formula.trim() && valid && !disabled)
+  const nameConflict = !field && fieldNameTaken(name, fields)
+  const conflictMessage = t(
+    "A field with this name already exists. Choose another name."
+  )
+  const canSave = Boolean(
+    !nameConflict && name.trim() && formula.trim() && valid && !disabled
+  )
   const preview = useCallback(
     (input: EidosFileFormulaPreviewInput) =>
       onPreview!({ ...input, ...(rowId ? { rowIds: [rowId] } : {}) }),
@@ -103,7 +118,11 @@ export function EidosFileRecordFormulaPopover({
       onClose()
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : t("Unable to save formula")
+        !field && isFieldNameConflict(cause)
+          ? conflictMessage
+          : cause instanceof Error
+            ? cause.message
+            : t("Unable to save formula")
       )
     } finally {
       saving.current = false
@@ -126,7 +145,8 @@ export function EidosFileRecordFormulaPopover({
         sideOffset={2}
         collisionPadding={12}
         aria-labelledby={titleId}
-        aria-describedby={descriptionId}
+        aria-describedby={rowId ? descriptionId : undefined}
+        onEscapeKeyDown={guardFormulaEscape}
         className="grid max-h-[var(--radix-popover-content-available-height)] w-[600px] max-w-[calc(100vw-24px)] grid-rows-[minmax(0,1fr)] overflow-hidden p-0"
         onInteractOutside={(event) => {
           if (saving.current) event.preventDefault()
@@ -148,22 +168,12 @@ export function EidosFileRecordFormulaPopover({
             void save()
           }}
         >
-          <header className="min-w-0 border-b px-4 py-3 sm:px-5">
-            <h2 id={titleId} className="truncate text-sm font-semibold">
-              {field ? t("Edit formula") : t("New formula")}
-            </h2>
-            <p
-              id={descriptionId}
-              className="mt-0.5 text-xs text-muted-foreground"
-            >
-              {field ? (
-                <span className="mr-2 font-medium text-foreground">
-                  {field.name}
-                </span>
-              ) : null}
-              {t("Preview uses the current record.")}
-            </p>
-          </header>
+          <FormulaHeading
+            name={field?.name}
+            titleId={titleId}
+            descriptionId={descriptionId}
+            currentRecord={Boolean(rowId)}
+          />
           <div className="min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain">
             {!field ? (
               <label
@@ -173,6 +183,10 @@ export function EidosFileRecordFormulaPopover({
                 {t("Name")}
                 <Input
                   id={nameId}
+                  aria-invalid={nameConflict || undefined}
+                  aria-describedby={
+                    nameConflict ? `${nameId}-error` : undefined
+                  }
                   className="w-full max-w-64"
                   value={name}
                   disabled={submitting || disabled}
@@ -183,6 +197,15 @@ export function EidosFileRecordFormulaPopover({
                 />
               </label>
             ) : null}
+            {nameConflict && (
+              <p
+                role="alert"
+                id={`${nameId}-error`}
+                className="px-3 pt-1 text-xs text-destructive"
+              >
+                {conflictMessage}
+              </p>
+            )}
             <EidosFileFormulaComposer
               field={field}
               fields={fields}
@@ -206,13 +229,14 @@ export function EidosFileRecordFormulaPopover({
               disabled={submitting || disabled}
             />
           </div>
-          <footer className="grid gap-2 border-t px-4 py-3 sm:px-5">
-            {error ? (
+          <footer className="eidos-field-form-actions flex-col">
+            {error && !nameConflict ? (
               <p role="alert" className="break-words text-xs text-destructive">
                 {error}
               </p>
             ) : null}
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex w-full flex-wrap items-center justify-end gap-2">
+              <FormulaSaveHint />
               <Button
                 type="button"
                 variant="ghost"

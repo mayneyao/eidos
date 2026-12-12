@@ -3075,9 +3075,7 @@ test("keeps Gallery cards still while dragging and selects the saved cross-row l
   )
   const id = (await cards.first().getAttribute("data-eidos-file-row-id"))!
   for (const cancel of [true, false]) {
-    const handle = cards
-      .first()
-      .getByRole("button", { name: /Drag to reorder/ })
+    const handle = cards.first()
     await handle.hover()
     const start = (await handle.boundingBox())!
     const target = (await cards.nth(index).boundingBox())!
@@ -3087,9 +3085,7 @@ test("keeps Gallery cards still while dragging and selects the saved cross-row l
     await page.mouse.move(target.x + target.width - 16, target.y + 15, {
       steps: 16,
     })
-    await expect(
-      cards.nth(index).locator("[data-card-insertion-line=true]")
-    ).toBeVisible()
+    await expect(gallery.locator("[data-card-insertion-line]")).toBeVisible()
     await expect(cards.first()).toHaveAttribute("data-eidos-file-row-id", id)
     if (cancel) await page.keyboard.press("Escape")
     await page.mouse.up()
@@ -3115,6 +3111,60 @@ test("keeps Gallery cards still while dragging and selects the saved cross-row l
   }
 })
 
+test("drags a Gallery selection as one ordered block and persists all of it", async ({
+  page,
+}) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  const tab = page.getByRole("tab", { name: "Project cards" })
+  await tab.click()
+  const gallery = page.locator("[data-eidos-file-gallery-scroll]")
+  const cards = gallery.locator("[data-eidos-file-row-id]")
+  await expect(cards.nth(4)).toBeVisible()
+  const order = () =>
+    cards.evaluateAll((items) =>
+      items
+        .slice(0, 5)
+        .map((item) => item.getAttribute("data-eidos-file-row-id"))
+    )
+  const [a, b, c, d, e] = await order()
+  for (const i of [2, 0]) {
+    await cards
+      .nth(i)
+      .click({ modifiers: ["Shift"], position: { x: 16, y: 14 } })
+  }
+  await expect(gallery).toHaveAttribute("data-eidos-file-selection-count", "2")
+  const start = (await cards.nth(2).boundingBox())!
+  const end = (await cards.nth(4).boundingBox())!
+  const drag = async () => {
+    await page.mouse.move(start.x + 16, start.y + 14)
+    await page.mouse.down()
+    await page.mouse.move(start.x + 32, start.y + 14, { steps: 4 })
+    await page.mouse.move(end.x + end.width - 18, end.y + 20, { steps: 12 })
+    await expect(gallery.locator("[data-card-insertion-line]")).toBeVisible()
+    expect(await order()).toEqual([a, b, c, d, e])
+  }
+  await drag()
+  await page.keyboard.press("Escape")
+  await expect(gallery.locator("[data-card-insertion-line]")).toHaveCount(0)
+  await page.mouse.up()
+  await expect(gallery).toHaveAttribute("data-eidos-file-selection-count", "2")
+  await drag()
+  await page.mouse.up()
+  const saved = [b, d, e, a, c]
+  await expect.poll(order).toEqual(saved)
+  for (const i of [3, 4])
+    await expect(cards.nth(i)).toHaveAttribute(
+      "data-eidos-file-selected",
+      "true"
+    )
+  await page.getByRole("tab", { name: "Grid", exact: true }).click()
+  await expect(gallery).toBeHidden()
+  await tab.click()
+  await expect.poll(order).toEqual(saved)
+})
+
 test("persists Gallery and grouped Kanban card order independently", async ({
   page,
 }) => {
@@ -3134,7 +3184,7 @@ test("persists Gallery and grouped Kanban card order independently", async ({
       items.slice(0, 2).map((el) => el.getAttribute("data-eidos-file-row-id")!)
     )
     const handle = gallery
-      ? cards.nth(1).getByRole("button", { name: /Drag to reorder/ })
+      ? cards.nth(1)
       : list.locator("[data-draggable-id]").nth(1)
     await handle.hover()
     const start = (await handle.boundingBox())!
@@ -3163,6 +3213,13 @@ test("persists Gallery and grouped Kanban card order independently", async ({
       "data-eidos-file-row-id",
       ids[1]!
     )
+    // Kanban shows the new position optimistically. Wait for the write lock
+    // to clear before navigating away to verify the saved order.
+    if (!gallery)
+      await expect(list.locator("[data-draggable-id]").first()).toHaveAttribute(
+        "aria-disabled",
+        "false"
+      )
     await page.getByRole("tab", { name: "Grid", exact: true }).click()
     await expect(page.getByTestId("glide-cell-1-0")).toHaveText(
       "Ship Eidos File Web Editor"
@@ -3173,7 +3230,7 @@ test("persists Gallery and grouped Kanban card order independently", async ({
       ids[1]!
     )
     const firstHandle = gallery
-      ? cards.first().getByRole("button", { name: /Drag to reorder/ })
+      ? cards.first()
       : list.locator("[data-draggable-id]").first()
     await firstHandle.press("Alt+ArrowDown")
     await expect(cards.first()).toHaveAttribute(

@@ -129,6 +129,49 @@ export function eidosFileNumberProperty(
   }
 }
 
+export function formatEidosFileNumber(
+  value: number,
+  field: EidosFileFieldInfo,
+  locale?: string
+): string {
+  const { format } = eidosFileNumberProperty(field)
+  const precision = field.property?.precision
+  const digits =
+    typeof precision === "number" &&
+    Number.isInteger(precision) &&
+    precision >= 0 &&
+    precision <= 20
+      ? precision
+      : undefined
+  const style: Intl.NumberFormatOptions =
+    format === "currency"
+      ? { style: "currency", currency: "USD" }
+      : format === "percent"
+        ? { style: "percent" }
+        : {}
+  if (digits !== undefined)
+    return new Intl.NumberFormat(locale, {
+      ...style,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(value)
+  if (format !== "number")
+    return new Intl.NumberFormat(locale, {
+      ...style,
+      maximumFractionDigits: 2,
+    }).format(value)
+  // Only trim a fractional tail when a short decimal lies within one rounding error.
+  const short = Number(value.toPrecision(15))
+  const display =
+    !Number.isInteger(value) &&
+    Math.abs(short - value) <= Number.EPSILON * Math.abs(value)
+      ? short
+      : value
+  return new Intl.NumberFormat(locale, { maximumSignificantDigits: 17 }).format(
+    display
+  )
+}
+
 export function eidosFileOptionColor(
   name: string,
   theme: "light" | "dark"

@@ -312,16 +312,13 @@ export function EidosFileFieldTypePicker({
             "flex items-center text-xs shadow-none outline-none disabled:opacity-50",
             compact
               ? "eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end gap-1.5 px-1 text-muted-foreground hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
-              : "h-9 w-full gap-2 rounded-md border border-border/70 bg-background px-3 text-left hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring"
+              : "h-9 w-full gap-2 rounded-md border border-border/70 bg-background px-3 text-left hover:bg-editor-hover focus-visible:ring-1 focus-visible:ring-ring"
           )}
           aria-label={t("Field type")}
         >
           <EidosFileFieldTypeIcon
             type={selected.value}
-            className={cn(
-              "shrink-0 text-muted-foreground",
-              compact ? "h-3.5 w-3.5" : "h-4 w-4"
-            )}
+            className="size-4 shrink-0 text-muted-foreground"
           />
           {compact ? (
             <span className="min-w-0 truncate font-medium text-foreground">
@@ -345,7 +342,7 @@ export function EidosFileFieldTypePicker({
         <CommandGroup
           key={group.label}
           heading={
-            <span className="block px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            <span className="block px-2 py-1 text-xs font-medium text-muted-foreground">
               {t(group.label)}
             </span>
           }
@@ -368,24 +365,23 @@ export function EidosFileFieldTypePicker({
                   onChange(option.value)
                   setOpen(false)
                 }}
-                className={cn(
-                  "items-start gap-2.5 px-2 py-2",
-                  active && "bg-accent"
-                )}
+                className="items-start gap-2 px-2 py-1.5"
               >
                 <EidosFileFieldTypeIcon
                   type={option.value}
                   className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-xs font-medium">
+                  <span className="eidos-editor-label block font-medium">
                     {t(option.label)}
                   </span>
-                  <span className="block text-[10px] leading-4 text-muted-foreground">
+                  <span className="block text-xs leading-4 text-muted-foreground">
                     {t(option.description)}
                   </span>
                 </span>
-                {active ? <Check className="mt-0.5 h-3.5 w-3.5" /> : null}
+                {active ? (
+                  <Check className="mt-0.5 h-3.5 w-3.5 text-primary" />
+                ) : null}
               </CommandItem>
             )
           })}

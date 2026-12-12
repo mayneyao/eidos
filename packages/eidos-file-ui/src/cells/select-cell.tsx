@@ -174,7 +174,7 @@ function SelectEditor(props: SelectEditorProps) {
         }}
       >
         <EidosFileGridEditorSurface
-          className="w-[300px]"
+          className="max-h-[390px]"
           onKeyDown={handleKeyDown}
         >
           <Command className="min-h-0 flex-1 rounded-none bg-transparent">
@@ -260,7 +260,7 @@ function SelectEditor(props: SelectEditorProps) {
                       onSelect={() => {
                         void handleCreate(searchValue)
                       }}
-                      className="mt-0.5 flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 hover:bg-muted/60"
+                      className="mt-0.5 flex cursor-pointer items-center gap-2 rounded px-2 py-1.5"
                     >
                       <span
                         className="w-2 h-2 rounded-full shrink-0"

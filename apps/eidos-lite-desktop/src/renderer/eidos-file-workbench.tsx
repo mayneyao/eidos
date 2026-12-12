@@ -991,6 +991,7 @@ export function EidosFileWorkbench({
             />
           ) : (
             <EidosFileViewTabs
+              source={source}
               plugins={tablePlugins}
               views={displayViews}
               pluginViews={tablePlugins.flatMap((plugin) =>

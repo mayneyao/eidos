@@ -11,7 +11,11 @@ import type {
 } from "@eidos.space/eidos-file"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { EidosFileKanbanView } from "./eidos-file-kanban-view"
+import {
+  EidosFileKanbanView,
+  eidosFileKanbanGroupSpecs,
+  eidosFileKanbanGroupsWithCounts,
+} from "./eidos-file-kanban-view"
 import { EidosFileEditorView } from "./eidos-file-editor-view"
 import * as eidosFileRowWindow from "./eidos-file-row-window"
 import { EidosFileSearchNavigationProvider } from "./eidos-file-search-navigation"
@@ -31,6 +35,7 @@ const kanbanMocks = vi.hoisted(() => ({
 
 const recordCardMocks = vi.hoisted(() => ({
   disabledMoveOptionIds: new Map<string, string | undefined>(),
+  actionRowIds: new Map<string, readonly string[]>(),
   layouts: new Map<
     string,
     {
@@ -113,6 +118,8 @@ vi.mock("./eidos-file-record-card", () => ({
     moveDisabled,
     focused,
     layout,
+    getActionRowIds,
+    onDeleteRowIds,
   }: {
     row: { _id?: string; title?: string }
     onOpen: (row: { _id?: string; title?: string }) => void
@@ -122,6 +129,11 @@ vi.mock("./eidos-file-record-card", () => ({
     disabledMoveOptionId?: string
     moveDisabled?: boolean
     focused?: boolean
+    getActionRowIds?: (row: { _id?: string }) => readonly string[]
+    onDeleteRowIds?: (
+      row: { _id?: string; title?: string },
+      rowIds: readonly string[]
+    ) => void
     layout: {
       coverField: { tableColumnName: string; type: string } | null
       fitContent: boolean
@@ -145,6 +157,31 @@ vi.mock("./eidos-file-record-card", () => ({
         {onDelete ? (
           <button type="button" onClick={() => onDelete(row)}>
             Delete {row.title}
+          </button>
+        ) : null}
+        {getActionRowIds ? (
+          <button
+            type="button"
+            data-action="read-batch-ids"
+            onClick={() =>
+              recordCardMocks.actionRowIds.set(rowId, getActionRowIds(row))
+            }
+          >
+            Read menu targets
+          </button>
+        ) : null}
+        {onDeleteRowIds ? (
+          <button
+            type="button"
+            data-action="delete-selected"
+            onClick={() =>
+              onDeleteRowIds(
+                row,
+                recordCardMocks.actionRowIds.get(rowId) ?? [rowId]
+              )
+            }
+          >
+            Delete selected records
           </button>
         ) : null}
         {moveOptions
@@ -374,6 +411,7 @@ describe("EidosFileKanbanView", () => {
     kanbanMocks.onDragStart = undefined
     recordCardMocks.layouts.clear()
     recordCardMocks.disabledMoveOptionIds.clear()
+    recordCardMocks.actionRowIds.clear()
     recordCardMocks.moveOptionReferences.clear()
     recordCardMocks.renders.clear()
     scrollIntoView.mockReset()
@@ -522,6 +560,29 @@ describe("EidosFileKanbanView", () => {
       expect.objectContaining({ tableColumnName: "status" }),
       "todo"
     )
+  })
+
+  it("keeps groups whose values are no longer configured as select options", () => {
+    const specs = eidosFileKanbanGroupSpecs(
+      [{ value: "todo", name: "Todo", color: "blue" }],
+      "No status"
+    )
+    const { groups, totals } = eidosFileKanbanGroupsWithCounts(
+      specs,
+      [
+        { value: "archived", total: 4 },
+        { value: "todo", total: 2 },
+        { value: null, total: 1 },
+      ],
+      "No status"
+    )
+
+    expect(groups.map((group) => group.value)).toEqual([
+      "todo",
+      "archived",
+      null,
+    ])
+    expect([...totals.values()].reduce((sum, total) => sum + total, 0)).toBe(7)
   })
 
   it("settles loading when search result reporting rerenders the Kanban plugin", async () => {
@@ -1021,16 +1082,20 @@ describe("EidosFileKanbanView", () => {
         ?.getAttribute("aria-busy")
     ).toBe("false")
 
+    expect(donePages).toHaveLength(0)
     await act(async () => {
-      donePages[0]?.resolve({
+      move.resolve({ tableId: "tasks", row: movedRow, rowCount: 2 })
+      await move.promise
+    })
+    expect(donePages).toHaveLength(1)
+    await act(async () => {
+      donePages[0]!.resolve({
         tableId: "tasks",
         offset: 0,
         limit: 50,
         total: 2,
         rows: [doneRow, movedRow],
       })
-      move.resolve({ tableId: "tasks", row: movedRow, rowCount: 2 })
-      await move.promise
       await Promise.resolve()
     })
 
@@ -1618,6 +1683,186 @@ describe("EidosFileKanbanView", () => {
     expect(onDeleteRow).not.toHaveBeenCalled()
   })
 
+  it("retains recorded columns and scroll position until refreshed counts arrive", async () => {
+    const counts = ["a", "b", "c", "d"].map((value) => ({ value, total: 1 }))
+    const refresh = deferred<typeof counts>()
+    const loadGroupCounts = vi
+      .fn()
+      .mockResolvedValueOnce(counts)
+      .mockReturnValueOnce(refresh.promise)
+    const loadGroupPage = vi.fn(async (_field, value, offset, limit) => ({
+      tableId: "tasks",
+      offset,
+      limit,
+      total: 1,
+      rows: [{ _id: value, status: value, title: value }],
+    }))
+    const renderBoard = (token: number) =>
+      root.render(
+        <EidosFileKanbanView
+          table={table}
+          view={{
+            ...view,
+            properties: { ...view.properties, showEmptyGroups: false },
+          }}
+          reloadToken={token}
+          loadGroupCounts={loadGroupCounts}
+          loadGroupPage={loadGroupPage}
+          onCellEdit={vi.fn()}
+          onAddRow={vi.fn()}
+        />
+      )
+    await act(async () => renderBoard(0))
+    const board = container.querySelector<HTMLElement>(
+      "[data-eidos-file-kanban-scroll]"
+    )!
+    board.scrollLeft = 400
+    const card = () => board.querySelector('[data-eidos-file-row-id="d"]')
+    const mounted = card()
+    expect(mounted).not.toBeNull()
+    await act(async () => renderBoard(1))
+    expect(card()).toBe(mounted)
+    expect(board.querySelectorAll("[data-board-id]")).toHaveLength(4)
+    await act(async () => refresh.resolve(counts))
+    expect(card()).toBe(mounted)
+    expect(board.scrollLeft).toBe(400)
+  })
+
+  it("discards an old page that resolves while the card is moving", async () => {
+    const row = { _id: "a", title: "Current task", status: "todo" }
+    const previous = deferred<EidosFileRowPage>()
+    const move = deferred<void>()
+    const loadGroupCounts = vi
+      .fn()
+      .mockResolvedValueOnce([{ value: "todo", total: 1 }])
+      .mockResolvedValueOnce([{ value: "todo", total: 1 }])
+      .mockResolvedValue([{ value: "done", total: 1 }])
+    const page = {
+      tableId: "tasks",
+      offset: 0,
+      limit: 50,
+      total: 1,
+      rows: [row],
+    }
+    const loadGroupPage = vi
+      .fn()
+      .mockResolvedValueOnce(page)
+      .mockReturnValueOnce(previous.promise)
+      .mockResolvedValue({ ...page, rows: [{ ...row, status: "done" }] })
+    const renderBoard = (reloadToken: number) =>
+      root.render(
+        <EidosFileKanbanView
+          table={table}
+          view={view}
+          reloadToken={reloadToken}
+          loadGroupCounts={loadGroupCounts}
+          loadGroupPage={loadGroupPage}
+          onAddRow={vi.fn()}
+          onCellEdit={async () => {
+            await move.promise
+            return {
+              tableId: "tasks",
+              row: { ...row, status: "done" },
+              rowCount: 1,
+            }
+          }}
+        />
+      )
+    await act(async () => renderBoard(0))
+    await act(async () => renderBoard(1))
+    expect(loadGroupPage).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      kanbanMocks.onDragEnd?.({
+        active: { id: "a" },
+        over: { id: "eidos-file-kanban:done" },
+      })
+    })
+    await act(async () =>
+      previous.resolve({ ...page, rows: [{ ...row, title: "Outdated task" }] })
+    )
+    const assertMoved = () => {
+      expect(container.textContent).not.toContain("Outdated task")
+      expect(
+        container.querySelectorAll('[data-eidos-file-row-id="a"]')
+      ).toHaveLength(1)
+      expect(
+        container.querySelector('[data-board-id="eidos-file-kanban:done"]')
+          ?.textContent
+      ).toContain("Current task")
+    }
+    assertMoved()
+    await act(async () => move.resolve())
+    expect(loadGroupCounts).toHaveBeenCalledTimes(3)
+    assertMoved()
+  })
+
+  it("reverts only the failed move when another column saved a deletion", async () => {
+    const move = deferred<void>()
+    const rows = [
+      { _id: "a", title: "Move me", status: "todo" },
+      { _id: "b", title: "Remove me", status: null },
+    ]
+    const onDeleteRow = vi.fn(async () => undefined)
+    const onError = vi.fn()
+    await act(async () => {
+      root.render(
+        <EidosFileKanbanView
+          table={table}
+          view={view}
+          loadGroupCounts={async () =>
+            rows.map((row) => ({ value: row.status, total: 1 }))
+          }
+          loadGroupPage={async (_field, value, offset, limit) => ({
+            tableId: "tasks",
+            offset,
+            limit,
+            total: 1,
+            rows: rows.filter((row) => row.status === value),
+          })}
+          onCellEdit={vi.fn()}
+          onMoveCards={() => move.promise}
+          onAddRow={vi.fn()}
+          onDeleteRow={onDeleteRow}
+          onError={onError}
+        />
+      )
+    })
+    await act(async () => {
+      kanbanMocks.onDragEnd?.({
+        active: { id: "a" },
+        over: {
+          id: "edge:done",
+          data: {
+            current: { cardEdge: "end", parent: "eidos-file-kanban:done" },
+          },
+        },
+      })
+    })
+    expect(
+      container.querySelector('[data-board-id="eidos-file-kanban:done"]')
+        ?.textContent
+    ).toContain("Move me")
+    for (const label of ["Delete Remove me", "Confirm delete Remove me"]) {
+      await act(async () => {
+        Array.from(container.querySelectorAll("button"))
+          .find((button) => button.textContent === label)!
+          .click()
+      })
+    }
+    expect(onDeleteRow).toHaveBeenCalledOnce()
+    const failure = new Error("Move failed")
+    await act(async () => move.reject(failure))
+    expect(onError).toHaveBeenCalledWith(failure)
+    expect(
+      container.querySelector('[data-board-id="eidos-file-kanban:todo"]')
+        ?.textContent
+    ).toContain("Move me")
+    expect(
+      container.querySelectorAll('[data-eidos-file-row-id="a"]')
+    ).toHaveLength(1)
+    expect(container.querySelector('[data-eidos-file-row-id="b"]')).toBeNull()
+  })
+
   it("keeps cards mounted while grouped counts and visible pages refresh", async () => {
     let refreshing = false
     let resolveCounts:
@@ -1783,8 +2028,9 @@ describe("EidosFileKanbanView", () => {
           onAddRow={vi.fn()}
           onMoveCards={async (...args) => {
             onMoveCards(...args)
-            await move.promise
+            // The host can publish the changed field before it saves card order.
             setRefresh((value) => value + 1)
+            await move.promise
           }}
         />
       )
@@ -1833,6 +2079,7 @@ describe("EidosFileKanbanView", () => {
       container.querySelector('[aria-label="Loading done records"]')
     ).toBeNull()
 
+    expect(loadGroupCounts).toHaveBeenCalledTimes(1)
     await act(async () => {
       move.resolve()
       await Promise.resolve()
@@ -1948,6 +2195,98 @@ describe("EidosFileKanbanView", () => {
     expect(
       container.querySelector('[aria-label="Loading done records"]')
     ).toBeNull()
+  })
+
+  it("targets every selected Kanban card from the batch context actions", async () => {
+    const rows = [
+      { _id: "row_1", title: "First task", status: "todo" },
+      { _id: "row_2", title: "Second task", status: "todo" },
+    ]
+    const onDeleteRow = vi.fn(async () => undefined)
+    const onDeleteRowIds = vi.fn(async (rowIds: readonly string[]) => ({
+      tableId: "tasks",
+      deletedCount: rowIds.length,
+      rowCount: 0,
+    }))
+
+    await act(async () => {
+      root.render(
+        <EidosFileKanbanView
+          table={table}
+          view={view}
+          loadGroupCounts={vi.fn(async () => [{ value: "todo", total: 2 }])}
+          loadGroupPage={vi.fn(async (_field, value, offset, limit) => ({
+            tableId: "tasks",
+            offset,
+            limit,
+            total: value === "todo" ? 2 : 0,
+            rows: value === "todo" ? rows : [],
+          }))}
+          onCellEdit={vi.fn()}
+          onAddRow={vi.fn()}
+          onDeleteRow={onDeleteRow}
+          onDeleteRowIds={onDeleteRowIds}
+        />
+      )
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    await act(async () => {
+      for (const row of rows) {
+        container
+          .querySelector(`[data-eidos-file-row-id="${row._id}"]`)
+          ?.dispatchEvent(
+            new MouseEvent("click", {
+              bubbles: true,
+              detail: 1,
+              metaKey: true,
+            })
+          )
+      }
+      await Promise.resolve()
+    })
+    expect(
+      container
+        .querySelector("[data-eidos-file-kanban-scroll]")
+        ?.getAttribute("data-eidos-file-selection-count")
+    ).toBe("2")
+
+    await act(async () => {
+      container
+        .querySelector(
+          '[data-eidos-file-row-id="row_1"] [data-action="read-batch-ids"]'
+        )
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    expect(recordCardMocks.actionRowIds.get("row_1")).toEqual([
+      "row_1",
+      "row_2",
+    ])
+
+    await act(async () => {
+      container
+        .querySelector(
+          '[data-eidos-file-row-id="row_1"] [data-action="delete-selected"]'
+        )
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    await act(async () => {
+      Array.from(container.querySelectorAll("button"))
+        .find((button) => button.textContent === "Confirm delete First task")
+        ?.click()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(onDeleteRowIds).toHaveBeenCalledExactlyOnceWith(["row_1", "row_2"])
+    expect(onDeleteRow).not.toHaveBeenCalled()
+    expect(
+      container
+        .querySelector("[data-eidos-file-kanban-scroll]")
+        ?.getAttribute("data-eidos-file-selection-count")
+    ).toBe("0")
+    expect(container.textContent).not.toContain("First task")
+    expect(container.textContent).not.toContain("Second task")
   })
 
   it("keeps a previously loaded empty group out of its loading state on refresh", async () => {

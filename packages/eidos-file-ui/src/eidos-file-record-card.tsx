@@ -38,7 +38,7 @@ import { Dialog } from "radix-ui"
 import {
   CardOrderContext,
   CardDropEdges,
-  GalleryOrderHandle,
+  useGalleryCardOrder,
 } from "./card-row-order"
 import {
   EidosFileEntryCoverSurface,
@@ -66,12 +66,13 @@ import {
 import { eidosFileFieldDisplayName } from "./eidos-file-field-visibility"
 import {
   createEidosFileRecordCardLayout,
+  layoutForCoverRow,
   selectEidosFileRecordCardFields,
   type EidosFileRecordCardFieldLayout,
   type EidosFileRecordCardLayout,
 } from "./eidos-file-record-card-layout"
 import {
-  eidosFileRecordFieldText,
+  recordDisplayText,
   eidosFileRecordTitle,
 } from "./eidos-file-record-format"
 import { EidosFileUrlImageCoverSurface } from "./eidos-file-url-image-cover"
@@ -164,6 +165,7 @@ function CardFieldValue({
   row,
   theme,
   translate,
+  locale,
   timeZone,
   calendarTimeZoneData,
   cardWidth,
@@ -172,6 +174,7 @@ function CardFieldValue({
   layout: EidosFileRecordCardFieldLayout
   row: EidosFileRow
   theme: "dark" | "light"
+  locale: string
   translate: EidosFileUIHost["translate"]
   timeZone?: string
   calendarTimeZoneData?: string | null
@@ -204,7 +207,7 @@ function CardFieldValue({
     const option = optionByValue?.get(rawValue)
     return (
       <span
-        className="max-w-full truncate rounded px-1.5 py-0.5 text-[11px] text-foreground"
+        className="max-w-full truncate rounded px-1.5 py-0.5 text-xs leading-4 text-foreground"
         style={{
           backgroundColor: eidosFileOptionColor(
             option?.color ?? "default",
@@ -230,7 +233,7 @@ function CardFieldValue({
           return (
             <span
               key={id}
-              className="max-w-28 truncate rounded px-1.5 py-0.5 text-[11px] text-foreground"
+              className="max-w-28 truncate rounded px-1.5 py-0.5 text-xs leading-4 text-foreground"
               style={{
                 backgroundColor: eidosFileOptionColor(
                   option?.color ?? "default",
@@ -267,9 +270,11 @@ function CardFieldValue({
     )
   }
 
-  const text = eidosFileRecordFieldText(
+  const text = recordDisplayText(
     row,
     field,
+    translate,
+    locale,
     timeZone,
     calendarTimeZoneData
   )
@@ -370,10 +375,11 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
   /** Gallery multi-selection, independent of the record opened in the sidebar. */
   selected?: boolean
 }) {
-  const layout =
+  const baseLayout =
     providedLayout ?? createEidosFileRecordCardLayout(fields, view, compact)
   const {
     themeName: theme,
+    locale,
     timeZone,
     translate: t,
     interactionMode,
@@ -381,6 +387,12 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
     directoryCoverFieldId,
   } = useEidosFileUI()
   const mobile = interactionMode === "mobile"
+  const layout =
+    !mobile &&
+    view.type === "kanban" &&
+    view.properties?.collapseEmptyCovers !== false
+      ? layoutForCoverRow(baseLayout, [row], directoryCoverFieldId)
+      : baseLayout
   const undo = useEidosFileUndo()
   const [actionRowIds, setActionRowIds] = useState<readonly string[]>([])
   const deleteLimitHintId = useId()
@@ -421,6 +433,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
   useEffect(() => setActionsOpen(false), [actionScope])
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null)
   const suppressPointerOpenRef = useRef(false)
+  const galleryDragStartedRef = useRef(false)
   const openFromCard = useCallback(
     (event: ReactMouseEvent<HTMLElement>) => {
       if (
@@ -434,15 +447,20 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
         suppressPointerOpenRef.current = false
         return
       }
+      if (view.type === "gallery" && galleryDragStartedRef.current) {
+        galleryDragStartedRef.current = false
+        return
+      }
       onOpen(row)
     },
-    [onOpen, row]
+    [onOpen, row, view.type]
   )
   const trackPointerStart = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
       if (event.button !== 0 || isCardInteractiveTarget(event.target)) return
       pointerStartRef.current = { x: event.clientX, y: event.clientY }
       suppressPointerOpenRef.current = false
+      galleryDragStartedRef.current = false
     },
     []
   )
@@ -466,17 +484,48 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
       : undefined
   const order = useContext(CardOrderContext)
   const gallery = view.type === "gallery"
+  const galleryOrder = useGalleryCardOrder({
+    row,
+    index: Math.max(0, (positionInSet ?? 1) - 1),
+    title,
+    enabled:
+      gallery &&
+      positionInSet !== undefined &&
+      order?.viewId === view.id &&
+      !moveDisabled,
+  })
+  const {
+    role: _galleryDragRole,
+    tabIndex: _galleryDragTabIndex,
+    ...galleryDragAttributes
+  } = galleryOrder.attributes
+  useEffect(() => {
+    if (galleryOrder.isDragging) galleryDragStartedRef.current = true
+  }, [galleryOrder.isDragging])
+  // Exclude toolbar actions and portalled previews. In cover-only mode the
+  // preview button fills the entire card, so it must also allow a drag.
+  const canStartGalleryDrag = (card: HTMLElement, target: EventTarget) =>
+    galleryOrder.enabled &&
+    target instanceof Node &&
+    card.contains(target) &&
+    (layout.coverOnly || !isCardInteractiveTarget(target))
+  const galleryDragEvents = {
+    onPointerDown(event: ReactPointerEvent<HTMLElement>) {
+      if (canStartGalleryDrag(event.currentTarget, event.target))
+        galleryOrder.listeners?.onPointerDown?.(event)
+    },
+    onDragStart(event: React.DragEvent<HTMLElement>) {
+      if (canStartGalleryDrag(event.currentTarget, event.target))
+        event.preventDefault()
+    },
+  }
+  const hiddenDesktopGalleryActions = gallery && !mobile
   const orderControls = order?.viewId === view.id && !moveDisabled && (
-    <>
-      <CardDropEdges
-        id={String(row._id)}
-        parent={gallery ? "gallery" : disabledMoveOptionId!}
-        horizontal={gallery}
-      />
-      {gallery && positionInSet !== undefined && (
-        <GalleryOrderHandle row={row} index={positionInSet - 1} title={title} />
-      )}
-    </>
+    <CardDropEdges
+      id={String(row._id)}
+      parent={gallery ? "gallery" : disabledMoveOptionId!}
+      horizontal={gallery}
+    />
   )
   const withContextMenu = (card: ReactElement) => (
     <EidosFileRecordContextMenu
@@ -532,7 +581,10 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
   if (view.type === "gallery" && layout.coverOnly) {
     return withContextMenu(
       <article
+        ref={galleryOrder.setNodeRef}
+        {...(galleryOrder.enabled ? galleryDragAttributes : {})}
         role={role}
+        tabIndex={galleryOrder.enabled ? 0 : undefined}
         aria-posinset={role === "listitem" ? positionInSet : undefined}
         aria-setsize={role === "listitem" ? setSize : undefined}
         aria-current={focused ? "true" : undefined}
@@ -540,11 +592,26 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
         aria-description={selected ? t("Selected") : undefined}
         data-eidos-file-row-id={String(row._id)}
         data-eidos-file-card-surface="cover-only"
+        data-card-order-handle={
+          galleryOrder.enabled ? String(row._id) : undefined
+        }
+        data-eidos-file-card-dragging={
+          galleryOrder.isDragging ? "true" : undefined
+        }
         className={cn(
           "group/card relative min-w-0 overflow-hidden rounded-sm",
+          galleryOrder.enabled &&
+            "select-none [&>button:disabled]:pointer-events-none",
           selected && "ring-2 ring-ring ring-offset-2 ring-offset-background",
           focused && "ring-2 ring-ring/45 ring-offset-2 ring-offset-background"
         )}
+        {...galleryDragEvents}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return
+          galleryOrder.onKeyDown(event)
+          if (!event.defaultPrevented)
+            galleryOrder.listeners?.onKeyDown?.(event)
+        }}
       >
         {entry ? (
           <EidosFileEntrySurface
@@ -594,12 +661,15 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
 
   const card = (
     <article
+      ref={galleryOrder.setNodeRef}
+      {...(galleryOrder.enabled ? galleryDragAttributes : {})}
       className={cn(
         "group/card relative overflow-hidden border bg-card text-card-foreground outline-hidden transition-[background-color,border-color,box-shadow]",
         quietKanbanSurface
           ? "rounded-md border-border/50 shadow-none hover:border-border"
           : "rounded-lg shadow-xs hover:shadow-sm",
         role === "listitem" && "cursor-pointer",
+        galleryOrder.enabled && "select-none",
         focused &&
           (quietKanbanSurface
             ? "outline-solid outline-2 -outline-offset-2 outline-ring/45"
@@ -620,8 +690,23 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
       data-eidos-file-card-surface={quietKanbanSurface ? "quiet" : "outlined"}
       data-mobile-gallery-card={mobileGallery ? "true" : undefined}
       role={role}
+      tabIndex={galleryOrder.enabled ? 0 : undefined}
+      data-card-order-handle={
+        galleryOrder.enabled ? String(row._id) : undefined
+      }
+      data-eidos-file-card-dragging={
+        galleryOrder.isDragging ? "true" : undefined
+      }
       onClick={openFromCard}
-      onPointerDown={trackPointerStart}
+      onDragStart={galleryDragEvents.onDragStart}
+      onPointerDown={(event) => {
+        trackPointerStart(event)
+        galleryDragEvents.onPointerDown(event)
+      }}
+      onKeyDown={(event) => {
+        galleryOrder.onKeyDown(event)
+        if (!event.defaultPrevented) galleryOrder.listeners?.onKeyDown?.(event)
+      }}
       onPointerMove={trackPointerMove}
       onPointerUp={() => {
         pointerStartRef.current = null
@@ -648,7 +733,8 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
           data-eidos-file-card-actions
           className={cn(
             "pointer-events-none absolute right-2 top-2 z-10 flex items-center gap-0.5 rounded-md border border-border/70 bg-card/95 p-0.5 opacity-0 transition-opacity",
-            "group-hover/card:pointer-events-auto group-hover/card:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
+            !gallery &&
+              "group-hover/card:pointer-events-auto group-hover/card:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
             (actionsOpen || mobile) && "pointer-events-auto opacity-100",
             mobile && "right-1 top-1"
           )}
@@ -670,6 +756,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
                 size="icon"
                 className="h-7 w-7 text-muted-foreground hover:text-foreground"
                 aria-label={t("Open {title}", { title })}
+                tabIndex={hiddenDesktopGalleryActions ? -1 : undefined}
                 onClick={() => onOpen(row)}
               >
                 <Eye className="h-3.5 w-3.5" />
@@ -689,13 +776,14 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
                       size="icon"
                       className="h-7 w-7 text-muted-foreground hover:text-foreground"
                       aria-label={t("More actions for {title}", { title })}
+                      tabIndex={hiddenDesktopGalleryActions ? -1 : undefined}
                     >
                       <MoreHorizontal className="h-3.5 w-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
                     align="end"
-                    className="w-44"
+                    className="w-52"
                     aria-describedby={
                       deleteLimitExceeded ? deleteLimitHintId : undefined
                     }
@@ -703,17 +791,17 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
                   >
                     {!multipleActions ? (
                       <DropdownMenuItem onSelect={() => onOpen(row)}>
-                        <Eye className="mr-2 h-3.5 w-3.5" />
+                        <Eye className="size-4" />
                         {t("Open details")}
                       </DropdownMenuItem>
                     ) : null}
                     {!multipleActions && onMove && moveOptions?.length ? (
                       <DropdownMenuSub>
                         <DropdownMenuSubTrigger>
-                          <MoveRight className="mr-2 h-3.5 w-3.5" />
+                          <MoveRight className="size-4" />
                           {t("Move to")}
                         </DropdownMenuSubTrigger>
-                        <DropdownMenuSubContent className="w-44">
+                        <DropdownMenuSubContent className="w-52">
                           <DropdownMoveItems
                             row={row}
                             moveOptions={moveOptions}
@@ -744,7 +832,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
                             else onDelete?.(row)
                           }}
                         >
-                          <Trash2 className="mr-2 h-3.5 w-3.5" />
+                          <Trash2 className="size-4" />
                           {multipleActions
                             ? t("Delete {count} records", {
                                 count: actionRowIds.length,
@@ -799,7 +887,10 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
                 key={fieldLayout.field.tableColumnName}
                 className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-2 text-xs"
               >
-                <span className="truncate text-[11px] text-muted-foreground">
+                <span
+                  className="truncate text-xs leading-4 text-muted-foreground"
+                  title={eidosFileFieldDisplayName(fieldLayout.field)}
+                >
                   {eidosFileFieldDisplayName(fieldLayout.field)}
                 </span>
                 <span
@@ -815,6 +906,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
                     row={row}
                     theme={theme}
                     translate={t}
+                    locale={locale}
                     timeZone={timeZone}
                     calendarTimeZoneData={calendarTimeZoneData}
                     cardWidth={mobileGallery ? undefined : cardWidth}

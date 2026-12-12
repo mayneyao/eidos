@@ -14,22 +14,12 @@ import type {
 } from "@eidos.space/eidos-file"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import {
-  ArrowLeft,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  GripVertical,
-  Plus,
-  Trash2,
-} from "lucide-react"
+import { ChevronDown, ChevronUp, GripVertical, Plus } from "lucide-react"
 import { useEidosFileUI } from "./context"
 import type { RecordFieldManagement } from "./eidos-file-record-field-context"
 import { useEidosFileFieldPropertyControls } from "./eidos-file-field-property-panel"
-import {
-  eidosFileFieldTypeIcon,
-  EIDOS_FILE_FIELD_TYPE_OPTIONS,
-} from "./eidos-file-field-type-picker"
+import { FieldSettingsPage } from "./field-settings"
+import { SettingsBack } from "./ui/settings"
 import { EidosFileFieldCreatePopover } from "./eidos-file-field-create-popover"
 import { EidosFileFieldDeleteDialog } from "./eidos-file-field-delete-dialog"
 import { EidosFileLookupEditorPopover } from "./eidos-file-derived-field-editor"
@@ -93,8 +83,9 @@ export function EidosFileRecordPropertyLabel({
     <div
       data-eidos-file-record-property-label=""
       className={cn(
-        "group/property-label -ml-1.5 mr-1.5 flex min-h-[34px] min-w-0 items-start gap-2 rounded-md pl-1.5 pr-2 text-sm leading-5 text-muted-foreground",
-        (draggable || onManage) && "hover:bg-muted focus-within:bg-muted"
+        "group/property-label -ml-1.5 mr-1.5 flex min-h-[34px] min-w-0 items-start gap-2 rounded-md pl-1.5 pr-2 text-[13px] leading-5 text-muted-foreground",
+        (draggable || onManage) &&
+          "hover:bg-editor-hover focus-within:bg-editor-hover"
       )}
       onPointerDown={(event) => sortable?.listeners?.onPointerDown?.(event)}
       title={label}
@@ -180,9 +171,6 @@ function FieldMenuControls({
   onDelete: () => void
   onDerived: (kind: "formula" | "lookup") => void
 }) {
-  const { translate: t } = useEidosFileUI()
-  const [step, setStep] = useState<"menu" | "type" | "settings">("menu")
-  const FieldTypeIcon = eidosFileFieldTypeIcon(field.type)
   const controls = useEidosFileFieldPropertyControls({
     field,
     tables: management.tables ?? [management.table],
@@ -192,84 +180,7 @@ function FieldMenuControls({
     onEditLookup: () => onDerived("lookup"),
   })
   return (
-    <div className="grid gap-2 p-2">
-      {step !== "menu" ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 justify-start gap-1 text-xs"
-          disabled={controls.busy}
-          onClick={() => setStep("menu")}
-        >
-          <ArrowLeft className="h-3 w-3" />
-          {field.name}
-        </Button>
-      ) : null}
-      {step === "menu" ? (
-        <>
-          {controls.nameControl}
-          <p className="px-1 text-[11px] leading-4 text-muted-foreground">
-            {t("Field changes affect every record in this table.")}
-          </p>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 justify-between text-xs"
-            disabled={controls.busy}
-            onClick={() => setStep("type")}
-          >
-            {t("Type")}
-            <span className="flex items-center gap-1 text-muted-foreground">
-              {FieldTypeIcon ? <FieldTypeIcon className="h-3.5 w-3.5" /> : null}
-              {t(
-                EIDOS_FILE_FIELD_TYPE_OPTIONS.find(
-                  (option) => option.value === field.type
-                )?.label ?? field.type
-              )}
-              <ChevronRight className="h-3 w-3" />
-            </span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 justify-between text-xs"
-            disabled={controls.busy}
-            onClick={() =>
-              field.type === "formula"
-                ? onDerived("formula")
-                : setStep("settings")
-            }
-          >
-            {t(field.type === "formula" ? "Edit formula" : "Edit property")}
-            <ChevronRight className="h-3 w-3" />
-          </Button>
-          {!controls.isRecordLabel ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 justify-start gap-2 text-xs text-destructive hover:text-destructive"
-              disabled={controls.busy}
-              onClick={onDelete}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {t("Delete field from table")}
-            </Button>
-          ) : null}
-        </>
-      ) : step === "type" ? (
-        controls.typeControl
-      ) : (
-        <>
-          {controls.optionsControl}
-          {controls.settingsControl}
-        </>
-      )}
-      {controls.error ? (
-        <p role="alert" className="text-xs text-destructive">
-          {controls.error}
-        </p>
-      ) : null}
-    </div>
+    <FieldSettingsPage field={field} controls={controls} onDelete={onDelete} />
   )
 }
 
@@ -376,7 +287,7 @@ export function EidosFileRecordFieldMenu({
         <PopoverContent
           align="start"
           side="bottom"
-          className="w-72 max-w-[calc(100vw-24px)] overflow-y-auto p-0 max-h-[70vh]"
+          className="eidos-settings-popover w-72 max-w-[calc(100vw-24px)] overflow-y-auto p-0 max-h-[min(70vh,var(--radix-popover-content-available-height))]"
           onEscapeKeyDown={(event) => {
             if (busy || deleteTarget) event.preventDefault()
           }}
@@ -392,16 +303,12 @@ export function EidosFileRecordFieldMenu({
             selected ? (
               editingLookup ? (
                 <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="m-1 h-7 gap-1 text-xs"
-                    disabled={busy}
-                    onClick={() => setEditingLookup(false)}
-                  >
-                    <ArrowLeft className="h-3 w-3" />
-                    {selected.name}
-                  </Button>
+                  <div className="px-1 pt-1">
+                    <SettingsBack
+                      disabled={busy}
+                      onBack={() => setEditingLookup(false)}
+                    />
+                  </div>
                   <EidosFileLookupEditorPopover
                     embedded
                     open
@@ -563,7 +470,7 @@ export function EidosFileRecordPropertiesFooter({
         <Button
           variant="ghost"
           size="sm"
-          className="-ml-1.5 h-[34px] justify-start gap-2 rounded-md px-1.5 text-sm font-normal text-muted-foreground hover:bg-muted"
+          className="-ml-1.5 h-[34px] justify-start gap-2 rounded-md px-1.5 text-sm font-normal text-muted-foreground hover:bg-editor-hover"
           disabled={creationLocked}
           onClick={(event) => onCreate(event.currentTarget)}
         >
@@ -579,7 +486,7 @@ export function EidosFileRecordPropertiesFooter({
           className={
             interactionMode === "mobile"
               ? "eidos-mobile-record-disclosure"
-              : "-ml-1.5 h-[34px] justify-start gap-2 rounded-md px-1.5 text-sm font-normal text-muted-foreground/85 hover:bg-muted"
+              : "-ml-1.5 h-[34px] justify-start gap-2 rounded-md px-1.5 text-sm font-normal text-muted-foreground/85 hover:bg-editor-hover"
           }
           data-eidos-file-record-hidden-properties-toggle=""
           aria-expanded={expanded}

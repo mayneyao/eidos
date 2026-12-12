@@ -1,3 +1,4 @@
+import { editorMenuKeyDown, editorMenuPointerMove } from "./ui/menu-navigation"
 import {
   useCallback,
   useEffect,
@@ -25,7 +26,6 @@ import {
   FileDown,
   Filter,
   GripVertical,
-  Info,
   MoreHorizontal,
   Pencil,
   Settings2,
@@ -41,9 +41,16 @@ import {
   eidosFileFieldDisplayName,
   eidosFileFieldKey,
   eidosFileViewVisibleSystemFields,
-  isEidosFileRecordLabelField,
   visibleEidosFileFields,
 } from "./eidos-file-field-visibility"
+import { EidosFileViewFieldsPopover } from "./eidos-file-view-fields-popover"
+import { cardFieldSelection } from "./eidos-file-record-card-layout"
+import type { EidosFileEditorDataSource } from "./data-source"
+import {
+  EidosFileFilterPopover,
+  EidosFileSortPopover,
+} from "./eidos-file-query-toolbar"
+import { SettingsBack, SettingsRow } from "./ui/settings"
 import { useEidosFileUI } from "./context"
 import type { EidosFileViewPluginContribution as EidosFilePluginViewDefinition } from "./plugin"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
@@ -61,7 +68,6 @@ import {
   SelectTrigger,
   SelectValue,
   Switch,
-  Tooltip,
 } from "./ui/primitives"
 import { SortableContainer } from "./ui/sortable"
 import {
@@ -91,7 +97,15 @@ export interface EidosFilePluginViewContribution {
 /** @deprecated Use `EidosFilePluginViewContribution`. */
 export type EidosFileExternalViewContribution = EidosFilePluginViewContribution
 
-type Panel = "actions" | "rename" | "list" | "create" | "manage" | "delete"
+type Panel =
+  | "filter"
+  | "sort"
+  | "actions"
+  | "rename"
+  | "list"
+  | "create"
+  | "manage"
+  | "delete"
 type FormStartMode = "existing" | "empty"
 
 export interface EidosFileViewCreateOptions {
@@ -100,6 +114,7 @@ export interface EidosFileViewCreateOptions {
 
 export interface EidosFileViewSelectorRequest {
   anchorRect: Pick<DOMRect, "height" | "left" | "top" | "width">
+  returnFocus?: () => void
   focusName?: boolean
   panel: Extract<Panel, "actions" | "manage" | "delete">
   requestId: number
@@ -178,52 +193,6 @@ export function isEidosFileBuiltInViewType(
   )
 }
 
-function EidosFileViewSettingRow({
-  children,
-  description,
-  htmlFor,
-  label,
-}: {
-  children: ReactNode
-  description?: string
-  htmlFor?: string
-  label: string
-}) {
-  const { translate: t } = useEidosFileUI()
-  return (
-    <div className="eidos-view-setting-row flex min-h-7 items-center justify-between gap-2 px-1.5 text-xs">
-      <div className="flex min-w-0 shrink items-center gap-1">
-        <div className="min-w-0">
-          {htmlFor ? (
-            <label
-              className="font-medium text-muted-foreground"
-              htmlFor={htmlFor}
-            >
-              {label}
-            </label>
-          ) : (
-            <span className="font-medium text-muted-foreground">{label}</span>
-          )}
-        </div>
-        {description ? (
-          <Tooltip content={description}>
-            <button
-              type="button"
-              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/70 outline-none transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
-              aria-label={t("More information")}
-            >
-              <Info className="size-3.5" strokeWidth={1.75} />
-            </button>
-          </Tooltip>
-        ) : null}
-      </div>
-      <div className="flex min-w-0 flex-1 justify-end text-right">
-        {children}
-      </div>
-    </div>
-  )
-}
-
 function EidosFileViewSettingsDivider() {
   return <div role="separator" className="mx-1.5 my-1 h-px bg-border/70" />
 }
@@ -261,8 +230,9 @@ function EidosFileViewCreateTypePicker({
               key={candidate.type}
               type="button"
               className={cn(
-                "grid min-h-16 place-items-center content-center gap-1 rounded-md border border-border/70 px-1.5 text-center outline-hidden hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45",
-                value === candidate.type && "border-foreground/30 bg-accent"
+                "grid min-h-14 place-items-center content-center gap-1 rounded-md px-1 text-center outline-hidden enabled:aria-[pressed=false]:hover:bg-editor-hover focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45",
+                value === candidate.type &&
+                  "bg-muted text-primary ring-1 ring-inset ring-primary/30"
               )}
               disabled={disabled || unavailable}
               aria-pressed={value === candidate.type}
@@ -273,7 +243,7 @@ function EidosFileViewCreateTypePicker({
                 type={candidate.type}
                 className="h-4 w-4"
               />
-              <span className="text-[11px]">{t(candidate.label)}</span>
+              <span className="text-xs leading-4">{t(candidate.label)}</span>
             </button>
           )
         })}
@@ -315,8 +285,8 @@ function SortableSelectorRow({
     <div
       ref={sortable.setNodeRef}
       className={cn(
-        "group flex min-w-0 items-center rounded-md transition-colors hover:bg-accent",
-        selected && "bg-accent text-accent-foreground",
+        "group flex min-w-0 items-center rounded-md transition-colors",
+        selected ? "bg-accent text-accent-foreground" : "hover:bg-editor-hover",
         sortable.isDragging && "z-10 bg-accent shadow-sm"
       )}
       style={{
@@ -347,6 +317,7 @@ export function EidosFileViewSelector({
   views,
   pluginViews,
   extensionViews,
+  source,
   fields,
   activeView,
   disabled,
@@ -367,6 +338,7 @@ export function EidosFileViewSelector({
   pluginViews?: EidosFilePluginViewContribution[]
   /** @deprecated Use `pluginViews`. */
   extensionViews?: EidosFilePluginViewContribution[]
+  source?: EidosFileEditorDataSource
   fields: EidosFileFieldInfo[]
   activeView?: EidosFileViewInfo
   disabled?: boolean
@@ -402,6 +374,7 @@ export function EidosFileViewSelector({
     (open && panel !== "list" && panel !== "actions") || busy
   )
   const fitImageId = useId()
+  const collapseCoversId = useId()
   const hideEmptyFieldsId = useId()
   const showEmptyGroupsId = useId()
   const wrapTextId = useId()
@@ -437,30 +410,11 @@ export function EidosFileViewSelector({
       visibleFieldIds.has(eidosFileFieldKey(field)) &&
       isEidosFileRecordCoverField(field)
   )
-  const cardCandidateFields = fields.filter(
-    (field) =>
-      visibleFieldIds.has(eidosFileFieldKey(field)) &&
-      !isEidosFileRecordLabelField(field) &&
-      field.valueKind !== "system"
-  )
-  const configuredCardFieldIds = Array.isArray(
-    managedView?.properties?.cardFields
-  )
-    ? managedView.properties.cardFields.filter(
-        (fieldId): fieldId is string => typeof fieldId === "string"
-      )
-    : null
-  const cardFieldIds = configuredCardFieldIds
-    ? configuredCardFieldIds.filter((fieldId): fieldId is string =>
-        cardCandidateFields.some(
-          (field) => eidosFileFieldKey(field) === fieldId
-        )
-      )
-    : cardCandidateFields.map(eidosFileFieldKey)
-  const unavailableCardFieldIds = (configuredCardFieldIds ?? []).filter(
-    (fieldId) =>
-      !cardCandidateFields.some((field) => eidosFileFieldKey(field) === fieldId)
-  )
+  const cards =
+    managedView &&
+    (managedView.type === "gallery" || managedView.type === "kanban")
+      ? cardFieldSelection(fields, managedView)
+      : null
   const cardSize =
     managedView?.properties?.cardSize === "small" ||
     managedView?.properties?.cardSize === "large"
@@ -482,15 +436,6 @@ export function EidosFileViewSelector({
     typeof managedView?.properties?.successMessage === "string"
       ? managedView.properties.successMessage
       : "Response recorded."
-  const selectedCardFields = cardFieldIds.flatMap((fieldId) => {
-    const field = cardCandidateFields.find(
-      (candidate) => eidosFileFieldKey(candidate) === fieldId
-    )
-    return field ? [field] : []
-  })
-  const unselectedCardFields = cardCandidateFields.filter(
-    (field) => !cardFieldIds.includes(eidosFileFieldKey(field))
-  )
   const reset = useCallback(() => {
     setPanel("list")
     setManagedViewId(null)
@@ -501,9 +446,17 @@ export function EidosFileViewSelector({
     setCardFieldsExpanded(false)
     setLocalError(null)
   }, [])
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const outsideRef = useRef(false)
   useEffect(() => {
-    if (managedView) setName(managedView.name)
-  }, [managedView])
+    if (!open) return
+    outsideRef.current = false
+    const panelRoot = popoverRef.current
+    if (!panelRoot || panelRoot.contains(document.activeElement)) return
+    panelRoot
+      .querySelector<HTMLElement>("button:not(:disabled)")
+      ?.focus({ preventScroll: true })
+  }, [open, panel])
 
   useEffect(() => {
     if (
@@ -642,22 +595,14 @@ export function EidosFileViewSelector({
   const saveName = () => {
     const nextName = name.trim()
     if (!managedView) return
-    if (!nextName || nextName === managedView.name) {
-      setName(managedView.name)
-      return
-    }
-    void saveSettings(() => onRename(managedView.id, nextName))
-  }
-  const openQueryControl = (kind: "filter" | "sort") => {
-    setOpen(false)
-    reset()
-    window.setTimeout(() => {
-      document
-        .querySelector<HTMLButtonElement>(
-          `[data-eidos-file-query-${kind}-trigger]`
-        )
-        ?.click()
-    }, 0)
+    if (!nextName || busy || nextName === managedView.name) return
+    void run(
+      () => onRename(managedView.id, nextName),
+      () => {
+        setOpen(false)
+        reset()
+      }
+    )
   }
   const updateProperties = async (changes: Record<string, unknown>) => {
     if (!managedView) return
@@ -667,14 +612,6 @@ export function EidosFileViewSelector({
         properties: nextProperties,
       })
     )
-  }
-  const toggleCardField = (fieldId: string, checked: boolean) => {
-    const next = checked
-      ? [...cardFieldIds, fieldId]
-      : cardFieldIds.filter((candidate) => candidate !== fieldId)
-    updateProperties({
-      cardFields: [...new Set([...next, ...unavailableCardFieldIds])],
-    })
   }
   const changeManagedLayout = (type: EidosFileBuiltInViewType) => {
     if (
@@ -757,6 +694,7 @@ export function EidosFileViewSelector({
     <Popover
       open={open}
       onOpenChange={(nextOpen) => {
+        if (!nextOpen && busy) return
         setOpen(nextOpen)
         if (!nextOpen) reset()
         else if (triggerMode === "create") prepareCreate()
@@ -815,16 +753,30 @@ export function EidosFileViewSelector({
         </PopoverTrigger>
       )}
       <PopoverContent
+        ref={popoverRef}
+        onInteractOutside={(event) => {
+          if (!event.defaultPrevented) outsideRef.current = true
+        }}
+        onCloseAutoFocus={(event) => {
+          if (
+            triggerMode !== "context" ||
+            !request?.returnFocus ||
+            outsideRef.current
+          )
+            return
+          event.preventDefault()
+          if (document.activeElement === document.body) request.returnFocus()
+        }}
         align={triggerMode === "current" ? "end" : "start"}
         className={cn(
-          "max-h-[min(42rem,calc(100vh-2rem))] max-w-[calc(100vw-1rem)] overflow-y-auto",
+          "max-h-[min(42rem,var(--radix-popover-content-available-height))] max-w-[calc(100vw-1rem)] overflow-y-auto",
           panel === "actions"
-            ? "eidos-view-action-menu p-1"
-            : "eidos-settings-popover p-0.5",
-          panel === "manage"
-            ? "w-72"
-            : panel === "rename"
-              ? "w-72"
+            ? "eidos-view-action-menu eidos-settings-popover p-1"
+            : "eidos-settings-popover p-1",
+          panel === "filter"
+            ? "w-[560px]"
+            : panel === "sort"
+              ? "w-[360px]"
               : panel === "actions"
                 ? "w-[13.75rem]"
                 : "w-72"
@@ -835,29 +787,8 @@ export function EidosFileViewSelector({
             role="menu"
             aria-label={managedView.name}
             className="grid"
-            onKeyDown={(event) => {
-              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
-                return
-              event.preventDefault()
-              const items = Array.from(
-                event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                  "button:enabled"
-                )
-              )
-              const index = items.indexOf(
-                document.activeElement as HTMLButtonElement
-              )
-              const next =
-                event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? items.length - 1
-                    : (index +
-                        (event.key === "ArrowDown" ? 1 : -1) +
-                        items.length) %
-                      items.length
-              items[next]?.focus()
-            }}
+            onPointerMove={editorMenuPointerMove}
+            onKeyDown={editorMenuKeyDown}
           >
             <button
               type="button"
@@ -1016,7 +947,7 @@ export function EidosFileViewSelector({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="mr-0.5 h-7 w-7 shrink-0 text-muted-foreground opacity-0 hover:bg-background group-hover:opacity-100 focus-visible:opacity-100"
+                      className="mr-0.5 h-7 w-7 shrink-0 text-muted-foreground opacity-0 hover:bg-editor-hover hover:ring-1 hover:ring-inset hover:ring-border group-hover:opacity-100 focus-visible:opacity-100"
                       aria-label={t("Manage {name} view", { name: view.name })}
                       onClick={() => openManage(view)}
                     >
@@ -1029,7 +960,7 @@ export function EidosFileViewSelector({
             <div className="mt-1 border-t pt-1">
               <button
                 type="button"
-                className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs hover:bg-accent"
+                className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs hover:bg-editor-hover"
                 onClick={prepareCreate}
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -1044,7 +975,7 @@ export function EidosFileViewSelector({
           <div className="p-1.5">
             <button
               type="button"
-              className="mb-3 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              className="eidos-settings-back mb-1 flex h-7 items-center gap-1.5 rounded px-1 text-muted-foreground hover:bg-editor-hover hover:text-foreground"
               onClick={() =>
                 setPanel(triggerMode === "context" ? "actions" : "list")
               }
@@ -1052,27 +983,26 @@ export function EidosFileViewSelector({
               <ArrowLeft className="h-3.5 w-3.5" />
               {t("Views")}
             </button>
-            <label
-              className="text-xs font-medium"
-              htmlFor="eidos-file-view-name"
-            >
-              {t("View name")}
-            </label>
-            <Input
-              id="eidos-file-view-name"
-              autoFocus
-              className="mt-1.5 h-8 text-xs"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value)
-                setIsDefaultName(false)
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") create()
-              }}
-            />
-            <div className="mt-3 grid gap-1.5">
-              <p className="text-xs font-medium">{t("Layout")}</p>
+            <SettingsRow label={t("View name")} htmlFor="eidos-file-view-name">
+              <Input
+                id="eidos-file-view-name"
+                autoFocus
+                className="eidos-field-property-control h-7 text-right"
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value)
+                  setIsDefaultName(false)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") create()
+                }}
+              />
+            </SettingsRow>
+            <EidosFileViewSettingsDivider />
+            <div className="grid gap-1">
+              <p className="px-1.5 py-1 text-xs text-muted-foreground">
+                {t("Layout")}
+              </p>
               <EidosFileViewCreateTypePicker
                 value={
                   isEidosFileBuiltInViewType(createType) ? createType : null
@@ -1097,8 +1027,10 @@ export function EidosFileViewSelector({
                   <div className="divide-y overflow-hidden rounded-md border border-border/70">
                     <label
                       className={cn(
-                        "flex min-h-12 cursor-pointer items-center gap-2.5 px-3 py-2 outline-hidden hover:bg-accent focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring",
-                        formStartMode === "existing" && "bg-accent"
+                        "flex min-h-12 cursor-pointer items-center gap-2.5 px-3 py-2 outline-hidden focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring",
+                        formStartMode === "existing"
+                          ? "bg-accent"
+                          : "hover:bg-editor-hover"
                       )}
                       htmlFor={formExistingFieldsId}
                     >
@@ -1125,8 +1057,10 @@ export function EidosFileViewSelector({
                     </label>
                     <label
                       className={cn(
-                        "flex min-h-12 cursor-pointer items-center gap-2.5 px-3 py-2 outline-hidden hover:bg-accent focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring",
-                        formStartMode === "empty" && "bg-accent"
+                        "flex min-h-12 cursor-pointer items-center gap-2.5 px-3 py-2 outline-hidden focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring",
+                        formStartMode === "empty"
+                          ? "bg-accent"
+                          : "hover:bg-editor-hover"
                       )}
                       htmlFor={formEmptyId}
                     >
@@ -1171,8 +1105,9 @@ export function EidosFileViewSelector({
                           key={pluginView.id}
                           type="button"
                           className={cn(
-                            "grid min-h-16 place-items-center content-center gap-1 rounded-md border border-border/70 px-1.5 text-center outline-hidden hover:bg-accent focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45",
-                            isSelected && "border-foreground/30 bg-accent"
+                            "grid min-h-14 place-items-center content-center gap-1 rounded-md px-1 text-center outline-hidden enabled:aria-[pressed=false]:hover:bg-editor-hover focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45",
+                            isSelected &&
+                              "bg-muted text-primary ring-1 ring-inset ring-primary/30"
                           )}
                           aria-pressed={isSelected}
                           disabled={busy}
@@ -1220,46 +1155,109 @@ export function EidosFileViewSelector({
           </div>
         ) : null}
 
+        {managedView && (panel === "sort" || panel === "filter") && (
+          <div key={managedView.id}>
+            <div className="sticky top-0 z-10 flex min-h-8 items-center gap-2 bg-popover pr-2">
+              <SettingsBack onBack={() => setPanel("manage")} />
+              <span className="shrink-0 text-[13px] font-medium">
+                {panel === "sort" ? t("Sort") : t("Filter")}
+              </span>
+              <span
+                className="truncate text-xs text-muted-foreground"
+                title={managedView.name}
+              >
+                {managedView.name}
+              </span>
+            </div>
+            {panel === "sort" ? (
+              <EidosFileSortPopover
+                embedded
+                fields={fields}
+                value={managedView.sorts}
+                disabled={disabled}
+                onChange={(sorts) => onUpdate(managedView.id, { sorts })}
+              />
+            ) : (
+              <EidosFileFilterPopover
+                embedded
+                source={source}
+                fields={fields}
+                value={managedView.filter ?? null}
+                disabled={disabled}
+                onChange={(filter) => onUpdate(managedView.id, { filter })}
+              />
+            )}
+          </div>
+        )}
         {(panel === "manage" || panel === "rename") && managedView ? (
           <div className="eidos-view-settings">
-            <div className="sticky top-0 z-10 flex min-h-9 items-center gap-1.5 bg-popover px-1">
-              <button
-                type="button"
-                className="flex h-7 items-center gap-1 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
-                onClick={() =>
+            <div className="sticky top-0 z-10 flex min-h-8 items-center bg-popover">
+              <SettingsBack
+                onBack={() => {
+                  setName(managedView.name)
+                  setLocalError(null)
                   setPanel(triggerMode === "context" ? "actions" : "list")
-                }
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                {t("Back")}
-              </button>
+                }}
+              />
             </div>
 
-            <EidosFileViewSettingRow
+            <SettingsRow
               htmlFor="eidos-file-managed-view-name"
               label={t("Name")}
             >
               <Input
                 id="eidos-file-managed-view-name"
                 autoFocus={panel === "rename" || Boolean(request?.focusName)}
-                className="h-7 w-full min-w-0 text-xs"
+                className="eidos-field-property-control h-7 w-full min-w-0 text-right"
                 value={name}
                 disabled={busy}
                 onChange={(event) => setName(event.target.value)}
-                onBlur={saveName}
                 onFocus={(event) => {
                   if (panel === "rename" || request?.focusName)
                     event.currentTarget.select()
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") event.currentTarget.blur()
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+                    saveName()
+                  }
                 }}
               />
-            </EidosFileViewSettingRow>
+            </SettingsRow>
 
+            {(panel === "rename" || name !== managedView.name) && (
+              <div className="flex justify-end gap-1 p-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    setName(managedView.name)
+                    setLocalError(null)
+                    if (panel === "rename") {
+                      setOpen(false)
+                      reset()
+                    }
+                  }}
+                >
+                  {t("Cancel")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={
+                    busy || !name.trim() || name.trim() === managedView.name
+                  }
+                  onClick={saveName}
+                >
+                  {t("Rename")}
+                </Button>
+              </div>
+            )}
             {panel === "manage" ? (
               <>
-                <EidosFileViewSettingRow label={t("Layout")}>
+                <SettingsRow label={t("Layout")}>
                   {isEidosFileBuiltInViewType(managedView.type) ? (
                     <Select
                       value={managedView.type}
@@ -1305,21 +1303,21 @@ export function EidosFileViewSelector({
                       {managedView.type}
                     </span>
                   )}
-                </EidosFileViewSettingRow>
+                </SettingsRow>
 
                 {managedView.type !== "form" ? (
                   <>
-                    <EidosFileViewSettingRow label={t("Sort")}>
+                    <SettingsRow label={t("Sort")}>
                       <button
                         type="button"
-                        className="flex h-7 w-fit shrink-0 items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex h-7 w-fit shrink-0 items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground hover:bg-editor-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                         aria-label={t("Sort")}
                         disabled={
                           disabled ||
                           busy ||
                           managedView.queryStatus === "unsupported"
                         }
-                        onClick={() => openQueryControl("sort")}
+                        onClick={() => setPanel("sort")}
                       >
                         <ArrowUpDown className="h-3.5 w-3.5" />
                         <span>
@@ -1329,23 +1327,23 @@ export function EidosFileViewSelector({
                         </span>
                         <ChevronRight className="h-3.5 w-3.5" />
                       </button>
-                    </EidosFileViewSettingRow>
-                    <EidosFileViewSettingRow label={t("Filter")}>
+                    </SettingsRow>
+                    <SettingsRow label={t("Filter")}>
                       <button
                         type="button"
-                        className="flex h-7 w-fit shrink-0 items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex h-7 w-fit shrink-0 items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground hover:bg-editor-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                         aria-label={t("Filter")}
                         disabled={
                           disabled ||
                           busy ||
                           managedView.queryStatus === "unsupported"
                         }
-                        onClick={() => openQueryControl("filter")}
+                        onClick={() => setPanel("filter")}
                       >
                         <Filter className="h-3.5 w-3.5" />
                         <ChevronRight className="h-3.5 w-3.5" />
                       </button>
-                    </EidosFileViewSettingRow>
+                    </SettingsRow>
                   </>
                 ) : null}
 
@@ -1365,7 +1363,7 @@ export function EidosFileViewSelector({
 
                 {managedView.type === "grid" ? (
                   <>
-                    <EidosFileViewSettingRow label={t("Row density")}>
+                    <SettingsRow label={t("Row density")}>
                       <Select
                         value={
                           typeof managedView.properties?.rowDensity === "string"
@@ -1396,11 +1394,8 @@ export function EidosFileViewSelector({
                           <SelectItem value="huge">{t("Huge")}</SelectItem>
                         </SelectContent>
                       </Select>
-                    </EidosFileViewSettingRow>
-                    <EidosFileViewSettingRow
-                      htmlFor={wrapTextId}
-                      label={t("Wrap text")}
-                    >
+                    </SettingsRow>
+                    <SettingsRow htmlFor={wrapTextId} label={t("Wrap text")}>
                       <Switch
                         id={wrapTextId}
                         aria-label={t("Wrap text")}
@@ -1410,8 +1405,8 @@ export function EidosFileViewSelector({
                           updateProperties({ textWrapping })
                         }
                       />
-                    </EidosFileViewSettingRow>
-                    <EidosFileViewSettingRow
+                    </SettingsRow>
+                    <SettingsRow
                       htmlFor={showVerticalLinesId}
                       label={t("Show vertical lines")}
                     >
@@ -1426,13 +1421,13 @@ export function EidosFileViewSelector({
                           updateProperties({ showVerticalLines })
                         }
                       />
-                    </EidosFileViewSettingRow>
+                    </SettingsRow>
                   </>
                 ) : null}
 
                 {managedView.type === "kanban" ? (
                   <>
-                    <EidosFileViewSettingRow
+                    <SettingsRow
                       description={
                         selectFields.length === 0
                           ? t(
@@ -1472,8 +1467,8 @@ export function EidosFileViewSelector({
                           ))}
                         </SelectContent>
                       </Select>
-                    </EidosFileViewSettingRow>
-                    <EidosFileViewSettingRow
+                    </SettingsRow>
+                    <SettingsRow
                       htmlFor={showEmptyGroupsId}
                       label={t("Show empty groups")}
                     >
@@ -1488,7 +1483,7 @@ export function EidosFileViewSelector({
                           updateProperties({ showEmptyGroups })
                         }
                       />
-                    </EidosFileViewSettingRow>
+                    </SettingsRow>
 
                     <EidosFileViewSettingsDivider />
                   </>
@@ -1496,7 +1491,7 @@ export function EidosFileViewSelector({
 
                 {managedView.type === "calendar" ? (
                   <>
-                    <EidosFileViewSettingRow label={t("Calendar layout")}>
+                    <SettingsRow label={t("Calendar layout")}>
                       <Select
                         value={eidosFileCalendarLayout(
                           managedView.properties?.calendarLayout
@@ -1520,8 +1515,8 @@ export function EidosFileViewSelector({
                           <SelectItem value="week">{t("Week")}</SelectItem>
                         </SelectContent>
                       </Select>
-                    </EidosFileViewSettingRow>
-                    <EidosFileViewSettingRow
+                    </SettingsRow>
+                    <SettingsRow
                       description={
                         dateFields.length === 0
                           ? t(
@@ -1561,13 +1556,13 @@ export function EidosFileViewSelector({
                           ))}
                         </SelectContent>
                       </Select>
-                    </EidosFileViewSettingRow>
+                    </SettingsRow>
                   </>
                 ) : null}
 
                 {managedView.type === "form" ? (
                   <>
-                    <EidosFileViewSettingRow
+                    <SettingsRow
                       htmlFor="eidos-file-form-title"
                       label={t("Form title")}
                     >
@@ -1586,8 +1581,8 @@ export function EidosFileViewSelector({
                           if (event.key === "Enter") event.currentTarget.blur()
                         }}
                       />
-                    </EidosFileViewSettingRow>
-                    <EidosFileViewSettingRow
+                    </SettingsRow>
+                    <SettingsRow
                       htmlFor="eidos-file-form-description"
                       label={t("Description")}
                     >
@@ -1608,11 +1603,11 @@ export function EidosFileViewSelector({
                           if (event.key === "Enter") event.currentTarget.blur()
                         }}
                       />
-                    </EidosFileViewSettingRow>
+                    </SettingsRow>
 
                     <EidosFileViewSettingsDivider />
 
-                    <EidosFileViewSettingRow
+                    <SettingsRow
                       htmlFor="eidos-file-form-submit-label"
                       label={t("Submit label")}
                     >
@@ -1631,8 +1626,8 @@ export function EidosFileViewSelector({
                           if (event.key === "Enter") event.currentTarget.blur()
                         }}
                       />
-                    </EidosFileViewSettingRow>
-                    <EidosFileViewSettingRow
+                    </SettingsRow>
+                    <SettingsRow
                       htmlFor="eidos-file-form-success-message"
                       label={t("Success message")}
                     >
@@ -1655,18 +1650,18 @@ export function EidosFileViewSelector({
                           if (event.key === "Enter") event.currentTarget.blur()
                         }}
                       />
-                    </EidosFileViewSettingRow>
+                    </SettingsRow>
                   </>
                 ) : null}
 
                 {triggerMode !== "context" ? (
                   <>
                     <EidosFileViewSettingsDivider />
-                    <EidosFileViewSettingRow label={t("Actions")}>
+                    <SettingsRow label={t("Actions")}>
                       <div className="grid w-full gap-1">
                         <button
                           type="button"
-                          className="flex h-7 items-center justify-end gap-1 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                          className="flex h-7 items-center justify-end gap-1 rounded px-1 text-xs text-muted-foreground hover:bg-editor-hover hover:text-foreground disabled:opacity-50"
                           disabled={busy}
                           onClick={() =>
                             void run(
@@ -1683,7 +1678,7 @@ export function EidosFileViewSelector({
                         </button>
                         <button
                           type="button"
-                          className="flex h-7 items-center justify-end gap-1 rounded px-1 text-xs text-muted-foreground hover:bg-accent hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
+                          className="flex h-7 items-center justify-end gap-1 rounded px-1 text-xs text-muted-foreground hover:bg-editor-hover hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
                           disabled={
                             busy ||
                             views.length <= 1 ||
@@ -1700,7 +1695,7 @@ export function EidosFileViewSelector({
                           {t("Delete")}
                         </button>
                       </div>
-                    </EidosFileViewSettingRow>
+                    </SettingsRow>
                   </>
                 ) : null}
               </>
@@ -1712,7 +1707,7 @@ export function EidosFileViewSelector({
         managedView &&
         (managedView.type === "gallery" || managedView.type === "kanban") ? (
           <div>
-            <EidosFileViewSettingRow label={t("Card fields")}>
+            <SettingsRow label={t("Card fields")}>
               <button
                 type="button"
                 className="flex h-7 items-center justify-end gap-1.5 rounded px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
@@ -1721,7 +1716,7 @@ export function EidosFileViewSelector({
                 aria-controls={cardFieldsId}
                 onClick={() => setCardFieldsExpanded((expanded) => !expanded)}
               >
-                {selectedCardFields.length}/{cardCandidateFields.length}
+                {cards?.ids.length}/{cards?.ordered.length}
                 <ChevronRight
                   className={cn(
                     "h-3.5 w-3.5 transition-transform",
@@ -1729,98 +1724,28 @@ export function EidosFileViewSelector({
                   )}
                 />
               </button>
-            </EidosFileViewSettingRow>
+            </SettingsRow>
             <div
               id={cardFieldsId}
               hidden={!cardFieldsExpanded}
-              className="mx-1.5 my-1 max-h-48 overflow-x-hidden overflow-y-auto"
+              className="my-1"
             >
-              {cardCandidateFields.length > 0 ? (
-                <>
-                  <SortableContainer
-                    items={selectedCardFields.map((field) => ({
-                      id: eidosFileFieldKey(field),
-                      field,
-                    }))}
-                    disabled={busy}
-                    onReorder={(next) =>
-                      updateProperties({
-                        cardFields: [
-                          ...next.map(({ id }) => id),
-                          ...unavailableCardFieldIds,
-                        ],
-                      })
-                    }
-                    className="grid gap-0.5"
-                    renderItem={({ id: fieldId, field }) => (
-                      <SortableSelectorRow
-                        id={fieldId}
-                        label={t("Reorder {field}", {
-                          field: field.name,
-                        })}
-                        disabled={busy}
-                      >
-                        <label className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-1 text-xs">
-                          <input
-                            type="checkbox"
-                            className="accent-primary"
-                            checked
-                            disabled={busy}
-                            aria-label={t("Show {field} on cards", {
-                              field: field.name,
-                            })}
-                            onChange={(event) =>
-                              toggleCardField(
-                                fieldId,
-                                event.currentTarget.checked
-                              )
-                            }
-                          />
-                          <span className="truncate">{field.name}</span>
-                        </label>
-                      </SortableSelectorRow>
-                    )}
-                  />
-                  {unselectedCardFields.map((field) => {
-                    const fieldId = eidosFileFieldKey(field)
-                    return (
-                      <div
-                        key={fieldId}
-                        className="flex h-7 items-center rounded px-1.5 hover:bg-accent"
-                      >
-                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs">
-                          <input
-                            type="checkbox"
-                            className="accent-primary"
-                            checked={false}
-                            disabled={busy}
-                            aria-label={t("Show {field} on cards", {
-                              field: field.name,
-                            })}
-                            onChange={(event) =>
-                              toggleCardField(
-                                fieldId,
-                                event.currentTarget.checked
-                              )
-                            }
-                          />
-                          <span className="truncate">{field.name}</span>
-                        </label>
-                      </div>
-                    )
-                  })}
-                </>
-              ) : (
-                <p className="px-1.5 py-3 text-[11px] text-muted-foreground">
-                  {t("No fields are available for cards.")}
-                </p>
+              {cardFieldsExpanded && (
+                <EidosFileViewFieldsPopover
+                  embedded
+                  cardOnly
+                  fields={fields}
+                  view={managedView}
+                  disabled={busy}
+                  onUpdate={(changes) => onUpdate(managedView.id, changes)}
+                />
               )}
             </div>
 
             <EidosFileViewSettingsDivider />
 
             {managedView.type === "gallery" ? (
-              <EidosFileViewSettingRow label={t("Cover only")}>
+              <SettingsRow label={t("Cover only")}>
                 <Switch
                   aria-label={t("Cover only")}
                   checked={managedView.properties?.cardDisplay === "cover-only"}
@@ -1836,10 +1761,10 @@ export function EidosFileViewSelector({
                     })
                   }
                 />
-              </EidosFileViewSettingRow>
+              </SettingsRow>
             ) : null}
 
-            <EidosFileViewSettingRow
+            <SettingsRow
               description={
                 coverFields.length === 0
                   ? t(
@@ -1885,13 +1810,10 @@ export function EidosFileViewSelector({
                   ))}
                 </SelectContent>
               </Select>
-            </EidosFileViewSettingRow>
+            </SettingsRow>
 
             {managedView.properties?.coverField ? (
-              <EidosFileViewSettingRow
-                htmlFor={fitImageId}
-                label={t("Fit image")}
-              >
+              <SettingsRow htmlFor={fitImageId} label={t("Fit image")}>
                 <Switch
                   id={fitImageId}
                   aria-label={t("Fit image")}
@@ -1906,10 +1828,29 @@ export function EidosFileViewSelector({
                     })
                   }
                 />
-              </EidosFileViewSettingRow>
+              </SettingsRow>
             ) : null}
 
-            <EidosFileViewSettingRow label={t("Card size")}>
+            {managedView.properties?.coverField &&
+            managedView.properties?.cardDisplay !== "cover-only" ? (
+              <SettingsRow
+                htmlFor={collapseCoversId}
+                label={t("Collapse empty covers")}
+              >
+                <Switch
+                  id={collapseCoversId}
+                  aria-label={t("Collapse empty covers")}
+                  checked={
+                    managedView.properties?.collapseEmptyCovers !== false
+                  }
+                  disabled={busy}
+                  onCheckedChange={(collapseEmptyCovers) =>
+                    updateProperties({ collapseEmptyCovers })
+                  }
+                />
+              </SettingsRow>
+            ) : null}
+            <SettingsRow label={t("Card size")}>
               <Select
                 value={cardSize}
                 disabled={busy}
@@ -1936,9 +1877,9 @@ export function EidosFileViewSelector({
                   <SelectItem value="large">{t("large")}</SelectItem>
                 </SelectContent>
               </Select>
-            </EidosFileViewSettingRow>
+            </SettingsRow>
 
-            <EidosFileViewSettingRow
+            <SettingsRow
               description={t("Keep cards focused on populated properties.")}
               htmlFor={hideEmptyFieldsId}
               label={t("Hide empty fields")}
@@ -1952,7 +1893,7 @@ export function EidosFileViewSelector({
                   updateProperties({ hideEmptyFields })
                 }
               />
-            </EidosFileViewSettingRow>
+            </SettingsRow>
           </div>
         ) : null}
 

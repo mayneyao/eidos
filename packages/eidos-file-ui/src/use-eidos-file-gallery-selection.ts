@@ -38,7 +38,6 @@ interface GalleryDrag {
   base: ReadonlySet<string>
   mode: GallerySelectionMode
   active: boolean
-  fromCard: boolean
   // Keep encountered identities after the bounded row window evicts their data.
   cards: Map<string, GalleryRect>
 }
@@ -51,6 +50,7 @@ export function useEidosFileGallerySelection({
   enabled,
   layoutKey,
   horizontalBoard = false,
+  reorderRef,
 }: {
   scrollRef: RefObject<HTMLDivElement>
   getGeometry: () => GallerySelectionGeometry
@@ -59,6 +59,7 @@ export function useEidosFileGallerySelection({
   enabled: boolean
   layoutKey: string
   horizontalBoard?: boolean
+  reorderRef?: RefObject<unknown>
 }) {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
   const [marquee, setMarquee] = useState<GalleryRect | null>(null)
@@ -182,11 +183,15 @@ export function useEidosFileGallerySelection({
         !cancel &&
         previous &&
         !previous.active &&
-        !previous.fromCard &&
         previous.mode === "replace"
       )
         select(new Set())
       setMarquee(null)
+    }
+    const clearCardTextSelection = () => {
+      const selection = container.ownerDocument.getSelection()
+      if (selection?.anchorNode && container.contains(selection.anchorNode))
+        selection.removeAllRanges()
     }
     const move = (event: PointerEvent) => {
       if (!drag || event.pointerId !== drag.pointerId) return
@@ -202,9 +207,7 @@ export function useEidosFileGallerySelection({
         drag.active = true
         container.setPointerCapture?.(drag.pointerId)
         container.focus({ preventScroll: true })
-        const selection = container.ownerDocument.getSelection()
-        if (selection?.anchorNode && container.contains(selection.anchorNode))
-          selection.removeAllRanges()
+        clearCardTextSelection()
         frame = win.requestAnimationFrame(tick)
       }
       event.preventDefault()
@@ -240,6 +243,7 @@ export function useEidosFileGallerySelection({
         event.pointerType !== "mouse" ||
         event.isPrimary === false ||
         !(event.target instanceof Element) ||
+        event.target.closest(CARD) !== null ||
         (horizontalBoard && event.target.closest("[data-draggable-id]")) ||
         event.target.closest(`${INTERACTIVE}, ${NATIVE_DRAG}`)
       )
@@ -262,7 +266,6 @@ export function useEidosFileGallerySelection({
         base: selectedRef.current,
         mode: gallerySelectionMode(event),
         active: false,
-        fromCard: event.target.closest(CARD) !== null,
         cards: new Map(),
       }
       win.addEventListener("pointermove", move, {
@@ -294,6 +297,8 @@ export function useEidosFileGallerySelection({
       if (id === undefined) return
       event.preventDefault()
       event.stopPropagation()
+      // Shift-click extends the browser text selection before click fires.
+      if (event.shiftKey) clearCardTextSelection()
       select(
         gallerySelectionForHits(
           selectedRef.current,
@@ -306,6 +311,8 @@ export function useEidosFileGallerySelection({
     const key = (event: KeyboardEvent) => {
       if (
         event.key !== "Escape" ||
+        // Let the DnD sensor cancel the gesture before Escape clears selection.
+        reorderRef?.current ||
         !(event.target instanceof Element) ||
         event.target.closest(INTERACTIVE) ||
         selectedRef.current.size === 0
@@ -331,7 +338,7 @@ export function useEidosFileGallerySelection({
       container.removeEventListener("keydown", key)
       container.removeEventListener("dragstart", nativeDrag)
     }
-  }, [enabled, horizontalBoard, scrollRef])
+  }, [enabled, horizontalBoard, reorderRef, scrollRef])
 
   const selectOnly = (id: string) => {
     const next = new Set([id])

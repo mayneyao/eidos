@@ -11,6 +11,14 @@ import { EidosFileSheetTabs } from "./eidos-file-sheet-tabs"
 ;(
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+)
 Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
   configurable: true,
   value: vi.fn(),
@@ -202,7 +210,14 @@ describe("EidosFileSheetTabs", () => {
       await new Promise((resolve) => window.setTimeout(resolve, 0))
     })
     const nameInput = document.body.querySelector<HTMLInputElement>("input")
+    expect(
+      nameInput
+        ?.closest("[data-eidos-file-table-editor]")
+        ?.getAttribute("data-eidos-file-table-editor")
+    ).toBe("rename")
     expect(nameInput?.value).toBe("Projects")
+    expect(nameInput?.selectionStart).toBe(0)
+    expect(nameInput?.selectionEnd).toBe("Projects".length)
     expect(document.activeElement).toBe(nameInput)
 
     await act(async () => {
@@ -239,6 +254,64 @@ describe("EidosFileSheetTabs", () => {
     expect(onDelete).toHaveBeenCalledWith(tables[1])
   })
 
+  it.each([
+    ["Rename table", "rename"],
+    ["Table settings", "settings"],
+  ])(
+    "opens %s on the target tab without blocking the grid",
+    async (label, mode) => {
+      const onSelect = vi.fn()
+      const onRename = vi.fn()
+      const onUpdateTableSettings = vi.fn()
+      await act(async () => {
+        root.render(
+          <EidosFileSheetTabs
+            tables={tables}
+            tableSnapshots={tableSnapshots}
+            activeTableId="tasks"
+            onSelect={onSelect}
+            onRename={onRename}
+            onUpdateTableSettings={onUpdateTableSettings}
+          />
+        )
+      })
+      const tab = container.querySelector(
+        '[data-eidos-file-table-id="projects"]'
+      )
+      await openTableMenu(container, "projects")
+      await act(async () => {
+        Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+          .find((item) => item.textContent?.trim() === label)
+          ?.click()
+        await new Promise((resolve) => window.setTimeout(resolve, 0))
+      })
+      const panel = document.querySelector<HTMLElement>(
+        "[data-eidos-file-table-editor]"
+      )
+      expect(panel?.dataset.eidosFileTableEditor).toBe(mode)
+      expect(panel?.closest("[data-radix-popper-content-wrapper]")).toBeTruthy()
+      expect(document.body.style.pointerEvents).not.toBe("none")
+      expect(panel?.contains(document.activeElement)).toBe(true)
+      await act(async () => {
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      })
+      await act(async () => {
+        await new Promise((resolve) => window.setTimeout(resolve, 0))
+      })
+      expect(panel?.isConnected).toBe(false)
+      expect(document.activeElement).toBe(tab)
+      expect(onSelect).not.toHaveBeenCalled()
+      expect(onRename).not.toHaveBeenCalled()
+      expect(onUpdateTableSettings).not.toHaveBeenCalled()
+    }
+  )
+
   it("keeps the Record Label Field in table settings", async () => {
     const onSetRecordLabel = vi.fn().mockResolvedValue(undefined)
     await act(async () => {
@@ -269,16 +342,16 @@ describe("EidosFileSheetTabs", () => {
     const fieldSelect = document.body.querySelector<HTMLElement>(
       'button[role="combobox"]'
     )
+    expect(document.activeElement).toBe(fieldSelect)
     expect(fieldSelect?.textContent).toContain("Title")
     await act(async () => {
       fieldSelect?.click()
       await Promise.resolve()
     })
+    expect(document.body.querySelector('[role="listbox"]')).not.toBeNull()
     expect(
-      document.body
-        .querySelector<HTMLElement>('[role="listbox"]')
-        ?.classList.contains("z-[10020]")
-    ).toBe(true)
+      fieldSelect?.closest('[data-eidos-file-table-editor="settings"]')
+    ).not.toBeNull()
     const selectViewport = document.body.querySelector<HTMLElement>(
       "[data-eidos-file-select-viewport]"
     )

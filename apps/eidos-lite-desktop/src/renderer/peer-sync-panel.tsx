@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { SETTINGS, settingTarget } from "./settings-catalog"
-import { ChevronDown, Wifi } from "lucide-react"
+import { ChevronDown, Plus, Wifi } from "lucide-react"
 import type { EidosLiteApi } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
 import { IndeterminateSyncProgress } from "./sync-connect-shared"
@@ -225,7 +225,15 @@ export function SpacePeerSyncPanel() {
       ) : (
         <>
           <div className="peer-sync-sharing">
-            <strong>{t("Share this Space")}</strong>
+            <Wifi aria-hidden="true" />
+            <div>
+              <strong>{t("Share this Space")}</strong>
+              <p>
+                {t(
+                  "Share this Space with paired devices on your local network."
+                )}
+              </p>
+            </div>
             <button
               type="button"
               className="settings-switch"
@@ -259,11 +267,17 @@ export function SpacePeerSyncPanel() {
               disabled={devices.busy || !status.running}
               onClick={() => void devices.run("devices-invite")}
             >
+              <Plus aria-hidden="true" />
               {t("Pair a new device")}
             </button>
           </div>
           {status.devices.length === 0 ? (
-            <p className="peer-sync-empty">{t("No paired devices")}</p>
+            <p className="peer-sync-empty">
+              {t("No paired devices")}
+              {!status.running ? (
+                <span>{t("Turn on sharing to pair a new device.")}</span>
+              ) : null}
+            </p>
           ) : null}
           {status.devices.map((device) => {
             const transfer = status.transfers?.find(

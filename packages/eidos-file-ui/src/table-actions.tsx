@@ -82,7 +82,7 @@ export function EidosFileTableActionMenu({
         <button
           key={item.id}
           role="menuitem"
-          className="flex h-7 w-full items-center gap-2 rounded-[3px] px-2 text-left text-xs text-popover-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent"
+          className="flex h-7 w-full items-center gap-2 rounded-[3px] px-2 text-left text-xs text-popover-foreground outline-hidden hover:bg-editor-hover hover:text-foreground focus-visible:bg-editor-hover"
           onClick={() => {
             onClose()
             actions?.run(item.id, target)

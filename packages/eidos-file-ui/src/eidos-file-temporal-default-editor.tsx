@@ -1,3 +1,4 @@
+import { SettingsRow } from "./ui/settings"
 import { useEidosFileUI } from "./context"
 import {
   Select,
@@ -20,15 +21,19 @@ export function EidosFileTemporalDefaultEditor({
 }) {
   const { translate: t } = useEidosFileUI()
   return (
-    <label className="eidos-field-property-row eidos-field-property-row-stacked text-xs">
-      <span className="eidos-field-property-label">{t("Default value")}</span>
+    <SettingsRow
+      label={t("Default value")}
+      description={t(
+        "Filled when a record is created. You can edit or clear it."
+      )}
+    >
       <Select
         value={value ?? "none"}
         disabled={disabled}
         onValueChange={(next) => onChange(next === "now" ? "now" : null)}
       >
         <SelectTrigger
-          className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs"
+          className="eidos-view-settings-select-trigger h-7 w-fit"
           aria-label={t("Default value")}
         >
           <SelectValue />
@@ -40,9 +45,6 @@ export function EidosFileTemporalDefaultEditor({
           </SelectItem>
         </SelectContent>
       </Select>
-      <span className="eidos-field-property-description text-[11px] leading-4 text-muted-foreground">
-        {t("Filled when a record is created. You can edit or clear it.")}
-      </span>
-    </label>
+    </SettingsRow>
   )
 }

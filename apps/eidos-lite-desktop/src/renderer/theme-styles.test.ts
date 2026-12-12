@@ -13,6 +13,10 @@ const liteStyles = readFileSync(
   new URL("./styles.css", import.meta.url),
   "utf8"
 )
+const editorStyles = readFileSync(
+  new URL("../../../../packages/eidos-file-ui/src/styles.css", import.meta.url),
+  "utf8"
+)
 const rootStart = styles.indexOf(":root {")
 const rootEnd = styles.indexOf("}\n", rootStart)
 const rootTheme = styles.slice(rootStart, rootEnd + 1)
@@ -93,12 +97,33 @@ describe("shared Eidos File host theme", () => {
   })
 
   it("maps Eidos File controls and Canvas states to the same semantic palette", () => {
+    expect(editorStyles).toMatch(
+      /\[data-eidos-file-root\]\s*\{[^}]*--editor-hover: var\(--surface-hover, var\(--muted\)\);/
+    )
     expect(componentStyles).toContain("--primary: var(--primary-action)")
     expect(componentStyles).toContain("--secondary: var(--surface-selected)")
     expect(componentStyles).toContain("--muted: var(--surface-hover)")
     expect(componentStyles).toContain("--accent: var(--surface-selected)")
     expect(componentStyles).toContain("--border: var(--line)")
     expect(componentStyles).toContain("--ring: var(--focus)")
+  })
+
+  it("shares the desktop command scale and floating surface with Lite portals", () => {
+    expect(editorStyles).toMatch(
+      /:root,\s*\[data-eidos-file-root\]\s*\{[^}]*--editor-menu-radius:/
+    )
+    expect(liteStyles).toMatch(
+      /\[data-lite-menu\],[^{]*\{[^}]*background: var\(--popover\);[^}]*box-shadow: var\(--floating-surface-shadow\);/
+    )
+    const row = liteStyles.match(
+      /\[data-lite-menu\][^{]*button,\s*\.quick-open-item\s*\{([^}]*)/
+    )?.[1]
+    expect(row).toContain("var(--editor-row-height)")
+    expect(row).toContain("var(--editor-command-size)")
+    expect(row).toContain("var(--editor-item-radius)")
+    expect(liteStyles).toMatch(
+      /\.quick-open-item\[data-selected="true"\]\s*\{\s*background: var\(--editor-hover\);/
+    )
   })
 
   it("maps the Markdown editor to defined host theme roles", () => {

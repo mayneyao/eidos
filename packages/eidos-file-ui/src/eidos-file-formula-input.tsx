@@ -189,8 +189,8 @@ const DesktopFormulaInput = forwardRef<
               fontSize: "12px",
             },
             "&.cm-focused": {
-              outline: "1px solid var(--ring)",
-              outlineOffset: "1px",
+              outline: "none",
+              borderColor: "var(--ring)",
             },
             ".cm-scroller": {
               fontFamily:
@@ -216,17 +216,21 @@ const DesktopFormulaInput = forwardRef<
               border: "1px solid var(--border)",
               backgroundColor: "var(--popover)",
               color: "var(--popover-foreground)",
-              boxShadow:
-                "0 8px 24px color-mix(in srgb, var(--foreground) 12%, transparent)",
+              borderRadius: "var(--editor-menu-radius)",
+              boxShadow: "var(--floating-surface-shadow)",
             },
-            ".cm-tooltip-autocomplete > ul": { maxHeight: "180px" },
+            ".cm-tooltip-autocomplete > ul": {
+              maxHeight: "180px",
+              padding: "4px",
+            },
             ".cm-tooltip-autocomplete > ul > li": {
               minHeight: "28px",
+              borderRadius: "var(--editor-item-radius)",
               padding: "5px 8px",
             },
             ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
-              backgroundColor: "var(--accent)",
-              color: "var(--accent-foreground)",
+              backgroundColor: "var(--editor-hover)",
+              color: "var(--foreground)",
             },
           }),
         ],
@@ -248,7 +252,9 @@ const DesktopFormulaInput = forwardRef<
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: value },
         selection: EditorSelection.cursor(
-          Math.min(selection.head, value.length)
+          view.state.doc.length === 0
+            ? value.length
+            : Math.min(selection.head, value.length)
         ),
       })
     }, [value])

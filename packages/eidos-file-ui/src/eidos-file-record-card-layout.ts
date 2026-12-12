@@ -4,7 +4,10 @@ import type {
   EidosFileRowPageProjection,
   EidosFileViewInfo,
 } from "@eidos.space/eidos-file"
-import { decodeEidosFileJsonArray } from "@eidos.space/eidos-file"
+import {
+  decodeEidosFileJsonArray,
+  decodeEidosFileValues,
+} from "@eidos.space/eidos-file"
 
 import {
   eidosFileSelectOptions,
@@ -14,6 +17,7 @@ import {
 import {
   eidosFileFieldKey,
   isEidosFileRecordLabelField,
+  orderedEidosFileViewFields,
 } from "./eidos-file-field-visibility"
 import { orderedEidosFileFields } from "./eidos-file-view-layout"
 
@@ -138,6 +142,65 @@ export function createEidosFileRecordCardLayout(
           ? view.properties.fitContent
           : view.type === "gallery")),
     hideEmptyFields: view.properties?.hideEmptyFields !== false,
+  }
+}
+
+export function layoutForCoverRow(
+  layout: EidosFileRecordCardLayout,
+  rows: readonly (EidosFileRow | undefined | null)[],
+  directoryCoverFieldId?: string | null
+) {
+  const field = layout.coverField
+  if (
+    !field ||
+    layout.coverOnly ||
+    (directoryCoverFieldId && field.id === directoryCoverFieldId)
+  )
+    return layout
+  for (const row of rows) {
+    if (!row) return layout
+    const value = row[field.tableColumnName]
+    if (
+      field.type === "file"
+        ? decodeEidosFileValues(value).length > 0
+        : typeof value === "string" && value.trim()
+    )
+      return layout
+  }
+  return { ...layout, coverField: null }
+}
+
+export function cardFieldSelection(
+  fields: EidosFileFieldInfo[],
+  view: EidosFileViewInfo
+) {
+  const layout = createEidosFileRecordCardLayout(
+    fields,
+    view,
+    view.type === "kanban"
+  )
+  const selected = layout.fields
+    .slice(0, layout.fieldLimit)
+    .map(({ field }) => field)
+  const ids = selected.map(eidosFileFieldKey)
+  const candidates = orderedEidosFileViewFields(fields, view).filter(
+    (field) =>
+      !isEidosFileRecordLabelField(field) && field.valueKind !== "system"
+  )
+  const configured = view.properties?.cardFields
+  const unavailable = Array.isArray(configured)
+    ? configured.filter(
+        (id): id is string => typeof id === "string" && !ids.includes(id)
+      )
+    : []
+  return {
+    ids,
+    unavailable,
+    ordered: [
+      ...selected,
+      ...candidates.filter((field) => !ids.includes(eidosFileFieldKey(field))),
+    ],
+    coverOnly: layout.coverOnly,
   }
 }
 

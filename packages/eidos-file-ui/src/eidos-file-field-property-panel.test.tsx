@@ -10,6 +10,10 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { EidosFileFieldPropertyPanel } from "./eidos-file-field-property-panel"
+import {
+  EIDOS_FILE_OPTION_COLORS,
+  eidosFileOptionColor,
+} from "./eidos-file-field-properties"
 import { EidosFileSchemaImpactRequiredError } from "./schema-impact-confirmation"
 
 ;(
@@ -155,7 +159,20 @@ describe("EidosFileFieldPropertyPanel", () => {
       )?.set
       setter?.call(nameInput, "Priority")
       nameInput?.dispatchEvent(new Event("input", { bubbles: true }))
-      nameInput?.blur()
+      nameInput?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          isComposing: true,
+          bubbles: true,
+        })
+      )
+    })
+    expect(document.activeElement).toBe(nameInput)
+    expect(onUpdate).not.toHaveBeenCalled()
+    await act(async () => {
+      nameInput?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      )
       await Promise.resolve()
     })
 
@@ -232,6 +249,33 @@ describe("EidosFileFieldPropertyPanel", () => {
     expect(onUpdate).toHaveBeenCalledTimes(2)
     expect(container.querySelector('[role="alert"]')).toBeNull()
     expect(nameInput?.value).toBe("Priority")
+  })
+
+  it("lets users close a read-only field without suggesting a pending write", async () => {
+    const onClose = vi.fn()
+    await act(async () => {
+      root.render(
+        <EidosFileFieldPropertyPanel
+          field={field("text")}
+          disabled
+          onClose={onClose}
+          onUpdate={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      )
+    })
+    expect(container.querySelector("input")?.disabled).toBe(true)
+    expect(
+      container.querySelector('[aria-busy="true"], .animate-spin')
+    ).toBeNull()
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Close field properties"]'
+        )!
+        .click()
+    )
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it("prevents closing the field workspace while a write is pending", async () => {
@@ -327,6 +371,7 @@ describe("EidosFileFieldPropertyPanel", () => {
               { name: "Todo", color: "blue" },
               { name: "Done", color: "green" },
             ],
+            defaultOption: "Todo",
           })}
           disabled={false}
           onClose={vi.fn()}
@@ -385,7 +430,7 @@ describe("EidosFileFieldPropertyPanel", () => {
     ).toBe(true)
   })
 
-  it("keeps new option entry above the scrollable option list", async () => {
+  it("reveals new option entry above the scrollable option list", async () => {
     const onUpdate = vi.fn(() => Promise.resolve())
     await act(async () => {
       root.render(
@@ -404,17 +449,35 @@ describe("EidosFileFieldPropertyPanel", () => {
       )
     })
 
-    const create = container.querySelector("[data-eidos-file-option-create]")
     const optionList = container.querySelector("[data-eidos-file-option-list]")
     const firstOption = container.querySelector("[data-eidos-file-option-row]")
     const firstHandle = firstOption?.querySelector<HTMLElement>(
       'button[aria-label="Reorder Todo"]'
     )
-    expect(create).not.toBeNull()
+    expect(
+      container.querySelector("[data-eidos-file-option-create]")
+    ).toBeNull()
     expect(optionList?.classList.contains("overflow-y-auto")).toBe(true)
+    expect(optionList?.classList.contains("overflow-x-hidden")).toBe(true)
     expect(firstOption).not.toBeNull()
+    expect(firstOption?.classList.contains("overflow-hidden")).toBe(true)
     expect(firstHandle).not.toBeNull()
     expect(firstHandle?.classList.contains("opacity-0")).toBe(false)
+
+    const addButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Add option"]'
+    )
+    await act(async () => {
+      addButton?.click()
+      await Promise.resolve()
+    })
+
+    const create = container.querySelector("[data-eidos-file-option-create]")
+    const input = container.querySelector<HTMLInputElement>(
+      '[aria-label="New option value"]'
+    )
+    expect(create).not.toBeNull()
+    expect(input).toBe(document.activeElement)
     if (!(create instanceof Element) || !(firstOption instanceof Element)) {
       throw new Error("Expected the option editor controls to be rendered")
     }
@@ -425,9 +488,6 @@ describe("EidosFileFieldPropertyPanel", () => {
       )
     ).toBe(true)
 
-    const input = container.querySelector<HTMLInputElement>(
-      '[aria-label="New option value"]'
-    )
     await act(async () => {
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
@@ -449,6 +509,9 @@ describe("EidosFileFieldPropertyPanel", () => {
         ],
       },
     })
+    expect(
+      container.querySelector("[data-eidos-file-option-create]")
+    ).toBeNull()
   })
 
   it("configures a create-time default for a Select field", async () => {
@@ -1128,6 +1191,70 @@ describe("EidosFileFieldPropertyPanel", () => {
         showNumber: true,
       },
     })
+  })
+
+  it("shows matching semantic color swatches in the Number bar color trigger and menu", async () => {
+    await act(async () => {
+      root.render(
+        <EidosFileFieldPropertyPanel
+          field={field("number", {
+            format: "number",
+            showAs: "bar",
+            color: "purple",
+            divideBy: 100,
+            showNumber: true,
+          })}
+          disabled={false}
+          onClose={vi.fn()}
+          onUpdate={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      )
+    })
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Color"]'
+    )
+    const showNumber =
+      container.querySelector<HTMLButtonElement>('[role="switch"]')
+    expect(showNumber?.labels?.[0]?.textContent).toBe("Show number")
+    expect(container.textContent).not.toContain(
+      "Keep the value visible beside the bar."
+    )
+    expect(
+      container.querySelector('button[aria-label="More information"]')
+    ).not.toBeNull()
+    const triggerSwatch = trigger?.querySelector<HTMLElement>(
+      '[data-eidos-file-option-color="purple"]'
+    )
+    const probe = document.createElement("span")
+    probe.style.backgroundColor = eidosFileOptionColor("purple", "light")
+    expect(triggerSwatch?.style.backgroundColor).toBe(
+      probe.style.backgroundColor
+    )
+
+    await act(async () => trigger?.click())
+
+    const options = Array.from(
+      document.body.querySelectorAll<HTMLElement>('[role="option"]')
+    )
+    expect(
+      options
+        .flatMap((option) =>
+          Array.from(
+            option.querySelectorAll<HTMLElement>(
+              "[data-eidos-file-option-color]"
+            )
+          )
+        )
+        .map((swatch) => swatch.dataset.eidosFileOptionColor)
+    ).toEqual(EIDOS_FILE_OPTION_COLORS.map((color) => color.name))
+
+    const selected = options.find(
+      (option) =>
+        option.querySelector('[data-eidos-file-option-color="purple"]') !== null
+    )
+    expect(selected?.querySelector("svg")).not.toBeNull()
   })
 
   it("cancels an inline Number maximum edit with Escape", async () => {

@@ -227,6 +227,25 @@ describe("EidosFileViewTabs", () => {
     expect(pending.size).toBe(0)
   })
 
+  it("continues arrow navigation from the menu command under the mouse", async () => {
+    await act(async () => renderViewTabs(root))
+    await openViewMenu(container, "gallery")
+    const items =
+      document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    const move = new MouseEvent("pointermove", { bubbles: true })
+    Object.defineProperty(move, "pointerType", { value: "mouse" })
+    await act(async () => {
+      items[1].querySelector("svg")!.dispatchEvent(move)
+    })
+    expect(document.activeElement).toBe(items[1])
+    await act(async () => {
+      items[1].dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" })
+      )
+    })
+    expect(document.activeElement).toBe(items[2])
+  })
+
   it("uses each view tab as the configuration entry point", async () => {
     await act(async () => renderViewTabs(root))
 
@@ -237,9 +256,11 @@ describe("EidosFileViewTabs", () => {
 
     const menu = document.body.querySelector<HTMLElement>('[role="menu"]')
     expect(menu?.getAttribute("aria-label")).toBe("Cards")
-    expect(
-      document.body.querySelector(".eidos-view-action-menu")
-    ).not.toBeNull()
+    const actionMenu = document.body.querySelector<HTMLElement>(
+      ".eidos-view-action-menu"
+    )
+    expect(actionMenu).not.toBeNull()
+    expect(actionMenu?.classList.contains("eidos-settings-popover")).toBe(true)
     expect(
       Array.from(
         document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')
@@ -1081,6 +1102,50 @@ describe("EidosFileViewTabs", () => {
     await createForm()
     expect(onCreate).toHaveBeenLastCalledWith("Form", "form", {
       hiddenFields: [dueField.id],
+    })
+  })
+
+  it("only sorts the managed tab after a field is chosen", async () => {
+    const update = vi.fn()
+    await act(async () =>
+      root.render(
+        <EidosFileViewTabs
+          views={views}
+          fields={[dueField]}
+          activeView={views[0]}
+          onSelect={vi.fn()}
+          onCreate={vi.fn()}
+          onRename={vi.fn()}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+          onReorder={vi.fn()}
+          onUpdate={update}
+        />
+      )
+    )
+    await openViewMenu(container, "gallery")
+    const clickText = async (text: string) =>
+      act(async () =>
+        Array.from(
+          document.querySelectorAll<HTMLElement>(
+            "button,[role=menuitem],[cmdk-item]"
+          )
+        )
+          .find((item) => item.textContent?.trim() === text)
+          ?.click()
+      )
+    await clickText("Edit")
+    await act(async () =>
+      document.querySelector<HTMLElement>('button[aria-label="Sort"]')?.click()
+    )
+    expect(
+      document.querySelector("[data-eidos-file-sort-popover]")
+    ).toBeTruthy()
+    await clickText("Add sort")
+    expect(update).not.toHaveBeenCalled()
+    await clickText("Due")
+    expect(update).toHaveBeenCalledWith("gallery", {
+      sorts: [{ field: dueField.id, direction: "asc" }],
     })
   })
 

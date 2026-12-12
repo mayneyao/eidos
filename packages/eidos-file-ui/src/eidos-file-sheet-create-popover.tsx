@@ -89,7 +89,7 @@ export function EidosFileSheetCreatePopover({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex h-full w-8 shrink-0 items-center justify-center text-muted-foreground outline-hidden hover:bg-background/70 hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
+          className="flex h-full w-8 shrink-0 items-center justify-center text-muted-foreground outline-hidden hover:bg-editor-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
           aria-label={t("Add Eidos File table")}
           title={t("Add table")}
           disabled={disabled}
@@ -101,28 +101,25 @@ export function EidosFileSheetCreatePopover({
         align="start"
         side="top"
         sideOffset={5}
-        className="w-72 p-0"
+        className="eidos-settings-popover w-72 max-w-[calc(100vw-1rem)] p-0"
       >
         {screen === "menu" ? (
           <div>
-            <div className="border-b px-4 py-3">
-              <h2 className="text-sm font-semibold">{t("Add table")}</h2>
-              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                {t("Start blank or import structured data from CSV.")}
-              </p>
+            <div className="px-3 pt-2 text-xs font-medium text-muted-foreground">
+              {t("Add table")}
             </div>
-            <div className="p-1.5">
+            <div className="p-1">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-auto w-full items-start justify-start gap-3 rounded-md px-3 py-2.5 text-left"
+                className="h-auto w-full items-start justify-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-editor-hover"
                 disabled={disabled}
                 onClick={() => setScreen("create")}
               >
-                <Table2 className="mt-0.5 h-3.5 w-3.5" />
+                <Table2 className="mt-0.5 size-4 text-muted-foreground" />
                 <span className="grid min-w-0 gap-0.5">
-                  <span className="text-sm font-medium text-foreground">
+                  <span className="text-sm font-normal text-foreground">
                     {t("New table")}
                   </span>
                   <span className="text-xs font-normal leading-4 text-muted-foreground">
@@ -145,7 +142,7 @@ export function EidosFileSheetCreatePopover({
           </div>
         ) : (
           <div>
-            <div className="flex items-start gap-2 border-b px-3 py-3">
+            <div className="flex items-start gap-2 border-b px-2 py-2">
               <Button
                 type="button"
                 variant="ghost"
@@ -168,7 +165,7 @@ export function EidosFileSheetCreatePopover({
               </div>
             </div>
             <form onSubmit={(event) => void submit(event)}>
-              <div className="grid gap-1.5 px-4 py-3">
+              <div className="grid gap-1.5 px-3 py-2">
                 <label className="text-xs font-medium" htmlFor={nameId}>
                   {t("Name")}
                 </label>
@@ -202,7 +199,7 @@ export function EidosFileSheetCreatePopover({
                   )}
                 </p>
               </div>
-              <div className="flex items-center justify-end gap-2 border-t px-4 py-2.5">
+              <div className="flex items-center justify-end gap-2 border-t px-3 py-2">
                 <Button
                   type="button"
                   variant="ghost"

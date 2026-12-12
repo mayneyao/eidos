@@ -1,3 +1,4 @@
+import { editorMenuKeyDown, editorMenuPointerMove } from "./ui/menu-navigation"
 import {
   cloneElement,
   useEffect,
@@ -13,7 +14,6 @@ import type { EidosFileRow } from "@eidos.space/eidos-file"
 import { useEidosFileUI, type EidosFileUIHost } from "./context"
 import {
   EidosFileCellActions,
-  eidosFileMenuKeyDown,
   type EidosFileCellAction,
 } from "./eidos-file-cell-actions"
 import { useEidosFileTableActions } from "./table-actions"
@@ -240,8 +240,9 @@ export function EidosFileRecordContextMenu({
           }
           align="start"
           sideOffset={2}
-          className="max-h-[var(--radix-popover-content-available-height)] w-56 overflow-y-auto p-1 has-[[data-menu-reordering=true]]:w-[15.25rem]"
-          onKeyDown={eidosFileMenuKeyDown}
+          className="max-h-[var(--radix-popover-content-available-height)] w-max min-w-56 max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto p-1"
+          onPointerMove={editorMenuPointerMove}
+          onKeyDown={editorMenuKeyDown}
           onEscapeKeyDown={(event) => {
             if (dragging.current) event.preventDefault()
           }}

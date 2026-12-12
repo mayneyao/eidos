@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { ArrowDownUp, Check } from "lucide-react"
 import type { ExplorerSort } from "./explorer-sort"
 import { useEidosLiteI18n } from "./i18n"
+import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 
 export function ExplorerSortMenu({
   sort,
@@ -39,6 +40,13 @@ export function ExplorerSortMenu({
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
       }}
       onKeyDown={(event) => {
+        if (open)
+          navigateMenu(
+            event,
+            event.currentTarget.querySelector<HTMLElement>(
+              ".workspace-heading-menu-content"
+            )
+          )
         if (event.key === "Escape" && open) {
           event.preventDefault()
           event.stopPropagation()
@@ -60,7 +68,9 @@ export function ExplorerSortMenu({
       </button>
       {open && (
         <div
+          data-lite-menu
           className="workspace-heading-menu-content"
+          onPointerMove={trackMenuPointer}
           role="group"
           aria-label={t("Sort files")}
         >
@@ -85,6 +95,7 @@ export function ExplorerSortMenu({
               {t(label)}
             </button>
           ))}
+          <hr className="explorer-sort-divider" />
           <span className="explorer-sort-section-label">{t("Order")}</span>
           {(
             [

@@ -447,7 +447,7 @@ export function EidosFileCsvImportPopover({
             triggerVariant === "empty-state"
               ? "h-8 px-3"
               : triggerVariant === "sheet-create"
-                ? "h-auto w-full items-start justify-start gap-3 rounded-md px-3 py-2.5 text-left"
+                ? "h-auto w-full items-start justify-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-editor-hover"
                 : "eidos-file-workbar-action h-7 px-2"
           )}
           aria-label={
@@ -463,20 +463,22 @@ export function EidosFileCsvImportPopover({
             <LoaderCircle
               className={cn(
                 "h-3.5 w-3.5 animate-spin motion-reduce:animate-none",
-                triggerVariant === "sheet-create" && "mt-0.5"
+                triggerVariant === "sheet-create" &&
+                  "mt-0.5 size-4 text-muted-foreground"
               )}
             />
           ) : (
             <FileUp
               className={cn(
                 "h-3.5 w-3.5",
-                triggerVariant === "sheet-create" && "mt-0.5"
+                triggerVariant === "sheet-create" &&
+                  "mt-0.5 size-4 text-muted-foreground"
               )}
             />
           )}
           {triggerVariant === "sheet-create" ? (
             <span className="grid min-w-0 gap-0.5">
-              <span className="text-sm font-medium text-foreground">
+              <span className="text-sm font-normal text-foreground">
                 {t(copy?.actionLabel ?? "Import CSV")}
               </span>
               <span className="text-xs font-normal leading-4 text-muted-foreground">
@@ -568,7 +570,7 @@ export function EidosFileCsvImportPopover({
                   {columns.map((column, index) => (
                     <div
                       key={column.sourceIndex}
-                      className="grid grid-cols-[minmax(140px,1fr)_140px] items-center gap-3 rounded px-2 py-1 hover:bg-muted/35"
+                      className="grid grid-cols-[minmax(140px,1fr)_140px] items-center gap-3 rounded px-2 py-1 hover:bg-editor-hover"
                     >
                       <Input
                         value={column.name}

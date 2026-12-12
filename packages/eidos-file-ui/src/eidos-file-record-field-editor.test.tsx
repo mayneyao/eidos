@@ -68,6 +68,16 @@ function numberField(): EidosFileFieldInfo {
   }
 }
 
+function integerField(): EidosFileFieldInfo {
+  return {
+    ...numberField(),
+    id: "field-integer",
+    name: "Integer",
+    type: "integer",
+    tableColumnName: "integer",
+  }
+}
+
 function ratingField(): EidosFileFieldInfo {
   return {
     ...numberField(),
@@ -558,7 +568,7 @@ describe("EidosFileRecordFieldEditor option presentation", () => {
     ).toBe(false)
   })
 
-  it("preserves an invalid Number draft instead of clearing the Field", async () => {
+  it("rejects non-numeric characters in Number inputs", async () => {
     const onChange = vi.fn(async () => undefined)
     await act(async () => {
       root.render(
@@ -574,25 +584,39 @@ describe("EidosFileRecordFieldEditor option presentation", () => {
     const input = container.querySelector<HTMLInputElement>(
       'input[aria-label="Score"]'
     )!
-    expect(input.type).toBe("text")
     await act(async () => {
       input.focus()
-      enterInputValue(input, "not-a-number")
-      input.blur()
-      await Promise.resolve()
+      enterInputValue(input, "-12a.3.4")
     })
-    expect(onChange).not.toHaveBeenCalled()
-    expect(input.value).toBe("not-a-number")
-    expect(input.getAttribute("aria-invalid")).toBe("true")
-    expect(container.textContent).toContain("Enter a finite number.")
+    expect(input.value).toBe("-12.34")
 
     await act(async () => {
-      input.focus()
-      enterInputValue(input, "12.5")
       input.blur()
       await Promise.resolve()
     })
-    expect(onChange).toHaveBeenCalledWith(12.5)
+    expect(onChange).toHaveBeenCalledWith(-12.34)
+  })
+
+  it("rejects non-numeric characters in Integer inputs", async () => {
+    const onChange = vi.fn(async () => undefined)
+    await act(async () => {
+      root.render(
+        <EidosFileRecordFieldEditor
+          field={integerField()}
+          row={{ id: "row-1", integer: 12 }}
+          disabled={false}
+          onChange={onChange}
+        />
+      )
+    })
+    const integerInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Integer"]'
+    )!
+    await act(async () => {
+      integerInput.focus()
+      enterInputValue(integerInput, "1a2.3-4")
+    })
+    expect(integerInput.value).toBe("1234")
   })
 
   it.each([true, false])(

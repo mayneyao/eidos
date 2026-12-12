@@ -31,10 +31,10 @@ export const buttonVariants = cva(
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         outline:
-          "border border-border/70 bg-background hover:bg-accent hover:text-accent-foreground",
+          "border border-border/70 bg-background hover:bg-editor-hover hover:text-foreground",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
+        ghost: "hover:bg-editor-hover hover:text-foreground",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
@@ -189,7 +189,7 @@ export function Tooltip({
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
             sideOffset={5}
-            className="eidos-file-tooltip eidos-file-root z-[70] max-w-64 rounded-md border border-border/70 bg-popover px-2.5 py-1.5 text-xs leading-4 text-popover-foreground [box-shadow:var(--floating-surface-shadow)] outline-none"
+            className="eidos-file-tooltip eidos-file-root z-[10030] max-w-64 rounded-md border border-border/70 bg-popover px-2.5 py-1.5 text-xs leading-4 text-popover-foreground [box-shadow:var(--floating-surface-shadow)] outline-none"
             data-eidos-file-root=""
             data-theme={themeName}
           >
@@ -265,7 +265,7 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex h-7 cursor-default select-none items-center rounded-sm py-1 pl-7 pr-2 text-xs outline-none focus:bg-accent data-[disabled]:opacity-50",
+      "relative flex h-7 cursor-default select-none items-center rounded-sm py-1 pl-7 pr-2 text-xs outline-none focus:bg-editor-hover data-[disabled]:opacity-50",
       className
     )}
     {...props}
@@ -356,7 +356,7 @@ export const CommandItem = React.forwardRef<
   <CommandPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground data-[disabled=true]:opacity-50",
+      "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-[selected=true]:bg-editor-hover data-[selected=true]:text-foreground data-[disabled=true]:opacity-50",
       className
     )}
     {...props}
@@ -400,7 +400,7 @@ export function Calendar({
           "h-8 w-8 p-0 font-normal"
         ),
         day_selected:
-          "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground",
+          "bg-primary text-primary-foreground aria-selected:hover:bg-primary aria-selected:hover:text-primary-foreground",
         day_today: "bg-accent text-accent-foreground",
         day_outside: "text-muted-foreground opacity-50",
         day_disabled: "text-muted-foreground opacity-50",

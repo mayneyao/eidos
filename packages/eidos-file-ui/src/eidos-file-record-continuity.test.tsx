@@ -200,7 +200,11 @@ describe("record continuity", () => {
       'textarea[aria-label="Title"]'
     )!
     const body = container.querySelector("[data-eidos-file-record-content]")
-    await act(async () => type(input, "Unsubmitted draft"))
+    expect(document.activeElement).not.toBe(input)
+    await act(async () => {
+      input.focus()
+      type(input, "Unsubmitted draft")
+    })
     const disclosure = container.querySelector<HTMLButtonElement>(
       "[data-eidos-file-record-hidden-properties-toggle]"
     )
@@ -210,6 +214,7 @@ describe("record continuity", () => {
     ).toBeNull()
     await act(async () => disclosure!.click())
     expect(disclosure!.getAttribute("aria-expanded")).toBe("true")
+    expect(document.activeElement).toBe(input)
     expect(
       container.querySelector('[data-eidos-record-property="Description"]')
     ).not.toBeNull()
