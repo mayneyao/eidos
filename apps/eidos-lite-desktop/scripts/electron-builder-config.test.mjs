@@ -107,6 +107,16 @@ for (const [os, platform, arch] of [
         filter(path.join(appRoot, file), { isDirectory: () => false })
       )
     assert.ok(appIncludes("dist-electron/main.js"))
+    for (const previous of [
+      "dist-local/Eidos Lite.app/Contents/Resources/app.asar.unpacked",
+      "dist-app-old/win-unpacked/resources/app.asar.unpacked",
+      "dist-test-settings/linux-unpacked/resources/app.asar.unpacked",
+      "old-build/resources/app.asar.unpacked",
+      "dist-local/staging",
+    ]) {
+      const binary = `${previous}/node_modules/@eidos.space/graft-${platform}-${arch}/graft-sdk.node`
+      assert.ok(!appIncludes(binary), binary)
+    }
     assert.ok(appIncludes("dist/assets/index.js"))
     assert.ok(!appIncludes("src/main/main.ts"))
     assert.ok(!appIncludes("dist-app/old/Contents/Resources/app.asar"))

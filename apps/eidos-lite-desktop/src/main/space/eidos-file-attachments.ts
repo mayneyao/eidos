@@ -821,7 +821,12 @@ export async function resolveEidosFileAttachment(
     ) {
       throw new Error("Attachment changed while its preview was being opened")
     }
-    bytes = new Uint8Array(await handle.readFile())
+    const content = await handle.readFile()
+    bytes = new Uint8Array(
+      content.buffer,
+      content.byteOffset,
+      content.byteLength
+    )
     const completedStats = await handle.stat()
     if (
       completedStats.size !== identity.size ||

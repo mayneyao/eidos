@@ -73,6 +73,22 @@ export function explorerGitignoreFilter(root: string, scope: string | null) {
     }
     return pending
   }
+  // A lazy Explorer page has one common parent. Resolve its rules once,
+  // without allocating a promise and computing dirname for every file.
+  const filterDirectory = async <
+    T extends { relativePath: string; kind: string },
+  >(
+    parent: string,
+    entries: readonly T[]
+  ) => {
+    const context = await load(parent)
+    if (context.excluded) return []
+    if (!context.rules.length) return entries
+    return entries.filter(
+      (entry) =>
+        !matches(context.rules, entry.relativePath, entry.kind === "directory")
+    )
+  }
   const filter = async (
     paths: readonly string[],
     directoryPaths: ReadonlySet<string>
@@ -93,6 +109,7 @@ export function explorerGitignoreFilter(root: string, scope: string | null) {
     return ignored
   }
   return Object.assign(filter, {
+    filterDirectory,
     async scopeExcluded() {
       return scope ? (await load(scope)).excluded : false
     },

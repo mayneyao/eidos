@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { ExplorerCalendarExecution } from "../shared/explorer-calendar"
 import type { SpaceTreeEntry } from "../shared/contracts"
 import {
@@ -14,7 +14,7 @@ function treeSignature(entries: SpaceTreeEntry[]): string {
   return entries
     .map(
       (entry) =>
-        `${entry.relativePath}:${entry.modifiedAtMs}:${entry.createdAtMs ?? ""}:${entry.size}[${treeSignature(entry.children ?? [])}]`
+        `${entry.relativePath}:${entry.modifiedAtMs}:${entry.createdAtMs ?? ""}:${entry.size}:${entry.childrenLoaded === false ? "lazy" : ""}[${treeSignature(entry.children ?? [])}]`
     )
     .join("\n")
 }
@@ -29,8 +29,8 @@ export function useExplorerFileFilter(
   respectGitignore = false,
   calendarExecution?: ExplorerCalendarExecution
 ) {
-  const active =
-    countExplorerFilterRules(filter) > 0 || recursive || respectGitignore
+  const fullTree = countExplorerFilterRules(filter) > 0 || recursive
+  const active = fullTree || respectGitignore
   const context = JSON.stringify([spaceId, directory, respectGitignore])
   const requiresHost = hasExplorerHostFilter(filter)
   const [retryToken, setRetryToken] = useState(0)
@@ -38,10 +38,17 @@ export function useExplorerFileFilter(
     spaceId,
     directory,
     explorerFilterSignature(filter),
+    fullTree,
     respectGitignore,
     ...(requiresHost && calendarExecution ? [calendarExecution] : []),
   ])
-  const key = JSON.stringify([scope, treeSignature(entries), retryToken])
+  const key = useMemo(
+    () =>
+      active && spaceId
+        ? JSON.stringify([scope, treeSignature(entries), retryToken])
+        : "",
+    [active, spaceId, scope, entries, retryToken]
+  )
   const [result, setResult] = useState<{
     key: string
     scope: string
@@ -50,20 +57,32 @@ export function useExplorerFileFilter(
     error?: string
   } | null>(null)
   useEffect(() => {
-    if (!active || !spaceId) return
+    if (!active || !spaceId) {
+      // A completed recursive search can otherwise retain the whole Space.
+      setResult(null)
+      return
+    }
     let cancelled = false
     const request = () =>
       void (
-        requiresHost && calendarExecution
+        !fullTree
           ? window.eidosLite.filterSpaceFiles(
               filter,
               directory,
-              respectGitignore,
-              calendarExecution
+              true,
+              undefined,
+              "loaded"
             )
-          : respectGitignore
-            ? window.eidosLite.filterSpaceFiles(filter, directory, true)
-            : window.eidosLite.filterSpaceFiles(filter, directory)
+          : requiresHost && calendarExecution
+            ? window.eidosLite.filterSpaceFiles(
+                filter,
+                directory,
+                respectGitignore,
+                calendarExecution
+              )
+            : respectGitignore
+              ? window.eidosLite.filterSpaceFiles(filter, directory, true)
+              : window.eidosLite.filterSpaceFiles(filter, directory)
       ).then(
         (next) => {
           if (!cancelled) setResult({ key, scope, context, entries: next })

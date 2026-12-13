@@ -45,6 +45,7 @@ interface RuntimeEntry {
   fileIdentity: { device: number; inode: number } | null
   child: UtilityProcess | null
   pending: Map<number, PendingRequest>
+  idleTimer?: ReturnType<typeof setTimeout>
   nextRequestId: number
   crashed: boolean
   readOnly?: boolean
@@ -53,6 +54,7 @@ interface RuntimeEntry {
 }
 
 export const DEFAULT_MAX_RESIDENT_RUNTIMES = 3
+const AUXILIARY_WORKER_IDLE_MS = 15_000
 
 export function isCurrentRuntimeChild<T>(
   currentChild: T | null,
@@ -1202,6 +1204,7 @@ export class RuntimePool {
   }
 
   private closeEntry(entry: RuntimeEntry): Promise<void> {
+    clearTimeout(entry.idleTimer)
     const existing = this.closingEntries.get(entry)
     if (existing) return existing
     const closing = this.closeEntryInternal(entry)
@@ -1247,7 +1250,22 @@ export class RuntimePool {
   ): Promise<unknown> {
     const child = entry.child
     if (!child) return Promise.reject(new Error("Eidos File runtime is closed"))
-    return this.requestChild(entry, child, request)
+    const result = this.requestChild(entry, child, request)
+    if (entry !== this.summaryEntry && entry !== this.propertyEntry)
+      return result
+    // These workers close their database inside each request. Keep one warm
+    // across a burst of inspections, but never retain it with an idle Space.
+    clearTimeout(entry.idleTimer)
+    return result.finally(() => {
+      if (entry.child !== child || entry.pending.size) return
+      clearTimeout(entry.idleTimer)
+      entry.idleTimer = setTimeout(() => {
+        if (entry.child !== child || entry.pending.size) return
+        entry.child = null
+        child.kill()
+      }, AUXILIARY_WORKER_IDLE_MS)
+      entry.idleTimer.unref()
+    })
   }
 
   private requestChild(

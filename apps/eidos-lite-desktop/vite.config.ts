@@ -199,6 +199,7 @@ export default defineConfig(({ mode, command }) => {
                 ],
                 output: {
                   format: "esm",
+                  minify: command === "build",
                   chunkFileNames: (chunk) =>
                     chunk.name === "main"
                       ? "updater-[hash].js"
@@ -220,6 +221,7 @@ export default defineConfig(({ mode, command }) => {
                 external: ["electron"],
                 output: {
                   format: "cjs",
+                  minify: command === "build",
                   codeSplitting: false,
                   entryFileNames: "preload.js",
                 },
@@ -248,6 +250,20 @@ export default defineConfig(({ mode, command }) => {
       outDir: "dist",
       emptyOutDir: true,
       rolldownOptions: {
+        output: {
+          // Shared icons otherwise produce dozens of tiny file:// requests
+          // while opening a window. Keep single-feature icons in lazy chunks.
+          codeSplitting: {
+            includeDependenciesRecursively: false,
+            groups: [
+              {
+                name: "shared-icons",
+                test: /[\\/]lucide-react[\\/]/,
+                minShareCount: 2,
+              },
+            ],
+          },
+        },
         input: {
           main: path.join(appRoot, "index.html"),
           properties: path.join(appRoot, "file-properties.html"),

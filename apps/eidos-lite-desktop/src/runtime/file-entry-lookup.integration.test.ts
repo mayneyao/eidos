@@ -18,6 +18,7 @@ import {
   openEidosLiteFileRuntime,
 } from "./eidos-file-runtime"
 import { scanFilesCatalog } from "./files-catalog-index"
+import { createFsMetaEidosFile } from "./fs-meta-file"
 
 const roots: string[] = []
 afterEach(async () => {
@@ -306,6 +307,74 @@ it("keeps lookup queues separate for files with the same entry ID", async () => 
   } finally {
     await first.opened.close()
     await second.opened.close()
+  }
+})
+
+it.each(["files.eidos", ".eidos/files.eidos"])(
+  "resolves visible covers by row with live ID and size checks in %s",
+  async (relative) => {
+    const root = await mkdtemp(path.join(tmpdir(), "eidos-cover-rows-"))
+    roots.push(root)
+    await mkdir(path.join(root, ".eidos"))
+    await writeFile(path.join(root, "one.png"), "first")
+    await writeFile(path.join(root, "two.jpg"), "second")
+    const file = path.join(root, relative)
+    const opened = await createEidosLiteFileRuntime(file, "Files")
+    try {
+      const { table, fields } = opened.initialSnapshot.tables[0]!
+      const column = fields.find(
+        (field) => field.type === "file"
+      )!.tableColumnName
+      const page = await opened.source.getPage(table.id, 0, 100, {})
+      const entries = ["one.png", "two.jpg"].map(
+        (id) =>
+          decodeEidosFileValues(
+            String(page.rows.find((row) => row._id === id)![column])
+          )[0]!
+      )
+      opened.rememberFileRows!(table.id, page.rows)
+      const spy = scanSpy()
+      expect(
+        await Promise.all(
+          entries.map((entry) => opened.findFileEntry(entry.id))
+        )
+      ).toEqual(entries)
+      expect(spy.scans()).toHaveLength(0)
+      expect(
+        spy.query.mock.calls.some(([sql]) => sql.includes("WHERE _id IN"))
+      ).toBe(true)
+      await writeFile(path.join(root, "one.png"), "larger contents")
+      expect((await opened.findFileEntry(entries[0]!.id))?.size).toBe("15")
+      expect(spy.scans()).toHaveLength(0)
+      await rm(path.join(root, "one.png"))
+      if (relative.startsWith(".eidos/")) scanFilesCatalog(root)
+      expect(await opened.findFileEntry(entries[0]!.id)).toBeNull()
+      expect(spy.scans()).toHaveLength(1)
+    } finally {
+      await opened.close()
+    }
+  }
+)
+
+it("does not use a point lookup to bypass catalog exclusions", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "eidos-cover-scope-"))
+  roots.push(root)
+  const file = path.join(root, "files.eidos")
+  await writeFile(path.join(root, "excluded.png"), "private")
+  createFsMetaEidosFile(file, { ignore: ["excluded.png"] })
+  const opened = await openEidosLiteFileRuntime(file, { readOnly: true })
+  try {
+    const { table, fields } = opened.initialSnapshot.tables[0]!
+    const column = fields.find(
+      (field) => field.type === "file"
+    )!.tableColumnName
+    const row = await opened.source.getRow(table.id, "excluded.png")
+    expect(row).not.toBeNull()
+    const entry = decodeEidosFileValues(String(row![column]))[0]!
+    opened.rememberFileRows!(table.id, [row!])
+    expect(await opened.findFileEntry(entry.id)).toBeNull()
+  } finally {
+    await opened.close()
   }
 })
 

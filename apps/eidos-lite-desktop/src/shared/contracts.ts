@@ -2226,7 +2226,8 @@ export interface EidosLiteApi extends PluginApi {
     filter: ExplorerFileFilter,
     directory: string | null,
     respectGitignore?: boolean,
-    calendarExecution?: ExplorerCalendarExecution
+    calendarExecution?: ExplorerCalendarExecution,
+    scope?: "loaded"
   ): Promise<SpaceTreeEntry[]>
   getExplorerFilterFields(): Promise<EidosFileFieldInfo[]>
   getExplorerFilterFields(consumer: {

@@ -325,6 +325,46 @@ describe("RuntimePool LRU policy", () => {
     }
   })
 
+  it("releases idle helpers without interrupting a property write or losing its reply", async () => {
+    vi.useFakeTimers()
+    const pool = new RuntimePool("/space", "/worker.js")
+    const summary = new FakeRuntimeUtilityProcess()
+    const properties = new FakeRuntimeUtilityProcess()
+    const replacement = new FakeRuntimeUtilityProcess()
+    const stopSummary = vi.spyOn(summary, "kill")
+    const stopProperties = vi.spyOn(properties, "kill")
+    vi.mocked(utilityProcess.fork)
+      .mockReset()
+      .mockReturnValueOnce(summary as unknown as UtilityProcess)
+      .mockReturnValueOnce(properties as unknown as UtilityProcess)
+      .mockReturnValueOnce(replacement as unknown as UtilityProcess)
+    try {
+      await pool.explorerSummary("/space/note.eidos")
+      await pool.filemeta("note.md", "test")
+      await vi.advanceTimersByTimeAsync(10_000)
+      const send = vi
+        .spyOn(properties, "postMessage")
+        .mockImplementationOnce(() => {})
+      const write = pool.filemeta("note.md", "test", { set: { rating: 4 } })
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(stopSummary).toHaveBeenCalledOnce()
+      expect(stopProperties).not.toHaveBeenCalled()
+      properties.emit("message", {
+        requestId: send.mock.calls[0]![0].requestId,
+        ok: true,
+        result: { rating: 4 },
+      })
+      await expect(write).resolves.toEqual({ rating: 4 })
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(stopProperties).toHaveBeenCalledOnce()
+      await pool.filemeta("note.md", "test")
+      expect(replacement.requests[0]?.type).toBe("filemeta")
+    } finally {
+      vi.useRealTimers()
+      await pool.destroy()
+    }
+  })
+
   it("reuses a private property worker and drains it with Space handles", async () => {
     const first = new FakeRuntimeUtilityProcess()
     const second = new FakeRuntimeUtilityProcess()

@@ -714,6 +714,7 @@ export interface EidosLiteFileRuntime {
   >
   assertAssetWritable(): Promise<void>
   findFileEntry(entryId: string): Promise<FileEntry | null>
+  rememberFileRows?(tableId: string, rows: readonly EidosFileRow[]): void
   allocateFileEntry(
     request: Parameters<RuntimeHostBridge["allocateFileEntry"]>[0]
   ): Promise<FileEntry>
@@ -768,6 +769,10 @@ async function bindRuntime(
         )
       },
       findFileEntry: fileEntries.find,
+      rememberFileRows:
+        connection instanceof SpaceMetadataConnectionPort
+          ? connection.rememberFileRows.bind(connection)
+          : undefined,
       allocateFileEntry: (request) =>
         hostBridge.allocateFileEntry(
           request,
@@ -986,13 +991,22 @@ function createFileEntryLookup(
     if (batch.length === 0) return active
     const entryIds = [...new Set(batch.map((request) => request.entryId))]
     const operation = () => {
-      if (entryIds.length > 1) {
-        try {
-          return findEidosFileEntryBatch(connection, entryIds)
-        } catch {
-          // A combined result may hit a limit, invalid value or an ID conflict
-          // that affects only one lookup. Retain each original request's result.
+      try {
+        if (connection instanceof SpaceMetadataConnectionPort) {
+          const found = connection.lookupFileRows(entryIds)
+          if (found)
+            return new Map(
+              entryIds.map((id) => [
+                id,
+                { ok: true as const, entry: found.get(id)! },
+              ])
+            )
         }
+        if (entryIds.length > 1)
+          return findEidosFileEntryBatch(connection, entryIds)
+      } catch {
+        // A combined result may hit a limit, invalid value or an ID conflict
+        // that affects only one lookup. Retain each original request's result.
       }
       return new Map(
         entryIds.map((entryId) => {
@@ -1188,13 +1202,13 @@ export async function createEidosLiteFileRuntime(
 export function loadDeclaredVTabExtensions(
   database: DatabaseSync,
   native?: ReturnType<typeof openRustRuntimeService>
-): void {
+): boolean {
   const hasFeatures = database
     .prepare(
       "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'eidos__features'"
     )
     .get()
-  if (!hasFeatures) return
+  if (!hasFeatures) return false
 
   const rows = database
     .prepare(
@@ -1202,6 +1216,7 @@ export function loadDeclaredVTabExtensions(
     )
     .all() as Array<{ name: string; required: number }>
 
+  let hasFsMeta = false
   for (const row of rows) {
     const moduleName = row.name.replace(/^vtab:/, "")
     const extPath = resolveVTabExtensionPath(moduleName)
@@ -1215,7 +1230,10 @@ export function loadDeclaredVTabExtensions(
     try {
       database.enableLoadExtension(true)
       database.loadExtension(extPath)
-      if (moduleName === "fs_meta") assertPortableFsMeta(database)
+      if (moduleName === "fs_meta") {
+        assertPortableFsMeta(database)
+        hasFsMeta = true
+      }
       native?.rustLoadExtension(
         path.join(path.dirname(extPath), "native", path.basename(extPath))
       )
@@ -1227,6 +1245,7 @@ export function loadDeclaredVTabExtensions(
       database.enableLoadExtension(false)
     }
   }
+  return hasFsMeta
 }
 
 export async function openEidosLiteFileRuntime(
@@ -1254,24 +1273,22 @@ export async function openEidosLiteFileRuntime(
   let connection: NodeSqliteConnectionPort | undefined
   let native: ReturnType<typeof openRustRuntimeService> | undefined
   try {
-    connection = spaceCatalog
-      ? new SpaceMetadataConnectionPort(database, readOnly)
-      : new NodeSqliteConnectionPort(database, { readOnly })
     const backend = resolveEidosLiteRuntimeBackend()
     if (backend !== "js")
       native = openRustRuntimeService(
         filePath,
         backend === "shadow" || readOnly
       )
-    loadDeclaredVTabExtensions(database, native)
-    if (native && spaceCatalog) {
-      const fields = database
-        .prepare(`SELECT f.id FROM eidos__fields f JOIN eidos__tables t ON t.id=f.table_id
-        WHERE json_extract(t.settings_json,'$.vtabModule')='fs_meta' AND json_extract(t.settings_json,'$.vtabConfig.root')='..'
-          AND f.type='file' AND json_extract(f.settings_json,'$.isSystem')=1`)
-        .all()
-      native.setSpaceFileColumns(fields.map((field) => String(field.id)))
-    }
+    const hasFsMeta = loadDeclaredVTabExtensions(database, native)
+    if (hasFsMeta) {
+      const metadata = new SpaceMetadataConnectionPort(
+        database,
+        readOnly,
+        spaceCatalog
+      )
+      connection = metadata
+      native?.setSpaceFileColumns(metadata.spaceFields, metadata.localFields)
+    } else connection = new NodeSqliteConnectionPort(database, { readOnly })
     if (spaceCatalog) {
       if (!readOnly) ensureFsMetaDirectoryField(connection)
       prepareCachedCatalog(database, readOnly)

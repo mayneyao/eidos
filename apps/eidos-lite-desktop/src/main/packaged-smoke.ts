@@ -2,6 +2,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { performance } from "node:perf_hooks"
 import { app, clipboard, nativeImage, type BrowserWindow } from "electron"
+import { decodeEidosFileValues } from "@eidos.space/eidos-file"
 import { createEidosFile } from "@eidos.space/eidos-file/node-sqlite"
 
 import { EIDOS_LITE_PERFORMANCE_BUDGET_MS } from "../shared/performance-contract"
@@ -52,6 +53,18 @@ const expectedSmokeServices =
 
 const enforcePackagedPerformance = shouldEnforcePackagedPerformance()
 
+// Keep process metrics separate: summing working sets counts shared pages
+// multiple times. Only Windows exposes the per-process private byte count.
+function processMemorySample() {
+  return app.getAppMetrics().map(({ pid, type, memory }) => ({
+    pid,
+    type,
+    workingSetKiB: memory.workingSetSize,
+    peakWorkingSetKiB: memory.peakWorkingSetSize,
+    privateKiB: memory.privateBytes,
+  }))
+}
+
 interface RendererSmokeResult {
   fileMetadataTable?: boolean
   releaseNotes?: boolean
@@ -65,6 +78,18 @@ interface RendererSmokeResult {
       denseGridFirstFrameMs: number
     }
     startup: PackagedStartupTimings
+    covers?: {
+      count: number
+      decodedBytes: number
+      elapsedMs: number
+      before: ReturnType<typeof processMemorySample>
+      loaded: ReturnType<typeof processMemorySample>
+      released: ReturnType<typeof processMemorySample>
+    }
+    memory?: {
+      welcome: ReturnType<typeof processMemorySample>
+      workspace: ReturnType<typeof processMemorySample>
+    }
     utilityOpenMs: number[]
     utilityOpenP95Ms: number
     foreground?: PackagedSmokeForegroundDiagnostics
@@ -2194,6 +2219,7 @@ export async function runPackagedSmoke(
     return
   }
   const { coldStartMs, failures } = startup
+  const welcomeMemory = processMemorySample()
   let welcomeWindow: BrowserWindow | null = startup.welcomeWindow
   let onboardingWindow: BrowserWindow | null = null
   let window: BrowserWindow | null = null
@@ -2406,6 +2432,10 @@ export async function runPackagedSmoke(
     report.onboarding = onboarding
     report.performance.coldStartMs = coldStartMs
     report.performance.startup = startup.timings
+    report.performance.memory = {
+      welcome: welcomeMemory,
+      workspace: processMemorySample(),
+    }
     if (foreground) report.performance.foreground = foreground
     report.performance.denseGrid.preparationMs = densePreparationMs
     const routedWindow = await controller.openEidosFilePath(
@@ -2434,6 +2464,17 @@ export async function runPackagedSmoke(
     }
     const recents = await controller.listRecentSpaces()
     await session.createFolder(null, "VTab Smoke")
+    // Optional large raster probe in the disposable smoke Space. The host
+    // resolves real catalog entries and the renderer holds one screen of covers.
+    const coverFixture = process.env.EIDOS_LITE_SMOKE_COVER_FIXTURE
+    const coverPaths = Array.from(
+      { length: 96 },
+      (_, i) => `VTab Smoke/cover-${i}.png`
+    )
+    if (coverFixture) {
+      for (const relative of coverPaths)
+        await fs.copyFile(coverFixture, path.join(spaceRoot, relative))
+    }
     await fs.writeFile(
       path.join(spaceRoot, "VTab Smoke/proof.txt"),
       "metadata smoke"
@@ -2508,6 +2549,60 @@ export async function runPackagedSmoke(
     if (metadataRow?.[rating.id!] !== "4")
       throw new Error("Packaged fs_meta update lost metadata")
     report.fileMetadataTable = true
+    if (coverFixture) {
+      const field = metadataTable.fields.find((f) => f.name === "file")!
+      const page = await session.callRuntime(
+        metadataRuntime.sessionId,
+        "getPage",
+        [metadataTable.table.id, 0, 1000, {}]
+      )
+      const ids = coverPaths.map((relative) => {
+        const row = page.rows.find((r) => r._id === relative)
+        if (!row) throw new Error("Smoke cover missing from catalog")
+        return decodeEidosFileValues(String(row[field.tableColumnName]))[0]!.id
+      })
+      const before = processMemorySample()
+      const started = performance.now()
+      try {
+        const decodedBytes = (await window.webContents.executeJavaScript(`
+          (async () => {
+            const images = window.__liteSmokeCovers = [];
+            const session = ${JSON.stringify(metadataRuntime.sessionId)};
+            const queue = ${JSON.stringify(ids)};
+            async function load() {
+              while (queue.length) {
+                const result = await window.eidosLite.resolveEidosFileAsset(session, queue.shift(), "thumbnail", 512);
+                try {
+                  const image = await createImageBitmap(new Blob([result.bytes], {type: result.bytesMediaType}));
+                  images.push(image);
+                  if (images.length > 24) images.shift().close();
+                  if (Math.max(image.width, image.height) > 512) throw Error("Unbounded cover");
+                } finally {
+                  await window.eidosLite.releaseEidosFileAsset(session, result.lease.leaseId);
+                }
+              }
+            }
+            await Promise.all(Array.from({length: 4}, load));
+            return images.reduce((n, image) => n + image.width * image.height * 4, 0);
+          })()
+        `)) as number
+        report.performance.covers = {
+          count: ids.length,
+          decodedBytes,
+          elapsedMs: performance.now() - started,
+          before,
+          loaded: processMemorySample(),
+          released: [],
+        }
+      } finally {
+        await window.webContents.executeJavaScript(`
+          for (const image of window.__liteSmokeCovers ?? []) image.close();
+          delete window.__liteSmokeCovers;
+        `)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      report.performance.covers.released = processMemorySample()
+    }
     await session.closeEidosFile(metadataRuntime.sessionId)
     report.fileProperties = await verifyPackagedProperties(
       controller,

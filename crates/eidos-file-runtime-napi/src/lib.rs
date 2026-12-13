@@ -197,11 +197,15 @@ impl NativeEidosRuntime {
     }
 
     #[napi]
-    pub fn set_space_file_columns(&mut self, fields: Vec<String>) -> Result<()> {
+    pub fn set_space_file_columns(
+        &mut self,
+        fields: Vec<String>,
+        local_fields: Option<Vec<String>>,
+    ) -> Result<()> {
         lock(&self.service)?
             .as_mut()
             .ok_or_else(|| to_napi_err(RuntimeErrorPayload::new("closed", "Runtime is closed")))?
-            .set_space_file_columns(fields);
+            .set_space_file_columns(fields, local_fields.unwrap_or_default());
         Ok(())
     }
 

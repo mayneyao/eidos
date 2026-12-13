@@ -2,7 +2,6 @@ import fs from "node:fs/promises"
 import { readTraceKey, runtimeReadTrace } from "../../runtime/read-trace"
 import {
   detectRasterMediaType,
-  EIDOS_LITE_ASSET_PREVIEW_BYTES_MAX,
   type EidosFileAssetIdentity,
 } from "./eidos-file-attachments"
 import type { EidosLiteThumbnailSize } from "../../shared/contracts"
@@ -179,6 +178,35 @@ export class FileThumbnailCache {
   }
 }
 
+// A small compressed file can still expand to hundreds of MB. Only decode
+// known, bounded bitmaps synchronously in the main process.
+function smallRaster(header: Buffer): boolean {
+  const fits = (width: number, height: number) =>
+    width > 0 && height > 0 && width * height <= 1_048_576
+  switch (detectRasterMediaType(header)) {
+    case "image/png":
+      return (
+        header.length >= 24 &&
+        header.toString("ascii", 12, 16) === "IHDR" &&
+        fits(header.readUInt32BE(16), header.readUInt32BE(20))
+      )
+    case "image/jpeg":
+      // Skip length-prefixed metadata segments up to the first frame header.
+      for (let i = 2; i + 9 <= header.length && header[i] === 0xff; ) {
+        const marker = header[i + 1]
+        const length = header.readUInt16BE(i + 2)
+        if (length < 2 || marker === 0xda || marker === 0xd9) break
+        if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2)
+          return (
+            length >= 8 &&
+            fits(header.readUInt16BE(i + 7), header.readUInt16BE(i + 5))
+          )
+        i += 2 + length
+      }
+  }
+  return false
+}
+
 export async function generateSystemFileThumbnail(
   absolutePath: string,
   targetSize: EidosLiteThumbnailSize
@@ -189,12 +217,14 @@ export async function generateSystemFileThumbnail(
   const handle = await fs.open(absolutePath, "r")
   try {
     const stats = await handle.stat()
-    if (stats.isFile() && stats.size <= EIDOS_LITE_ASSET_PREVIEW_BYTES_MAX) {
-      const header = new Uint8Array(32)
+    if (stats.isFile() && stats.size <= 1024 * 1024) {
+      const header = Buffer.alloc(Math.min(stats.size, 4096))
       const { bytesRead } = await handle.read(header, 0, header.length, 0)
-      if (detectRasterMediaType(header.subarray(0, bytesRead))) {
-        const bytes = Buffer.alloc(stats.size)
-        let offset = 0
+      if (smallRaster(header.subarray(0, bytesRead))) {
+        const bytes =
+          stats.size === bytesRead ? header : Buffer.alloc(stats.size)
+        if (bytes !== header) header.copy(bytes, 0, 0, bytesRead)
+        let offset = bytesRead
         while (offset < bytes.length) {
           const result = await handle.read(
             bytes,
@@ -231,12 +261,20 @@ export async function generateSystemFileThumbnail(
   if (image.isEmpty()) throw new Error("System returned an empty thumbnail")
   // Electron/macOS assigns the requested square logical size to the NSImage,
   // even when Quick Look's CGImage is rectangular. PNG preserves the actual
-  // pixels; decode it before measuring or resizing to avoid stretching them.
-  const bitmap = nativeImage.createFromBuffer(image.toPNG())
+  // pixels. Read the dimensions from the encoded output so we don't need
+  // another native bitmap when the system already sized the thumbnail.
+  const png = image.toPNG()
+  if (
+    png.length >= 24 &&
+    png.readUInt32BE(16) <= targetSize &&
+    png.readUInt32BE(20) <= targetSize
+  )
+    return png
+  const bitmap = nativeImage.createFromBuffer(png)
   if (bitmap.isEmpty())
     throw new Error("System thumbnail pixels are unavailable")
   const size = bitmap.getSize()
-  if (Math.max(size.width, size.height) <= targetSize) return bitmap.toPNG()
+  if (Math.max(size.width, size.height) <= targetSize) return png
   return bitmap
     .resize(
       size.width >= size.height ? { width: targetSize } : { height: targetSize }

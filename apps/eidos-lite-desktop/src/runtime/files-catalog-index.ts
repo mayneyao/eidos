@@ -14,22 +14,28 @@ function catalogDefinition(db: DatabaseSync) {
     json_extract(t.settings_json,'$.vtabConfig.root')='..'`)
     .get()
   if (!row) return null
+  const args = parseFsMetaArguments(String(row.sql))
+  if (!args) throw new Error("Invalid Space file catalog declaration")
+  if (args.get("root") !== "..")
+    throw new Error("Invalid Space file catalog root")
+  return { name: String(row.name), args }
+}
+
+export function parseFsMetaArguments(sql: string) {
   const declaration =
     /^CREATE\s+VIRTUAL\s+TABLE\s+(?:"(?:[^"]|"")*"|[\w]+)\s+USING\s+fs_meta\s*\(([\s\S]*)\)$/iu.exec(
-      String(row.sql)
+      sql
     )
-  if (!declaration) throw new Error("Invalid Space file catalog declaration")
+  if (!declaration) return null
   const args = new Map<string, string>()
   let remaining = declaration[1]!.trim()
   while (remaining) {
     const arg = /^(\w+)\s*=\s*'((?:[^']|'')*)'\s*(,|$)/u.exec(remaining)
-    if (!arg) throw new Error("Invalid Space file catalog option")
+    if (!arg || args.has(arg[1]!.toLowerCase())) return null
     args.set(arg[1]!.toLowerCase(), arg[2]!.replaceAll("''", "'"))
     remaining = remaining.slice(arg[0].length).trimStart()
   }
-  if (args.get("root") !== "..")
-    throw new Error("Invalid Space file catalog root")
-  return { name: String(row.name), args }
+  return args
 }
 
 function argumentsSql(args: Map<string, string>) {

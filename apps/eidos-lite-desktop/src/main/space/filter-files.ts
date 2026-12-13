@@ -130,6 +130,32 @@ export async function filterSpaceFiles(
   )
 }
 
+export async function filterLoadedExplorerEntries(
+  root: string,
+  key: string,
+  entries: SpaceTreeEntry[]
+): Promise<SpaceTreeEntry[]> {
+  const ignoredPaths = explorerGitignoreFilter(root, null)
+  const visit = async (
+    directory: string,
+    items: SpaceTreeEntry[]
+  ): Promise<SpaceTreeEntry[]> => {
+    const page = await ignoredPaths.filterDirectory(directory, items)
+    const visible: SpaceTreeEntry[] = []
+    for (const entry of page) {
+      if (entry.children?.length) {
+        await resolveSpaceDirectory(root, entry.relativePath)
+        visible.push({
+          ...entry,
+          children: await visit(entry.relativePath, entry.children),
+        })
+      } else visible.push(entry)
+    }
+    return visible
+  }
+  return visit(key, entries)
+}
+
 export async function readSpaceFilterTree(
   root: string,
   directory: string | null,
@@ -143,12 +169,11 @@ export async function readSpaceFilterTree(
     : undefined
   if (await ignoredPaths?.scopeExcluded()) return []
   const entries = await listSpaceTree(absolute, { ignoredPaths })
+  if (!scope) return entries
   const prefix = (items: SpaceTreeEntry[]): SpaceTreeEntry[] =>
     items.map((entry) => ({
       ...entry,
-      relativePath: scope
-        ? `${scope}/${entry.relativePath}`
-        : entry.relativePath,
+      relativePath: `${scope}/${entry.relativePath}`,
       ...(entry.children ? { children: prefix(entry.children) } : {}),
     }))
   return prefix(entries)

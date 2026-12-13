@@ -1872,7 +1872,8 @@ export function registerIpc(
       filter: unknown,
       directory: unknown,
       respectGitignore: unknown,
-      calendarExecution: unknown
+      calendarExecution: unknown,
+      scope: unknown
     ) => {
       const normalized = normalizeExplorerFileFilter(filter)
       if (directory !== null && typeof directory !== "string")
@@ -1888,7 +1889,8 @@ export function registerIpc(
           normalized,
           directory,
           respectGitignore === true,
-          normalizeExplorerCalendarExecution(calendarExecution)
+          normalizeExplorerCalendarExecution(calendarExecution),
+          scope === "loaded" ? scope : undefined
         )
     }
   )

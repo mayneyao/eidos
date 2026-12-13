@@ -30,6 +30,37 @@ import {
 describe("Eidos Lite fs_meta Virtual Table Integration", () => {
   const roots: string[] = []
   const runtimes: Awaited<ReturnType<typeof openEidosLiteFileRuntime>>[] = []
+  it.each(["rust", "js"])(
+    "reads standalone directory rows without rebasing local attachments (%s)",
+    async (backend) => {
+      vi.stubEnv("EIDOS_LITE_RUNTIME_BACKEND", backend)
+      try {
+        const root = fs.realpathSync(
+          fs.mkdtempSync(path.join(tmpdir(), "lite-fs-local-"))
+        )
+        roots.push(root)
+        fs.mkdirSync(path.join(root, "folder"))
+        fs.writeFileSync(path.join(root, "proof.txt"), "proof")
+        const file = path.join(root, "files.eidos")
+        createFsMetaEidosFile(file)
+        const runtime = await openEidosLiteFileRuntime(file, { readOnly: true })
+        runtimes.push(runtime)
+        const { table, fields } = runtime.initialSnapshot.tables[0]!
+        const column = fields.find(
+          (field) => field.name === "file"
+        )!.tableColumnName
+        const page = await runtime.source.getPage(table.id, 0, 100, {})
+        const files = (id: string) =>
+          decodeEidosFileValues(
+            page.rows.find((row) => row._id === id)?.[column] as string
+          )
+        expect(files("folder")).toEqual([])
+        expect(files("proof.txt")).toMatchObject([{ uri: "proof.txt" }])
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    }
+  )
   it("upgrades an existing catalog and reconciles named paths without admitting external changes", async () => {
     const root = fs.mkdtempSync(path.join(tmpdir(), "files-index-upgrade-"))
     roots.push(root)

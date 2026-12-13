@@ -92,6 +92,7 @@ pub struct RustRuntimeService {
     conn: Connection,
     cursor_key: CursorKey,
     space_file_columns: HashSet<String>,
+    local_fs_meta_columns: HashSet<String>,
     read_only: bool,
     closed: bool,
     limits: RuntimeLimits,
@@ -600,6 +601,7 @@ impl RustRuntimeService {
             closed: false,
             limits,
             space_file_columns: HashSet::new(),
+            local_fs_meta_columns: HashSet::new(),
             cursor_key: CursorKey::new()?,
             undo: UndoStore::new(undo_max),
 
@@ -640,6 +642,7 @@ impl RustRuntimeService {
             closed: false,
             limits,
             space_file_columns: HashSet::new(),
+            local_fs_meta_columns: HashSet::new(),
             cursor_key: CursorKey::new()?,
             undo: UndoStore::new(undo_max),
             plans: HashMap::new(),
@@ -680,13 +683,19 @@ impl RustRuntimeService {
         &mut self.conn
     }
 
-    pub fn set_space_file_columns(&mut self, fields: Vec<String>) {
+    pub fn set_space_file_columns(&mut self, fields: Vec<String>, local_fields: Vec<String>) {
         self.space_file_columns = fields.into_iter().collect();
+        self.local_fs_meta_columns = local_fields.into_iter().collect();
     }
 
     fn read_cell(&self, value: SqlValue, field: &FieldMeta) -> RuntimeResult<JsonValue> {
         if !self.space_file_columns.contains(&field.id) {
             if field.field_type == FieldType::File && field.physical_name.is_some() {
+                // A directory in a standalone fs_meta table has no attachment.
+                // Non-null values already use database-relative URIs.
+                if value == SqlValue::Null && self.local_fs_meta_columns.contains(&field.id) {
+                    return Ok(json!([]));
+                }
                 let invalid =
                     || RuntimeErrorPayload::new("corrupt-file", "Invalid stored File value");
                 let SqlValue::Text(ref encoded) = value else {

@@ -13,7 +13,7 @@ import type {
   EidosFileUIAssetSession,
 } from "@eidos.space/eidos-file-ui"
 
-const objectUrlsByResource = new Map<string, string>()
+const imagesByResource = new Map<string, { blob: Blob; url: string }>()
 const resourcesByLease = new Map<string, string>()
 const mediaUrlsByResource = new Map<string, string>()
 const sessionsBySource = new WeakMap<
@@ -46,13 +46,13 @@ function releaseObjectUrl(leaseId: string): void {
   if (!resourceToken) return
   resourcesByLease.delete(leaseId)
   mediaUrlsByResource.delete(resourceToken)
-  const objectUrl = objectUrlsByResource.get(resourceToken)
-  objectUrlsByResource.delete(resourceToken)
-  if (objectUrl) URL.revokeObjectURL(objectUrl)
+  const image = imagesByResource.get(resourceToken)
+  imagesByResource.delete(resourceToken)
+  if (image) URL.revokeObjectURL(image.url)
 }
 
-function objectUrl(lease: AssetLease | UrlImageLease): string {
-  const value = objectUrlsByResource.get(lease.resourceToken)
+function imageResource(lease: AssetLease | UrlImageLease) {
+  const value = imagesByResource.get(lease.resourceToken)
   if (!value) throw new Error("Attachment preview resource is unavailable")
   return value
 }
@@ -204,12 +204,15 @@ function registerObjectUrl(
   bytes: Uint8Array,
   bytesMediaType = lease.mediaType
 ): void {
-  const blobBytes = new Uint8Array(bytes.byteLength)
-  blobBytes.set(bytes)
-  const url = URL.createObjectURL(
-    new Blob([blobBytes], { type: bytesMediaType })
-  )
-  objectUrlsByResource.set(lease.resourceToken, url)
+  const blobBytes =
+    bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : Uint8Array.from(bytes)
+  const blob = new Blob([blobBytes], { type: bytesMediaType })
+  imagesByResource.set(lease.resourceToken, {
+    blob,
+    url: URL.createObjectURL(blob),
+  })
   resourcesByLease.set(lease.leaseId, lease.resourceToken)
 }
 
@@ -266,16 +269,29 @@ export const eidosLiteAssetPresenter: AssetPresenter<ReactNode> = {
   },
   renderImage({ lease, altText }) {
     return createElement("img", {
-      src: objectUrl(lease),
+      src: imageResource(lease).url,
       alt: altText,
       draggable: false,
     })
   },
   loadImage({ lease, altText }) {
-    return loadImageElement(objectUrl(lease), altText)
+    const { blob, url } = imageResource(lease)
+    // Grid and Gallery close drawable sources on eviction. A detached HTML
+    // image has no close() and can retain decoded pixels in Chromium's cache.
+    if (
+      lease.purpose === "thumbnail" &&
+      blob.type === "image/png" &&
+      typeof createImageBitmap === "function"
+    ) {
+      return createImageBitmap(blob).catch(() => loadImageElement(url, altText))
+    }
+    return loadImageElement(url, altText)
   },
   async copyImage({ lease, altText }) {
-    const bytes = await imageBytesForClipboard(objectUrl(lease), altText)
+    const bytes = await imageBytesForClipboard(
+      imageResource(lease).url,
+      altText
+    )
     if (typeof window.eidosLite.writeClipboardImage === "function") {
       await window.eidosLite.writeClipboardImage(bytes)
       return

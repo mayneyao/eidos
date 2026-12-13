@@ -12,7 +12,11 @@ import type { RestoreTextVersionRequest } from "../../shared/path-history"
 import type { SparkFeature } from "../../shared/spark"
 import { customSyncOrigin } from "../../shared/sync-encryption"
 import { searchSpaceText } from "./text-search"
-import { readSpaceFilterTree, explorerPropertyMatches } from "./filter-files"
+import {
+  readSpaceFilterTree,
+  explorerPropertyMatches,
+  filterLoadedExplorerEntries,
+} from "./filter-files"
 import { compileExplorerFileSystemFilter } from "./explorer-file-system-predicates"
 import {
   selectExplorerFilesPage,
@@ -764,9 +768,21 @@ export class SpaceSession {
     filter: ExplorerFileFilter,
     directory: string | null,
     respectGitignore = false,
-    calendarExecution?: ExplorerCalendarExecution
+    calendarExecution?: ExplorerCalendarExecution,
+    scope?: "loaded"
   ): Promise<SpaceTreeEntry[]> {
     if (this.closed) throw new Error("Space is closed")
+    // Do not populate the full-search cache with a partially loaded tree.
+    if (scope === "loaded") {
+      const key = directory ? normalizeMutableRelativePath(directory) : ""
+      if (key) await resolveSpaceDirectory(this.canonical.root, key)
+      const entries = this.buildCachedTree(key)
+      const visible = respectGitignore
+        ? await filterLoadedExplorerEntries(this.canonical.root, key, entries)
+        : entries
+      return (await this.filterFileEntries(visible, filter, calendarExecution))
+        .entries
+    }
     const key = JSON.stringify([directory, respectGitignore])
     let read =
       this.explorerListReads.get(key) ?? this.filteredTreeReads.get(key)

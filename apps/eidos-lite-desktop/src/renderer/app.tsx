@@ -48,7 +48,6 @@ import { SPACE_FILE_METADATA_PATH } from "../shared/file-metadata"
 import { SPARK_ACTIVATION_REQUIRED } from "../shared/spark"
 import { WorkspaceHeading, WorkspaceSearchActions } from "./workspace-heading"
 import { FileClipboardStatus } from "./file-clipboard-status"
-import { ExplorerFilterBar } from "./explorer-filter-bar"
 import { SpaceSwitcher } from "./space-switcher"
 import appLogo from "../../assets/logo.svg"
 import { usePluginExplorer, PluginExplorerPanel } from "./plugin-explorer"
@@ -219,6 +218,9 @@ async function loadEidosFileWorkbench() {
 }
 
 const LazyEidosFileWorkbench = lazy(loadEidosFileWorkbench)
+const ExplorerFilterBar = lazy(async () => ({
+  default: (await import("./explorer-filter-bar")).ExplorerFilterBar,
+}))
 
 function EidosFileWorkbench(
   props: ComponentProps<typeof LazyEidosFileWorkbench>
@@ -4544,25 +4546,27 @@ function WorkspaceApp({
           }
         >
           {workspaceSearchPanel}
-          {!explorerSearchVisible && (
-            <ExplorerFilterBar
-              key={space.id}
-              theme={theme}
-              timeZone={timeZone === "system" ? undefined : timeZone}
-              weekStartsOnMonday={weekStartsOnMonday}
-              filter={explorerFileFilter}
-              entries={space.entries}
-              open={explorerFilterVisible}
-              triggerRef={explorerFilterTrigger}
-              onChange={setExplorerFileFilter}
-              respectGitignore={explorerIgnoreOptions.respectGitignore}
-              onRespectGitignoreChange={(respectGitignore) =>
-                setExplorerIgnoreOptions({ respectGitignore })
-              }
-              onClose={() => {
-                setExplorerFilterVisible(false)
-              }}
-            />
+          {!explorerSearchVisible && explorerFilterVisible && (
+            <Suspense fallback={null}>
+              <ExplorerFilterBar
+                key={space.id}
+                theme={theme}
+                timeZone={timeZone === "system" ? undefined : timeZone}
+                weekStartsOnMonday={weekStartsOnMonday}
+                filter={explorerFileFilter}
+                entries={space.entries}
+                open={explorerFilterVisible}
+                triggerRef={explorerFilterTrigger}
+                onChange={setExplorerFileFilter}
+                respectGitignore={explorerIgnoreOptions.respectGitignore}
+                onRespectGitignoreChange={(respectGitignore) =>
+                  setExplorerIgnoreOptions({ respectGitignore })
+                }
+                onClose={() => {
+                  setExplorerFilterVisible(false)
+                }}
+              />
+            </Suspense>
           )}
           <nav className="explorer" aria-label={`${space.name} files`}>
             <Suspense

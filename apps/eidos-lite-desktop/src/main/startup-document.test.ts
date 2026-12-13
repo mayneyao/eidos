@@ -20,7 +20,6 @@ it.each([false, true])(
       moveTo: vi.fn(),
       arc: vi.fn(),
       fill: vi.fn(),
-      isPointInPath: () => true,
     }
     let pending: ((time: number) => void) | undefined
     const schedule = vi.fn((callback: (time: number) => void) => {
@@ -42,7 +41,6 @@ it.each([false, true])(
         addEventListener: vi.fn(),
       },
       window: { addEventListener: vi.fn() },
-      Path2D: class {},
       devicePixelRatio: 1,
       matchMedia: (query: string) => ({
         matches: query.includes("reduced") && reduced,
@@ -59,6 +57,9 @@ it.each([false, true])(
     }
     expect(pending).toBeUndefined()
     expect(context.fill).toHaveBeenCalled()
+    expect(
+      context.arc.mock.calls.length / context.fill.mock.calls.length
+    ).toBeGreaterThan(1500)
     expect(art.dataset).toEqual({ ready: "true" })
     if (reduced) expect(schedule).not.toHaveBeenCalled()
   }

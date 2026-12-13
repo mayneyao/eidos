@@ -17,6 +17,48 @@ const lease = {
 }
 
 describe("Eidos Lite renderer attachment leases", () => {
+  it("decodes only the thumbnail bytes into a closeable source independent of the released lease", async () => {
+    const bitmap = { width: 128, height: 64, close: vi.fn() }
+    const decode = vi.fn(async (_blob: Blob) => bitmap)
+    vi.stubGlobal("createImageBitmap", decode)
+    vi.stubGlobal("window", {
+      eidosLite: {
+        resolveEidosFileAsset: vi.fn(async () => ({
+          lease,
+          bytes: new Uint8Array([0, 1, 2, 3]).subarray(1, 3),
+          bytesMediaType: "image/png",
+        })),
+        releaseEidosFileAsset: vi.fn(async () => undefined),
+      },
+    })
+    const session = createEidosLiteAssetSession("session-1", "file-1")
+    const ctx = { requestId: "cover" }
+    await session.resolveThumbnail!(
+      { sessionId: "session-1", entryId: lease.entryId, size: 128 },
+      ctx
+    )
+    const source = await eidosLiteAssetPresenter.loadImage!({
+      sessionId: "session-1",
+      lease,
+      altText: "photo",
+    })
+    await session.services.releaseAsset(
+      { sessionId: "session-1", leaseId: lease.leaseId },
+      ctx
+    )
+    expect(source).toBe(bitmap)
+    expect(
+      new Uint8Array(await decode.mock.calls[0]![0].arrayBuffer())
+    ).toEqual(new Uint8Array([1, 2]))
+    expect(bitmap.close).not.toHaveBeenCalled()
+    expect(() =>
+      eidosLiteAssetPresenter.renderImage({
+        sessionId: "session-1",
+        lease,
+        altText: "photo",
+      })
+    ).toThrow("unavailable")
+  })
   it("passes thumbnail sizes through IPC and releases inline video resources", async () => {
     const previewLease = {
       ...lease,

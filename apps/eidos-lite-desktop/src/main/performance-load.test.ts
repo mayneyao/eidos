@@ -11,7 +11,15 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 import { EIDOS_LITE_PERFORMANCE_BUDGET_MS } from "../shared/performance-contract"
-import { flattenSpaceTree, listSpaceTree } from "./space/space-paths"
+import {
+  flattenSpaceTree,
+  listSpaceDirectory,
+  listSpaceTree,
+} from "./space/space-paths"
+import {
+  filterLoadedExplorerEntries,
+  readSpaceFilterTree,
+} from "./space/filter-files"
 import { SpaceWatcher } from "./space/space-watcher"
 import { createEidosLiteFileRuntime } from "../runtime/eidos-file-runtime"
 
@@ -124,6 +132,31 @@ describe.runIf(performanceEnabled)("Eidos Lite PRD performance load", () => {
     expect(entries).toHaveLength(1_000)
     expect(durationMs).toBeLessThanOrEqual(
       EIDOS_LITE_PERFORMANCE_BUDGET_MS.explorerThousandEntries
+    )
+  })
+
+  it("keeps the startup ignore pass proportional to loaded entries in a 10,000-entry Space", async () => {
+    const canonical = await fs.realpath(watcherRoot)
+    const entries = await listSpaceDirectory(canonical, null)
+    const startedAt = performance.now()
+    const loaded = await filterLoadedExplorerEntries(canonical, "", entries)
+    const loadedMs = performance.now() - startedAt
+    const recursiveAt = performance.now()
+    const full = await readSpaceFilterTree(canonical, null, true)
+    const recursiveMs = performance.now() - recursiveAt
+    expect(flattenSpaceTree(loaded)).toHaveLength(100)
+    expect(flattenSpaceTree(full)).toHaveLength(10_000)
+    expect(loaded.map((entry) => entry.relativePath)).toEqual(
+      full.map((entry) => entry.relativePath)
+    )
+    console.info(
+      JSON.stringify({
+        benchmark: "explorer-ignore-10000",
+        loadedMs,
+        recursiveMs,
+        loadedBytes: Buffer.byteLength(JSON.stringify(loaded)),
+        recursiveBytes: Buffer.byteLength(JSON.stringify(full)),
+      })
     )
   })
 

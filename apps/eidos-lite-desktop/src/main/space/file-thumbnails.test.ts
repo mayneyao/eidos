@@ -17,6 +17,35 @@ vi.mock("electron", () => ({ nativeImage: native }))
 const identity = { device: 1, inode: 2, size: 1024, modifiedAtMs: 100 }
 
 describe("file thumbnail image decoding", () => {
+  it("sends large dimensions and unknown frame sizes to the sized system thumbnail API", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-thumb-bounds-"))
+    try {
+      const filename = path.join(root, "photo.png")
+      const png = Buffer.from(
+        "89504e470d0a1a0a0000000d494844520000400000004000",
+        "hex"
+      )
+      const jpeg = Buffer.from("ffd8ffe000040001ffc200110840004000", "hex")
+      const preview = Buffer.from([1, 2, 3])
+      native.createThumbnailFromPath.mockResolvedValue({
+        isEmpty: () => false,
+        toPNG: () => preview,
+      })
+      native.createFromBuffer.mockReturnValue({
+        isEmpty: () => false,
+        getSize: () => ({ width: 128, height: 64 }),
+      })
+      for (const bytes of [png, jpeg, jpeg.subarray(0, 7)]) {
+        native.createFromBuffer.mockClear()
+        await fs.writeFile(filename, bytes)
+        expect(await generateSystemFileThumbnail(filename, 128)).toBe(preview)
+        expect(native.createFromBuffer).toHaveBeenCalledExactlyOnceWith(preview)
+      }
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
   it("decodes raster content before asking the system for an extension-based preview", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-raster-thumb-"))
     try {
@@ -45,7 +74,9 @@ describe("file thumbnail image decoding", () => {
         isEmpty: () => false,
         toPNG: () => png,
       })
-      expect(await generateSystemFileThumbnail(filename, 512)).toEqual(output)
+      native.createFromBuffer.mockClear()
+      expect(await generateSystemFileThumbnail(filename, 512)).toEqual(png)
+      expect(native.createFromBuffer).not.toHaveBeenCalled()
       expect(native.createThumbnailFromPath).toHaveBeenCalledWith(filename, {
         width: 512,
         height: 512,

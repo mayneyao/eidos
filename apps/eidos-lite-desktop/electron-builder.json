@@ -27,7 +27,8 @@
     "**/node_modules/typescript/{package.json,LICENSE*,ThirdPartyNoticeText.txt,lib/typescript.js}",
     "**/node_modules/selfsigned/**/*",
     "**/node_modules/node-forge/**/*",
-    "!dist-app{,/**/*}"
+    "!dist-!(electron){,/**/*}",
+    "!**/app.asar.unpacked{,/**/*}"
   ],
   "asarUnpack": [
     "**/node_modules/typescript/**/*",

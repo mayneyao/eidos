@@ -11,6 +11,51 @@ import { flattenSpaceTree } from "./space-paths"
 import { SpacePathIndex } from "./path-search"
 afterEach(() => vi.restoreAllMocks())
 
+it("applies nested ignores only to loaded folders until a recursive search", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "lite-lazy-"))
+  const state = await fs.mkdtemp(path.join(os.tmpdir(), "lite-lazy-state-"))
+  const graft = new GraftClient({ sdkTransport: new GraftInProcessTransport() })
+  const scan = vi.spyOn(filters, "readSpaceFilterTree")
+  let session: SpaceSession | undefined
+  try {
+    await fs.mkdir(path.join(root, "docs"))
+    await fs.writeFile(path.join(root, ".gitignore"), "*.tmp\n")
+    await fs.writeFile(path.join(root, "docs/.gitignore"), "secret.md\n")
+    for (const file of [
+      "draft.tmp",
+      "docs/secret.md",
+      "docs/draft.tmp",
+      "docs/public.md",
+    ])
+      await fs.writeFile(path.join(root, file), "test")
+    session = await SpaceSession.create(root, state, { graft, readOnly: true })
+    await session.snapshot()
+    const browse = () =>
+      session!.filterFiles([], null, true, undefined, "loaded")
+    const initial = await browse()
+    expect(initial.find((entry) => entry.name === "docs")).toMatchObject({
+      childrenLoaded: false,
+      children: [],
+    })
+    expect(initial.some((entry) => entry.name === "draft.tmp")).toBe(false)
+    await session.loadDirectory("docs")
+    const expanded = (await browse()).find((entry) => entry.name === "docs")
+    expect(
+      expanded?.children
+        ?.filter((entry) => entry.name !== ".gitignore")
+        .map((entry) => entry.name)
+    ).toEqual(["public.md"])
+    expect(scan).not.toHaveBeenCalled()
+    await session.filterFiles([], null, true)
+    expect(scan).toHaveBeenCalledOnce()
+  } finally {
+    await session?.close()
+    await graft.close()
+    await fs.rm(root, { recursive: true, force: true })
+    await fs.rm(state, { recursive: true, force: true })
+  }
+})
+
 it.each([true, false])(
   "defers recursive indexing until search (readOnly=%s)",
   async (readOnly) => {

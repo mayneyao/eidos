@@ -31,14 +31,20 @@ it("applies ignore rules to unfiltered folders and rejects a scan after the opti
     },
   ]
   let current!: ReturnType<typeof useExplorerFileFilter>
-  function Harness({ ignore }: { ignore: boolean }) {
+  function Harness({
+    ignore,
+    search = false,
+  }: {
+    ignore: boolean
+    search?: boolean
+  }) {
     current = useExplorerFileFilter(
       "fixture",
       null,
       [],
       entries,
       undefined,
-      false,
+      search,
       ignore
     )
     return null
@@ -46,7 +52,7 @@ it("applies ignore rules to unfiltered folders and rejects a scan after the opti
   const root = createRoot(document.createElement("div"))
   try {
     await act(async () => root.render(<Harness ignore />))
-    expect(scan).toHaveBeenCalledWith([], null, true)
+    expect(scan).toHaveBeenCalledWith([], null, true, undefined, "loaded")
     await act(async () => root.render(<Harness ignore={false} />))
     expect(current.entries).toBe(entries)
     await act(async () => pending[0]!([]))
@@ -54,6 +60,11 @@ it("applies ignore rules to unfiltered folders and rejects a scan after the opti
     await act(async () => root.render(<Harness ignore />))
     await act(async () => pending[1]!([]))
     expect(current.entries).toEqual([])
+    await act(async () => root.render(<Harness ignore search />))
+    expect(scan).toHaveBeenLastCalledWith([], null, true)
+    await act(async () => root.render(<Harness ignore />))
+    expect(scan).toHaveBeenCalledTimes(4)
+    expect(scan).toHaveBeenLastCalledWith([], null, true, undefined, "loaded")
   } finally {
     await act(async () => root.unmount())
   }

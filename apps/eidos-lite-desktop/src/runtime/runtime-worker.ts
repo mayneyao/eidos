@@ -59,8 +59,10 @@ if (!parentPort) throw new Error("Eidos File runtime requires a utility parent")
 let openedRuntime: EidosLiteFileRuntime | null = null
 let markdownLinkBatch: MarkdownLinkBatch | null = null
 let source: EidosRuntimeEditorDataSource | null = null
-let calendarSource: Promise<EidosRuntimeEditorDataSource> | null = null
-let calendarWindowSource: Promise<EidosRuntimeEditorDataSource> | null = null
+const calendarSources = new Map<
+  "period" | "window",
+  Promise<EidosRuntimeEditorDataSource>
+>()
 const connectionId = randomUUID()
 
 function requireSource(): EidosRuntimeEditorDataSource {
@@ -149,46 +151,35 @@ async function runtimeCall(
   calendarWindowVersion?: 1
 ): Promise<unknown> {
   const legacySource = requireSource()
-  if (calendarQueryVersion === 2 && !calendarSource) {
-    const declaredSource = new EidosRuntimeEditorDataSource(
-      legacySource.runtime,
-      legacySource.path,
-      { calendarQueryVersion: 2 }
-    )
-    const pending: Promise<EidosRuntimeEditorDataSource> = declaredSource
-      .initialize()
-      .then(() => declaredSource)
-      .catch((error) => {
-        if (calendarSource === pending) calendarSource = null
-        throw error
-      })
-    calendarSource = pending
+  if (method === "getExternalChangeProbe") {
+    return { connectionId, dataVersion: requireRuntime().externalDataVersion() }
   }
-  if (
-    calendarWindowVersion === 1 &&
-    calendarQueryVersion === 2 &&
-    !calendarWindowSource
-  ) {
-    const declared = new EidosRuntimeEditorDataSource(
-      legacySource.runtime,
-      legacySource.path,
-      { calendarQueryVersion: 2, calendarWindowVersion: 1 }
-    )
-    const pending = declared
-      .initialize()
-      .then(() => declared)
-      .catch((error) => {
-        if (calendarWindowSource === pending) calendarWindowSource = null
+  let dataSource = legacySource
+  if (calendarQueryVersion === 2) {
+    const key = calendarWindowVersion === 1 ? "window" : "period"
+    let pending = calendarSources.get(key)
+    if (!pending) {
+      const declared = new EidosRuntimeEditorDataSource(
+        legacySource.runtime,
+        legacySource.path,
+        { calendarQueryVersion: 2, calendarWindowVersion }
+      )
+      // initialize() already reads a complete snapshot, including row counts.
+      // Share initialization, but only the initiating call can use that snapshot.
+      const initial = declared.initialize()
+      pending = initial.then(() => declared)
+      calendarSources.set(key, pending)
+      try {
+        dataSource = await pending
+      } catch (error) {
+        if (calendarSources.get(key) === pending) calendarSources.delete(key)
         throw error
-      })
-    calendarWindowSource = pending
+      }
+      if (method === "getSnapshot") return initial
+    } else {
+      dataSource = await pending
+    }
   }
-  const dataSource =
-    calendarWindowVersion === 1 && calendarQueryVersion === 2
-      ? await calendarWindowSource!
-      : calendarQueryVersion === 2
-        ? await calendarSource!
-        : legacySource
   switch (method) {
     case "readContentLinkDocuments":
       return readContentLinkDocuments(dataSource)
@@ -227,11 +218,6 @@ async function runtimeCall(
       )
     case "getSnapshot":
       return dataSource.getSnapshot()
-    case "getExternalChangeProbe":
-      return {
-        connectionId,
-        dataVersion: requireRuntime().externalDataVersion(),
-      }
     case "allocateFileEntry":
       return requireRuntime().allocateFileEntry(
         objectValue(args[0], "File entry allocation") as {
@@ -262,7 +248,8 @@ async function runtimeCall(
               args[6],
               "projection"
             ) as unknown as EidosFileRowPageProjection)
-      return dataSource.getPage(
+      const runtime = requireRuntime()
+      const page = await dataSource.getPage(
         tableId,
         offset,
         limit,
@@ -271,11 +258,15 @@ async function runtimeCall(
         cursor,
         projection
       )
+      runtime.rememberFileRows?.(tableId, page.rows)
+      return page
     }
     case "getPages": {
       if (!Array.isArray(args[1])) throw new Error("queries must be an array")
-      return dataSource.getPages(
-        requireString(args[0], "tableId"),
+      const runtime = requireRuntime()
+      const tableId = requireString(args[0], "tableId")
+      const pages = await dataSource.getPages(
+        tableId,
         args[1].map(
           (query) => objectValue(query, "query") as EidosFileRowQuery
         ),
@@ -287,6 +278,9 @@ async function runtimeCall(
               "projection"
             ) as unknown as EidosFileRowPageProjection)
       )
+      for (const page of pages ?? [])
+        runtime.rememberFileRows?.(tableId, page.rows)
+      return pages
     }
     case "getRow":
       return dataSource.getRow(
@@ -457,8 +451,7 @@ async function handle(request: RuntimeWorkerRequest): Promise<unknown> {
         }
       )
       source = openedRuntime.source
-      calendarSource = null
-      calendarWindowSource = null
+      calendarSources.clear()
       return {
         snapshot: openedRuntime.initialSnapshot,
         readOnly: source.readOnly,
@@ -486,8 +479,7 @@ async function handle(request: RuntimeWorkerRequest): Promise<unknown> {
         readOnly: request.readOnly,
       })
       source = openedRuntime.source
-      calendarSource = null
-      calendarWindowSource = null
+      calendarSources.clear()
       return {
         snapshot: openedRuntime.initialSnapshot,
         readOnly: source.readOnly,
@@ -562,8 +554,7 @@ async function handle(request: RuntimeWorkerRequest): Promise<unknown> {
       } finally {
         openedRuntime = null
         source = null
-        calendarSource = null
-        calendarWindowSource = null
+        calendarSources.clear()
       }
       return { closed: true }
     }

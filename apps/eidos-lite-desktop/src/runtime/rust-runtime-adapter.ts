@@ -27,7 +27,7 @@ interface NativeEidosRuntimeInstance {
   ): Promise<string>
   cancelRead(): void
   dataVersion(): string
-  setSpaceFileColumns(fields: string[]): void
+  setSpaceFileColumns(fields: string[], localFields: string[]): void
   loadExtension(extPath: string): void
   close(): void
 }
@@ -52,7 +52,7 @@ export interface RustRuntimeClient extends RuntimeClient {
     Awaited<ReturnType<RuntimeClient["mutateRows"]>> & { rowCount: string }
   >
   rustDataVersion(): string
-  setSpaceFileColumns(fields: string[]): void
+  setSpaceFileColumns(fields: string[], localFields: string[]): void
   rustLoadExtension(extPath: string): void
 }
 
@@ -350,7 +350,8 @@ function wrapNativeHandle(
       }
     },
     rustDataVersion: () => handle.dataVersion(),
-    setSpaceFileColumns: (fields) => handle.setSpaceFileColumns(fields),
+    setSpaceFileColumns: (fields, localFields) =>
+      handle.setSpaceFileColumns(fields, localFields),
     rustLoadExtension: (extPath: string) => handle.loadExtension(extPath),
   }
 }

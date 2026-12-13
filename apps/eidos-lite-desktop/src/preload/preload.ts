@@ -377,13 +377,20 @@ const api: EidosLiteApi = {
       limit,
       includeDirectories
     ),
-  filterSpaceFiles: (filter, directory, respectGitignore, calendarExecution) =>
+  filterSpaceFiles: (
+    filter,
+    directory,
+    respectGitignore,
+    calendarExecution,
+    scope
+  ) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.filterFiles,
       filter,
       directory,
       respectGitignore,
-      calendarExecution
+      calendarExecution,
+      scope
     ),
   getExplorerFilterFields: (consumer?: {
     calendarQueryVersion: 2
