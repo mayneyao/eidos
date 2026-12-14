@@ -1,0 +1,262 @@
+.model-list-heading,
+.model-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.model-list-heading {
+  margin-bottom: 0.5rem;
+}
+.model-list-heading .settings-subheading {
+  margin: 0;
+}
+.model-setup {
+  margin-bottom: 1rem;
+}
+.model-key-form {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.85rem;
+}
+.settings-row + .model-key-form,
+.model-provider + .model-provider {
+  border-top: 1px solid var(--line);
+}
+.model-key-form label {
+  display: grid;
+  grid-template-columns: minmax(5rem, 23%) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.75rem;
+}
+.model-key-form :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 2rem;
+  padding: 0 0.55rem;
+  border: 1px solid var(--control-border);
+  border-radius: 0.35rem;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+}
+.model-key-form :is(input, select):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.model-form-footer small {
+  flex: 1 1 12rem;
+}
+.model-settings small,
+.model-settings p,
+.model-provider-count {
+  font-size: 0.6875rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+.model-settings [role="alert"] {
+  color: var(--danger);
+}
+.model-setup .settings-row {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.model-provider {
+  --provider-icon: 1.125rem;
+  --provider-gap: 0.65rem;
+  --provider-inset: 0.8rem;
+}
+.model-provider-toggle {
+  padding-inline: var(--provider-inset);
+  width: 100%;
+  text-align: start;
+  color: var(--ink);
+  border: 0;
+  background: transparent;
+  gap: var(--provider-gap);
+  cursor: pointer;
+}
+.model-provider-toggle:disabled {
+  cursor: default;
+}
+.model-provider-toggle[aria-expanded="false"]:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.model-provider-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.model-provider-toggle .settings-row-copy {
+  overflow-wrap: anywhere;
+}
+.model-provider-toggle svg {
+  flex: none;
+  color: var(--ink-muted);
+}
+.model-provider-toggle[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+.model-provider-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.model-provider-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 var(--provider-inset) 0.75rem
+    calc(var(--provider-inset) + var(--provider-icon) + var(--provider-gap));
+}
+.model-provider-details > :is(small, p) {
+  margin: 0;
+  flex: 1 1 11rem;
+}
+.model-provider-details [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-basis: auto;
+}
+.model-provider-details [role="status"] svg {
+  color: var(--success);
+  flex: none;
+}
+.model-provider-details .settings-row-actions {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  flex-shrink: 1;
+}
+.model-provider-toggle small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.model-ignored {
+  margin-top: 1rem;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+}
+.model-ignored summary::-webkit-details-marker {
+  display: none;
+}
+.model-ignored[open] summary svg {
+  transform: rotate(90deg);
+}
+.model-ignored summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  list-style: none;
+  cursor: pointer;
+  width: fit-content;
+  padding-block: 0.25rem;
+}
+.model-ignored .settings-row {
+  padding-inline: 0;
+}
+
+.provider-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--line);
+}
+.provider-search input {
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--ink);
+  font-size: 0.75rem;
+  flex: 1;
+  min-width: 0;
+}
+.provider-search:focus-within {
+  box-shadow: inset 0 -2px var(--focus);
+}
+.provider-options {
+  max-height: min(24rem, 50vh);
+  overflow: auto;
+  padding: 0.3rem;
+}
+.provider-options h4,
+.provider-options p {
+  margin: 0.65rem 0.5rem 0.25rem;
+  font-size: 0.6875rem;
+  color: var(--ink-muted);
+  font-weight: 550;
+}
+.provider-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  gap: 0.5rem;
+  background: transparent;
+  border: 0;
+  border-radius: 0.3rem;
+  color: var(--ink);
+  font-size: 0.75rem;
+  text-align: start;
+  cursor: pointer;
+}
+.provider-choice > svg {
+  margin-left: auto;
+  color: var(--ink-muted);
+}
+.provider-choice:hover {
+  background: var(--surface-hover);
+}
+.provider-choice:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.model-device-code {
+  font-size: 1rem;
+  letter-spacing: 0.08em;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.model-provider-toggle .model-provider-icon {
+  width: var(--provider-icon);
+  height: var(--provider-icon);
+}
+.model-ignored .settings-row {
+  gap: 0.65rem;
+}
+
+.model-context-form {
+  flex: 1 0 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  gap: 0.45rem;
+}
+.model-context-form label {
+  grid-template-columns: 7rem minmax(0, 1fr);
+}
+.model-context-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem 0.5rem;
+  align-items: center;
+}
+.model-context-input label {
+  grid-column: 1;
+  min-width: 0;
+}
+.model-context-form button {
+  justify-self: end;
+}
+.model-context-form small {
+  margin-bottom: 0.25rem;
+}

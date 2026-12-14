@@ -1,0 +1,81 @@
+import { expect, it } from "vitest"
+import { decodePackage } from "@eidos.space/plugin-runtime/package"
+import { compileDraft } from "./agent-plugin"
+
+const draft = {
+  name: "Focus Timer",
+  id: "local.studio0123456789abcdef",
+  revision: 1,
+  source:
+    'import type { Mount } from "@eidos.space/plugin-sdk"\nconst mount: Mount = (ctx, root) => {\n  const heading = document.createElement("h1")\n  heading.textContent = "Focus timer"\n  const clock = document.createElement("p")\n  clock.style.fontSize = "56px"\n  const toggle = document.createElement("button")\n  let left = 1500\n  let running = false\n  function render() {\n    clock.textContent = Math.floor(left/60) + ":" + String(left%60).padStart(2,"0")\n    toggle.textContent = running ? "Pause" : "Start"\n  }\n  toggle.onclick = () => {running = !running; render()}\n  const timer = setInterval(() => {if (running && left) {left--; render()}}, 1000)\n  ctx.signal.addEventListener("abort", () => clearInterval(timer))\n  render()\n  root.append(heading,clock,toggle)\n}\nexport default mount',
+}
+it("keeps legacy drafts as navigation pages and ignores extra declarations", async () => {
+  const pkg = decodePackage(
+    await compileDraft({
+      ...draft,
+      background: { entry: "main.ts" },
+      permissions: ["network"],
+    })
+  )
+  expect(pkg.manifest.views).toMatchObject([
+    { kind: "page", title: draft.name },
+  ])
+  expect(pkg.manifest.background).toBeUndefined()
+  expect(pkg.manifest.version).toBe("0.1.1")
+}, 15000)
+it("builds a read-only text file view without workspace access", async () => {
+  const pkg = decodePackage(
+    await compileDraft({
+      ...draft,
+      kind: "file",
+      extensions: [".txt"],
+      document: true,
+      access: "write",
+      workspace: { files: true },
+    })
+  )
+  expect(pkg.manifest.views).toMatchObject([
+    { kind: "file", capabilities: ["document"], access: "read" },
+  ])
+  expect(pkg.manifest.workspace).toBeUndefined()
+  expect(pkg.manifest.placements).toEqual([
+    { location: "file/open", extensions: [".txt"], view: "main" },
+  ])
+}, 15000)
+
+it("rejects arbitrary CSS or TypeScript supplied as a theme", async () => {
+  for (const source of [
+    draft.source,
+    "body { color: red }",
+    ':root[data-theme="light"] { --theme-ink: #111; } :root[data-theme="dark"] { --unknown: #222; }',
+  ]) {
+    await expect(
+      compileDraft({ ...draft, kind: "theme", source })
+    ).rejects.toThrow()
+  }
+})
+
+it("rejects mismatched or unsupported view declarations", async () => {
+  for (const overrides of [
+    { kind: "theme", extensions: [".jpg"] },
+    { kind: "theme", document: false },
+    { kind: "page", extensions: [".jpg"] },
+    { kind: "page", document: true },
+    { kind: "other" },
+    { kind: "file" },
+    ...[[], [".eidos"], [".png", ".png"], ["*"], [".PNG"], [".jpg/abc"]].map(
+      (extensions) => ({ kind: "file", extensions })
+    ),
+  ]) {
+    await expect(compileDraft({ ...draft, ...overrides })).rejects.toThrow(
+      "Invalid plugin draft"
+    )
+  }
+})
+
+it("rejects foreign identifiers and invalid TypeScript", async () => {
+  await expect(compileDraft({ ...draft, id: "other.plugin" })).rejects.toThrow()
+  await expect(
+    compileDraft({ ...draft, source: "export default 123" })
+  ).rejects.toThrow()
+}, 15000)

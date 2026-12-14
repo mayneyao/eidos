@@ -534,6 +534,7 @@ describe("EidosFileRecordInspector", () => {
 
   it("renders disabled records as readable values and keeps URLs activatable", async () => {
     const uri = "https://example.com/published-record"
+    const openNewTab = vi.fn()
     const activateUrl = vi.fn(async () => undefined)
     const urlField: EidosFileFieldInfo = {
       ...fields[0],
@@ -544,7 +545,10 @@ describe("EidosFileRecordInspector", () => {
 
     await act(async () => {
       root.render(
-        <EidosFileUIProvider activateUrl={activateUrl}>
+        <EidosFileUIProvider
+          activateUrl={activateUrl}
+          urlActions={{ openNewTab, menu: () => [] }}
+        >
           <EidosFileRecordInspector
             row={{ _id: "row_1", website: uri }}
             fields={[urlField]}
@@ -567,6 +571,14 @@ describe("EidosFileRecordInspector", () => {
       await Promise.resolve()
     })
     expect(activateUrl).toHaveBeenCalledWith(uri)
+    expect(link?.dataset.webUrl).toBe(uri)
+    await act(async () => {
+      link?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, metaKey: true })
+      )
+    })
+    expect(openNewTab).toHaveBeenCalledWith(uri)
+    expect(activateUrl).toHaveBeenCalledOnce()
   })
 
   it.each(["page", "panel"] as const)(

@@ -1,6 +1,24 @@
 import { renderSafeMarkdown } from "./markdown-preview"
 
 describe("safe Markdown preview", () => {
+  it("only makes relative file references available for workspace preview", () => {
+    const html = renderSafeMarkdown(
+      "[OK](./notes/a%20b.eidos) [other](https://example.org/x.md) [up](%2e%2e/private.md) [abs](/etc/x.md) [win](C:%5Ctemp%5Cx.md) ![img](local.png)",
+      true,
+      true
+    )
+    expect(html.match(/data-space-file=/g)).toHaveLength(1)
+    expect(html).toContain('data-space-file="notes/a b.eidos"')
+    expect(html).not.toMatch(/<(a|img)\b/)
+  })
+  it("keeps agent replies inert, including remote images", () => {
+    const result = renderSafeMarkdown(
+      "[link](https://example.org) ![image](https://example.org/image.png) <img src=x>",
+      true
+    )
+    expect(result).not.toMatch(/<(img|a)\b/)
+    expect(result).toContain("link")
+  })
   it("renders GFM without allowing raw HTML or executable URLs", () => {
     const document = renderSafeMarkdown(
       [

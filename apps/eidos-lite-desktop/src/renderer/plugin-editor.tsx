@@ -9,6 +9,7 @@ import {
 import type { PluginOpenResult, PluginRpcResult } from "../shared/plugins"
 import { useEidosLiteI18n } from "./i18n"
 import { textDraftLifecycle } from "./text-draft-lifecycle"
+import { acceptDraft } from "./agent/draft-target"
 import { pluginTheme } from "./plugin-theme"
 import { resourceClipPath } from "./plugin-resource-clip"
 import type {
@@ -24,6 +25,7 @@ const PluginResource = lazy(async () => {
 
 export function PluginEditor({
   instance,
+  closeOnUnmount = true,
   onDraft,
   onFallback,
   onRetry,
@@ -36,6 +38,7 @@ export function PluginEditor({
   onError,
 }: {
   instance: Instance
+  closeOnUnmount?: boolean
   onDraft(change: TextChange | null, path?: string): void
   onFallback(): void
   onRetry(): void
@@ -95,6 +98,8 @@ export function PluginEditor({
   }
   const [error, setError] = useState<string | null>(null)
   const [closed, setClosed] = useState(false)
+  const [proposal, setProposal] = useState<PluginRpcResult["agentDraft"]>()
+  const [unavailable, setUnavailable] = useState(false)
   const [notification, setNotification] = useState<string | null>(null)
   const [resources, setResources] = useState<
     Record<
@@ -168,6 +173,8 @@ export function PluginEditor({
     loads.current = 0
     setError(null)
     setClosed(false)
+    setProposal(undefined)
+    setUnavailable(false)
     setResources({})
     let connected = false
     const sendTheme = () => {
@@ -184,7 +191,22 @@ export function PluginEditor({
           "*"
         )
     }
-    const themeObserver = new MutationObserver(sendTheme)
+    // A theme package can be applied or cleared without changing light/dark mode.
+    const themeObserver = new MutationObserver((changes) => {
+      if (
+        changes.some(
+          (change) =>
+            change.type === "attributes" ||
+            [...change.addedNodes, ...change.removedNodes].some(
+              (node) =>
+                node instanceof HTMLStyleElement &&
+                node.hasAttribute("data-eidos-plugin-theme")
+            )
+        )
+      )
+        sendTheme()
+    })
+    themeObserver.observe(document.head, { childList: true })
     themeObserver.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class", "style", "data-theme"],
@@ -360,6 +382,10 @@ export function PluginEditor({
             }
             if (result.draft !== undefined)
               callbacks.current.onDraft(result.draft, result.draftPath)
+            if (result.agentDraft) {
+              // Never replace text while the user is reviewing it.
+              setProposal((prev) => prev ?? result.agentDraft)
+            }
             if (result.notification !== undefined) {
               setNotification(result.notification)
               callbacks.current.onNotification?.(result.notification)
@@ -446,7 +472,7 @@ export function PluginEditor({
       clearTimeout(timeout)
       // React StrictMode replays effects without disposing the actual frame.
       queueMicrotask(() => {
-        if (lease.current !== instance.ticket)
+        if (closeOnUnmount && lease.current !== instance.ticket)
           void window.eidosLite
             .closePluginEditor(instance.ticket)
             .catch(() => {})
@@ -455,6 +481,41 @@ export function PluginEditor({
   }, [instance.ticket])
   return (
     <section className="plugin-editor" aria-label={instance.editor.label}>
+      {!closed && !error && proposal && (
+        <div className="plugin-draft-review">
+          <div dir="auto">{proposal.text}</div>
+          {unavailable && (
+            <span role="alert">
+              {t("Open the original chat and finish any queued edit first.")}
+            </span>
+          )}
+          <footer>
+            <strong>{instance.editor.pluginName}</strong>
+            <button
+              type="button"
+              onClick={() => {
+                setProposal(undefined)
+                setUnavailable(false)
+              }}
+            >
+              {t("Cancel")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!acceptDraft(proposal)) {
+                  setUnavailable(true)
+                  return
+                }
+                setProposal(undefined)
+                setUnavailable(false)
+              }}
+            >
+              {t("Add to chat")}
+            </button>
+          </footer>
+        </div>
+      )}
       {notification && <div role="status">{notification}</div>}
       {error && (
         <div className="plugin-error" role="alert">
@@ -471,6 +532,7 @@ export function PluginEditor({
         <div
           style={{
             position: "relative",
+            display: proposal && !error ? "none" : undefined,
             flex: 1,
             minHeight: 0,
             overflow: "hidden",

@@ -1,3 +1,4 @@
+import type { AgentDatabaseGrant } from "@eidos.space/plugin-sdk"
 import {
   pluginLanguageData,
   localizePluginManifest,
@@ -88,6 +89,21 @@ function parseScope(value: unknown): PluginSpaceConfig {
     plugins[id] = { enabled: binding.enabled }
     if (validHash(binding.backgroundApproval))
       plugins[id].backgroundApproval = binding.backgroundApproval
+    if (validHash(binding.agentApproval))
+      plugins[id].agentApproval = binding.agentApproval
+    if (binding.database) {
+      const { hash, path, fileId, context, completed } = object(
+        binding.database
+      )
+      if (
+        validHash(hash) &&
+        typeof path === "string" &&
+        typeof fileId === "string" &&
+        typeof context === "boolean" &&
+        typeof completed === "boolean"
+      )
+        plugins[id].database = { hash, path, fileId, context, completed }
+    }
     if (
       binding.sidecarApproval &&
       typeof binding.sidecarApproval === "object"
@@ -515,15 +531,41 @@ export class PluginStore {
       binding.backgroundApproval === hash
     )
   }
+  async bindDatabase(
+    id: string,
+    space: string,
+    hash: string,
+    grant?: AgentDatabaseGrant
+  ) {
+    await this.update((config) => {
+      const binding = config.spaces[space]?.plugins[id]
+      if (
+        !binding?.enabled ||
+        binding.agentApproval !== hash ||
+        config.installed[id]?.hash !== hash
+      )
+        throw Error("Grant changed")
+      if (grant) binding.database = grant
+      else delete binding.database
+    })
+  }
   async approveBackground(id: string, spaceId: string, hash: string) {
+    return this.approveExecution(id, spaceId, hash, "backgroundApproval")
+  }
+  async approveExecution(
+    id: string,
+    spaceId: string,
+    hash: string,
+    key: "backgroundApproval" | "agentApproval"
+  ) {
     await this.update((config) => {
       const binding = config.spaces[spaceId]?.plugins[id]
       if (
         !binding?.enabled ||
         (this.trials.get(id) ?? config.installed[id]?.hash) !== hash
       )
-        throw new PluginError("STALE_REVISION", "Background grant changed")
-      binding.backgroundApproval = hash
+        throw new PluginError("STALE_REVISION", "Plugin grant changed")
+      binding[key] = hash
     })
   }
   async sidecarApproved(

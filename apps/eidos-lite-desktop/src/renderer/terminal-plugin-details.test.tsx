@@ -9,7 +9,7 @@ it("enables the built-in Terminal and saves its layout and shell", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   let preferences = {
     ...DEFAULT_RENDERER_PREFERENCES,
-    builtInPlugins: { terminal: false },
+    builtInPlugins: { terminal: false, agent: false },
   }
   const updatePreferences = vi.fn(
     async (patch: Partial<EidosLitePreferences>) =>
@@ -34,7 +34,7 @@ it("enables the built-in Terminal and saves its layout and shell", async () => {
     host.querySelector<HTMLButtonElement>('[role="switch"]')?.click()
   })
   expect(updatePreferences).toHaveBeenCalledWith({
-    builtInPlugins: { terminal: true },
+    builtInPlugins: { terminal: true, agent: false },
   })
   await act(async () => {
     host

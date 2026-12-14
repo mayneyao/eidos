@@ -209,6 +209,7 @@ export function parseManifest(input: unknown): PluginManifest {
       "actions",
       "formatters",
       "hooks",
+      "agent",
       "placements",
       "settings",
       "browser",
@@ -555,6 +556,135 @@ export function parseManifest(input: unknown): PluginManifest {
     invalid("Invalid plugin version")
   if (m.extension !== undefined) entryPath(m.extension)
   const views = collection(m.views)
+  if (m.agent !== undefined) {
+    const version = String(record(m.requires).pluginApi).split(".").map(Number)
+    if (!(version[0]! > 3 || (version[0] === 3 && version[1]! >= 14)))
+      invalid("Agent contributions require plugin API 3.14.0 or newer")
+    const agent = record(m.agent)
+    fields(
+      agent,
+      [],
+      ["tools", "skills", "observe", "metrics", "database", "sessionTitles"]
+    )
+    if (
+      agent.sessionTitles !== undefined &&
+      (agent.sessionTitles !== true ||
+        agent.metrics !== true ||
+        (version[0] === 3 && version[1]! < 21))
+    )
+      invalid("Session titles require metrics and plugin API 3.21.0")
+    const supportsMetrics = version[0]! > 3 || version[1]! >= 16
+    if (
+      agent.metrics !== undefined &&
+      (!supportsMetrics || agent.observe !== true || agent.metrics !== true)
+    )
+      invalid("Agent metrics require observation and plugin API 3.16.0")
+    if (
+      agent.observe !== undefined &&
+      (agent.observe !== true ||
+        !views.some((v) => v.kind === "page") ||
+        (version[0] === 3 && version[1]! < 15))
+    )
+      invalid(
+        "Agent observation requires a page and plugin API 3.15.0 or newer"
+      )
+    const tools = collection(agent.tools)
+    if (agent.database !== undefined) {
+      const db = record(agent.database)
+      fields(db, ["handler"], ["context", "completed"])
+      if (
+        (version[0] === 3 && version[1]! < 20) ||
+        !tools.some((t) => t.id === db.handler) ||
+        !views.some((v) => v.kind === "page") ||
+        [db.context, db.completed].some((x) => x !== undefined && x !== true)
+      )
+        invalid(
+          "Agent database requires API 3.20, a page and a declared tool handler"
+        )
+    }
+    const skills = collection(agent.skills)
+    if (
+      (!tools.length && !skills.length && !agent.observe) ||
+      tools.length > 16 ||
+      skills.length > 16
+    )
+      invalid("Expected 1–16 agent tools or skills")
+    for (const item of [...tools, ...skills]) {
+      text(item.id, 32)
+      if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(String(item.id)))
+        invalid("Invalid agent contribution ID")
+      text(item.description, 512)
+    }
+    for (const tool of tools) {
+      fields(tool, ["id", "description", "entry"], ["extensions", "ui"])
+      if (tool.ui !== undefined) {
+        if (!supportsMetrics)
+          invalid("Agent tool UI requires plugin API 3.16.0")
+        const ui = record(tool.ui)
+        fields(ui, ["title", "fields"], ["status", "view", "draft"])
+        if (
+          ui.draft !== undefined &&
+          (ui.draft !== true ||
+            ui.view === undefined ||
+            (version[0] === 3 && version[1]! < 18))
+        )
+          invalid("Draft proposals require a result view and plugin API 3.18.0")
+        if (ui.view !== undefined) {
+          id(ui.view)
+          if (
+            (version[0] === 3 && version[1]! < 17) ||
+            !views.some((v) => v.id === ui.view && v.kind === "page") ||
+            !Array.isArray(m.placements) ||
+            !m.placements.some(
+              (p) => p?.location === "navigation" && p.view === ui.view
+            )
+          )
+            invalid(
+              "Result views require a navigation page and plugin API 3.17.0"
+            )
+        }
+        text(ui.title, 64)
+        if (ui.status !== undefined) text(ui.status, 80)
+        if (!Array.isArray(ui.fields)) invalid("Expected result fields")
+        const rows = ui.fields.map(record)
+        if (!rows.length || rows.length > 8)
+          invalid("Expected 1–8 result fields")
+        for (const row of rows) {
+          fields(row, ["key", "label"])
+          text(row.key, 64)
+          text(row.label, 48)
+          if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(row.key))
+            invalid("Invalid result key")
+        }
+        strings(rows.map((row) => row.key))
+      }
+      entryPath(tool.entry)
+      if (tool.extensions !== undefined) {
+        extensions(tool.extensions)
+        const allowed = new Set(
+          (Array.isArray(m.placements) ? m.placements : []).flatMap((p) =>
+            p?.location === "file/open" &&
+            views.some((v) => v.id === p.view && v.kind === "file") &&
+            Array.isArray(p.extensions)
+              ? p.extensions
+              : []
+          )
+        )
+        if (strings(tool.extensions).some((ext) => !allowed.has(ext)))
+          invalid("Tool requires a matching File View")
+      }
+    }
+    for (const skill of skills) {
+      fields(skill, ["id", "description", "body"])
+      if (
+        typeof skill.body !== "string" ||
+        !skill.body.trim() ||
+        skill.body.includes("\0") ||
+        new TextEncoder().encode(skill.body).length > 65536
+      )
+        invalid("Invalid plugin skill body")
+    }
+  }
   for (const template of collection(m.fileTemplates)) {
     const required = (
       m.requires as { pluginApi?: string } | undefined
@@ -655,13 +785,15 @@ export function parseManifest(input: unknown): PluginManifest {
     !actions.length &&
     !formatters.length &&
     !hooks.length &&
+    !m.agent &&
     !m.background &&
     !m.theme
   )
     invalid("At least one contribution is required")
   if (
     m.theme &&
-    (views.length ||
+    (m.agent ||
+      views.length ||
       actions.length ||
       formatters.length ||
       hooks.length ||

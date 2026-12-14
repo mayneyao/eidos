@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { AddToChat } from "./workbench/resources"
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import {
   EidosFileTableActionsContext,
   type EidosFileActionTarget,
@@ -24,6 +32,7 @@ import { PluginIcon } from "./plugin-icon"
 import { PluginTaskCard } from "./plugin-task-card"
 import { createTaskProgress } from "./task-progress"
 import {
+  MessageSquarePlus,
   Redo2,
   Undo2,
   ExternalLink,
@@ -48,6 +57,7 @@ interface Props {
   view?: EidosFileViewInfo
   query: EidosFileRowQuery
   disabled: boolean
+  allowChatWhenReadOnly?: boolean
   onSnapshot(snapshot: EidosFileSnapshot): void
   children: ReactNode
 }
@@ -73,6 +83,7 @@ function taskError(error: unknown) {
 }
 
 export function PluginTableActions(props: Props) {
+  const add = useContext(AddToChat)
   const { t } = useEidosLiteI18n()
   const [plugins, setPlugins] = useState<
     Array<{ manifest: PluginManifest; hash: string }>
@@ -109,7 +120,17 @@ export function PluginTableActions(props: Props) {
   const actions = useMemo(
     () => ({
       async list(target: EidosFileActionTarget) {
-        if (props.disabled) return []
+        const chatAction =
+          add && props.fileRelativePath
+            ? [
+                {
+                  id: "host/add-to-chat",
+                  title: t("Add to chat"),
+                  icon: <MessageSquarePlus />,
+                },
+              ]
+            : []
+        if (props.disabled) return props.allowChatWhenReadOnly ? chatAction : []
         const mappedFile =
           props.table.table.settings?.vtabModule === "fs_meta" &&
           target.rowId &&
@@ -162,6 +183,7 @@ export function PluginTableActions(props: Props) {
           : []
         return [
           ...fileActions,
+          ...chatAction,
           ...(
             await Promise.all(
               [...runners.current.values()].map((runner) => runner.list(target))
@@ -170,7 +192,38 @@ export function PluginTableActions(props: Props) {
         ]
       },
       run(id: string, target: EidosFileActionTarget) {
-        if (props.disabled) return
+        if (
+          props.disabled &&
+          !(props.allowChatWhenReadOnly && id === "host/add-to-chat")
+        )
+          return
+        if (id === "host/add-to-chat" && add && props.fileRelativePath) {
+          const { id: tableId, name: table } = props.table.table
+          const path = props.fileRelativePath
+          const ranges = target.ranges
+          if (ranges?.length) {
+            void (async () => {
+              if (!props.source.captureTableActionTarget)
+                throw Error(t("File unavailable"))
+              const rowIds = await props.source.captureTableActionTarget(
+                tableId,
+                props.query,
+                ranges
+              )
+              if (!rowIds.length) throw Error(t("File unavailable"))
+              add([{ path, table, tableId, rowIds }])
+            })().catch((err) => props.onError?.(err))
+          } else
+            add([
+              {
+                path,
+                table,
+                tableId,
+                rowIds: target.rowId ? [target.rowId] : undefined,
+              },
+            ])
+          return
+        }
         if (
           (id === "host/open-mapped-file" ||
             id === "host/open-mapped-file-sidebar" ||
@@ -204,6 +257,9 @@ export function PluginTableActions(props: Props) {
       },
     }),
     [
+      add,
+      props.allowChatWhenReadOnly,
+      props.query,
       props.disabled,
       props.source,
       props.table,

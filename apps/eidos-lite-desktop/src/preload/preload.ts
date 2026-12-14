@@ -1,3 +1,5 @@
+import { agentBridge } from "./agent"
+import type { BrowserEvent } from "../shared/sidebar-browser"
 import { contextBridge, ipcRenderer, webUtils } from "electron"
 import { PLUGIN_CHANNELS, type BluetoothPickerState } from "../shared/plugins"
 import type { TextSearchProgress } from "../shared/text-search"
@@ -98,8 +100,8 @@ const api: EidosLiteApi = {
     return () => ipcRenderer.removeListener(PLUGIN_CHANNELS.shortcut, handler)
   },
   listPlugins: () => ipcRenderer.invoke(PLUGIN_CHANNELS.list),
-  openPluginPage: (key, route) =>
-    ipcRenderer.invoke(PLUGIN_CHANNELS.page, key, route),
+  openPluginPage: (key, route, result) =>
+    ipcRenderer.invoke(PLUGIN_CHANNELS.page, key, route, result),
   openPluginExplorer: (key, state) =>
     ipcRenderer.invoke(PLUGIN_CHANNELS.explorer, key, state),
   setPluginExplorer: (key) =>
@@ -291,11 +293,11 @@ const api: EidosLiteApi = {
   checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.updateCheck),
   downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateDownload),
   restartToInstallUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateInstall),
-  openSettings: () => ipcRenderer.invoke(IPC_CHANNELS.settingsOpen),
+  openSettings: (page) => ipcRenderer.invoke(IPC_CHANNELS.settingsOpen, page),
   onSettingsNavigate: (listener) => {
     const handler = (
       _event: Electron.IpcRendererEvent,
-      page: "devices" | "account-sync" | "files"
+      page: "devices" | "account-sync" | "files" | "models"
     ) => listener(page)
     ipcRenderer.on(IPC_CHANNELS.settingsNavigate, handler)
     return () =>
@@ -435,12 +437,13 @@ const api: EidosLiteApi = {
   onWorkspaceShortcutCommand: (listener) => {
     const handler = (
       _event: Electron.IpcRendererEvent,
-      command: EidosLiteShortcutCommand
+      command: EidosLiteShortcutCommand | "close-workspace-tab"
     ) => listener(command)
     ipcRenderer.on(IPC_CHANNELS.workspaceShortcutCommand, handler)
     return () =>
       ipcRenderer.removeListener(IPC_CHANNELS.workspaceShortcutCommand, handler)
   },
+  ...agentBridge,
   listTerminalShells: () => ipcRenderer.invoke(IPC_CHANNELS.terminalShells),
   startTerminal: (cols, rows) =>
     ipcRenderer.invoke(IPC_CHANNELS.terminalStart, cols, rows),
@@ -480,6 +483,16 @@ const api: EidosLiteApi = {
     ipcRenderer.invoke(IPC_CHANNELS.openFile, relativePath),
   previewTextFile: (relativePath) =>
     ipcRenderer.invoke(IPC_CHANNELS.previewTextFile, relativePath),
+  browserCommand: (command) =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserCommand, command),
+  onBrowserEvent: (callback) => {
+    const handler = (_: Electron.IpcRendererEvent, event: BrowserEvent) =>
+      callback(event)
+    ipcRenderer.on(IPC_CHANNELS.browserEvent, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.browserEvent, handler)
+    }
+  },
   openHtmlPreview: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.htmlPreviewOpen, request),
   onHtmlPreviewPointerDown: (listener) => {
@@ -814,8 +827,8 @@ const api: EidosLiteApi = {
           encryption,
           selection
         ),
-  runSync: (action = "fetch") =>
-    ipcRenderer.invoke(IPC_CHANNELS.syncRun, action),
+  runSync: (action = "fetch", expectedSpaceId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.syncRun, action, expectedSpaceId),
   peerSync: (action, deviceId) =>
     ipcRenderer.invoke(IPC_CHANNELS.peerSync, action, deviceId),
   onSyncProgress: (listener) => {

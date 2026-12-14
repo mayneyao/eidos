@@ -5,7 +5,7 @@ import type {
   TextSearchProgress,
 } from "../shared/text-search"
 
-export type QuickOpenMode = "name" | "text"
+export type QuickOpenMode = "name" | "text" | "chats"
 
 interface SearchState {
   key: string
@@ -20,12 +20,20 @@ export function useQuickOpenSearch(
   mode: QuickOpenMode,
   options: TextSearchOptions,
   composing: boolean,
-  generation: number
+  generation: number,
+  includeDirectories = true
 ) {
-  const key = JSON.stringify([query, mode, options, composing, generation])
+  const key = JSON.stringify([
+    query,
+    mode,
+    options,
+    composing,
+    generation,
+    includeDirectories,
+  ])
   const [state, setState] = useState<SearchState | null>(null)
   useEffect(() => {
-    if (!query || composing) return
+    if (!query || composing || mode === "chats") return
     let active = true
     let started = false
     const requestId = crypto.randomUUID()
@@ -51,7 +59,7 @@ export function useQuickOpenSearch(
         const search =
           mode === "name"
             ? window.eidosLite
-                .searchSpacePaths(query, 50, true)
+                .searchSpacePaths(query, 50, includeDirectories)
                 .then((paths) => {
                   if (active) setState({ ...initial, paths, loading: false })
                 })
@@ -80,7 +88,8 @@ export function useQuickOpenSearch(
   // Results from a superseded query must never remain keyboard-activatable,
   // including the render before the previous effect's cleanup runs.
   const current = state?.key === key && !composing ? state : null
-  const loading = !!query && !composing && (current?.loading ?? true)
+  const loading =
+    mode !== "chats" && !!query && !composing && (current?.loading ?? true)
   const [showProgress, setShowProgress] = useState(false)
   useEffect(() => {
     setShowProgress(false)

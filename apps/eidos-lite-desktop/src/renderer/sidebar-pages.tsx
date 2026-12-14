@@ -5,7 +5,10 @@ import {
   MoreHorizontal,
   Pin,
   PinOff,
+  PanelRightOpen,
 } from "lucide-react"
+import { createPortal } from "react-dom"
+import { useContextMenuPosition } from "./menu-navigation"
 import { useEidosLiteI18n } from "./i18n"
 import { PluginIcon, type PluginIconDefinition } from "./plugin-icon"
 
@@ -15,12 +18,14 @@ export function SidebarPages({
   activePage,
   disabled,
   onPage,
+  onPageInSidebar,
 }: {
   pages: { key: string; title: string; icon?: PluginIconDefinition }[]
   spaceId: string
   activePage?: string | null
   disabled?: boolean
   onPage(key: string): void
+  onPageInSidebar?(key: string, title: string): void
 }) {
   const { t } = useEidosLiteI18n()
   const storageKey = `eidos-lite:pinned-pages:${spaceId}`
@@ -54,6 +59,51 @@ export function SidebarPages({
   const animations = useRef(new Map<string, Animation>())
   const keyboardOrder = useRef<string[] | null>(null)
   const [open, setOpen] = useState(false)
+  const [target, setTarget] = useState<{
+    key: string
+    x: number
+    y: number
+    trigger: HTMLElement
+  }>()
+  const menu = useRef<HTMLDivElement>(null)
+  useContextMenuPosition(menu, target ?? null)
+  useLayoutEffect(() => {
+    if (!target) return
+    const close = () => setTarget(undefined)
+    const outside = (e: Event) => {
+      if (e.target instanceof Node && !menu.current?.contains(e.target)) close()
+    }
+    menu.current?.querySelector("button")?.focus({ preventScroll: true })
+    document.addEventListener("pointerdown", outside, true)
+    document.addEventListener("focusin", outside)
+    window.addEventListener("blur", close)
+    return () => {
+      document.removeEventListener("pointerdown", outside, true)
+      document.removeEventListener("focusin", outside)
+      window.removeEventListener("blur", close)
+    }
+  }, [target])
+  function pageActions(page: (typeof pages)[number]) {
+    return {
+      onClick: (e: React.MouseEvent) => {
+        setOpen(false)
+        if ((e.metaKey || e.ctrlKey) && onPageInSidebar)
+          onPageInSidebar(page.key, page.title)
+        else onPage(page.key)
+      },
+      onContextMenu: (e: React.MouseEvent<HTMLButtonElement>) => {
+        if (!onPageInSidebar || disabled) return
+        e.preventDefault()
+        e.stopPropagation()
+        setTarget({
+          key: page.key,
+          x: e.clientX,
+          y: e.clientY,
+          trigger: e.currentTarget,
+        })
+      },
+    }
+  }
   const container = useRef<HTMLElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -61,7 +111,8 @@ export function SidebarPages({
     const outside = (event: PointerEvent) => {
       if (
         event.target instanceof Node &&
-        !container.current?.contains(event.target)
+        !container.current?.contains(event.target) &&
+        !menu.current?.contains(event.target)
       )
         setOpen(false)
     }
@@ -165,7 +216,7 @@ export function SidebarPages({
       className="sidebar-pages"
       aria-label={t("Plugin contributions")}
       onBlur={(event) => {
-        if (dragging) return
+        if (dragging || menu.current?.contains(event.relatedTarget)) return
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
       }}
       onKeyDown={(event) => {
@@ -177,6 +228,39 @@ export function SidebarPages({
         }
       }}
     >
+      {target &&
+        byKey.has(target.key) &&
+        createPortal(
+          <div
+            data-lite-menu
+            ref={menu}
+            className="space-context-menu"
+            role="menu"
+            style={{ left: target.x, top: target.y }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation()
+                setTarget(undefined)
+                target.trigger.focus()
+              }
+            }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              disabled={disabled}
+              onClick={() => {
+                setTarget(undefined)
+                setOpen(false)
+                onPageInSidebar?.(target.key, byKey.get(target.key)!.title)
+              }}
+            >
+              <PanelRightOpen />
+              {t("Open in sidebar")}
+            </button>
+          </div>,
+          document.body
+        )}
       {visible.map((page) => (
         <button
           key={page.key}
@@ -186,7 +270,7 @@ export function SidebarPages({
           aria-label={page.title}
           disabled={disabled}
           aria-current={activePage === page.key ? "page" : undefined}
-          onClick={() => onPage(page.key)}
+          {...pageActions(page)}
         >
           {page.icon ? (
             <PluginIcon icon={page.icon} />
@@ -305,10 +389,7 @@ export function SidebarPages({
                 type="button"
                 title={page.title}
                 aria-current={activePage === page.key ? "page" : undefined}
-                onClick={() => {
-                  setOpen(false)
-                  onPage(page.key)
-                }}
+                {...pageActions(page)}
               >
                 {page.icon ? (
                   <PluginIcon icon={page.icon} />

@@ -24,6 +24,10 @@ const cleanOutput = [
   "preload.js",
   "site-link-preload.cjs",
   "runtime-worker.js",
+  "pi-worker.js",
+  "plugin.md",
+  "eidos.md",
+  "skill-creator.md",
   "application-Ab-cD_e1.js",
   "automatic-sync-CtpZ3yCv.js",
   "automatic-sync-electron-smoke-DDe-8k5k.js",
@@ -38,7 +42,7 @@ const cleanOutput = [
   "packaged-smoke-B5KS3Cg2.js",
   "packaged-startup-smoke-DtIjMns5.js",
   "markdown-link-maintenance-rynPN3Tf.js",
-  "document-file-preview-DPN3_ev2.js",
+  "text-file-preview-D9Vl0b99.js",
   "eidos-file-runtime-BQI7sTjd.js",
   "file-metadata-ClTCE5Ey.js",
   "filemeta-DVJGA5k4.js",
@@ -83,9 +87,9 @@ async function rejectsOutput(root, expected) {
 test("accepts the exact main/worker/preload outputs and the new split chunks", async (t) => {
   const root = await fixture(t)
   const result = await execute(process.execPath, [verifier, root])
-  assert.match(
-    result.stdout,
-    /Verified clean Eidos Lite Electron output \(43 files\)/
+  assert.equal(
+    result.stdout.trim(),
+    `Verified clean Eidos Lite Electron output (${cleanOutput.length} files).`
   )
 })
 

@@ -36,12 +36,14 @@ export function MobileGuide({
   const [generation, setGeneration] = useState(0)
   const [issuing, setIssuing] = useState(true)
   const [code, setCode] = useState<{ value: string; qr: string } | null>(null)
+  const [stopped, setStopped] = useState(false)
   const [ended, setEnded] = useState(false)
   const [error, setError] = useState("")
   const [copied, setCopied] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const link = installLinks[platform]
   useEffect(() => {
+    if (stopped) return
     let active = true
     let timer: ReturnType<typeof setTimeout>
     setError("")
@@ -88,7 +90,7 @@ export function MobileGuide({
       active = false
       clearTimeout(timer)
     }
-  }, [generation])
+  }, [generation, stopped])
   useEffect(() => {
     if (install && canvas.current)
       void QRCode.toCanvas(canvas.current, link, {
@@ -121,7 +123,7 @@ export function MobileGuide({
                   onClick={() => {
                     setInstall(index === 0)
                     setCopied(false)
-                    if (index === 1 && (ended || error))
+                    if (index === 1 && !stopped && (ended || error))
                       setGeneration((value) => value + 1)
                   }}
                 >
@@ -199,7 +201,9 @@ export function MobileGuide({
               </h1>
               <p>
                 {t(
-                  "On the same Wi-Fi, scan this code in Eidos to open this Space."
+                  stopped
+                    ? "This Space is not shared for LAN sync."
+                    : "On the same Wi-Fi, scan this code in Eidos to open this Space."
                 )}
               </p>
               <div className="mobile-guide-code">
@@ -239,11 +243,34 @@ export function MobileGuide({
                     onClick={() => {
                       if (issuing) return
                       setCopied(false)
+                      setStopped(false)
                       setGeneration((value) => value + 1)
                     }}
                   >
                     {t("Generate a new code")}
                   </button>
+                  {!stopped && (code || ended) && (
+                    <button
+                      className="mobile-guide-link"
+                      disabled={issuing}
+                      onClick={async () => {
+                        setIssuing(true)
+                        try {
+                          await window.eidosLite.peerSync("stop")
+                          setStopped(true)
+                          setCode(null)
+                          setEnded(false)
+                          setError("")
+                        } catch (cause) {
+                          setError(String(cause))
+                        } finally {
+                          setIssuing(false)
+                        }
+                      }}
+                    >
+                      {t("Stop sharing this Space")}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

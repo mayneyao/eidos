@@ -38,15 +38,15 @@ describe("Settings responsive layout", () => {
     expect(settings).toContain('className="settings-sidebar"')
     expect(SETTINGS_SECTIONS.map((page) => page.id)).toEqual([
       "preferences",
-      "devices",
-      "account-sync",
       "files",
       "shortcuts",
-      "updates",
+      "models",
+      "account-sync",
+      "devices",
       "experimental",
       "about",
     ])
-    expect(settings).toContain('t("Preferences")')
+    expect(settings).toContain('t("General")')
     expect(settings).not.toContain('id: "spaces"')
     expect(settings).not.toContain("Automatic versions")
     expect(settings).not.toContain("automaticCheckpoints")
@@ -56,9 +56,9 @@ describe("Settings responsive layout", () => {
     expect(settings).not.toContain("PluginManager")
     expect(SETTINGS_SECTIONS).toContainEqual({
       id: "account-sync",
-      label: "Account & Services",
+      label: "Account",
     })
-    expect(settings).toContain('t("Account & Services")')
+    expect(settings).toContain('t("Account")')
     expect(settings).toContain('t("Eidos account")')
     expect(settings).toContain("Sign in to use Eidos Sync and Publish.")
     expect(settings).toContain("data-settings-sync")

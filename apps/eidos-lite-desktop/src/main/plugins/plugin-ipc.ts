@@ -1,9 +1,10 @@
+import { compileDraft } from "../agent/plugins/agent-plugin"
+import { IPC_CHANNELS as LITE_CHANNELS } from "../../shared/contracts"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 import { assertPluginCompatibility } from "@eidos.space/plugin-runtime/compatibility"
 import fsSync from "node:fs"
 import fs from "node:fs/promises"
-import os from "node:os"
 import { watch, type FSWatcher } from "chokidar"
 import { SANDBOX_CSP } from "@eidos.space/plugin-runtime/sandbox"
 import {
@@ -33,6 +34,7 @@ import { parseGitHubPluginLink } from "../../shared/github-plugin-link"
 import { isPublishableFileView } from "../../shared/publish-file-view"
 import type { WindowController } from "../window-controller"
 import { PluginStore, reviewFileEditorDefaults } from "./plugin-store"
+import { AgentContributions } from "../agent/plugins/agent-contributions"
 import { PluginDecoder } from "./plugin-decoder"
 import { PluginBackgroundHost } from "./plugin-background"
 import { PluginSidecarHost } from "./plugin-sidecar"
@@ -60,7 +62,7 @@ import { getEidosLiteSystemLocale } from "../system-locale"
 import {
   ensureOwnerOnlyDirectory,
   migrateLegacyPluginsDirectory,
-  resolveEidosHome,
+  desktopHome,
 } from "../eidos-home"
 
 export const PLUGIN_CSP = SANDBOX_CSP
@@ -70,18 +72,16 @@ async function compilePluginSource(source: string) {
   return compilePlugin(source)
 }
 
-export function registerPluginIpc(controller: WindowController): {
+export function registerPluginIpc(
+  controller: WindowController,
+  home = desktopHome(app)
+): {
   publishPackage(hash: string, viewId: string): Promise<Uint8Array>
   close(): void
   verifyPackagedSmoke(): Promise<void>
   openPackage(filePath: string): Promise<boolean>
+  agent: AgentContributions
 } {
-  const home = resolveEidosHome({
-    env: process.env,
-    homeDirectory: os.homedir(),
-    userDataPath: app.getPath("userData"),
-    defaultUserDataPath: path.join(app.getPath("appData"), app.getName()),
-  })
   if (home.legacyPlugins) {
     try {
       const migration = migrateLegacyPluginsDirectory(
@@ -200,6 +200,32 @@ export function registerPluginIpc(controller: WindowController): {
       return result.response === 1
     })
   )
+  const agentTools = new AgentContributions(
+    store,
+    sandboxBinary,
+    async (name, grant, create) => {
+      const answer = await dialog.showMessageBox({
+        type: "question",
+        buttons: ["Cancel", "Allow"],
+        cancelId: 0,
+        defaultId: 0,
+        message:
+          name + " · " + (create ? "Create " : "Connect ") + grant.path + "?",
+        detail: [
+          "Allow the plugin page and agent tools to read and edit this database in this Space. Tool results may be sent to your model.",
+          grant.context
+            ? "Share each new prompt with this plugin and include retrieved data in model requests."
+            : "",
+          grant.completed
+            ? "Allow the plugin to process completed user and assistant text and store data in this file."
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      })
+      return answer.response === 1
+    }
+  )
   const service = new PluginService(
     store,
     (owner, ticket) => {
@@ -229,7 +255,8 @@ export function registerPluginIpc(controller: WindowController): {
         controller.sessionFor(window.webContents)?.canonical.id === space
       )
     },
-    sidecars
+    sidecars,
+    agentTools
   )
   const owners = new Set<number>()
   const updatePluginLocale = (preferences: {
@@ -309,6 +336,8 @@ export function registerPluginIpc(controller: WindowController): {
   )
   function catalogChanged() {
     for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.webContents.isDestroyed())
+        window.webContents.send(LITE_CHANNELS.piSkillsChanged)
       if (!window.webContents.isDestroyed())
         window.webContents.send(PLUGIN_CHANNELS.event, {
           ticket: "",
@@ -562,7 +591,7 @@ export function registerPluginIpc(controller: WindowController): {
   })
   ipcMain.handle(
     PLUGIN_CHANNELS.page,
-    (event, key: unknown, route: unknown) => {
+    (event, key: unknown, route: unknown, result: unknown) => {
       const owner = caller(event)
       if (
         typeof key !== "string" ||
@@ -573,7 +602,11 @@ export function registerPluginIpc(controller: WindowController): {
         owner,
         controller.requireSession(event.sender),
         key,
-        route
+        route,
+        undefined,
+        undefined,
+        false,
+        result
       )
     }
   )
@@ -819,7 +852,8 @@ export function registerPluginIpc(controller: WindowController): {
     droppedPath: unknown,
     preparedBytes?: Uint8Array,
     targetSpaceId?: string,
-    githubRepository?: string
+    githubRepository?: string,
+    activateAfterInstall = false
   ) {
     const spaceId = currentSpace(event)
     if (targetSpaceId !== undefined && spaceId !== targetSpaceId)
@@ -962,6 +996,7 @@ export function registerPluginIpc(controller: WindowController): {
     )
     const executionApproved =
       !!spaceId &&
+      (!pkg.manifest.agent || scope?.agentApproval === packageHash(bytes)) &&
       (!execution.background ||
         (await store.backgroundApproved(
           pkg.manifest.id,
@@ -982,8 +1017,12 @@ export function registerPluginIpc(controller: WindowController): {
       existing?.hash === packageHash(bytes) &&
       (!scope?.enabled ||
         executionApproved ||
-        (!pkg.manifest.background && !pkg.manifest.sidecar))
+        (!pkg.manifest.background &&
+          !pkg.manifest.sidecar &&
+          !pkg.manifest.agent))
     ) {
+      if (pkg.manifest.theme && activateAfterInstall)
+        await store.selectTheme(pkg.manifest.id)
       if (!pkg.manifest.theme && !scope?.enabled)
         return changePluginEnabled(event, pkg.manifest.id, true)
       catalogChanged()
@@ -1013,7 +1052,9 @@ export function registerPluginIpc(controller: WindowController): {
         : pkg.manifest.version
 
     const themeReview = pkg.manifest.theme
-      ? `This package changes Eidos Lite's colors, typography and supported layout tokens when selected. It contains no executable plugin code. Installed once for this device; choose Apply theme in the plugin manager after installation.`
+      ? activateAfterInstall
+        ? "This theme will apply to all Spaces on this device. It contains no executable plugin code."
+        : `This package changes Eidos Lite's colors, typography and supported layout tokens when selected. It contains no executable plugin code. Installed once for this device; choose Apply theme in the plugin manager after installation.`
       : null
 
     const hookReview = pkg.manifest.hooks?.length
@@ -1033,6 +1074,8 @@ export function registerPluginIpc(controller: WindowController): {
       : ""
 
     const confirmLabel = isUpdate ? "Update" : "Install"
+    const enableInSpace =
+      targetSpaceId && (!scope || (activateAfterInstall && !scope.enabled))
     // AppKit places the first button on the right.
     const buttons =
       process.platform === "darwin"
@@ -1043,7 +1086,7 @@ export function registerPluginIpc(controller: WindowController): {
     const reviewOptions: MessageBoxOptions = {
       type: "question",
       title: isUpdate ? "Update plugin" : "Install plugin",
-      message: `${display.name} ${versionLabel}${targetSpaceId ? `\nSpace: ${controller.requireSession(event.sender).canonical.name}` : ""}${
+      message: `${display.name} ${versionLabel}${targetSpaceId && !pkg.manifest.theme ? `\nSpace: ${controller.requireSession(event.sender).canonical.name}` : ""}${
         Object.values(pkg.manifest.connections ?? {}).length
           ? `\nAuthenticated connections: ${Object.values(
               display.connections ?? {}
@@ -1058,7 +1101,7 @@ export function registerPluginIpc(controller: WindowController): {
       }${pkg.manifest.browser?.network && pkg.manifest.browser.networkOrigins === undefined ? "\nNetwork access: all public HTTPS services (no private/local networks)." : pkg.manifest.browser?.networkOrigins?.length ? `\nNetwork access: ${pkg.manifest.browser.networkOrigins.join(", ")}` : ""}${pkg.manifest.browser?.workers ? "\nRuns bundled browser workers." : ""}${pkg.manifest.storage ? `\nDevice-local plugin storage: up to ${Math.ceil(pkg.manifest.storage.maxBytes / 1024 / 1024)} MiB.` : ""}${pkg.manifest.workspace?.filemeta ? `\nFile properties (${pkg.manifest.workspace.filemeta.write ? "read/write" : "read"}): ${pkg.manifest.workspace.filemeta.namespaces.join(", ")}` : ""}${pkg.manifest.placements?.some((p) => p.location === "sidebar/explorer") ? "\nProvides a sidebar file explorer. Select it from the Space heading." : ""}`,
       detail: themeReview
         ? `${pkg.manifest.id}\n\n${themeReview}`
-        : `${pkg.manifest.id}\n\n${isUpdate ? "Updating replaces the installed version on this device." : "Installed once for this device."} ${targetSpaceId && !scope ? "Will be enabled in this Space after installation." : spaceId ? (isUpdate ? "Remains enabled or disabled as configured for this Space." : "Enable in this Space after installation.") : "Open a Space to enable it."} Updates apply to every Space using this plugin.\n\n${[...(pkg.manifest.views ?? []), ...(pkg.manifest.actions ?? [])].some((item) => item.access === "write") ? "This plugin can read and modify documents opened with its views or selected for its actions." : "This plugin can read documents opened with its views or selected for its actions."}${pkg.manifest.workspace?.files ? (pkg.manifest.workspace.files === true || (typeof pkg.manifest.workspace.files === "object" && pkg.manifest.workspace.files.write) ? "\nThis plugin can read and write files throughout this Space." : "\nThis plugin can read files throughout this Space.") : ""}${pkg.manifest.formatters?.length ? "\nIts formatters receive the selected document text. Eidos applies their results as undoable draft changes without saving." : ""}${hookReview}\nNamed resources are not granted by installation.`,
+        : `${pkg.manifest.id}\n\n${isUpdate ? "Updating replaces the installed version on this device." : "Installed once for this device."} ${enableInSpace ? "Will be enabled in this Space after installation." : spaceId ? (isUpdate ? "Remains enabled or disabled as configured for this Space." : "Enable in this Space after installation.") : "Open a Space to enable it."} Updates apply to every Space using this plugin.\n\n${[...(pkg.manifest.views ?? []), ...(pkg.manifest.actions ?? [])].some((item) => item.access === "write") ? "This plugin can read and modify documents opened with its views or selected for its actions." : "This plugin can read documents opened with its views or selected for its actions."}${pkg.manifest.workspace?.files ? (pkg.manifest.workspace.files === true || (typeof pkg.manifest.workspace.files === "object" && pkg.manifest.workspace.files.write) ? "\nThis plugin can read and write files throughout this Space." : "\nThis plugin can read files throughout this Space.") : ""}${pkg.manifest.formatters?.length ? "\nIts formatters receive the selected document text. Eidos applies their results as undoable draft changes without saving." : ""}${hookReview}\nNamed resources are not granted by installation.`,
       buttons,
       defaultId: cancelId,
       cancelId,
@@ -1102,7 +1145,9 @@ export function registerPluginIpc(controller: WindowController): {
     watchers.delete(key)
     clearReloads(key)
     const hash = await store.install(bytes, spaceId)
-    if (targetSpaceId && !scope && !pkg.manifest.theme)
+    if (pkg.manifest.theme && activateAfterInstall)
+      await store.selectTheme(pkg.manifest.id)
+    if (targetSpaceId && enableInSpace && !pkg.manifest.theme)
       await store.enable(pkg.manifest.id, true, targetSpaceId)
     if (spaceId)
       await grantReviewedExecution(
@@ -1427,6 +1472,53 @@ export function registerPluginIpc(controller: WindowController): {
       .filter((prepared) => prepared.owner === owner)
       .map((prepared) => prepared.preview)
   })
+  ipcMain.handle(
+    LITE_CHANNELS.piPlugin,
+    async (event, spaceId: string, draft: unknown, action: unknown) => {
+      caller(event)
+      if (!(await controller.getPreferences()).builtInPlugins.agent)
+        throw Error("Agent plugin is disabled")
+      const owner = BrowserWindow.fromWebContents(event.sender)
+      const current = () =>
+        controller.requireSession(event.sender).canonical.id === spaceId
+      if (
+        !owner ||
+        !current() ||
+        (action !== "review" && action !== "save" && action !== "install")
+      )
+        throw Error("Invalid plugin request")
+      const bytes = await compileDraft(draft)
+      if (!current()) throw Error("Space changed")
+      const id = decodePackage(bytes).manifest.id
+      if (action === "install")
+        return installs.run(
+          id,
+          () =>
+            installPlugin(
+              event,
+              false,
+              undefined,
+              undefined,
+              bytes,
+              spaceId,
+              undefined,
+              true
+            ),
+          spaceId
+        )
+      const filename = id + ".eidos-plugin"
+      if (action === "review") return showPackagePreview(bytes, filename, owner)
+      const selected = await dialog.showSaveDialog(owner, {
+        defaultPath: filename,
+        filters: [{ name: "Eidos Plugin", extensions: ["eidos-plugin"] }],
+      })
+      if (selected.canceled || !selected.filePath) return false
+      if (path.extname(selected.filePath) !== ".eidos-plugin")
+        throw Error("Expected .eidos-plugin")
+      await fs.writeFile(selected.filePath, bytes)
+      return true
+    }
+  )
   ipcMain.handle(
     PLUGIN_CHANNELS.previewPackage,
     async (event, filePath: unknown) => {
@@ -1807,6 +1899,7 @@ export function registerPluginIpc(controller: WindowController): {
     if (typeof ticket === "string") service.close(owner, ticket)
   })
   return {
+    agent: agentTools,
     async openPackage(filePath) {
       return previewPackage(filePath)
     },

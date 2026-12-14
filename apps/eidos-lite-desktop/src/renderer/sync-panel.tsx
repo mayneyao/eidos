@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { SyncInspector } from "./sync-inspector"
 import { syncProgressPresentation } from "./sync-progress-presentation"
-import { SyncTransportTabs } from "./sync-transport-tabs"
 import { CustomSyncSetup } from "./custom-sync-setup"
 import {
   SyncFileScope,
@@ -36,7 +35,6 @@ import {
   LoaderCircle,
   LockKeyhole,
   LogIn,
-  MoreHorizontal,
   RefreshCw,
   ShieldCheck,
   UserRound,
@@ -1348,47 +1346,6 @@ export function SyncPanel({
             ) : null}
           </div>
         }
-        account={({ buttonRef, expanded, onToggle }) => (
-          <button
-            ref={buttonRef}
-            className="sync-account-meter"
-            data-storage-state={storageState}
-            onClick={onToggle}
-            aria-label={`${t("Account menu")}: ${accountName}`}
-            aria-expanded={expanded}
-            title={
-              storage
-                ? `${accountName}\n${formatBytes(storage.usedBytes)} / ${formatBytes(storage.quotaBytes)}${storage.reservedBytes ? ` (+${formatBytes(storage.reservedBytes)})` : ""}`
-                : accountName
-            }
-          >
-            {storage ? (
-              <span
-                className="sync-account-meter-fill"
-                role="meter"
-                aria-label={t("Cloud storage")}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.min(
-                  100,
-                  Math.max(
-                    0,
-                    storage.quotaBytes > 0
-                      ? ((storage.usedBytes + storage.reservedBytes) /
-                          storage.quotaBytes) *
-                          100
-                      : 100
-                  )
-                )}
-                aria-valuetext={`${formatBytes(storage.usedBytes)} / ${formatBytes(storage.quotaBytes)}`}
-                style={{
-                  width: `${Math.min(100, Math.max(0, storage.quotaBytes > 0 ? ((storage.usedBytes + storage.reservedBytes) / storage.quotaBytes) * 100 : 100))}%`,
-                }}
-              />
-            ) : null}
-            <MoreHorizontal className="sync-account-icon" aria-hidden="true" />
-          </button>
-        )}
         state={{
           history: syncHistory,
           dirty: hasUncheckpointedChanges,
@@ -1439,7 +1396,6 @@ export function SyncPanel({
         onSpaceChange={onSpaceChange}
         onFilesMaterialized={onFilesMaterialized}
         onLocalRecovery={() => void recoverLocal()}
-        onRemoteRecovery={() => void recoverHosted()}
       />
     )
   }
@@ -2675,9 +2631,13 @@ export function SyncPanel({
           </div>
         </header>
 
-        <SyncTransportTabs key={cacheKey} enabled={mode === "enable"}>
-          {setupContent}
-        </SyncTransportTabs>
+        {mode === "enable" ? (
+          <section key={cacheKey} className="sync-transport-cloud">
+            {setupContent}
+          </section>
+        ) : (
+          setupContent
+        )}
       </aside>
     </div>
   )
@@ -2738,7 +2698,7 @@ export function SyncLocalVersionGate({
             <X />
           </button>
         </header>
-        <SyncTransportTabs>
+        <section className="sync-transport-cloud">
           <div
             className="sync-dialog-body sync-gate"
             data-sync-tone="warning"
@@ -2809,7 +2769,7 @@ export function SyncLocalVersionGate({
               </span>
             </p>
           </div>
-        </SyncTransportTabs>
+        </section>
       </aside>
     </div>
   )
@@ -2900,7 +2860,7 @@ function SyncAccessGate({
             <X />
           </button>
         </header>
-        <SyncTransportTabs enabled={mode === "enable"}>
+        <section className="sync-transport-cloud">
           <div className="sync-dialog-body sync-gate">
             {mode === "enable" ? (
               <>
@@ -2925,18 +2885,18 @@ function SyncAccessGate({
                 </SyncServerSelect>
               </>
             ) : null}
-            {connectionActions ? (
-              <div className="sync-ghost-row">{connectionActions}</div>
-            ) : null}
             {accountPending ? (
               <p role="status">{t("Checking Sync access…")}</p>
             ) : loadError ? (
-              <>
-                <h2>{t(loadError.title)}</h2>
-                <p role="alert">{t(loadError.message)}</p>
+              <div className="sync-access-error">
+                <AlertTriangle aria-hidden="true" />
+                <div>
+                  <h2>{t(loadError.title)}</h2>
+                  <p role="alert">{t(loadError.message)}</p>
+                </div>
                 <button
                   type="button"
-                  className="primary-action"
+                  className="secondary-action"
                   data-sync-check-access=""
                   disabled={busy !== null || checking}
                   onClick={onCheckAgain}
@@ -2944,7 +2904,7 @@ function SyncAccessGate({
                   <RefreshCw aria-hidden="true" />
                   {t(checking ? "Checking…" : "Try again")}
                 </button>
-              </>
+              </div>
             ) : (
               <>
                 <div className="sync-access-summary">
@@ -3018,8 +2978,11 @@ function SyncAccessGate({
                 </div>
               </>
             )}
+            {connectionActions ? (
+              <div className="sync-ghost-row">{connectionActions}</div>
+            ) : null}
           </div>
-        </SyncTransportTabs>
+        </section>
       </aside>
     </div>
   )

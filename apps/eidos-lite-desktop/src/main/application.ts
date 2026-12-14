@@ -4,6 +4,7 @@ import {
   app,
   BrowserWindow,
   dialog,
+  ipcMain,
   Menu,
   protocol,
   webContents,
@@ -40,6 +41,8 @@ import {
 import { PACKAGED_SYNC_FAILURE_SEQUENCE } from "./sync/sync-failure"
 import { EidosLiteUpdater, type EidosLiteAutoUpdater } from "./updater"
 import { WindowController } from "./window-controller"
+import { AgentBackground } from "./agent/agent-background"
+import { labelActivity } from "./agent/activity-stream"
 
 const mainModuleStartedAtMs = Date.now()
 
@@ -162,6 +165,34 @@ logger.info("app.started", {
   electronVersion: process.versions.electron,
 })
 const controller = new WindowController(services)
+const background = new AgentBackground(() => controller.showSettingsWindow())
+controller.background = background
+ipcMain.on(IPC_CHANNELS.piSessionReady, (event, space) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (win && !shutdownStarted && event.senderFrame === event.sender.mainFrame)
+    background.sessionListenerReady(win, space)
+})
+ipcMain.on(IPC_CHANNELS.piActivity, (event, space, channel, activity) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (win && !shutdownStarted && event.senderFrame === event.sender.mainFrame) {
+    background.report(win, space, channel, activity)
+    if (
+      typeof space === "string" &&
+      Number.isSafeInteger(channel) &&
+      typeof activity?.session === "string" &&
+      typeof activity.title === "string" &&
+      typeof activity.selected === "boolean"
+    )
+      labelActivity(
+        event.sender.id,
+        space,
+        channel,
+        activity.session,
+        activity.title,
+        activity.selected
+      )
+  }
+})
 app.on("browser-window-created", (_event, window) => {
   const context = () => ({
     windowId: window.id,
@@ -192,6 +223,7 @@ let pluginInstallRoutingInFlight: Promise<void> | null = null
 function prepareForShutdown(reason: "quit" | "update-install"): Promise<void> {
   if (shutdownPromise) return shutdownPromise
   shutdownStarted = true
+  background.dispose()
   logger.info("app.shutdown.started", { reason })
   launchRoutingReady = false
   pendingLaunchFiles.length = 0
@@ -223,6 +255,8 @@ const updater = new EidosLiteUpdater({
   // runtimes and mark the controller as closing first so a Space close cannot
   // recreate Welcome and cancel the install lifecycle.
   prepareToInstall: async () => {
+    if (!background.confirmQuit())
+      throw new Error("Update cancelled: Agent tasks are running")
     if (!(await controller.prepareTextDraftsForShutdown())) {
       throw new Error("Update cancelled: text drafts were not closed")
     }
@@ -359,6 +393,13 @@ app.on("activate", () => {
   if (
     launchRoutingReady &&
     !shutdownStarted &&
+    !BrowserWindow.getAllWindows().some((win) => win.isVisible()) &&
+    background.restore()
+  )
+    return
+  if (
+    launchRoutingReady &&
+    !shutdownStarted &&
     app.isReady() &&
     BrowserWindow.getAllWindows().length === 0 &&
     pendingLaunchFiles.length === 0 &&
@@ -369,13 +410,19 @@ app.on("activate", () => {
   }
 })
 
+let checkingQuit = false
 app.on("before-quit", (event) => {
   if (shutdownStarted) return
   event.preventDefault()
+  if (checkingQuit || !background.confirmQuit()) return
+  checkingQuit = true
   void controller
     .prepareTextDraftsForShutdown()
     .then(async (allowed) => {
-      if (!allowed) return
+      if (!allowed) {
+        checkingQuit = false
+        return
+      }
       await prepareForShutdown("quit")
       app.quit()
     })
@@ -541,6 +588,15 @@ void app.whenReady().then(async () => {
   }
   // Register the bridge before loading the single startup document. Its
   // initial Space request waits on the controller's startup promise.
+  const configureBackground = (
+    prefs: Awaited<ReturnType<typeof controller.getPreferences>>
+  ) =>
+    background.configure(
+      prefs,
+      resolveEidosLiteLocale(prefs.language, getEidosLiteSystemLocale())
+    )
+  configureBackground(await controller.getPreferences())
+  controller.onPreferencesChanged(configureBackground)
   const registeredIpc = registerIpc(controller, services, syncControl, updater)
   closeIpc = registeredIpc.close
   openPluginPackage = registeredIpc.openPluginPackage

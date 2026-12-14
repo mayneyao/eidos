@@ -2,13 +2,183 @@
 import { act, StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, it, vi } from "vitest"
+import { registerDraftTarget } from "./agent/draft-target"
 import { PluginEditor } from "./plugin-editor"
+import { applyPluginHostTheme } from "./plugin-host-theme"
 import { textDraftLifecycle } from "./text-draft-lifecycle"
 import type { PluginRequest } from "@eidos.space/plugin-runtime/rpc"
 
 afterEach(() => {
   document.body.replaceChildren()
   textDraftLifecycle.release()
+})
+it("reviews a single proposal before appending only to its original composer", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const proposal = {
+    spaceId: "space",
+    sessionId: "origin",
+    text: "First proposal",
+  }
+  Object.assign(window, {
+    eidosLite: {
+      onPluginEvent: () => () => {},
+      closePluginEditor: vi.fn(async () => {}),
+      pluginRequest: vi.fn(async () => ({
+        response: {
+          protocol: "eidos-plugin",
+          apiVersion: 1,
+          id: "draft",
+          result: null,
+        },
+        agentDraft: { ...proposal },
+      })),
+    },
+  })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const append = vi.fn(),
+    other = vi.fn()
+  const removeOther = registerDraftTarget("other", "origin", other)
+  const removeSession = registerDraftTarget("space", "other", other)
+  let release: (() => void) | undefined
+  try {
+    await act(async () =>
+      root.render(
+        <PluginEditor
+          instance={{
+            ticket: "t",
+            url: "eidos-plugin://t/index.html",
+            editor: {
+              key: "plugin/sheet",
+              label: "Sheet",
+              pluginName: "Example",
+            },
+          }}
+          onDraft={() => {}}
+          onFallback={() => {}}
+          onRetry={() => {}}
+        />
+      )
+    )
+    const frame = host.querySelector("iframe")!
+    const propose = () =>
+      act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: frame.contentWindow,
+            data: {
+              protocol: "eidos-plugin",
+              apiVersion: 1,
+              id: "draft",
+              method: "agent.proposeDraft",
+              params: { text: proposal.text },
+            },
+          })
+        )
+      })
+    const click = (label: string) =>
+      act(async () => {
+        Array.from(host.querySelectorAll("button"))
+          .find((b) => b.textContent === label)!
+          .click()
+      })
+    await propose()
+    await click("Cancel")
+    expect(host.querySelector(".plugin-draft-review")).toBeNull()
+    await propose()
+    proposal.text = "Changed"
+    await propose()
+    expect(host.textContent).toContain("First proposal")
+    await click("Add to chat")
+    expect(other).not.toHaveBeenCalled()
+    expect(host.querySelector("[role=alert]")).toBeTruthy()
+    release = registerDraftTarget("space", "origin", append)
+    await click("Add to chat")
+    expect(append).toHaveBeenCalledExactlyOnceWith("First proposal")
+    expect(host.querySelector(".plugin-draft-review")).toBeNull()
+  } finally {
+    release?.()
+    removeOther()
+    removeSession()
+    await act(async () => root.unmount())
+  }
+})
+
+it("updates a mounted plugin on theme apply and removal without a mode change", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  Object.assign(window, {
+    eidosLite: {
+      onPluginEvent: () => () => {},
+      closePluginEditor: vi.fn(async () => {}),
+      pluginRequest: async () => ({
+        response: {
+          protocol: "eidos-plugin",
+          apiVersion: 1,
+          id: "ready",
+          result: null,
+        },
+      }),
+    },
+  })
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  let remove: (() => void) | undefined
+  try {
+    await act(async () =>
+      root.render(
+        <PluginEditor
+          instance={{
+            ticket: "theme",
+            url: "eidos-plugin://theme/index.html",
+            editor: { key: "test/theme", label: "Theme", pluginName: "Test" },
+          }}
+          onDraft={() => {}}
+          onFallback={() => {}}
+          onRetry={() => {}}
+        />
+      )
+    )
+    const frame = container.querySelector("iframe")!
+    const post = vi.spyOn(frame.contentWindow!, "postMessage")
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: frame.contentWindow,
+          data: {
+            protocol: "eidos-plugin",
+            apiVersion: 1,
+            id: "ready",
+            method: "view.ready",
+            params: null,
+          },
+        })
+      )
+    })
+    post.mockClear()
+    await act(async () => {
+      remove = applyPluginHostTheme(document.documentElement, {
+        stylesheet: ":root { --theme-surface: #eef; }",
+      })
+    })
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ observation: "host.theme" }),
+      "*"
+    )
+    post.mockClear()
+    await act(async () => {
+      remove?.()
+    })
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ observation: "host.theme" }),
+      "*"
+    )
+    expect(container.querySelector("iframe")).toBe(frame)
+  } finally {
+    remove?.()
+    await act(async () => root.unmount())
+  }
 })
 it("forwards same-page reuse without replacing the mounted iframe", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })

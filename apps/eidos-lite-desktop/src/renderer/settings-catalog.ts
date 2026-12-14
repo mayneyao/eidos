@@ -9,12 +9,12 @@ import {
 } from "./settings-shortcut-catalog"
 
 export const SETTINGS_SECTIONS = [
-  { id: "preferences", label: "Preferences" },
-  { id: "devices", label: "Devices" },
-  { id: "account-sync", label: "Account & Services" },
+  { id: "preferences", label: "General" },
   { id: "files", label: "Files" },
-  { id: "shortcuts", label: "Keyboard Shortcuts" },
-  { id: "updates", label: "Updates" },
+  { id: "shortcuts", label: "Shortcuts" },
+  { id: "models", label: "Models" },
+  { id: "account-sync", label: "Account" },
+  { id: "devices", label: "Devices" },
   { id: "experimental", label: "Experimental" },
   { id: "about", label: "About" },
 ] as const
@@ -152,8 +152,16 @@ export const SETTINGS = {
     "devices.shared-spaces",
     "devices",
     "Spaces shared over LAN",
-    "Choose which Spaces to share in their Sync panels. Turning off LAN sync here stops sharing for all Spaces.",
+    "No account needed. Pairing belongs to this computer, sharing belongs to this Space.",
     ["共享空间", "局域网共享"],
+    "section"
+  ),
+  models: setting(
+    "agent.models",
+    "models",
+    "Models",
+    "Sign in with an account or add an API key.",
+    ["openai", "deepseek", "openrouter", "opencode", "ai", "模型", "密钥"],
     "section"
   ),
   account: setting(
@@ -214,12 +222,12 @@ export const SETTINGS = {
     "shortcuts.restore-defaults",
     "shortcuts",
     "Restore all defaults",
-    "Keyboard Shortcuts",
+    "Shortcuts",
     ["reset shortcuts", "重置快捷键"]
   ),
   currentVersion: setting(
     "updates.current-version",
-    "updates",
+    "about",
     "Current version",
     "What's new",
     ["version", "release notes", "版本", "更新日志"],
@@ -227,14 +235,14 @@ export const SETTINGS = {
   ),
   startupUpdates: setting(
     "updates.startup-check",
-    "updates",
+    "about",
     "Check for updates on startup",
     "Check when Eidos Lite starts. Updates download only when you choose.",
     ["startup update", "自动更新", "启动更新"]
   ),
   softwareUpdate: setting(
     "updates.software",
-    "updates",
+    "about",
     "Software update",
     "Check for updates",
     [
@@ -273,7 +281,7 @@ export type SettingId =
 
 /** Apply to the original surface; creates no extra card or form. */
 export function settingTarget(id: SettingId) {
-  return { "data-setting-id": id, tabIndex: -1 } as const
+  return { "data-setting-id": id } as const
 }
 
 export function settingsCatalog(context: {
@@ -283,8 +291,9 @@ export function settingsCatalog(context: {
 }): SettingDescriptor[] {
   const descriptors: SettingDescriptor[] = Object.values(SETTINGS).filter(
     (item) =>
-      item.id !== SETTINGS.password.id ||
-      supportsEncryptedSync(context.platform)
+      (item.id !== SETTINGS.models.id || context.builtInPlugins.agent) &&
+      (item.id !== SETTINGS.password.id ||
+        supportsEncryptedSync(context.platform))
   )
   for (const group of enabledShortcutGroups(context.builtInPlugins)) {
     for (const command of group.commands) {
@@ -292,7 +301,7 @@ export function settingsCatalog(context: {
         id: "shortcuts." + command,
         pageId: "shortcuts",
         title: COMMAND_LABELS[command],
-        summary: "Keyboard Shortcuts",
+        summary: "Shortcuts",
         aliases: ["key binding", "快捷键"],
         group: group.label,
         target: "control",
@@ -325,6 +334,12 @@ export function settingsCatalog(context: {
 
 export function normalizeSettingsQuery(value: string): string {
   return value.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ")
+}
+
+const sectionAliases: Partial<Record<SettingsPageId, string[]>> = {
+  preferences: ["preferences", "偏好设置"],
+  shortcuts: ["keyboard shortcuts", "键盘快捷键"],
+  "account-sync": ["account & services", "账户与服务", "账号与服务"],
 }
 
 /** Deterministic bilingual matching. No I/O, DOM text, user values, or action callbacks. */
@@ -361,6 +376,7 @@ export function searchSettings(
           translateEidosLite(locale, descriptor.group ?? "")
       )
     )
+    paths.push(...(sectionAliases[descriptor.pageId] ?? []))
     const ranks = tokens.map((token) => {
       if (fields.some((text) => text === token)) return 0
       if (fields.some((text) => text.startsWith(token))) return 1

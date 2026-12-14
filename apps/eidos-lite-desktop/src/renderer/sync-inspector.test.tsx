@@ -129,17 +129,11 @@ describe("Sync inspector B", () => {
     expect(check.textContent).toBe("Sync now")
     await act(async () => check.click())
     expect(onAction).toHaveBeenCalledWith("sync")
-    await act(async () =>
-      host
-        .querySelector<HTMLButtonElement>('[aria-label="Account menu"]')!
-        .click()
-    )
-    await act(async () =>
-      [...host.querySelectorAll("button")]
-        .find((button) => button.textContent === "Sync now")!
-        .click()
-    )
-    expect(onAction).toHaveBeenCalledWith("sync")
+    expect(
+      [...host.querySelectorAll("button")].filter(
+        (button) => button.textContent === "Sync now"
+      )
+    ).toHaveLength(1)
     await act(async () => root.unmount())
   })
   it("prioritizes recovery over a suggested merge when sync fails", async () => {
@@ -570,7 +564,7 @@ describe("Sync inspector B", () => {
       host.remove()
     }
   )
-  it("opens the account menu from the identity and dismisses it with Escape", async () => {
+  it("keeps connection settings inline and returns focus on Escape", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
     Object.defineProperty(window, "eidosLite", {
       configurable: true,
@@ -585,11 +579,6 @@ describe("Sync inspector B", () => {
         <SyncInspector
           state={base}
           spaceKey="account-menu"
-          account={({ buttonRef, expanded, onToggle }) => (
-            <button ref={buttonRef} aria-expanded={expanded} onClick={onToggle}>
-              test@example.com
-            </button>
-          )}
           onClose={() => undefined}
           onAction={() => undefined}
           onRetry={() => undefined}
@@ -597,28 +586,31 @@ describe("Sync inspector B", () => {
         />
       )
     )
-    const trigger = host.querySelector("header button") as HTMLButtonElement
+    expect(host.querySelector('[aria-label="Account menu"]')).toBeNull()
+    const trigger = host.querySelector(
+      ".sync-management-toggle"
+    ) as HTMLButtonElement
     await act(async () => trigger.click())
     expect(trigger.getAttribute("aria-expanded")).toBe("true")
     expect(onAccount).not.toHaveBeenCalled()
     expect(
-      host.querySelector(".sync-inspector-settings")?.textContent
-    ).toContain("Sync settings")
+      host.querySelector(".sync-management-actions")?.textContent
+    ).toContain("Account")
     expect(
-      host.querySelector(".sync-inspector-settings")?.textContent
+      host.querySelector(".sync-management-actions")?.textContent
     ).not.toContain("Open logs")
     await act(async () =>
-      document.dispatchEvent(
+      trigger.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
       )
     )
-    expect(host.querySelector(".sync-inspector-settings")).toBeNull()
+    expect(host.querySelector(".sync-management-actions")).toBeNull()
     expect(document.activeElement).toBe(trigger)
     await act(async () => trigger.click())
     await act(async () =>
       (
         host.querySelector(
-          ".sync-inspector-settings button"
+          ".sync-management-actions button"
         ) as HTMLButtonElement
       ).click()
     )
@@ -626,7 +618,7 @@ describe("Sync inspector B", () => {
       "account-sync"
     )
     expect(onAccount).not.toHaveBeenCalled()
-    expect(host.querySelector(".sync-inspector-settings")).toBeNull()
+    expect(host.querySelector(".sync-management-actions")).toBeNull()
     await act(async () => root.unmount())
     host.remove()
   })

@@ -173,7 +173,7 @@ describe("SyncPanel failure states", () => {
       )
     )
     await act(async () =>
-      host.querySelector<HTMLButtonElement>(".sync-account-meter")!.click()
+      host.querySelector<HTMLButtonElement>(".sync-management-toggle")!.click()
     )
     await act(async () =>
       [...host.querySelectorAll("button")]
@@ -438,7 +438,7 @@ describe("SyncPanel failure states", () => {
       )
     )
     await act(async () =>
-      host.querySelector<HTMLButtonElement>(".sync-account-meter")!.click()
+      host.querySelector<HTMLButtonElement>(".sync-management-toggle")!.click()
     )
     await act(async () =>
       host.querySelector<HTMLButtonElement>("[data-sync-disconnect]")!.click()
@@ -490,9 +490,7 @@ describe("SyncPanel failure states", () => {
         })
       )
     )
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>(".sync-account-meter")!.click()
-    )
+    expect(host.querySelector(".sync-account-meter")).toBeNull()
     expect(host.querySelector("[data-sync-disconnect]")).not.toBeNull()
     expect(host.querySelector("[data-sync-enable]")).not.toBeNull()
     expect(host.textContent).not.toContain("Sync setup is incomplete")
@@ -577,10 +575,7 @@ describe("SyncPanel failure states", () => {
     await act(async () => resolveStatus(disconnectedStatus))
     expect(host.textContent).not.toContain("Sync setup is incomplete")
     expect(host.querySelector("[data-sync-enable]")).not.toBeNull()
-    expect(host.querySelector("[data-sync-disconnect]")).toBeNull()
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>(".sync-account-meter")!.click()
-    )
+    expect(host.querySelector(".sync-account-meter")).toBeNull()
     expect(host.querySelector("[data-sync-disconnect]")).not.toBeNull()
   })
 
@@ -608,7 +603,7 @@ describe("SyncPanel failure states", () => {
       )
     )
     await act(async () =>
-      host.querySelector<HTMLButtonElement>(".sync-account-meter")!.click()
+      host.querySelector<HTMLButtonElement>(".sync-management-toggle")!.click()
     )
     expect(host.querySelector("[data-sync-disconnect]")).not.toBeNull()
     expect(
@@ -661,7 +656,9 @@ describe("SyncPanel failure states", () => {
         )
       )
       await act(async () =>
-        host.querySelector<HTMLButtonElement>(".sync-account-meter")!.click()
+        host
+          .querySelector<HTMLButtonElement>(".sync-management-toggle")!
+          .click()
       )
       await act(async () =>
         host.querySelector<HTMLButtonElement>("[data-sync-disconnect]")!.click()
@@ -676,7 +673,9 @@ describe("SyncPanel failure states", () => {
       } else {
         expect(onSpaceChange).not.toHaveBeenCalled()
         await act(async () =>
-          host.querySelector<HTMLButtonElement>(".sync-account-meter")!.click()
+          host
+            .querySelector<HTMLButtonElement>(".sync-management-toggle")!
+            .click()
         )
         expect(host.querySelector("[data-sync-disconnect]")).not.toBeNull()
       }
@@ -2168,7 +2167,7 @@ describe("SyncPanel failure states", () => {
     expect(host.textContent).not.toContain("Checking Sync access")
   })
 
-  it("opens the LAN tab from the signed-out overview and moves focus", async () => {
+  it("shows cloud sign-in without loading the device pairing panel", async () => {
     Object.defineProperty(window, "eidosLite", {
       configurable: true,
       value: {
@@ -2195,19 +2194,9 @@ describe("SyncPanel failure states", () => {
         })
       )
     )
-    const link = [
-      ...host.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-    ].find((tab) => tab.textContent === "LAN sync")!
-    expect(link).not.toBeNull()
-    await act(async () => {
-      link.focus()
-      link.click()
-    })
-    const tab = host.querySelector<HTMLButtonElement>(
-      '[role="tab"][aria-selected="true"]'
-    )!
-    expect(tab.textContent).toBe("LAN sync")
-    expect(document.activeElement).toBe(tab)
+    expect(host.textContent).toContain("Sign in")
+    expect(host.textContent).not.toContain("Connect a device")
+    expect(host.querySelector('[role="tablist"]')).toBeNull()
   })
 
   it("reuses the global account identity while checking a new Space", async () => {
@@ -3315,18 +3304,8 @@ describe("SyncPanel failure states", () => {
         expect(host.querySelector('[data-sync-setup="true"]')).not.toBeNull()
         expect(host.querySelector(".sync-account-details")).toBeNull()
         expect(host.querySelector(".sync-inspector-empty")).toBeNull()
-        const account = host.querySelector<HTMLButtonElement>(
-          ".sync-account-meter"
-        )
-        await act(async () => account?.click())
-        expect(
-          host.querySelector(".sync-inspector-settings")?.textContent
-        ).toContain("Sync settings")
-        await act(async () =>
-          document.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-          )
-        )
+        expect(host.querySelector(".sync-account-meter")).toBeNull()
+        expect(host.querySelector(".sync-inspector-settings")).toBeNull()
       }
 
       const scope = host.querySelector<HTMLElement>("[data-sync-preflight]")
@@ -3384,7 +3363,8 @@ describe("SyncPanel failure states", () => {
         expect(host.querySelector('[data-sync-design="b"]')).not.toBeNull()
         expect(host.querySelector('[data-sync-setup="true"]')).toBeNull()
         expect(host.querySelector("[data-sync-preflight]")).toBeNull()
-        expect(host.querySelector(".sync-account-meter")).not.toBeNull()
+        expect(host.querySelector(".sync-account-meter")).toBeNull()
+        expect(host.querySelector(".sync-management-toggle")).not.toBeNull()
       }
     }
   )

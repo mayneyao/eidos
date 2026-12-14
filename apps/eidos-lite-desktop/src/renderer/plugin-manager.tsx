@@ -13,7 +13,6 @@ import {
   Plus,
   Code2,
   Blocks,
-  ArrowLeft,
   ChevronRight,
   LayoutGrid,
   List,
@@ -35,6 +34,11 @@ import { useEidosLiteI18n } from "./i18n"
 import { PluginPage } from "./plugin-workspace"
 import { PluginIcon, getPluginIconBadgeStyle } from "./plugin-icon"
 import { PluginMarketplaceView } from "./plugin-marketplace"
+import { ExtensionActions, ExtensionDetails, NpmInstallForm } from "./agent"
+import type {
+  ExtensionInfo,
+  ExtensionAction,
+} from "../shared/agent/pi-extensions"
 import { PluginDropZone } from "./plugin-drop-zone"
 import { isMarkdownTextFile } from "./text-editor-options"
 import { localizePluginManifest } from "@eidos.space/plugin-runtime/i18n"
@@ -42,6 +46,9 @@ import { localizeMarketplacePlugin } from "./plugin-localization"
 import { usePluginInstallTasks } from "./use-plugin-install-tasks"
 
 type PluginTab = "enabled" | "installed" | "marketplace"
+function piId(item: ExtensionInfo) {
+  return item.npm ? "pi:npm:" + item.npm.name : "pi:file:" + item.name
+}
 const PluginDetailView = lazy(async () => {
   const module = await import("./plugin-detail-view")
   return { default: module.PluginDetailView }
@@ -53,7 +60,7 @@ export function PluginManager({
   spaceName,
   onOpenPage,
   variant = "page",
-  builtins = [],
+  builtins: nativeBuiltins = [],
   selectedPluginId,
   onSelectPlugin,
   onUninstalled,
@@ -154,6 +161,108 @@ export function PluginManager({
     }
   }
   const [search, setSearch] = useState("")
+  const piEnabled = nativeBuiltins.some(
+    (item) => item.id === "builtin.agent" && item.enabled
+  )
+
+  const [extensions, setExtensions] = useState<ExtensionInfo[]>([])
+  const [installMode, setInstallMode] = useState<"choose" | "npm" | null>(null)
+  const [piBusy, setPiBusy] = useState(false)
+  const piGeneration = useRef(0)
+  const loadPi = useCallback(async (action?: ExtensionAction) => {
+    const generation = ++piGeneration.current
+    const next = await window.eidosLite.piExtensions(action)
+    if (generation === piGeneration.current) setExtensions(next.items)
+    return next.items
+  }, [])
+  useEffect(() => {
+    if (!piEnabled || !window.eidosLite.piExtensions) {
+      setExtensions([])
+      setInstallMode(null)
+      return
+    }
+    const update = () => void loadPi().catch((e) => setError(String(e)))
+    update()
+    window.addEventListener("focus", update)
+    return () => {
+      piGeneration.current++
+      window.removeEventListener("focus", update)
+    }
+  }, [piEnabled, loadPi, selected])
+  const managePi = async (action: ExtensionAction) => {
+    setPiBusy(true)
+    setError(null)
+    try {
+      const items = await loadPi(action)
+      if (action.type === "install") {
+        setInstallMode(null)
+        setSearch("")
+        setTab("installed")
+        const added = items.find(
+          (e) => !extensions.some((prev) => piId(prev) === piId(e))
+        )
+        if (added && !currentSelection.current)
+          setSelected(piId(added), added.npm?.name ?? added.name)
+      }
+      if (
+        action.type === "uninstall" &&
+        selected &&
+        currentSelection.current === selected &&
+        surface.current
+      ) {
+        if (onUninstalled) onUninstalled(selected)
+        else setSelected(null)
+      }
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setPiBusy(false)
+    }
+  }
+  const builtins: ((typeof nativeBuiltins)[number] & { pi?: ExtensionInfo })[] =
+    [
+      ...nativeBuiltins,
+      ...(piEnabled ? extensions : []).map((item) => ({
+        id: piId(item),
+        name: item.npm?.name ?? item.name,
+        enabled: item.enabled,
+        pi: item,
+        description: t(
+          "Add tools and commands to Full access chats across Spaces."
+        ),
+        details: <ExtensionDetails item={item} />,
+      })),
+    ]
+  const entryLabel = (item: (typeof builtins)[number]) =>
+    item.pi ? t("Pi extension") : t("Built-in")
+  const entryMeta = (item: (typeof builtins)[number]) =>
+    item.pi
+      ? [
+          item.pi.npm && "npm · " + item.pi.npm.version,
+          item.pi.capabilities &&
+            t("Tools") + " " + item.pi.capabilities.tools.length,
+          item.pi.capabilities &&
+            t("Commands") + " " + item.pi.capabilities.commands.length,
+        ]
+          .filter(Boolean)
+          .join(" · ") || t("Full access only")
+      : item.id
+
+  function contributions(
+    manifest: PluginListing["plugins"][number]["manifest"]
+  ) {
+    return [
+      manifest.agent?.observe ? "Agent activity" : "",
+      manifest.agent?.tools?.length
+        ? "Agent Tools · " + manifest.agent.tools.length
+        : "",
+      manifest.agent?.skills?.length
+        ? t("Skills") + " · " + manifest.agent.skills.length
+        : "",
+    ]
+      .filter(Boolean)
+      .join("  ·  ")
+  }
   const [rawMarketplace, setMarketplace] = useState<PluginMarketplace | null>(
     null
   )
@@ -266,7 +375,16 @@ export function PluginManager({
     const matched = marketplace?.plugins.find((p) => p.id === item.manifest.id)
     const desc =
       item.manifest.description?.trim() || matched?.description?.trim()
-    return matchesSearch(item.manifest.id, item.manifest.name, desc)
+    return matchesSearch(
+      item.manifest.id,
+      item.manifest.name,
+      [
+        desc,
+        contributions(item.manifest),
+        ...(item.manifest.agent?.tools ?? []).map((tool) => tool.id),
+        ...(item.manifest.agent?.skills ?? []).map((skill) => skill.id),
+      ].join(" ")
+    )
   })
 
   const enabled = plugins.filter(
@@ -278,7 +396,17 @@ export function PluginManager({
   const visible = tab === "enabled" ? filteredEnabled : filteredPlugins
 
   const filteredBuiltins = builtins.filter((item) =>
-    matchesSearch(item.id, item.name)
+    matchesSearch(
+      item.id,
+      item.name,
+      item.pi
+        ? [
+            entryLabel(item),
+            ...(item.pi.capabilities?.tools ?? []),
+            ...(item.pi.capabilities?.commands ?? []).map((c) => "/pi:" + c),
+          ].join(" ")
+        : undefined
+    )
   )
   const visibleBuiltins =
     tab === "enabled"
@@ -487,6 +615,15 @@ export function PluginManager({
             plugin={plugin}
             packagePreview={packagePreview}
             builtin={builtin}
+            compatibilityActions={
+              builtin?.pi && (
+                <ExtensionActions
+                  item={builtin.pi}
+                  busy={piBusy}
+                  refresh={managePi}
+                />
+              )
+            }
             marketplacePlugin={matchedMarketplacePlugin}
             spaceAvailable={spaceAvailable}
             installSpaceName={spaceName}
@@ -682,26 +819,74 @@ export function PluginManager({
           </p>
         </div>
         <div className="plugin-manager-actions">
-          <button
-            className={`settings-button ${buttonClass ?? ""}`.trim()}
-            type="button"
-            disabled={busy}
-            onClick={() => void run(() => window.eidosLite.installPlugin(true))}
-          >
-            <Code2 size={13} aria-hidden="true" />
-            <span>{t("Load development source…")}</span>
-          </button>
+          {!piEnabled && (
+            <button
+              className={`settings-button ${buttonClass ?? ""}`.trim()}
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(() => window.eidosLite.installPlugin(true))
+              }
+            >
+              <Code2 size={13} aria-hidden="true" />
+              <span>{t("Load development source…")}</span>
+            </button>
+          )}
           <button
             className={`settings-button settings-button-primary ${buttonClass ?? ""}`.trim()}
             type="button"
             disabled={busy}
-            onClick={() => void run(() => window.eidosLite.installPlugin())}
+            aria-expanded={piEnabled ? !!installMode : undefined}
+            onClick={() =>
+              piEnabled
+                ? setInstallMode(installMode ? null : "choose")
+                : void run(() => window.eidosLite.installPlugin())
+            }
           >
             <Plus size={13} aria-hidden="true" />
             <span>{t("Install plugin…")}</span>
           </button>
         </div>
       </header>
+      {piEnabled && installMode && (
+        <div className="agent-skills pi-install-options">
+          {installMode === "npm" ? (
+            <NpmInstallForm
+              busy={piBusy}
+              install={(spec) => void managePi({ type: "install", spec })}
+              cancel={() => setInstallMode(null)}
+            />
+          ) : (
+            <div className="agent-skills-bar">
+              <button
+                className="settings-button"
+                onClick={() => {
+                  setInstallMode(null)
+                  void run(() => window.eidosLite.installPlugin())
+                }}
+              >
+                {t("Local package")}
+              </button>
+              <button
+                className="settings-button"
+                onClick={() => setInstallMode("npm")}
+              >
+                {t("Install from npm")}
+              </button>
+              <button
+                className="settings-button settings-button-quiet"
+                onClick={() => {
+                  setInstallMode(null)
+                  void run(() => window.eidosLite.installPlugin(true))
+                }}
+              >
+                <Code2 size={13} />
+                {t("Load development source…")}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {pendingPackages.length > 0 && (
         <div
           className={`plugin-manager-list${variant === "settings" ? " settings-group" : ""}`}
@@ -1004,13 +1189,15 @@ export function PluginManager({
                         <strong className="plugin-card-title">
                           {item.name}
                         </strong>
-                        <span className="plugin-card-id">{item.id}</span>
+                        <span className="plugin-card-id">
+                          {entryMeta(item)}
+                        </span>
                       </div>
                     </div>
                     <div className="plugin-card-footer">
                       <div className="plugin-card-badges">
                         <span className="plugin-pill-status is-builtin">
-                          {t("Built-in")}
+                          {entryLabel(item)}
                         </span>
                         <span
                           className={`plugin-pill-status ${
@@ -1075,6 +1262,9 @@ export function PluginManager({
                           <span className="plugin-card-id">
                             {plugin.manifest.id}
                           </span>
+                          {plugin.manifest.agent && (
+                            <small>{contributions(plugin.manifest)}</small>
+                          )}
                         </div>
                       </div>
                       {desc ? <p className="plugin-card-desc">{desc}</p> : null}
@@ -1157,11 +1347,11 @@ export function PluginManager({
                     >
                       <div className="plugin-row-title-line">
                         <strong>{item.name}</strong>
-                        <span className="plugin-row-id">{item.id}</span>
+                        <span className="plugin-row-id">{entryMeta(item)}</span>
                       </div>
                       <div className="plugin-row-meta-line">
                         <span className="plugin-pill-status is-builtin">
-                          {t("Built-in")}
+                          {entryLabel(item)}
                         </span>
                         <span
                           className={`plugin-pill-status ${
@@ -1231,6 +1421,9 @@ export function PluginManager({
                       >
                         <div className="plugin-row-title-line">
                           <strong>{plugin.manifest.name}</strong>
+                          {plugin.manifest.agent && (
+                            <small>{contributions(plugin.manifest)}</small>
+                          )}
                           <span className="plugin-row-id">
                             {plugin.manifest.id}
                           </span>

@@ -10,7 +10,7 @@ import {
 
 import { useMarkdownShortcuts } from "../shortcuts/shortcut-context"
 import type { CompiledMarkdownPluginToolbarItem } from "../plugin-system/plugin-api"
-import type { MarkdownEditorLabels } from "../types"
+import type { MarkdownEditorLabels, MarkdownEditorProps } from "../types"
 
 function ToolbarButton({
   active = false,
@@ -24,7 +24,7 @@ function ToolbarButton({
   ariaKeyShortcuts?: string
   label: string
   shortcut?: string
-  children: string
+  children: React.ReactNode
   onClick(): void
 }) {
   return (
@@ -44,9 +44,11 @@ function ToolbarButton({
 }
 
 export function FloatingToolbarPlugin({
+  selectionAction,
   items,
   labels,
 }: {
+  selectionAction?: MarkdownEditorProps["selectionAction"]
   items: readonly CompiledMarkdownPluginToolbarItem[]
   labels: MarkdownEditorLabels
 }) {
@@ -189,6 +191,28 @@ export function FloatingToolbarPlugin({
           </ToolbarButton>
         )
       })}
+      {selectionAction && (
+        <>
+          <span className="eme-toolbar-divider" aria-hidden="true" />
+          <ToolbarButton
+            label={selectionAction.label}
+            onClick={() => {
+              const root = editor.getRootElement()
+              const selection = window.getSelection()
+              if (
+                !selection ||
+                !root?.contains(selection.anchorNode) ||
+                !root.contains(selection.focusNode)
+              )
+                return
+              const text = selection.toString()
+              if (text.trim()) selectionAction.onSelect(text)
+            }}
+          >
+            {selectionAction.icon}
+          </ToolbarButton>
+        </>
+      )}
     </div>
   )
 }

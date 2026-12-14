@@ -49,6 +49,8 @@ export const DEFAULT_RENDERER_PREFERENCES: EidosLitePreferences = {
   weekStartsOnMonday: true,
   hideSystemFieldsInRecords: false,
   builtInPlugins: { ...DEFAULT_EIDOS_LITE_BUILT_IN_PLUGINS },
+  agentFirst: false,
+  agentBackground: "tasks",
   terminalShell: null,
   keyboardShortcuts: { ...DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS },
   automaticUpdates: true,

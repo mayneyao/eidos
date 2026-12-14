@@ -2,7 +2,7 @@
 * { box-sizing: border-box; scrollbar-color: var(--eidos-scrollbar-thumb) transparent; }
 body { margin: 0; }
 #app { padding: 24px; }
-button, input, select, textarea { font: inherit; color: inherit; background: var(--eidos-background); border: 1px solid var(--eidos-border); border-radius: 5px; padding: 6px 10px; }
+button, input, select, textarea { font: inherit; color: inherit; background: var(--eidos-background); border: 1px solid var(--eidos-border); border-radius: var(--eidos-control-radius, 5px); padding: 6px 10px; }
 button { cursor: pointer; }
 button:hover { background: var(--eidos-surface-hover); }
-:focus-visible { outline: 2px solid var(--eidos-accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--eidos-focus, var(--eidos-accent)); outline-offset: 2px; }

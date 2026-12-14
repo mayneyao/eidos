@@ -215,6 +215,263 @@ async function changeTreeDiscardAction(
 }
 
 describe("VersionPanel table diff", () => {
+  it("only checkpoints loaded files visible in the current session filter", async () => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+    const host = document.createElement("div")
+    document.body.append(host)
+    const root = createRoot(host)
+    const space = {
+      ...unversionedSpace,
+      graft: { ...unversionedSpace.graft, initialized: true, clean: false },
+    }
+    const save = vi.fn().mockResolvedValue(space)
+    const openSync = vi.fn()
+    Object.defineProperty(window, "eidosLite", {
+      configurable: true,
+      value: {
+        createCheckpoint: save,
+        getVersionChanges: vi.fn().mockResolvedValue(versionDiff),
+        cancelVersionReads: vi.fn().mockResolvedValue(undefined),
+      },
+    })
+    try {
+      await act(async () =>
+        root.render(
+          createElement(VersionPanel, {
+            space,
+            refreshKey: 0,
+            workspaceMode: "changes",
+            sessionFiles: ["data/crm.eidos"],
+            reviewTheme: "light",
+            onSaved: vi.fn(),
+            onOpenSync: openSync,
+            onClose: vi.fn(),
+            onSpaceChange: vi.fn(),
+            onFilesMaterialized: vi.fn(),
+            onRefresh: vi.fn(),
+            onInspectionChange: vi.fn(),
+          })
+        )
+      )
+      expect(
+        host.querySelector(".space-review .version-change-list")
+      ).toBeTruthy()
+      const search = host.querySelector<HTMLInputElement>(
+        ".space-change-filter input"
+      )!
+      const filter = async (value: string) =>
+        act(async () => {
+          Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value"
+          )!.set!.call(search, value)
+          search.dispatchEvent(new Event("input", { bubbles: true }))
+        })
+      await filter("DATA/crm")
+      expect(
+        host.querySelector(".space-review-heading")?.textContent
+      ).toContain("Changes · 1")
+      await filter("missing")
+      expect(host.querySelector(".space-review")?.textContent).toContain(
+        "No matching files"
+      )
+      expect(
+        host.querySelector<HTMLButtonElement>(".panel-primary-action")!.disabled
+      ).toBe(true)
+      await filter("")
+      const scope = host.querySelector<HTMLSelectElement>(
+        'select[aria-label="Changes"]'
+      )!
+      await act(async () => {
+        scope.value = "session"
+        scope.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+      expect(
+        host.querySelector<HTMLButtonElement>(".panel-primary-action")!.disabled
+      ).toBe(true)
+      await act(async () =>
+        host
+          .querySelector<HTMLButtonElement>('[aria-label="More actions"]')!
+          .click()
+      )
+      const selectionItems = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ]
+      expect(selectionItems.map((item) => item.textContent)).toEqual([
+        "Select loaded files",
+        "Clear selection",
+      ])
+      await act(async () => selectionItems[0].click())
+      expect(
+        host.querySelector(".panel-primary-action")?.textContent
+      ).toContain("Commit (1)")
+      expect(
+        host.querySelector(".version-panel-changes")?.lastElementChild
+      ).toBe(host.querySelector(".checkpoint-form"))
+      await act(async () => {
+        host.querySelector("#checkpoint-message")!.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            metaKey: true,
+            bubbles: true,
+          })
+        )
+      })
+      expect(save).toHaveBeenCalledWith(undefined, ["data/crm.eidos"])
+      expect(openSync).not.toHaveBeenCalled()
+      await act(async () =>
+        host
+          .querySelector<HTMLButtonElement>('[aria-label="More actions"]')!
+          .click()
+      )
+      await act(async () =>
+        [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+          .find((b) => b.textContent === "Select loaded files")!
+          .click()
+      )
+      await act(async () =>
+        host
+          .querySelector<HTMLButtonElement>('[aria-label="Commit options"]')!
+          .click()
+      )
+      await act(async () =>
+        [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+          .find((b) => b.textContent === "Sync settings")!
+          .click()
+      )
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(openSync).toHaveBeenCalledOnce()
+    } finally {
+      await act(async () => root.unmount())
+      host.remove()
+    }
+  })
+  it.each(["push", "sync", "conflict", "failed commit", "new edits"] as const)(
+    "runs the selected post-commit action safely (%s)",
+    async (scenario) => {
+      Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+      const host = document.createElement("div")
+      document.body.append(host)
+      const root = createRoot(host)
+      const space = {
+        ...unversionedSpace,
+        cloudSyncConnection: true,
+        graft: { ...unversionedSpace.graft, initialized: true, clean: false },
+      }
+      const snapshot = {
+        ...space,
+        graft: {
+          ...space.graft,
+          clean: scenario !== "push" && scenario !== "new edits",
+        },
+      }
+      const save = vi.fn().mockResolvedValue(snapshot)
+      if (scenario === "failed commit")
+        save.mockRejectedValue(new Error("Commit failed"))
+      const openSync = vi.fn()
+      const materialized = vi.fn()
+      const runSync = vi.fn().mockResolvedValue({
+        ok: true,
+        result: {
+          state: scenario === "conflict" ? "conflict" : "synced",
+          message: "Remote changed",
+          snapshot,
+          pulled: scenario === "sync",
+          materializedPaths: ["notes/readme.md"],
+        },
+      })
+      if (scenario === "push")
+        runSync.mockResolvedValueOnce({
+          ok: false,
+          failure: { title: "Offline" },
+        })
+      Object.defineProperty(window, "eidosLite", {
+        configurable: true,
+        value: {
+          createCheckpoint: save,
+          runSync,
+          getVersionChanges: vi.fn().mockResolvedValue(versionDiff),
+          cancelVersionReads: vi.fn().mockResolvedValue(undefined),
+        },
+      })
+      try {
+        await act(async () =>
+          root.render(
+            createElement(VersionPanel, {
+              space,
+              refreshKey: 0,
+              workspaceMode: "changes",
+              onSaved: vi.fn(),
+              onOpenSync: openSync,
+              onClose: vi.fn(),
+              onSpaceChange: vi.fn(),
+              onFilesMaterialized: materialized,
+              onRefresh: vi.fn(),
+              onInspectionChange: vi.fn(),
+            })
+          )
+        )
+        if (scenario === "push") {
+          const search = host.querySelector<HTMLInputElement>(
+            ".space-change-filter input"
+          )!
+          await act(async () => {
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              "value"
+            )!.set!.call(search, "crm")
+            search.dispatchEvent(new Event("input", { bubbles: true }))
+          })
+        }
+        await act(async () =>
+          host
+            .querySelector<HTMLButtonElement>('[aria-label="Commit options"]')!
+            .click()
+        )
+        const items = [
+          ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+        ]
+        expect(items.map((b) => b.textContent)).toEqual([
+          "Commit",
+          "Commit & Push",
+          "Commit & Sync",
+        ])
+        expect(items[2].disabled).toBe(scenario === "push")
+        await act(async () => items[scenario === "push" ? 1 : 2].click())
+        expect(save).toHaveBeenCalledWith(
+          undefined,
+          scenario === "push" ? ["data/crm.eidos"] : undefined
+        )
+        if (scenario === "failed commit" || scenario === "new edits") {
+          expect(runSync).not.toHaveBeenCalled()
+          return
+        }
+        expect(runSync).toHaveBeenCalledWith(
+          scenario === "push" ? "push" : "sync",
+          space.id
+        )
+        expect(openSync).toHaveBeenCalledTimes(scenario === "conflict" ? 1 : 0)
+        if (scenario === "sync")
+          expect(materialized).toHaveBeenCalledWith(snapshot, [
+            "notes/readme.md",
+          ])
+        if (scenario === "push") {
+          expect(host.textContent).toContain("Committed locally")
+          await act(async () =>
+            host
+              .querySelector<HTMLButtonElement>(".version-transfer button")!
+              .click()
+          )
+          expect(runSync).toHaveBeenCalledTimes(2)
+          expect(save).toHaveBeenCalledOnce()
+          expect(host.querySelector(".version-transfer")).toBeNull()
+        }
+      } finally {
+        await act(async () => root.unmount())
+        host.remove()
+      }
+    }
+  )
   it("saves checked files and keeps remaining changes visible", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
     const host = document.createElement("div")
@@ -3404,75 +3661,82 @@ describe("VersionPanel table diff", () => {
     host.remove()
   })
 
-  it("does not show an all-changes group or action for a clean Space", async () => {
-    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
-    const host = document.createElement("div")
-    document.body.append(host)
-    const root: Root = createRoot(host)
-    const cleanSpace: SpaceSnapshot = {
-      ...unversionedSpace,
-      graft: {
-        ...unversionedSpace.graft,
-        initialized: true,
-        clean: true,
-        changedPaths: 0,
-        currentHead: "a".repeat(64),
+  it.each([true, false])(
+    "hides selection actions for a clean Space (workspace: %s)",
+    async (workspace) => {
+      Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+      const host = document.createElement("div")
+      document.body.append(host)
+      const root: Root = createRoot(host)
+      const cleanSpace: SpaceSnapshot = {
+        ...unversionedSpace,
+        graft: {
+          ...unversionedSpace.graft,
+          initialized: true,
+          clean: true,
+          changedPaths: 0,
+          currentHead: "a".repeat(64),
+          changeToken: "clean-tree",
+        },
+      }
+      const emptyChanges: SpaceVersionDiff = {
+        currentHead: cleanSpace.graft.currentHead ?? null,
+        currentBranch: "main",
         changeToken: "clean-tree",
-      },
+        from: cleanSpace.graft.currentHead ?? null,
+        to: "worktree",
+        paths: [],
+        files: [],
+        totalPaths: 0,
+        hasMore: false,
+        nextCursor: null,
+      }
+      Object.defineProperty(window, "eidosLite", {
+        configurable: true,
+        value: {
+          getVersionHistory: vi.fn().mockResolvedValue({
+            currentHead: cleanSpace.graft.currentHead,
+            currentBranch: "main",
+            commits: [],
+            hasMore: false,
+            nextCursor: null,
+          }),
+          getVersionChanges: vi.fn().mockResolvedValue(emptyChanges),
+          cancelVersionReads: vi.fn().mockResolvedValue(undefined),
+        } as unknown as EidosLiteApi,
+      })
+
+      await act(async () => {
+        root.render(
+          createElement(VersionPanel, {
+            space: cleanSpace,
+            workspaceMode: workspace ? "changes" : undefined,
+            onSaved: workspace ? vi.fn() : undefined,
+            onOpenSync: workspace ? vi.fn() : undefined,
+            refreshKey: 0,
+            onClose: () => undefined,
+            onSpaceChange: () => undefined,
+            onFilesMaterialized: () => undefined,
+            onRefresh: () => undefined,
+            onInspectionChange: () => undefined,
+          })
+        )
+        await Promise.resolve()
+      })
+      await act(async () => {
+        host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[0]?.click()
+        await Promise.resolve()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      expect(host.textContent).toContain("No local changes")
+      expect(host.querySelector('[aria-label="More actions"]')).toBeNull()
+      expect(host.querySelector("[data-version-change-tree]")).toBeNull()
+
+      await act(async () => root.unmount())
+      host.remove()
     }
-    const emptyChanges: SpaceVersionDiff = {
-      currentHead: cleanSpace.graft.currentHead ?? null,
-      currentBranch: "main",
-      changeToken: "clean-tree",
-      from: cleanSpace.graft.currentHead ?? null,
-      to: "worktree",
-      paths: [],
-      files: [],
-      totalPaths: 0,
-      hasMore: false,
-      nextCursor: null,
-    }
-    Object.defineProperty(window, "eidosLite", {
-      configurable: true,
-      value: {
-        getVersionHistory: vi.fn().mockResolvedValue({
-          currentHead: cleanSpace.graft.currentHead,
-          currentBranch: "main",
-          commits: [],
-          hasMore: false,
-          nextCursor: null,
-        }),
-        getVersionChanges: vi.fn().mockResolvedValue(emptyChanges),
-        cancelVersionReads: vi.fn().mockResolvedValue(undefined),
-      } as unknown as EidosLiteApi,
-    })
-
-    await act(async () => {
-      root.render(
-        createElement(VersionPanel, {
-          space: cleanSpace,
-          refreshKey: 0,
-          onClose: () => undefined,
-          onSpaceChange: () => undefined,
-          onFilesMaterialized: () => undefined,
-          onRefresh: () => undefined,
-          onInspectionChange: () => undefined,
-        })
-      )
-      await Promise.resolve()
-    })
-    await act(async () => {
-      host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[0]?.click()
-      await Promise.resolve()
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-
-    expect(host.textContent).toContain("No local changes")
-    expect(host.querySelector("[data-version-change-tree]")).toBeNull()
-
-    await act(async () => root.unmount())
-    host.remove()
-  })
+  )
 
   it("offers a hover action and discards every changed file in a folder", async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })

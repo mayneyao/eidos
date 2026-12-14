@@ -1,0 +1,356 @@
+// @vitest-environment jsdom
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import { it, expect, vi, afterEach } from "vitest"
+import type { PiEvent } from "../../../shared/agent/pi"
+import { AgentPanel } from "../agent-panel"
+import ModelSettings from "./model-settings"
+
+function mount() {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const click = (selector: string) =>
+    act(async () => host.querySelector<HTMLElement>(selector)!.click())
+  return { root, host, click }
+}
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+it("opens setup without models and refreshes the picker without losing the draft", async () => {
+  const { root, host, click } = mount()
+  let push!: (id: string, event: PiEvent) => void
+  let changed!: () => void
+  const piCommand = vi.fn(async () => {})
+  const openSettings = vi.fn()
+  vi.stubGlobal("eidosLite", {
+    piCommand,
+    openSettings,
+    onPiEvent: (fn: typeof push) => {
+      push = fn
+      return () => {}
+    },
+    onPiProvidersChanged: (fn: typeof changed) => {
+      changed = fn
+      return () => {}
+    },
+  })
+  try {
+    await act(async () =>
+      root.render(
+        <AgentPanel visible spaceId="x" source={null} onClose={() => {}} />
+      )
+    )
+    const ready = {
+      type: "ready" as const,
+      id: "t",
+      history: [],
+      messages: [],
+      models: [],
+      model: "unknown/unknown",
+    }
+    await act(async () => push("x", ready))
+    await click(".pi-provider-intro button")
+    expect(openSettings).toHaveBeenCalledWith("models")
+    const input = host.querySelector("textarea")!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )!.set!.call(input, "Draft")
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+      changed()
+    })
+    expect(piCommand).toHaveBeenLastCalledWith("x", { type: "refresh" })
+    await act(async () =>
+      push("x", { ...ready, models: ["test/pro"], model: "test/pro" })
+    )
+    expect(host.querySelector(".pi-provider-intro")).toBeNull()
+    expect(host.querySelector("textarea")!.value).toBe("Draft")
+    await click(".pi-model")
+    await click(".pi-manage-models")
+    expect(openSettings).toHaveBeenCalledTimes(2)
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+it("discovers without an ID and lets users retry manually without retyping credentials", async () => {
+  const { root, host, click } = mount()
+  const baseUrl = "http://127.0.0.1:11434/v1"
+  const piProviders = vi.fn(
+    async (action: { type: string; model?: string }) => {
+      if (action.type === "list") return { providers: [], catalog }
+      if (action.type === "custom" && !action.model)
+        return { providers: [], error: "discovery" }
+      return {
+        providers: [
+          {
+            id: "lite-local",
+            name: "127.0.0.1:11434",
+            source: "lite",
+            baseUrl,
+            model: "Qwen",
+            contexts: [{ id: "Qwen", automatic: 32768 }],
+            count: 1,
+            local: true,
+          },
+        ],
+      }
+    }
+  )
+  vi.stubGlobal("eidosLite", { piProviders })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    await click(".provider-options > .provider-choice")
+    const field = (name: string) =>
+      host.querySelector<HTMLInputElement>("input[name=" + name + "]")!
+    field("url").value = baseUrl
+    field("key").value = "fixture"
+    await click("button[type=submit]")
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "custom",
+      key: "fixture",
+      baseUrl,
+      model: undefined,
+    })
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "model ID"
+    )
+    field("model").value = "Qwen"
+    await click("button[type=submit]")
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "custom",
+      key: "fixture",
+      baseUrl,
+      model: "Qwen",
+    })
+    await click(".model-provider-toggle")
+    expect(
+      host.querySelector(".model-provider-toggle strong")?.textContent
+    ).toBe("Qwen")
+    expect(host.textContent?.split("127.0.0.1")).toHaveLength(2)
+    const selectPreset = async (value: string) => {
+      const select = host.querySelector<HTMLSelectElement>(
+        ".model-context-input select"
+      )!
+      await act(async () => {
+        select.value = value
+        select.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+    }
+    expect(
+      host.querySelector(".model-context-input select")?.textContent
+    ).toContain("128K")
+    await selectPreset("131072")
+    await click(".model-context-form button")
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "context",
+      provider: "lite-local",
+      model: "Qwen",
+      tokens: 131072,
+      output: null,
+      qwenThinking: false,
+    })
+    await selectPreset("custom")
+    field("tokens").value = "128000"
+    await click(".model-context-form button")
+    expect(piProviders).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tokens: 128000 })
+    )
+    await selectPreset("")
+    expect(host.querySelector("input[name=tokens]")).toBeNull()
+    await click(".model-context-form button")
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "context",
+      provider: "lite-local",
+      model: "Qwen",
+      tokens: null,
+      output: null,
+      qwenThinking: false,
+    })
+    await click('.model-provider-details [aria-label="Refresh models"]')
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "discover",
+      provider: "lite-local",
+    })
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+const catalog = [
+  { id: "openai-codex", name: "ChatGPT", login: "browser", apiKey: false },
+  {
+    id: "github-copilot",
+    name: "GitHub Copilot",
+    login: "device",
+    apiKey: true,
+  },
+  { id: "opencode-go", name: "OpenCode Go", apiKey: true },
+]
+it("moves an inherited provider out of the list and restores it without deleting credentials", async () => {
+  const { root, host, click } = mount()
+  const piProviders = vi.fn(async (action: { type: string }) => ({
+    catalog,
+    providers: [
+      {
+        name: "DeepSeek",
+        id: "deepseek",
+        source: "config",
+        environment: "DEEPSEEK_API_KEY",
+        local: false,
+        count: 2,
+        ignored: action.type === "ignore",
+      },
+    ],
+  }))
+  vi.stubGlobal("eidosLite", { piProviders })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    expect(host.textContent).toContain("DEEPSEEK_API_KEY")
+    await click(".model-provider-toggle")
+    await click(".model-provider-details .settings-button-quiet")
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "ignore",
+      provider: "deepseek",
+    })
+    expect(host.querySelector(".model-provider-toggle")).toBeNull()
+    expect(host.querySelector(".provider-search")).toBeTruthy()
+    await click(".model-ignored summary")
+    await click(".model-ignored button")
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "restore",
+      provider: "deepseek",
+    })
+    expect(host.querySelector(".model-provider-toggle")).toBeTruthy()
+    expect(host.querySelector(".model-ignored")).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+it("shows both setup options on first use and preserves the form on refresh", async () => {
+  const { root, host, click } = mount()
+  vi.stubGlobal("eidosLite", {
+    piProviders: vi.fn(async () => ({ providers: [], catalog })),
+  })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    expect(host.textContent).toContain("ChatGPT")
+    await click('[data-provider="opencode-go"]')
+    const key = host.querySelector<HTMLInputElement>("input[name=key]")!
+    key.value = "draft"
+    await click(".model-list-heading .icon-button")
+    expect(host.querySelector("input[name=key]")).toBe(key)
+    expect(key.value).toBe("draft")
+    expect(host.querySelector(".model-provider-toggle")).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+it("clears saved keys and asks before testing an inherited provider", async () => {
+  const { root, host, click } = mount()
+  const piProviders = vi.fn(async () => ({
+    catalog,
+    providers: [
+      {
+        name: "ChatGPT",
+        id: "openai-codex",
+        source: "pi",
+        count: 2,
+        local: false,
+      },
+    ],
+  }))
+  vi.stubGlobal("eidosLite", { piProviders })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    expect(host.textContent).not.toContain("Remove")
+    expect(host.querySelector("form")).toBeNull()
+    expect(host.textContent).toContain("2 models")
+    await click(".model-list-heading .settings-button")
+    await click('[data-provider="opencode-go"]')
+    const key = host.querySelector<HTMLInputElement>("input[name=key]")!
+    key.value = "fake-key"
+    await act(async () => host.querySelector("form")!.requestSubmit())
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "save",
+      provider: "opencode-go",
+      key: "fake-key",
+    })
+    expect(host.querySelector("form")).toBeNull()
+    await click(".model-list-heading .settings-button")
+    await click('[data-provider="opencode-go"]')
+    expect(host.querySelector<HTMLInputElement>("input[name=key]")!.value).toBe(
+      ""
+    )
+    await click(".model-list-heading .settings-button")
+    await click(".model-provider-toggle")
+    expect(host.textContent).toContain("Sign in again")
+    expect(host.textContent).not.toContain("Remove")
+    await click(".model-provider-details button:last-child")
+    expect(piProviders).toHaveBeenCalledTimes(2)
+    await click(".model-provider-details .settings-button-quiet + button")
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "test",
+      provider: "openai-codex",
+    })
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+it("searches provider methods and clears a device code on cancellation", async () => {
+  const { root, host, click } = mount()
+  let notify!: (p: { host: string; code: string }) => void
+  let cancel!: () => void
+  const piProviders = vi.fn(async (action: { type: string }) => {
+    if (action.type === "login")
+      await new Promise<void>((done) => {
+        cancel = done
+        notify({ host: "github.com", code: "DEMO-1234" })
+      })
+    if (action.type === "cancel") cancel()
+    return { providers: [], catalog }
+  })
+  vi.stubGlobal("eidosLite", {
+    piProviders,
+    onPiDevicePrompt: (fn: typeof notify) => {
+      notify = fn
+      return () => {}
+    },
+  })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    const search = host.querySelector<HTMLInputElement>("input[type=search]")!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(search, "copilot")
+      search.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(host.querySelectorAll(".provider-choice")).toHaveLength(2)
+    await click('[data-method="login"][data-provider="github-copilot"]')
+    await click(".model-setup .settings-button-primary")
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "login",
+      provider: "github-copilot",
+    })
+    expect(host.textContent).toContain("DEMO-1234")
+    await click(".model-setup .settings-button-primary")
+    expect(piProviders).toHaveBeenLastCalledWith({ type: "open-device" })
+    await click(".model-setup .settings-button-quiet")
+    expect(host.textContent).not.toContain("DEMO-1234")
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})

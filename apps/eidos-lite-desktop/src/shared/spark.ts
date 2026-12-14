@@ -1,7 +1,7 @@
 /** Feature IDs are a versioned contract with the account service. */
 export const SPARK_FEATURES = ["file-metadata", "custom-graft-sync"] as const
 export const SPARK_ACTIVATION_REQUIRED =
-  "Activate Spark in Settings → Account & Services to use this feature. Existing files remain available."
+  "Activate Spark in Settings → Account to use this feature. Existing files remain available."
 export type SparkFeature = (typeof SPARK_FEATURES)[number]
 export interface SparkStatus {
   state: "active" | "inactive" | "expired" | "unavailable"

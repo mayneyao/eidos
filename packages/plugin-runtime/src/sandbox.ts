@@ -32,6 +32,7 @@ export function viewHtml(code: string, binding: BrowserBinding): string {
   const script = `(()=>{(${bootstrap.toString()})((ctx, root)=>(()=>{const module = {exports: {}}; const exports = module.exports;\n${compiled}\nreturn module.exports.default;})()(ctx, root), ${JSON.stringify(binding)}, ${createWorkerFetch.toString()}, ${createPluginI18n.toString()}, ${pluginLocaleCandidates.toString()});})()`
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 html{color-scheme:var(--eidos-color-scheme,light);background:var(--eidos-background,transparent);}
+body{font-family:var(--eidos-font-family,inherit);color:var(--eidos-foreground,inherit);}
 html,body,#app{width:100%;height:100%;margin:0;padding:0;}
 *::-webkit-scrollbar{width:15px;height:15px;}
 *::-webkit-scrollbar-track,*::-webkit-scrollbar-corner,*::-webkit-resizer{background:transparent;}

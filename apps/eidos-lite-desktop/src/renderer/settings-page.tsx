@@ -1,5 +1,7 @@
 import { fileEditorSettings } from "./settings-file-editors"
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -13,7 +15,9 @@ import { SyncPasswordSettings } from "./sync-password-settings"
 import { CustomSyncSettings } from "./custom-sync-settings"
 import { supportsEncryptedSync } from "../shared/sync-encryption"
 import {
+  Brain,
   Cloud,
+  UserRound,
   Laptop,
   Copy,
   ExternalLink,
@@ -96,14 +100,15 @@ const MARKDOWN_EDITOR_OPTIONS: Array<{
   { label: "Rich text", value: "wysiwyg" },
 ]
 
+const ModelSettings = lazy(() => import("./agent/settings/model-settings"))
 const SETTINGS_PAGES = SETTINGS_SECTIONS
 const PAGE_ICONS = {
+  models: Brain,
   preferences: SlidersHorizontal,
   devices: Laptop,
-  "account-sync": Cloud,
+  "account-sync": UserRound,
   files: FileText,
   shortcuts: Keyboard,
-  updates: RefreshCw,
   experimental: FlaskConical,
   about: Info,
 }
@@ -130,6 +135,7 @@ export function SettingsPage() {
   const { t, locale } = useEidosLiteI18n()
   const readPage = (): SettingsPageId => {
     const section = window.location.hash.split("/")[2]
+    if (section === "updates") return "about"
     return (
       SETTINGS_PAGES.find((page) => page.id === section)?.id ?? "preferences"
     )
@@ -732,6 +738,8 @@ export function SettingsPage() {
           />
           <nav aria-label={t("Settings sections")}>
             {SETTINGS_PAGES.map((page) => {
+              if (page.id === "models" && !preferences.builtInPlugins.agent)
+                return null
               const Icon = PAGE_ICONS[page.id]
               return (
                 <button
@@ -751,6 +759,22 @@ export function SettingsPage() {
         </aside>
         <div className="settings-content" ref={contentRef}>
           <div className="settings-page" data-settings-page={activePage}>
+            {visitedPages.has("models") && (
+              <section
+                hidden={activePage !== "models"}
+                aria-labelledby="settings-models"
+                {...settingTarget(SETTINGS.models.id)}
+              >
+                <h2 id="settings-models">{t("Models")}</h2>
+                {preferences.builtInPlugins.agent ? (
+                  <Suspense fallback={null}>
+                    <ModelSettings />
+                  </Suspense>
+                ) : (
+                  <p>{t("Enable Agent to manage models.")}</p>
+                )}
+              </section>
+            )}
             {visitedPages.has("devices") && (
               <DevicesSettings active={activePage === "devices"} />
             )}
@@ -758,7 +782,7 @@ export function SettingsPage() {
               aria-labelledby="settings-preferences"
               hidden={activePage !== "preferences"}
             >
-              <h2 id="settings-preferences">{t("Preferences")}</h2>
+              <h2 id="settings-preferences">{t("General")}</h2>
               <div className="settings-group">
                 <div
                   className="settings-row"
@@ -1148,7 +1172,6 @@ export function SettingsPage() {
                   <div
                     className="settings-row settings-row-stacked"
                     key={group.label}
-                    tabIndex={-1}
                     data-setting-ids={group.extensions
                       .map((extension) => "files.default-editor:" + extension)
                       .join(" ")}
@@ -1206,7 +1229,7 @@ export function SettingsPage() {
               className="settings-services"
               hidden={activePage !== "account-sync"}
             >
-              <h2 id="settings-account-sync">{t("Account & Services")}</h2>
+              <h2 id="settings-account-sync">{t("Account")}</h2>
               <div className="settings-group">
                 <div
                   className="settings-row"
@@ -1558,7 +1581,7 @@ export function SettingsPage() {
               aria-labelledby="settings-shortcuts"
               hidden={activePage !== "shortcuts"}
             >
-              <h2 id="settings-shortcuts">{t("Keyboard Shortcuts")}</h2>
+              <h2 id="settings-shortcuts">{t("Shortcuts")}</h2>
               <KeyboardShortcutSettings
                 builtInPlugins={preferences.builtInPlugins}
                 shortcuts={preferences.keyboardShortcuts}
@@ -1601,49 +1624,44 @@ export function SettingsPage() {
               </div>
             </section>
             <section
-              aria-labelledby="settings-updates"
-              hidden={activePage !== "updates"}
+              aria-labelledby="settings-about"
+              hidden={activePage !== "about"}
             >
-              <h2 id="settings-updates">{t("Updates")}</h2>
-              <div className="settings-group">
-                <div
-                  className="settings-row"
-                  {...settingTarget(SETTINGS.currentVersion.id)}
-                >
-                  <div className="settings-row-copy">
-                    <strong>{t(SETTINGS.currentVersion.title)}</strong>
-                    <small>{appInfo?.version ?? "…"}</small>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void window.eidosLite.openWhatsNew()}
-                  >
-                    {t("What's new")} →
-                  </button>
+              <h2 id="settings-about">{t("About")}</h2>
+              <div
+                className="settings-identity"
+                {...settingTarget(SETTINGS.currentVersion.id)}
+              >
+                <div className="settings-app-mark" aria-hidden="true">
+                  <img src={appLogo} alt="" />
                 </div>
-                <div
-                  className="settings-row"
-                  {...settingTarget(SETTINGS.startupUpdates.id)}
-                >
-                  <div className="settings-row-copy">
-                    <strong>{t(SETTINGS.startupUpdates.title)}</strong>
-                    <small>{t(SETTINGS.startupUpdates.summary)}</small>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    className="settings-switch"
-                    aria-label={t(SETTINGS.startupUpdates.title)}
-                    aria-checked={preferences.automaticUpdates}
-                    onClick={() =>
-                      void updatePreferences({
-                        automaticUpdates: !preferences.automaticUpdates,
-                      })
-                    }
-                  >
-                    <span />
-                  </button>
+                <div className="settings-identity-copy">
+                  <strong>Eidos Lite</strong>
+                  <small>{t("Local-first work for Eidos Files.")}</small>
+                  <small className="settings-identity-meta">
+                    {appInfo
+                      ? `${appInfo.version} · ${platformLabel(appInfo)} · `
+                      : "…"}
+                    {appInfo ? (
+                      <span className="settings-environment">
+                        {appInfo.services.name}
+                      </span>
+                    ) : null}
+                  </small>
                 </div>
+                <button
+                  type="button"
+                  className="settings-button settings-button-quiet"
+                  onClick={() => void window.eidosLite.openWhatsNew()}
+                >
+                  {t("What's new")} →
+                </button>
+              </div>
+              <div
+                className="settings-group"
+                role="group"
+                aria-label={t("Updates")}
+              >
                 <div
                   className="settings-row"
                   {...settingTarget(SETTINGS.softwareUpdate.id)}
@@ -1684,31 +1702,28 @@ export function SettingsPage() {
                     </button>
                   ) : null}
                 </div>
-              </div>
-            </section>
-
-            <section
-              aria-labelledby="settings-about"
-              hidden={activePage !== "about"}
-            >
-              <h2 id="settings-about">{t("About")}</h2>
-              <div className="settings-identity">
-                <div className="settings-app-mark" aria-hidden="true">
-                  <img src={appLogo} alt="" />
-                </div>
-                <div className="settings-identity-copy">
-                  <strong>Eidos Lite</strong>
-                  <small>{t("Local-first work for Eidos Files.")}</small>
-                  <small className="settings-identity-meta">
-                    {appInfo
-                      ? `${appInfo.version} · ${platformLabel(appInfo)} · `
-                      : "…"}
-                    {appInfo ? (
-                      <span className="settings-environment">
-                        {appInfo.services.name}
-                      </span>
-                    ) : null}
-                  </small>
+                <div
+                  className="settings-row"
+                  {...settingTarget(SETTINGS.startupUpdates.id)}
+                >
+                  <div className="settings-row-copy">
+                    <strong>{t(SETTINGS.startupUpdates.title)}</strong>
+                    <small>{t(SETTINGS.startupUpdates.summary)}</small>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    className="settings-switch"
+                    aria-label={t(SETTINGS.startupUpdates.title)}
+                    aria-checked={preferences.automaticUpdates}
+                    onClick={() =>
+                      void updatePreferences({
+                        automaticUpdates: !preferences.automaticUpdates,
+                      })
+                    }
+                  >
+                    <span />
+                  </button>
                 </div>
               </div>
               <div className="settings-group settings-action-list">

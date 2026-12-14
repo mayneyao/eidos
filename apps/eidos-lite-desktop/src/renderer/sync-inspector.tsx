@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   AlertTriangle,
   ArrowDown,
@@ -12,11 +6,11 @@ import {
   CircleCheckBig,
   Cloud,
   CloudOff,
-  FileText,
+  GitCommitHorizontal,
   GitMerge,
   LoaderCircle,
   LockKeyhole,
-  UserRound,
+  ChevronRight,
   X,
 } from "lucide-react"
 import type {
@@ -34,10 +28,8 @@ import {
 } from "./sync-connect-shared"
 import { commitTitle, versionTime } from "./version-presentation"
 import { useEidosLiteI18n } from "./i18n"
-import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 import { SyncMergeWorkspace } from "./sync-merge-workspace"
 import { MergeDisplayOptions } from "./sync-merge-display"
-import { SyncTransportTabs } from "./sync-transport-tabs"
 
 export interface SyncInspectorState {
   history?: SpaceSyncHistoryStatus
@@ -117,7 +109,6 @@ export function SyncInspector({
   connectionDetails,
   serverName,
   state,
-  account,
   spaceKey,
   onClose,
   onAction,
@@ -130,7 +121,6 @@ export function SyncInspector({
   onSpaceChange,
   onFilesMaterialized,
   onLocalRecovery,
-  onRemoteRecovery,
 }: {
   setupContent?: ReactNode
   setupFooter?: ReactNode
@@ -139,11 +129,6 @@ export function SyncInspector({
   connectionDetails?: ReactNode
   serverName?: string
   state: SyncInspectorState
-  account?(props: {
-    buttonRef: RefObject<HTMLButtonElement>
-    expanded: boolean
-    onToggle(): void
-  }): ReactNode
   spaceKey: string
   onClose(): void
   onAction(action: EidosSyncAction): void
@@ -159,40 +144,12 @@ export function SyncInspector({
     paths: readonly string[] | null
   ): void | Promise<void>
   onLocalRecovery?(): void
-  onRemoteRecovery?(): void
 }) {
   const { t, locale } = useEidosLiteI18n()
   const [commits, setCommits] = useState<SpaceVersionCommit[]>([])
   const [listState, setListState] = useState<"loading" | "ready" | "error">(
     "ready"
   )
-  const [settings, setSettings] = useState(false)
-  const settingsRef = useRef<HTMLElement>(null)
-  const settingsButtonRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!settings) return
-    const dismiss = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !settingsRef.current?.contains(event.target) &&
-        !settingsButtonRef.current?.contains(event.target)
-      )
-        setSettings(false)
-    }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation()
-        setSettings(false)
-        settingsButtonRef.current?.focus()
-      }
-    }
-    document.addEventListener("pointerdown", dismiss)
-    document.addEventListener("keydown", escape, true)
-    return () => {
-      document.removeEventListener("pointerdown", dismiss)
-      document.removeEventListener("keydown", escape, true)
-    }
-  }, [settings])
   const [merge, setMerge] = useState<EidosSyncMergeStatus>(
     mergeStatus ?? { state: "none" }
   )
@@ -372,19 +329,27 @@ export function SyncInspector({
       history?.commonAncestor,
       count
     )
+    const showHeading =
+      merging ||
+      state.checking ||
+      state.readOnly ||
+      action === "review" ||
+      !!(history?.ahead && history.behind)
     return (
       <section className="sync-version-group" key={direction}>
-        <h3>
-          {t(
-            direction === "upload"
-              ? "Versions to upload"
-              : "Versions to receive"
-          )}{" "}
-          <span>{count}</span>
-        </h3>
+        {showHeading ? (
+          <h3>
+            {t(
+              direction === "upload"
+                ? "Versions to upload"
+                : "Versions to receive"
+            )}{" "}
+            <span>{count}</span>
+          </h3>
+        ) : null}
         {versions.map((version) => (
           <div className="sync-version-row" key={version.id}>
-            <FileText aria-hidden="true" />
+            <GitCommitHorizontal aria-hidden="true" />
             <div>
               <strong title={version.message}>
                 {version.message
@@ -421,25 +386,10 @@ export function SyncInspector({
       >
         <header>
           <div className="sync-inspector-heading">
-            <strong>{t("Sync")}</strong>
+            <strong>
+              {merging ? t("Resolve merge conflicts") : t("Sync")}
+            </strong>
           </div>
-          {merging ? null : account ? (
-            account({
-              buttonRef: settingsButtonRef,
-              expanded: settings,
-              onToggle: () => setSettings(!settings),
-            })
-          ) : (
-            <button
-              ref={settingsButtonRef}
-              className="icon-button"
-              onClick={() => setSettings(!settings)}
-              aria-label={t("Account menu")}
-              aria-expanded={settings}
-            >
-              <UserRound />
-            </button>
-          )}
           <button
             className="icon-button"
             onClick={onClose}
@@ -448,10 +398,10 @@ export function SyncInspector({
             <X />
           </button>
         </header>
-        <SyncTransportTabs
+        <section
+          className="sync-transport-cloud"
           key={spaceKey}
-          reviewRequired={merging || settings}
-          reviewLabel={merging ? t("Resolve merge conflicts") : undefined}
+          aria-label={merging ? t("Resolve merge conflicts") : t("Cloud sync")}
         >
           {merge.state === "merging" ? (
             <div className="sync-merge-overview" aria-live="polite">
@@ -476,80 +426,45 @@ export function SyncInspector({
               </div>
               <MergeDisplayOptions />
             </div>
-          ) : compactLocked ? (
+          ) : compactLocked || compactFailure || compactStatus ? (
             <div className="sync-minimal-status" aria-live="polite">
-              <div>
-                <span>{t("Status")}</span>
-                <strong className="sync-state-value">
-                  {statusIcon}
-                  {t("Encrypted Sync is locked")}
-                </strong>
-              </div>
-              <div>
-                <span>{t("Server")}</span>
-                <strong>{serverName}</strong>
-              </div>
-            </div>
-          ) : compactFailure ? (
-            <div className="sync-minimal-status" aria-live="polite">
-              <div>
-                <span>{t("Status")}</span>
-                <strong className="sync-state-value">
-                  {statusIcon}
-                  {localChangesFailure
-                    ? t("Save local changes to sync")
-                    : t(state.failure!.title)}
-                </strong>
-              </div>
-              {!localChangesFailure ? (
-                <p className="sync-minimal-error">
-                  {t(state.failure!.message)}
-                </p>
-              ) : null}
-              <div>
-                <span>{t("Server")}</span>
-                <strong>{serverName}</strong>
-              </div>
-            </div>
-          ) : compactStatus ? (
-            <div className="sync-minimal-status" aria-live="polite">
-              <div>
-                <span>{t("Status")}</span>
-                <strong className="sync-state-value">
-                  {statusIcon}
-                  {active
+              <strong className="sync-state-value">
+                {statusIcon}
+                {localChangesFailure
+                  ? t("Save local changes to sync")
+                  : compactStatus && active
                     ? t("Syncing")
-                    : history?.state === "up_to_date" &&
+                    : compactStatus &&
+                        history?.state === "up_to_date" &&
                         !state.readOnly &&
                         !state.checking
                       ? t("Up to date")
                       : title}
-                </strong>
+              </strong>
+              <div className="sync-status-meta">
+                {serverName ? <span>{serverName}</span> : null}
+                {compactStatus && history?.checkedAtMs ? (
+                  <span>
+                    {t("Last checked")}{" "}
+                    {relativeCheckTime(history.checkedAtMs, locale)}
+                  </span>
+                ) : null}
               </div>
-              {state.readOnly && !active ? (
+              {compactFailure && state.failure && !localChangesFailure ? (
+                <p className="sync-minimal-error">{t(state.failure.message)}</p>
+              ) : null}
+              {compactStatus && state.readOnly && !active ? (
                 <p className="sync-minimal-error" data-sync-readonly>
                   {t(
                     "Your Sync plan is read-only or expired. Downloads and exports still work; renew to upload saved versions again."
                   )}
                 </p>
               ) : null}
-              {active && state.progress ? (
+              {compactStatus && active && state.progress ? (
                 <SyncTransferStatus progress={state.progress} />
-              ) : active ? (
+              ) : compactStatus && active ? (
                 <div className="sync-minimal-transfer">
                   <IndeterminateSyncProgress label={t("Transfer progress")} />
-                </div>
-              ) : null}
-              <div>
-                <span>{t("Server")}</span>
-                <strong>{serverName}</strong>
-              </div>
-              {history?.checkedAtMs ? (
-                <div>
-                  <span>{t("Last checked")}</span>
-                  <strong>
-                    {relativeCheckTime(history.checkedAtMs, locale)}
-                  </strong>
                 </div>
               ) : null}
             </div>
@@ -818,23 +733,9 @@ export function SyncInspector({
                 ) : null}
               </>
             )}
-            {settings && !merging ? (
-              <section
-                ref={settingsRef}
-                data-lite-menu
-                className="sync-inspector-settings"
-                onPointerMove={trackMenuPointer}
-                onKeyDown={navigateMenu}
-                aria-label={t("Account menu")}
-                onClick={(event) => {
-                  if (
-                    event.target instanceof Element &&
-                    event.target.closest("button")
-                  ) {
-                    setSettings(false)
-                  }
-                }}
-              >
+            {!merging && !setupContent ? (
+              <SyncManagement label={t("Connection settings")}>
+                {!state.encryptionLocked ? connectionDetails : null}
                 <button
                   className="sync-inspector-link"
                   onClick={() =>
@@ -843,18 +744,9 @@ export function SyncInspector({
                     )
                   }
                 >
-                  {t("Sync settings")}
+                  {t("Account")}
                 </button>
-                {action === "sync" && !active && !state.failure ? (
-                  <button
-                    className="sync-inspector-link"
-                    disabled={state.busy || state.checking}
-                    onClick={() => onAction("sync")}
-                  >
-                    {t("Sync now")}
-                  </button>
-                ) : null}
-                {connectionActions ? connectionActions : null}
+                {connectionActions}
                 {compactFailure && onLocalRecovery && !localChangesFailure ? (
                   <button
                     className="sync-inspector-link"
@@ -863,24 +755,6 @@ export function SyncInspector({
                   >
                     {t("Keep a local copy")}
                   </button>
-                ) : null}
-                {merging ? (
-                  <>
-                    <button
-                      className="sync-inspector-link"
-                      disabled={active}
-                      onClick={onLocalRecovery}
-                    >
-                      {t("Keep a local copy")}
-                    </button>
-                    <button
-                      className="sync-inspector-link"
-                      disabled={active}
-                      onClick={onRemoteRecovery}
-                    >
-                      {t("Open a cloud copy")}
-                    </button>
-                  </>
                 ) : null}
                 {state.failure ? (
                   <button
@@ -892,20 +766,10 @@ export function SyncInspector({
                     {t("Open logs")}
                   </button>
                 ) : null}
-              </section>
+              </SyncManagement>
             ) : null}
-            {!setupContent &&
-            !merging &&
-            !state.encryptionLocked &&
-            !compactStatus &&
-            !compactFailure
-              ? connectionDetails
-              : null}
           </div>
-          {connectionActions &&
-          !setupContent &&
-          !connectionDetails &&
-          !merging ? (
+          {connectionActions && setupContent && !merging ? (
             <footer className="sync-inspector-connection-actions">
               {connectionActions}
             </footer>
@@ -994,8 +858,57 @@ export function SyncInspector({
               </div>
             </footer>
           ) : null}
-        </SyncTransportTabs>
+        </section>
       </aside>
     </div>
+  )
+}
+
+function SyncManagement({
+  label,
+  children,
+}: {
+  label: string
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  return (
+    <section
+      className="sync-management"
+      onKeyDown={(event) => {
+        if (open && event.key === "Escape") {
+          event.stopPropagation()
+          setOpen(false)
+          trigger.current?.focus()
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="sync-management-toggle"
+        ref={trigger}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {label}
+        <ChevronRight aria-hidden="true" />
+      </button>
+      {open ? (
+        <div
+          className="sync-management-actions"
+          onClick={(event) => {
+            if (
+              event.target instanceof Element &&
+              event.target.closest("button")?.parentElement ===
+                event.currentTarget
+            )
+              setOpen(false)
+          }}
+        >
+          {children}
+        </div>
+      ) : null}
+    </section>
   )
 }

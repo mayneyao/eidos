@@ -1,3 +1,5 @@
+import type { BrowserCommand } from "../shared/sidebar-browser"
+import { registerAgentIpc } from "./agent/ipc"
 import { createPublicKey, randomUUID } from "node:crypto"
 import {
   readTraceKey,
@@ -13,6 +15,7 @@ import type { EidosSyncStatus } from "../shared/contracts"
 import type { GraftEncryptedInput } from "../shared/graft-sdk-contracts"
 import type { EidosSyncEncryption } from "../shared/contracts"
 import { registerPluginIpc } from "./plugins/plugin-ipc"
+import { desktopHome } from "./eidos-home"
 import { getEidosLiteSystemLocale } from "./system-locale"
 import { PeerService } from "./peer/peer-service"
 import { PeerPreferencesStore } from "./peer/peer-preferences"
@@ -133,6 +136,7 @@ import {
 import { SyncAccountAdmission } from "./sync/sync-account-admission"
 import { readSyncStatus } from "./sync/sync-status-query"
 import type { WindowController } from "./window-controller"
+import { SidebarBrowser } from "./sidebar-browser"
 import { HtmlPreviewViewManager } from "./html-preview-view"
 import { eidosLitePreferencesPatch } from "./preferences-patch"
 import {
@@ -751,7 +755,8 @@ export function registerIpc(
   verifyPluginPackageForSmoke(): Promise<void>
   openPluginPackage(filePath: string): Promise<boolean>
 } {
-  const plugins = registerPluginIpc(controller)
+  const home = desktopHome(app)
+  const plugins = registerPluginIpc(controller, home)
   const spark = new SparkService({
     origin: services.accountOrigin,
     publicKey: sparkPublicKey(services.name),
@@ -1257,6 +1262,9 @@ export function registerIpc(
       return task
     }
   )
+  const browser = new SidebarBrowser(mainText, (owner, event, input) =>
+    controller.handleWorkspaceShortcutInput(owner, event, input)
+  )
   const htmlPreviewViews = new HtmlPreviewViewManager((owner, event, input) =>
     controller.handleWorkspaceShortcutInput(owner, event, input)
   )
@@ -1342,6 +1350,13 @@ export function registerIpc(
   const assetLeases = new Map<string, RegisteredAssetLease>()
   const urlImageLeases = new Map<string, RegisteredUrlImageLease>()
   const assetLeaseCleanupSenders = new Set<number>()
+  const agentService = registerAgentIpc(
+    controller,
+    home,
+    plugins.agent,
+    publishEngine,
+    mainText
+  )
   const terminalCleanupSenders = new Set<number>()
   let terminalSessionsPromise: Promise<TerminalSessionManager> | null = null
   const terminalSessions = () => {
@@ -1354,8 +1369,9 @@ export function registerIpc(
     )
     return terminalSessionsPromise
   }
-  const unsubscribeTerminalPlugin = controller.onPreferencesChanged(
+  const unsubscribeBuiltInPlugins = controller.onPreferencesChanged(
     (preferences) => {
+      agentService.setEnabled(preferences.builtInPlugins.agent)
       if (preferences.builtInPlugins.terminal || !terminalSessionsPromise) {
         return
       }
@@ -1779,8 +1795,11 @@ export function registerIpc(
   ipcMain.handle(IPC_CHANNELS.preferencesChooseSpaceLocation, (event) =>
     controller.chooseDefaultSpaceLocation(event.sender)
   )
-  ipcMain.handle(IPC_CHANNELS.settingsOpen, (event) => {
-    controller.showSettingsWindow(undefined, event.sender)
+  ipcMain.handle(IPC_CHANNELS.settingsOpen, (event, page?: unknown) => {
+    controller.showSettingsWindow(
+      page === "models" ? "/settings/models" : undefined,
+      event.sender
+    )
   })
   ipcMain.handle(IPC_CHANNELS.whatsNewOpen, () => controller.showWhatsNew())
   ipcMain.handle(IPC_CHANNELS.whatsNewRelease, () =>
@@ -1818,6 +1837,7 @@ export function registerIpc(
     controller.chooseAndBindSpace(event.sender)
   )
   controller.onSpaceReleased = (ownerId) => {
+    agentService.release(ownerId)
     releaseSyncOwner(ownerId)
     void terminalSessionsPromise?.then((manager) => manager.closeOwner(ownerId))
   }
@@ -2000,6 +2020,21 @@ export function registerIpc(
       return controller
         .requireSession(event.sender)
         .previewTextFile(relativePath)
+    }
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.browserCommand,
+    (event, command: BrowserCommand) => {
+      if (event.senderFrame !== event.sender.mainFrame)
+        throw Error("Invalid browser owner")
+      const current = controller.sessionFor(event.sender)
+      if (!current) {
+        browser.close(event.sender)
+        if (command.action === "hide" || command.action === "retain") return
+      }
+      if (!current || current.canonical.id !== command.space)
+        throw Error("Invalid browser session")
+      return browser.command(event.sender, command)
     }
   )
   ipcMain.handle(IPC_CHANNELS.htmlPreviewOpen, (event, value: unknown) => {
@@ -3985,7 +4020,7 @@ export function registerIpc(
   )
   ipcMain.handle(
     IPC_CHANNELS.syncRun,
-    async (event, action: unknown = "fetch") => {
+    async (event, action: unknown = "fetch", expectedSpaceId?: unknown) => {
       if (
         action !== "fetch" &&
         action !== "pull" &&
@@ -3995,6 +4030,11 @@ export function registerIpc(
         throw new Error("Invalid Sync action")
       }
       const { session } = await attachSyncQueue(event)
+      if (
+        expectedSpaceId !== undefined &&
+        session.canonical.id !== expectedSpaceId
+      )
+        throw new Error("Space changed before Sync")
       return automaticSync.manual(session.canonical.id, () =>
         syncQueue.runNow(session.canonical.id, action)
       )
@@ -4550,7 +4590,9 @@ export function registerIpc(
       await syncLifecycle.close()
       await lockAndDrainSync(true)
       plugins.close()
-      unsubscribeTerminalPlugin()
+      await agentService.close()
+      unsubscribeBuiltInPlugins()
+      browser.closeAll()
       htmlPreviewViews.closeAll()
       assetLeases.clear()
       publishEngine.close()

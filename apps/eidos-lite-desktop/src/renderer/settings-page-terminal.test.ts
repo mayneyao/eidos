@@ -12,7 +12,7 @@ it("keeps plugin and Terminal management out of the Settings window", async () =
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   let preferences: EidosLitePreferences = {
     ...DEFAULT_RENDERER_PREFERENCES,
-    builtInPlugins: { terminal: true },
+    builtInPlugins: { terminal: true, agent: true },
   }
   const updatePreferences = vi.fn(
     async (patch: Partial<EidosLitePreferences>) => {

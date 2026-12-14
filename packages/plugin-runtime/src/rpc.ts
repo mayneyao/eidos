@@ -37,6 +37,10 @@ export interface PluginRequest {
     | "sidecar.start"
     | "sidecar.stop"
     | "sidecar.send"
+    | "agent.proposeDraft"
+    | "agent.database"
+    | "agent.observe"
+    | "agent.unobserve"
     | "sidecar.observe"
     | "sidecar.unobserve"
     | "storage.list"
@@ -147,6 +151,10 @@ export function parseRequest(value: unknown): PluginRequest {
       "sidecar.start",
       "sidecar.stop",
       "sidecar.send",
+      "agent.proposeDraft",
+      "agent.database",
+      "agent.observe",
+      "agent.unobserve",
       "sidecar.observe",
       "sidecar.unobserve",
       "storage.list",

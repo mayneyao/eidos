@@ -1,6 +1,51 @@
 import path from "node:path"
+import os from "node:os"
+import type { App } from "electron"
+
+export function desktopHome(app: Pick<App, "getPath" | "getName">) {
+  return resolveEidosHome({
+    env: process.env,
+    homeDirectory: os.homedir(),
+    userDataPath: app.getPath("userData"),
+    defaultUserDataPath: path.join(app.getPath("appData"), app.getName()),
+  })
+}
 
 export type EidosHomeSource = "env" | "profile" | "default"
+
+// models.json follows this order. Credentials prefer Lite per provider,
+// then fall back to the other allowed directories. Pi's working
+// directory, model cache, skills, extensions and sessions stay profile-local.
+export function providerDirectories(
+  home: EidosHome,
+  userHome: string,
+  env: NodeJS.ProcessEnv,
+  packaged: boolean
+) {
+  const local = agentPaths(home.home).agent
+  const pi = env.PI_CODING_AGENT_DIR || path.join(userHome, ".pi", "agent")
+  if (home.source === "default") return [local, pi]
+  if (
+    !packaged &&
+    env.VITE_DEV_SERVER_URL &&
+    env.EIDOS_LITE_DEV_USE_PI_PROVIDERS === "1"
+  )
+    return [pi, local]
+  return [local]
+}
+
+export function agentPaths(home: string) {
+  const agent = path.join(home, "agent")
+  return {
+    agent,
+    skills: path.join(agent, "skills"),
+    preferences: path.join(agent, "skills.json"),
+    sessions(spaceId: string) {
+      if (!/^[a-zA-Z0-9_-]+$/.test(spaceId)) throw Error("Invalid Space ID")
+      return path.join(home, "sessions", spaceId)
+    },
+  }
+}
 
 export interface EidosHomeInputs {
   env: NodeJS.ProcessEnv

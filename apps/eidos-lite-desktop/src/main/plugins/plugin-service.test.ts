@@ -1,3 +1,4 @@
+import { activityStream } from "../agent/activity-stream"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -11,6 +12,7 @@ import type {
   TextSnapshot,
 } from "@eidos.space/plugin-sdk"
 import { PluginStore } from "./plugin-store"
+import { compileDraft } from "../agent/plugins/agent-plugin"
 import { PluginBackgroundHost } from "./plugin-background"
 import { PluginSidecarHost } from "./plugin-sidecar"
 import { PluginService, type PluginDocumentSession } from "./plugin-service"
@@ -1551,6 +1553,132 @@ describe("Lite document-view integration", () => {
     ).toMatchObject({ response: { error: { code: "INSTANCE_CLOSED" } } })
     expect((await read(editor)).text).toBe(original.text)
   })
+  it("scopes activity to approved page revisions and releases observers on close", async () => {
+    const pkg = encodePackage(
+      {
+        apiVersion: 1,
+        requires: { pluginApi: "3.18.0" },
+        id: "example.factory",
+        name: "Factory",
+        version: "1.0.0",
+        agent: {
+          observe: true,
+          metrics: true,
+          tools: [
+            {
+              id: "inspect",
+              description: "Inspect",
+              entry: "./inspect.ts",
+              ui: {
+                title: "Inspect",
+                draft: true,
+                fields: [{ key: "panel", label: "Panel" }],
+                view: "home",
+              },
+            },
+          ],
+        },
+        views: [
+          { id: "home", title: "Home", kind: "page", entry: "./page.ts" },
+        ],
+        placements: [{ location: "navigation", view: "home" }],
+      },
+      {
+        "./page.ts": "export default function mount() {}",
+        "./inspect.ts": "globalThis.onmessage=()=>{}",
+      }
+    )
+    await store.install(pkg, "space-a")
+    const page = (
+      await service.openPage(1, session, "example.factory/home", "")
+    ).instance!
+    expect(
+      await rpc(page.ticket, "agent.observe", { id: "feed" })
+    ).toMatchObject({ response: { error: { code: "PERMISSION_DENIED" } } })
+    const binding = await store.binding("example.factory", "space-a")
+    const input = {
+      hash: binding!.hash,
+      tool: "inspect",
+      sessionId: "test",
+      inline: true,
+      json: '{"panel":"Tools"}',
+    }
+    const show = (patch: Partial<typeof input> = {}) =>
+      service.openPage(
+        1,
+        session,
+        "example.factory/home",
+        "",
+        undefined,
+        undefined,
+        false,
+        { ...input, ...patch }
+      )
+    await expect(show()).rejects.toThrow(/approved/)
+    await store.approveExecution(
+      "example.factory",
+      "space-a",
+      binding!.hash,
+      "agentApproval"
+    )
+    await expect(show({ hash: "0".repeat(64) })).rejects.toThrow(/approved/)
+    await expect(show({ tool: "other" })).rejects.toThrow(/approved/)
+    await expect(show({ json: "x".repeat(65537) })).rejects.toThrow(/Invalid/)
+    await expect(show({ json: "{" })).rejects.toThrow(/JSON/)
+    const embedded = (await show()).instance!
+    expect(embedded.ticket).toBeTruthy()
+    const propose = (ticket: string, text: string) =>
+      rpc(ticket, "agent.proposeDraft", { text, sessionId: "other" })
+    expect(await propose(page.ticket, "Hello")).toMatchObject({
+      response: { error: { code: "PERMISSION_DENIED" } },
+    })
+    expect(await propose(embedded.ticket, "Hello")).toMatchObject({
+      response: { result: null },
+      agentDraft: { spaceId: "space-a", sessionId: "test", text: "Hello" },
+    })
+    for (const invalid of [" ", " /lite:plugin install", "x".repeat(8193)])
+      expect(await propose(embedded.ticket, invalid)).toMatchObject({
+        response: { error: { code: "INVALID_REQUEST" } },
+      })
+    const detached = (await show({ sessionId: undefined })).instance!
+    expect(await propose(detached.ticket, "Hello")).toMatchObject({
+      response: { error: { code: "PERMISSION_DENIED" } },
+    })
+    service.close(1, detached.ticket)
+    service.close(1, embedded.ticket)
+    const events: unknown[] = []
+    const stream = activityStream(1, "space-a")
+    stream.update(0, {
+      type: "ready",
+      id: "test",
+      history: [],
+      messages: [],
+      models: [],
+    })
+    const result = await service.request(
+      1,
+      session,
+      page.ticket,
+      {
+        protocol: "eidos-plugin",
+        apiVersion: 1,
+        id: "1",
+        method: "agent.observe",
+        params: { id: "feed" },
+      },
+      (v) => events.push(v)
+    )
+    expect(result.response).toMatchObject({ result: null })
+    await vi.waitFor(() => expect(events).toHaveLength(1))
+    expect(events[0]).toMatchObject({
+      observation: "feed",
+      value: [{ id: "test", running: false }],
+    })
+    service.close(1, page.ticket)
+    stream.update(0, null)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(events).toHaveLength(1)
+  })
   it("mounts page routes without ambient document authority", async () => {
     await store.install(
       encodePackage(
@@ -2414,6 +2542,51 @@ describe("Lite document-view integration", () => {
       warning: expect.any(String),
     })
   })
+  it("opens an agent-built image viewer on the selected image without changing defaults", async () => {
+    const id = "local.studio0123456789abcdef"
+    const source = `import type { Mount } from "@eidos.space/plugin-sdk"
+    const mount:Mount=async(ctx,root)=>{
+      if(ctx.binding.kind!=="file" || !ctx.capabilities.fs) throw Error("Expected a file")
+      const img=document.createElement("img")
+      img.src=await ctx.capabilities.fs.getUrl()
+      img.style.transform="scale(1)"
+      root.append(img)
+    }
+    export default mount`
+    const bytes = await compileDraft({
+      id,
+      name: "Image Viewer",
+      revision: 2,
+      kind: "file",
+      extensions: [".png", ".jpg"],
+      source,
+    })
+    await store.install(bytes, "space-a")
+    const file = "photo.png"
+    await fs.writeFile(path.join(root, file), "image")
+    session.previewMediaFile = async (target) => ({
+      path: target,
+      name: target,
+      baseName: "photo",
+      extension: ".png",
+      mimeType: "image/png",
+      size: 5,
+      previewUrl: "eidos-space-media://preview/" + target,
+    })
+    expect(await store.editors(file, "space-a")).toHaveLength(1)
+    expect(await store.editors("photo.webp", "space-a")).toHaveLength(0)
+    expect((await store.resolve(file, "space-a")).editor).toBeNull()
+    const ticket = (await service.open(1, session, file, id + "/main"))
+      .instance!.ticket
+    expect((await rpc(ticket, "fs.url")).response).toMatchObject({
+      result: { url: "eidos-space-media://preview/photo.png" },
+    })
+    expect(
+      (await rpc(ticket, "fs.writeText", { path: file, content: "modified" }))
+        .response
+    ).toHaveProperty("error.code", "PERMISSION_DENIED")
+  }, 15000)
+
   it("opens media views, issues media stream URL, and reads scoped sidecar files", async () => {
     const videoManifest: PluginManifest = {
       apiVersion: 1,

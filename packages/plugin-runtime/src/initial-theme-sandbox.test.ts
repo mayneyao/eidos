@@ -23,6 +23,8 @@ it("applies the host presentation before mounting and keeps theme updates workin
       "--eidos-background": "rgb(240, 244, 255)",
       "--eidos-foreground": "rgb(20, 25, 30)",
       "--eidos-color-scheme": "dark",
+      "--eidos-control-radius": "2px",
+      "--eidos-danger": "red",
       "--eidos-accent": "url(https://untrusted.example/image)",
       "--unexpected": "red",
     })
@@ -56,6 +58,12 @@ it("applies the host presentation before mounting and keeps theme updates workin
     expect(document.body.dataset.mountBackground).toBe("rgb(240, 244, 255)")
   )
   expect(document.body.dataset.mountAppearance).toBe("dark")
+  expect(
+    document.documentElement.style.getPropertyValue("--eidos-control-radius")
+  ).toBe("2px")
+  expect(
+    document.documentElement.style.getPropertyValue("--eidos-danger")
+  ).toBe("red")
   expect(
     document.documentElement.style.getPropertyValue("--eidos-accent")
   ).toBe("")

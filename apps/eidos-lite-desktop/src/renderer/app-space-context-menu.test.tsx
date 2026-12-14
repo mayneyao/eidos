@@ -150,7 +150,7 @@ async function setup({
     getPreferences: async () => ({
       ...DEFAULT_RENDERER_PREFERENCES,
       language,
-      builtInPlugins: { terminal },
+      builtInPlugins: { terminal, agent: true },
     }),
     getAppInfo: async () => ({
       platform,
@@ -198,6 +198,7 @@ async function setup({
     movePaths: vi.fn((...args: Parameters<EidosLiteApi["movePaths"]>) =>
       track(session.movePaths(...args))
     ),
+    piSessionReady: vi.fn(),
     revealPath: vi.fn(async () => undefined),
     previewTextFile: (relative: string) =>
       track(session.previewTextFile(relative)),

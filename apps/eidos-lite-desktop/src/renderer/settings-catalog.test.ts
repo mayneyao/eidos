@@ -11,7 +11,7 @@ import { translateEidosLite } from "../shared/i18n"
 
 const catalog = settingsCatalog({
   platform: "darwin",
-  builtInPlugins: { terminal: false },
+  builtInPlugins: { terminal: false, agent: true },
   fileEditorGroups: [],
 })
 
@@ -35,6 +35,18 @@ describe("settings catalog", () => {
     ["startup update", SETTINGS.startupUpdates.id],
   ])("finds %s in titles, descriptions and bilingual aliases", (query, id) => {
     expect(searchSettings(catalog, query)[0]?.id).toBe(id)
+  })
+
+  it.each([
+    ["Preferences", "preferences"],
+    ["偏好设置", "preferences"],
+    ["Keyboard Shortcuts", "shortcuts"],
+    ["键盘快捷键", "shortcuts"],
+    ["Account & Services", "account-sync"],
+    ["账户与服务", "account-sync"],
+    ["Experimental", "experimental"],
+  ])("keeps %s searchable after shortening section names", (query, pageId) => {
+    expect(searchSettings(catalog, query)[0]?.pageId).toBe(pageId)
   })
 
   it("requires every distinct token and has stable ordering", () => {
@@ -74,7 +86,7 @@ describe("settings catalog", () => {
     )
     const available = settingsCatalog({
       platform: "unknown",
-      builtInPlugins: { terminal: true },
+      builtInPlugins: { terminal: true, agent: true },
       fileEditorGroups: [],
     })
     expect(available.map((item) => item.id)).toContain(
@@ -101,7 +113,7 @@ describe("settings catalog", () => {
   it("deduplicates grouped extensions while retaining a stable ID for each extension", () => {
     const dynamic = settingsCatalog({
       platform: "darwin",
-      builtInPlugins: { terminal: false },
+      builtInPlugins: { terminal: false, agent: true },
       fileEditorGroups: [
         {
           extensions: [".csv", ".tsv"],

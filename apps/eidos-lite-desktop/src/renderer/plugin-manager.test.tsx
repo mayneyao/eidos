@@ -85,6 +85,72 @@ async function click(text: string) {
   await act(async () => button!.click())
 }
 
+it("manages native Pi extensions in Plugins only while Agent is enabled", async () => {
+  const piExtensions = vi.fn(async () => ({
+    directory: "/extensions",
+    developerMode: false,
+    items: [
+      {
+        name: "hello.ts",
+        enabled: true,
+        unavailable: false,
+        capabilities: { tools: ["web_search"], commands: ["websearch"] },
+        source: "legacy extension source",
+      },
+    ],
+  }))
+  Object.assign(window.eidosLite, { piExtensions })
+  const render = (enabled: boolean) =>
+    act(async () =>
+      root.render(
+        <PluginManager
+          variant="settings"
+          spaceAvailable
+          builtins={[
+            { id: "builtin.agent", name: "Agent", enabled, details: null },
+          ]}
+        />
+      )
+    )
+  await render(true)
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(3)
+  expect(container.textContent).toContain("hello.ts")
+  expect(
+    container.querySelector('[aria-label="Search plugins"]')
+  ).not.toBeNull()
+  expect(
+    container.querySelector(".plugin-card[aria-label='hello.ts']")?.textContent
+  ).toContain("Pi extension")
+  await click("Installed")
+  await click("List view")
+  await click("hello.ts")
+  await act(async () => vi.dynamicImportSettled())
+  expect(container.querySelector(".plugin-detail-title")?.textContent).toBe(
+    "hello.ts"
+  )
+  expect(
+    container.querySelector('.plugin-detail-actions [aria-pressed="true"]')
+      ?.textContent
+  ).toBe("Disable")
+  expect(container.textContent).not.toContain("Host Plugin API")
+  expect(container.textContent).not.toContain("Source code")
+  expect(container.textContent).not.toContain("legacy extension source")
+  expect(container.textContent).toContain("web_search")
+  expect(container.textContent).toContain("/pi:websearch")
+  expect(piExtensions.mock.calls.flat().filter(Boolean)).toEqual([])
+  expect(container.textContent).not.toContain("Security & Sandbox")
+  expect(container.textContent).toContain("Full access")
+  await click("Plugins")
+  await click("Card view")
+  await click("Install plugin…")
+  await click("Install from npm")
+  expect(container.querySelector('[aria-label="npm package"]')).not.toBeNull()
+  await render(false)
+  expect(container.textContent).not.toContain("hello.ts")
+  expect(
+    container.querySelector('[role="tab"][aria-selected="true"]')?.textContent
+  ).toContain("Installed")
+})
 it("opens the active file type in Space settings and stays available after reset", async () => {
   const listing = await window.eidosLite.listPlugins()
   listing.plugins[0].enabled = true

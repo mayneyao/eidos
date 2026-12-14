@@ -1,6 +1,6 @@
 {
   "name": "@eidos.space/eidos-lite-desktop",
-  "version": "0.43.0",
+  "version": "0.44.0",
   "private": true,
   "description": "Independent local-first desktop client for Eidos File Spaces",
   "author": "mayneyao",
@@ -14,7 +14,7 @@
     "build": "pnpm run prepare:file-runtime && pnpm run prepare:file-clipboard && pnpm run prepare:terminal && pnpm run prepare:graft-e2ee && pnpm run prepare:plugin-compiler && vite build && node scripts/verify-build-environment.mjs staging && node scripts/verify-electron-output.mjs",
     "build:production": "pnpm run prepare:file-runtime && pnpm run prepare:file-clipboard && pnpm run verify:graft-release && pnpm run prepare:terminal && pnpm run prepare:plugin-compiler && vite build --mode eidos-production && node scripts/verify-build-environment.mjs production && node scripts/verify-electron-output.mjs",
     "build:release": "pnpm run prepare:file-runtime && pnpm run prepare:file-clipboard && pnpm run verify:graft-release && pnpm run prepare:terminal && pnpm run prepare:plugin-compiler && vite build --mode eidos-release && node scripts/verify-build-environment.mjs production && node scripts/verify-electron-output.mjs",
-    "test": "pnpm run prepare:file-runtime && pnpm run prepare:terminal && pnpm run prepare:vtab && node ../../scripts/run-electron-node.mjs ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts",
+    "test": "pnpm run prepare:file-runtime && pnpm run prepare:terminal && pnpm run prepare:vtab && pnpm run prepare:plugin-compiler && node ../../scripts/run-electron-node.mjs ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts",
     "test:performance": "node scripts/performance-smoke.mjs",
     "test:auto-sync:electron": "node scripts/automatic-sync-electron-smoke.mjs",
     "test:performance:large": "node scripts/large-space-performance.mjs",
@@ -41,6 +41,8 @@
     "prepare:file-clipboard": "node scripts/prepare-file-clipboard.mjs"
   },
   "dependencies": {
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
     "@eidos.space/eidos-file": "workspace:*",
     "@eidos.space/eidos-file-ui": "workspace:*",
     "@eidos.space/graft": "0.3.42",
@@ -50,6 +52,9 @@
     "@eidos.space/plugin-sandbox": "workspace:*",
     "@eidos.space/plugin-sdk": "workspace:*",
     "@glideapps/glide-data-grid": "^6.0.0",
+    "@lexical/history": "0.50.0",
+    "@lexical/markdown": "0.50.0",
+    "@lexical/rich-text": "0.50.0",
     "@pierre/diffs": "1.3.2",
     "@pierre/trees": "1.0.0-beta.5",
     "@tanstack/react-virtual": "^3.13.12",
@@ -63,6 +68,7 @@
     "esbuild": "0.28.1",
     "ignore": "7.0.14",
     "koffi": "3.3.3",
+    "lexical": "0.50.0",
     "lucide-react": "^0.471.2",
     "marked": "^4.3.0",
     "node-pty": "^1.1.0",
@@ -71,6 +77,7 @@
     "react-dom": "^18.2.0",
     "selfsigned": "^4.0.0",
     "smol-toml": "^1.8.0",
+    "typebox": "1.3.27",
     "typescript": "^5.8.3",
     "yaml": "2.9.0"
   },

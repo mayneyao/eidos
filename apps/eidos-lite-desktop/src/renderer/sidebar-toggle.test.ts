@@ -27,6 +27,25 @@ it("keeps document navigation inside the active draggable titlebar", async () =>
 
   expect(sidebarHeader).toContain("<TitlebarNavigation")
   expect(fileTitlebar).toContain("collapsedTitlebarNavigation")
+  // Agent and file titles must reserve the same window and navigation inset.
+  const sharedInsets = styles
+    .replace(/\s+/g, " ")
+    .split("}")
+    .filter(
+      (rule) =>
+        rule.includes(".pi-main > header:has(> .titlebar-navigation)") &&
+        rule.includes(".file-titlebar")
+    )
+  expect(
+    sharedInsets.some((rule) => rule.includes("padding-left: 7rem;"))
+  ).toBe(true)
+  expect(
+    sharedInsets.some(
+      (rule) =>
+        rule.includes('[data-platform="darwin"] .pi-main') &&
+        rule.includes("padding-left: 11.25rem;")
+    )
+  ).toBe(true)
   expect(appSource.match(/<TitlebarNavigation/g)).toHaveLength(2)
   expect(appSource).toContain(
     'sidebarCollapsed && workbenchSurfaces.terminal === "side"'
@@ -47,8 +66,8 @@ it("keeps document navigation inside the active draggable titlebar", async () =>
   expect(appSource).toContain("keyboardShortcuts")
   expect(appSource).toContain('workspaceShortcut === "toggle-theme"')
   expect(appSource).toContain("toggledAppearance(theme)")
-  expect(appSource).toContain("onClick={toggleVersionPanel}")
-  expect(appSource).toContain("onClick={toggleSyncPanel}")
+  expect(appSource).toContain('workspaceShortcut === "toggle-version"')
+  expect(appSource).toContain('workspaceShortcut === "toggle-sync"')
   expect(appSource).toContain('data-sidebar-action="settings"')
   expect(appSource).not.toContain('data-titlebar-action="settings"')
   expect(appSource.match(/onToggle=\{toggleSidebar\}/g)).toHaveLength(2)

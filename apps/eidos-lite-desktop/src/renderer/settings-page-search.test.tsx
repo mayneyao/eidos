@@ -153,7 +153,7 @@ describe("Settings search through original controls", () => {
     saved = {
       ...DEFAULT_RENDERER_PREFERENCES,
       language: "en",
-      builtInPlugins: { terminal: false },
+      builtInPlugins: { terminal: false, agent: true },
     }
     listing = pluginListing()
     api = createApi()
@@ -599,7 +599,7 @@ describe("Settings search through original controls", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(
       "synthetic save failure"
     )
-    await page("Preferences")
+    await page("General")
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(
       "synthetic save failure"
     )
@@ -667,13 +667,11 @@ describe("Settings search through original controls", () => {
         (await key(name, { metaKey: name.length === 1 })).defaultPrevented
       ).toBe(false)
     expect((await key("Tab")).defaultPrevented).toBe(false)
-    await act(async () =>
-      button("Preferences", host.querySelector("nav")!).focus()
-    )
+    await act(async () => button("General", host.querySelector("nav")!).focus())
     expect(input().getAttribute("aria-expanded")).toBe("false")
     await key("Escape")
     expect(input().value).toBe("")
-    const nav = button("Preferences", host.querySelector("nav")!)
+    const nav = button("General", host.querySelector("nav")!)
     await act(async () => nav.focus())
     expect((await key("f", { metaKey: true }, nav)).defaultPrevented).toBe(true)
     expect(document.activeElement).toBe(input())
@@ -712,6 +710,42 @@ describe("Settings search through original controls", () => {
       host.querySelector('[data-setting-id="preferences.appearance"]')
     ).toBe(original)
     expect(api.listPlugins).toHaveBeenCalledTimes(2)
+  })
+
+  it("only makes the Models container focusable for a search jump", async () => {
+    await mount()
+    await page("Models")
+    const section = host.querySelector<HTMLElement>(
+      '[data-setting-id="agent.models"]'
+    )!
+    expect(section.hasAttribute("tabindex")).toBe(false)
+    await search("deepseek")
+    await key("Enter")
+    expect(document.activeElement).toBe(section)
+    await act(async () => input().focus())
+    expect(section.hasAttribute("tabindex")).toBe(false)
+    section.focus()
+    expect(document.activeElement).toBe(input())
+  })
+
+  it("keeps version and update controls together in About for old links and search", async () => {
+    window.history.replaceState(null, "", "#/settings/updates")
+    await mount()
+    const about = host.querySelector(
+      'section[aria-labelledby="settings-about"]'
+    )!
+    expect(about.hasAttribute("hidden")).toBe(false)
+    expect(host.querySelector("nav [aria-current=page]")?.textContent).toBe(
+      "About"
+    )
+    expect(about.textContent).toContain("What's new")
+    expect(about.textContent).toContain("Software update")
+    await page("General")
+    await search("startup update")
+    await key("Enter")
+    expect(window.location.hash).toBe("#/settings/about")
+    expect(document.activeElement).toBe(about.querySelector('[role="switch"]'))
+    expect(api.checkForUpdates).not.toHaveBeenCalled()
   })
 
   it("resolves every registered setting to one original target after visiting its category", async () => {
@@ -761,7 +795,7 @@ describe("Settings search through original controls", () => {
     const original = host.querySelector("#settings-devices")
     await act(async () => vi.advanceTimersByTimeAsync(2100))
     expect(api.peerSync).toHaveBeenCalledTimes(2)
-    await page("Preferences")
+    await page("General")
     await act(async () => vi.advanceTimersByTimeAsync(6000))
     expect(api.peerSync).toHaveBeenCalledTimes(2)
     await page("Devices")
@@ -798,7 +832,7 @@ describe("Settings search through original controls", () => {
     await key("Enter")
     const filesScroll = content().scrollTop
     expect(filesScroll).toBeGreaterThan(137)
-    await page("Preferences")
+    await page("General")
     expect(content().scrollTop).toBe(137)
     await act(async () => {
       window.history.replaceState(null, "", "#/settings/files")
@@ -808,7 +842,7 @@ describe("Settings search through original controls", () => {
     expect(content().scrollTop).toBe(filesScroll)
     await act(async () => {
       button("About", host.querySelector("nav")!).click()
-      button("Preferences", host.querySelector("nav")!).click()
+      button("General", host.querySelector("nav")!).click()
     })
     expect(content().scrollTop).toBe(137)
     await page("Files")

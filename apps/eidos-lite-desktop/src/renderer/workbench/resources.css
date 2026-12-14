@@ -1,0 +1,19 @@
+.pi-selection-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--ink);
+  border-radius: 6px;
+  position: fixed;
+  z-index: 100;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  padding: 6px 9px;
+  box-shadow: 0 3px 10px #0001;
+}
+.pi-selection-action:hover {
+  background: var(--surface-hover);
+}

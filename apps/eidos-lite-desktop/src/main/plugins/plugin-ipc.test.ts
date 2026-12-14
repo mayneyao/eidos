@@ -11,6 +11,7 @@ import type {
   SpaceFileEditorSettings,
 } from "../../shared/plugins"
 import { PLUGIN_CHANNELS } from "../../shared/plugins"
+import { IPC_CHANNELS } from "../../shared/contracts"
 import type { WindowController } from "../window-controller"
 import { readTextFilePreview, saveTextFile } from "../space/text-file-preview"
 import type { PluginManifest } from "@eidos.space/plugin-sdk"
@@ -203,7 +204,10 @@ beforeEach(async () => {
     })
   const sessionFor = (sender: { id: number }) => sessions.get(sender.id)
   registered = registerPluginIpc({
-    getPreferences: async () => ({ language: "en" }),
+    getPreferences: async () => ({
+      language: "en",
+      builtInPlugins: { agent: true },
+    }),
     onPreferencesChanged: () => () => {},
     showPluginInstall: mock.showPluginInstall,
     openSpaceFileEditorSettings: mock.openSpaceFileEditorSettings,
@@ -223,6 +227,72 @@ afterEach(async () => {
   events.clear()
   await fs.rm(mock.directory, { recursive: true, force: true })
 })
+
+it("reviews a session build and enables it only in the requesting Space", async () => {
+  const draft = {
+    id: "local.studio0123456789abcdef",
+    revision: 1,
+    name: "Timer",
+    source: "export default function mount() {}",
+  }
+  const install = (space = "space-1") =>
+    mock.handlers.get(IPC_CHANNELS.piPlugin)!(
+      events.get(1),
+      space,
+      draft,
+      "install"
+    )
+  await expect(install("space-2")).rejects.toThrow("Invalid plugin request")
+  mock.response = "cancel"
+  expect(await install()).toBe(false)
+  expect((await listing(1)).plugins).toHaveLength(0)
+  mock.response = "confirm"
+  expect(await install()).toBe(true)
+  expect((await listing(1)).plugins[0].enabled).toBe(true)
+  expect((await listing(2)).plugins[0].enabled).toBe(false)
+  await call("enable", 1, draft.id, false)
+  draft.revision++
+  expect(await install()).toBe(true)
+  expect((await listing(1)).plugins[0]).toMatchObject({
+    enabled: true,
+    manifest: { version: "0.1.2" },
+  })
+  expect(mock.showPluginInstall).not.toHaveBeenCalled()
+}, 15000)
+
+it("installs and applies a compiled Cyberpunk theme across Spaces only after confirmation", async () => {
+  const draft = {
+    id: "local.studio0123456789abcdef",
+    name: "Cyberpunk Neon",
+    kind: "theme",
+    revision: 1,
+    source:
+      ':root[data-theme="light"] { --theme-accent: #9215bb; }\n:root[data-theme="dark"] { --theme-accent: #00ffcc; }',
+  }
+  const install = () =>
+    mock.handlers.get(IPC_CHANNELS.piPlugin)!(
+      events.get(1),
+      "space-1",
+      draft,
+      "install"
+    )
+  mock.response = "cancel"
+  expect(await install()).toBe(false)
+  expect((await listing(1)).activeThemeId).toBeNull()
+  expect(mock.messageOptions.at(-1)?.detail).toContain("all Spaces")
+  mock.response = "confirm"
+  expect(await install()).toBe(true)
+  const other = await listing(2)
+  expect(other.activeThemeId).toBe(draft.id)
+  const manifest = other.plugins[0].manifest
+  expect(manifest.kind).toBe("theme")
+  expect(manifest.theme?.stylesheet).toContain("#00ffcc")
+  expect(manifest.views).toBeUndefined()
+  expect(manifest.placements).toBeUndefined()
+  await call("selectTheme", 1, null)
+  expect(await install()).toBe(true)
+  expect((await listing(1)).activeThemeId).toBe(draft.id)
+}, 15000)
 
 it("routes a validated sidebar request only to the owning workbench", async () => {
   expect(await call("install", 1)).toBe(true)

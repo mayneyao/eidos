@@ -28,6 +28,8 @@ function observeWebContents(
   logger: EidosLiteLogger
 ): void {
   webContents.on("console-message", (details) => {
+    // Third-party pages can log private content and signed URLs.
+    if (webContents.getType?.() === "browserView") return
     if (details.level === "warning" || details.level === "error") {
       recordRendererConsole(logger, details)
     }
