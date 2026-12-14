@@ -65,7 +65,7 @@ overrides:
 packageExtensionsChecksum: sha256-cezirs60RhOTCmF2jyvqw9BPbNWbkKOWyXy2+Sm9INI=
 
 patchedDependencies:
-  '@glideapps/glide-data-grid@6.0.3': 6b0f148b58674c265a79ea433953a5e1dcc4ca1a47c9187366074513084d402d
+  '@glideapps/glide-data-grid@6.0.3': 71f80ef2001f8271dfb340718a599c394d3f4e9d38b280c9fa11d0cd30cc428f
   '@pierre/trees@1.0.0-beta.5': 7e126a70a41e3a6aa6c7d659cb212d6a8afea08b7a8a0d4ed61ec0963628b3e2
 
 importers:
@@ -238,7 +238,7 @@ importers:
         version: link:../../packages/eidos-file-ui
       '@glideapps/glide-data-grid':
         specifier: ^6.0.0
-        version: 6.0.3(patch_hash=6b0f148b58674c265a79ea433953a5e1dcc4ca1a47c9187366074513084d402d)(lodash@4.18.1)(marked@4.3.0)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)
+        version: 6.0.3(patch_hash=71f80ef2001f8271dfb340718a599c394d3f4e9d38b280c9fa11d0cd30cc428f)(lodash@4.18.1)(marked@4.3.0)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)
       '@sqlite.org/sqlite-wasm':
         specifier: 3.45.3-build2
         version: 3.45.3-build2
@@ -378,7 +378,7 @@ importers:
         version: link:../../packages/plugin-sdk
       '@glideapps/glide-data-grid':
         specifier: ^6.0.0
-        version: 6.0.3(patch_hash=6b0f148b58674c265a79ea433953a5e1dcc4ca1a47c9187366074513084d402d)(lodash@4.18.1)(marked@4.3.0)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)
+        version: 6.0.3(patch_hash=71f80ef2001f8271dfb340718a599c394d3f4e9d38b280c9fa11d0cd30cc428f)(lodash@4.18.1)(marked@4.3.0)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)
       '@lexical/history':
         specifier: 0.50.0
         version: 0.50.0(typescript@5.8.3)
@@ -698,7 +698,7 @@ importers:
     dependencies:
       '@glideapps/glide-data-grid':
         specifier: ^6.0.0
-        version: 6.0.3(patch_hash=6b0f148b58674c265a79ea433953a5e1dcc4ca1a47c9187366074513084d402d)(lodash@4.18.1)(marked@4.3.0)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)
+        version: 6.0.3(patch_hash=71f80ef2001f8271dfb340718a599c394d3f4e9d38b280c9fa11d0cd30cc428f)(lodash@4.18.1)(marked@4.3.0)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)
       '@sqlite.org/sqlite-wasm':
         specifier: 3.45.3-build2
         version: 3.45.3-build2
@@ -918,7 +918,7 @@ importers:
     devDependencies:
       '@glideapps/glide-data-grid':
         specifier: ^6.0.0
-        version: 6.0.3(patch_hash=6b0f148b58674c265a79ea433953a5e1dcc4ca1a47c9187366074513084d402d)(lodash@4.18.1)(marked@5.1.2)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)
+        version: 6.0.3(patch_hash=71f80ef2001f8271dfb340718a599c394d3f4e9d38b280c9fa11d0cd30cc428f)(lodash@4.18.1)(marked@5.1.2)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)
       '@tailwindcss/cli':
         specifier: 4.2.2
         version: 4.2.2
@@ -12187,7 +12187,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.9': {}
 
-  '@glideapps/glide-data-grid@6.0.3(patch_hash=6b0f148b58674c265a79ea433953a5e1dcc4ca1a47c9187366074513084d402d)(lodash@4.18.1)(marked@4.3.0)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)':
+  '@glideapps/glide-data-grid@6.0.3(patch_hash=71f80ef2001f8271dfb340718a599c394d3f4e9d38b280c9fa11d0cd30cc428f)(lodash@4.18.1)(marked@4.3.0)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)':
     dependencies:
       '@linaria/react': 4.5.4(react@18.3.1)
       canvas-hypertxt: 1.0.3
@@ -12200,7 +12200,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@glideapps/glide-data-grid@6.0.3(patch_hash=6b0f148b58674c265a79ea433953a5e1dcc4ca1a47c9187366074513084d402d)(lodash@4.18.1)(marked@5.1.2)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)':
+  '@glideapps/glide-data-grid@6.0.3(patch_hash=71f80ef2001f8271dfb340718a599c394d3f4e9d38b280c9fa11d0cd30cc428f)(lodash@4.18.1)(marked@5.1.2)(react-dom@18.3.1(react@18.3.1))(react-responsive-carousel@3.2.23)(react@18.3.1)':
     dependencies:
       '@linaria/react': 4.5.4(react@18.3.1)
       canvas-hypertxt: 1.0.3
