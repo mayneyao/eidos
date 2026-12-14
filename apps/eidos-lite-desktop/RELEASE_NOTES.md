@@ -10,4 +10,4 @@
 - **File opening** — Lite explains when a `.eidos` file is empty, has missing or invalid metadata, or uses an unsupported file version.
 - **Sidebar** — Fixed a problem where opening an edited file from chat could leave Gallery unable to load records.
 - **Chat references** — Click a quote to find the original passage. Opening a reference to multiple records in Grid or Gallery now restores the selection.
-- **Windows** — Fixed intermittent failures of the shortcut for switching between Files and Chats, and plugin builds that failed because of Windows file paths.
+- **Windows** — Fixed misaligned chat title bar buttons when the sidebar was open, `Ctrl+Shift+E` failing to switch between Files and Chats, and a “file not found” error when the Agent built plugins.
