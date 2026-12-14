@@ -52,7 +52,7 @@ export type WorkspaceTab = {
   pinned?: boolean
   url?: string
   target?:
-    | { tableId: string; rowId: string | null }
+    | { tableId: string; rowId: string | null; rowIds?: readonly string[] }
     | { quote: string; requestId: string }
   // Editor choice belongs to the tab, not its identity or the main history.
   editor?: EidosLiteMarkdownEditingMode | "preview" | { plugin: string }

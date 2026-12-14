@@ -498,6 +498,69 @@ it("opens the completed turn in Changes without leaving chat or enabling Graft",
   expect(enableVersioning).not.toHaveBeenCalled()
 })
 
+it.each(["E", "G"])(
+  "switches Windows Files and Chats from an unhandled Ctrl+Shift+%s",
+  async (key) => {
+    window.history.replaceState(
+      null,
+      "",
+      navigationHash("s", { type: "agent", sessionId: "a" })
+    )
+    installHost({
+      getAppInfo: async () => ({
+        platform: "win32",
+        version: "0.44.0",
+        services: { name: "staging" },
+      }),
+      getPreferences: async () => ({
+        ...DEFAULT_RENDERER_PREFERENCES,
+        keyboardShortcuts: {
+          ...DEFAULT_RENDERER_PREFERENCES.keyboardShortcuts,
+          "toggle-files-chats":
+            key === "E"
+              ? DEFAULT_RENDERER_PREFERENCES.keyboardShortcuts[
+                  "toggle-files-chats"
+                ]
+              : "Mod+Shift+G",
+        },
+      }),
+      listExplorerFiles: async () => ({
+        entries: [],
+        earlierCount: 0,
+        total: 0,
+        hasMore: false,
+      }),
+    })
+    await act(async () => root!.render(<App />))
+    const chat = () => host.querySelector('[data-platform="win32"] .pi-main')
+    await vi.waitFor(() => expect(chat()).toBeTruthy())
+    const press = async (letter: string, repeat = false) => {
+      const event = new KeyboardEvent("keydown", {
+        key: letter,
+        code: "Key" + letter,
+        ctrlKey: true,
+        shiftKey: true,
+        repeat,
+        bubbles: true,
+        cancelable: true,
+      })
+      await act(async () => {
+        ;(chat() ?? host).dispatchEvent(event)
+      })
+      return event.defaultPrevented
+    }
+    if (key !== "E") expect(await press("E")).toBe(false)
+    expect(await press(key, true)).toBe(false)
+    expect(chat()).toBeTruthy()
+    expect(await press(key)).toBe(true)
+    expect(
+      host.querySelector('[data-layout="tree"]')?.getAttribute("aria-pressed")
+    ).toBe("true")
+    expect(await press(key)).toBe(true)
+    await vi.waitFor(() => expect(chat()).toBeTruthy())
+  }
+)
+
 it("shares history and Sync across chats without opening another chat or enabling versioning", async () => {
   window.history.replaceState(
     null,

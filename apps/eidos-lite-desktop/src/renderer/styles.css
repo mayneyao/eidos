@@ -3807,7 +3807,7 @@ body {
     [data-platform="linux"],
     [data-platform="other"]
   )[data-right-sidebar-open="true"]
-  > .version-panel
+  > .version-panel:not(.pi-main)
   > header,
 .workbench:is(
     [data-platform="win32"],

@@ -2,6 +2,7 @@
 
 import { act, useState, type ComponentProps } from "react"
 import { flushSync } from "react-dom"
+import { ViewRowSelection } from "./view-row-selection"
 import { createRoot, type Root } from "react-dom/client"
 import {
   encodeEidosFileAttachmentPaths,
@@ -1630,6 +1631,37 @@ describe("EidosFileGalleryView", () => {
     await render(1)
     const after = offsets()
     expect(after[1] - after[0]).toBe(94)
+  })
+
+  it("selects referenced gallery cards when the view finishes loading", async () => {
+    await act(async () => {
+      root.render(
+        <ViewRowSelection.Provider
+          value={[
+            { id: "a", index: 0 },
+            { id: "b", index: 1 },
+          ]}
+        >
+          <EidosFileGalleryView
+            table={table}
+            view={view}
+            loadPage={async (offset, limit) => ({
+              tableId: "tasks",
+              offset,
+              limit,
+              total: 2,
+              rows: [
+                { _id: "a", title: "A" },
+                { _id: "b", title: "B" },
+              ],
+            })}
+          />
+        </ViewRowSelection.Provider>
+      )
+    })
+    expect(
+      container.querySelector('[data-eidos-file-selection-count="2"]')
+    ).toBeTruthy()
   })
 
   it.each(["search", "record"])(

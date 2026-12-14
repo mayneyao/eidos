@@ -155,7 +155,11 @@ import {
   type TabDefinition,
 } from "./workspace-tabs"
 
-import { AddToChat, SelectionAction } from "./workbench/resources"
+import {
+  AddToChat,
+  SelectionAction,
+  tableReferenceTarget,
+} from "./workbench/resources"
 import { MessageSquarePlus } from "lucide-react"
 
 import { useEidosLiteI18n } from "./i18n"
@@ -234,6 +238,7 @@ import { MobileGuide } from "./mobile-guide"
 import type { VersionInspection } from "./version-change-tree"
 import {
   workspaceShortcutAriaKeyShortcuts,
+  workspaceShortcutForKeyboardEvent,
   workspaceShortcutLabel,
 } from "./workspace-shortcuts"
 import { resolveWorkbenchSurfaces } from "./workbench-layout"
@@ -3972,14 +3977,37 @@ function WorkspaceApp({
     const unsubscribeShortcut = window.eidosLite.onWorkspaceShortcutCommand(
       handleKeyboardShortcut
     )
+    // Main prevents DOM delivery when it handles a shortcut. Catch Windows
+    // keydowns that reach the focused editor without an IPC command.
+    const onWindowsKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.metaKey ||
+        !space ||
+        quickOpenVisible ||
+        pathDialog ||
+        workspaceShortcutForKeyboardEvent(event, keyboardShortcuts, false) !==
+          "toggle-files-chats"
+      )
+        return
+      event.preventDefault()
+      event.stopPropagation()
+      handleKeyboardShortcut("toggle-files-chats")
+    }
+    if (platform === "win32")
+      window.addEventListener("keydown", onWindowsKeyDown, true)
     const unsubscribeNavigation = window.eidosLite.onNavigationCommand(
       (direction) => navigateHistory(direction === "back" ? -1 : 1)
     )
     return () => {
+      window.removeEventListener("keydown", onWindowsKeyDown, true)
       unsubscribeShortcut()
       unsubscribeNavigation()
     }
   }, [
+    platform,
+    keyboardShortcuts,
     navigateHistory,
     sessionMode,
     sidebarFilePath,
@@ -6580,10 +6608,7 @@ function WorkspaceApp({
                     resource: ref.path,
                     title: ref.path.split("/").at(-1),
                     target: ref.tableId
-                      ? {
-                          tableId: ref.tableId,
-                          rowId: ref.rowIds?.[0] ?? null,
-                        }
+                      ? tableReferenceTarget(ref.tableId, ref.rowIds)
                       : ref.quote
                         ? { quote: ref.quote, requestId: crypto.randomUUID() }
                         : undefined,

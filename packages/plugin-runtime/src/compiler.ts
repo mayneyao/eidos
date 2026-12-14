@@ -331,11 +331,13 @@ export async function compilePlugin(input: string): Promise<CompiledPlugin> {
   const host = ts.createCompilerHost(options)
   const originalRead = host.readFile.bind(host)
   host.readFile = (file) => {
-    const cached = files.get(file)
+    // Physical files are cached under native paths, including on Windows.
+    const nativePath = path.normalize(file)
+    const cached = files.get(nativePath)
     if (cached) return cached.toString("utf8")
     const contents = originalRead(file)
     if (contents !== undefined && within(root, file))
-      files.set(file, Buffer.from(contents))
+      files.set(nativePath, Buffer.from(contents))
     return contents
   }
   options.allowImportingTsExtensions = true
@@ -347,8 +349,10 @@ export async function compilePlugin(input: string): Promise<CompiledPlugin> {
     )
       continue
     const expected = manifest.extension === entry ? "Activate" : "Mount"
+    // TypeScript normalizes root names to forward slashes before calling
+    // getSourceFile. Virtual files must use the same keys on Windows.
     checks.set(
-      path.join(root, `__eidos_entry_check_${index}.ts`),
+      path.join(root, `__eidos_entry_check_${index}.ts`).replaceAll("\\", "/"),
       `import implementation from ${JSON.stringify(entry)}; import type { ${expected} } from '@eidos.space/plugin-sdk'; const checked: ${expected} = implementation;`
     )
   }

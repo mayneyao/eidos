@@ -38,6 +38,7 @@ type FileModel = {
       source: IpcEidosFileDataSource
       tableId: string
       rowId: string | null
+      rowIds?: readonly string[]
     }
 )
 
@@ -198,7 +199,7 @@ export function FileSidebar(props: {
     setModel((current) =>
       current?.type === "eidos" &&
       current.opened.snapshot.tables.some((t) => t.table.id === target.tableId)
-        ? { ...current, ...target }
+        ? { ...current, ...target, rowIds: target.rowIds }
         : current
     )
   }, [session, props.target])
@@ -363,6 +364,7 @@ export function FileSidebar(props: {
               macos={props.platform === "darwin"}
               onOpenSpaceFile={props.onOpenFile}
               inspectedRowId={model.rowId}
+              selectedRowIds={model.rowIds}
               onInspectedRowChange={(rowId) =>
                 setModel((current) =>
                   current?.type === "eidos" ? { ...current, rowId } : current
@@ -371,14 +373,14 @@ export function FileSidebar(props: {
               onRecordNavigate={(tableId, rowId) =>
                 setModel((current) =>
                   current?.type === "eidos"
-                    ? { ...current, tableId, rowId }
+                    ? { ...current, tableId, rowId, rowIds: undefined }
                     : current
                 )
               }
               onTableSelect={(tableId) =>
                 setModel((current) =>
                   current?.type === "eidos"
-                    ? { ...current, tableId, rowId: null }
+                    ? { ...current, tableId, rowId: null, rowIds: undefined }
                     : current
                 )
               }

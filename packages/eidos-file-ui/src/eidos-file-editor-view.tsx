@@ -23,6 +23,7 @@ import { Puzzle } from "lucide-react"
 import { Button } from "./ui/primitives"
 
 import { EidosFileDataGrid } from "./eidos-file-data-grid"
+import { ViewRowSelection, useViewRowSelection } from "./view-row-selection"
 import type { EidosFileRecordFocus } from "./eidos-file-record-focus"
 import { eidosFileViewRowQuery } from "./eidos-file-view-query"
 import { useEidosFileSearchNavigation } from "./eidos-file-search-navigation"
@@ -420,6 +421,7 @@ export function EidosFileEditorView({
     canUndoDelete,
   }
   const type = view?.type || "grid"
+  const requestedRows = useViewRowSelection(props)
   const pluginRegistry = useMemo(
     () => createEidosFilePluginRegistry(plugins),
     [plugins]
@@ -488,7 +490,9 @@ export function EidosFileEditorView({
               </div>
             </div>
           ) : (
-            <Renderer {...props} />
+            <ViewRowSelection.Provider value={requestedRows}>
+              <Renderer {...props} />
+            </ViewRowSelection.Provider>
           )}
         </EidosFileCalendarViewProvider>
       </EidosFileUndoScope>

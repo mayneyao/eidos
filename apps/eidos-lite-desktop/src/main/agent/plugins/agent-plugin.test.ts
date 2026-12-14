@@ -43,6 +43,17 @@ it("builds a read-only text file view without workspace access", async () => {
   ])
 }, 15000)
 
+it("builds a CSS-only theme without a TypeScript entry", async () => {
+  const source =
+    ':root[data-theme="light"] { --theme-surface: #fffaf5; }\n' +
+    ':root[data-theme="dark"] { --theme-surface: #211d1b; }'
+  const pkg = decodePackage(
+    await compileDraft({ ...draft, kind: "theme", source })
+  )
+  expect(pkg.manifest.theme?.stylesheet).toBe(source)
+  expect(pkg.modules).toEqual({})
+})
+
 it("rejects arbitrary CSS or TypeScript supplied as a theme", async () => {
   for (const source of [
     draft.source,

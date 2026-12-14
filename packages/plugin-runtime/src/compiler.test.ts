@@ -1,7 +1,7 @@
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { compilePlugin } from "./compiler"
 import { decodePackage } from "./package"
 
@@ -34,6 +34,29 @@ export default function activate(ctx: ExtensionContext) {
   })
 }`
 describe("trusted source compiler", () => {
+  it("resolves Windows virtual entry paths through TypeScript without writing checks to disk", async () => {
+    const root = await fixture({ "trim.ts": source })
+    const input = path.join(root, "trim.ts")
+    // Keep real files native while simulating Windows separators for the
+    // in-memory root file that TypeScript requests with forward slashes.
+    const join = path.join
+    const windowsJoin = path.win32.join
+    const spy = vi
+      .spyOn(path, "join")
+      .mockImplementation((...parts) =>
+        parts.at(-1)?.startsWith("__eidos_entry_check_")
+          ? windowsJoin(...parts)
+          : join(...parts)
+      )
+    try {
+      const compiled = await compilePlugin(input)
+      expect(compiled.program.manifest.id).toBe("local.trim")
+      expect(await fs.readdir(root)).toEqual(["trim.ts"])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it("checks filemeta as a standalone View and Action capability", async () => {
     const root = await fixture({
       "trim.ts": `${source.replace(

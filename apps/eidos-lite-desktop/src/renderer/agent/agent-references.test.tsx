@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { SelectionAction } from "../workbench/resources"
+import { SelectionAction, tableReferenceTarget } from "../workbench/resources"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, it, vi } from "vitest"
@@ -8,6 +8,21 @@ import {
   splitReferences,
   withReferences,
 } from "./agent-references"
+
+it("opens a selection in the table and only inspects a single record", () => {
+  const ids = ["a", "b", "c", "d"]
+  const target = tableReferenceTarget("people", ids)
+  expect(target).toEqual({ tableId: "people", rowId: null, rowIds: ids })
+  expect(tableReferenceTarget("people", ids).rowIds).not.toBe(target.rowIds)
+  expect(tableReferenceTarget("people", ["a"])).toEqual({
+    tableId: "people",
+    rowId: "a",
+  })
+  expect(tableReferenceTarget("people")).toEqual({
+    tableId: "people",
+    rowId: null,
+  })
+})
 
 it("keeps Unicode quotes and explicit row references intact and rejects unsafe targets", () => {
   const refs = [
@@ -86,6 +101,63 @@ it("routes a single reply selection to the chosen composer and dismisses stale s
     vi.unstubAllGlobals()
   }
 })
+it("anchors source quotes to the shadow selection and keeps them below the title bar", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const host = document.createElement("section")
+  document.body.append(host)
+  const root = createRoot(host)
+  const add = vi.fn()
+  try {
+    await act(async () =>
+      root.render(
+        <>
+          <section data-text-file-preview="docs/a.md">
+            <div tabIndex={0} />
+          </section>
+          <SelectionAction add={add} />
+        </>
+      )
+    )
+    const editor = host.querySelector("div")!
+    editor.parentElement!.getBoundingClientRect = () =>
+      new DOMRect(340, 38, 600, 650)
+    const shadow = editor.attachShadow({ mode: "open" })
+    shadow.textContent = "选中的段落"
+    const range = document.createRange()
+    range.selectNodeContents(shadow.firstChild!)
+    Object.assign(shadow, {
+      getSelection: () => ({
+        rangeCount: 1,
+        focusNode: range.endContainer,
+        getRangeAt: () => range,
+        toString: () => range.toString(),
+      }),
+    })
+    editor.focus()
+    const select = async (rect: DOMRect) => {
+      range.getBoundingClientRect = () => rect
+      await act(async () => {
+        editor.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }))
+      })
+      return host.querySelector("button")
+    }
+    expect(await select(new DOMRect())).toBeNull()
+    const button = (await select(new DOMRect(356, 290, 420, 40)))!
+    expect(button.style.left).toBe("356px")
+    expect(button.style.top).toBe("254px")
+    await select(new DOMRect(356, 45, 420, 20))
+    expect(button.style.top).toBe("71px")
+    await act(async () => button.click())
+    expect(add).toHaveBeenCalledExactlyOnceWith([
+      { path: "docs/a.md", quote: "选中的段落" },
+    ])
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
 it("quotes only highlighted text from an editor in the Space", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   const host = document.createElement("section")

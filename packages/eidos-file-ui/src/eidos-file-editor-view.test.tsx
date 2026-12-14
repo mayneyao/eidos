@@ -1,4 +1,5 @@
 import React, { act } from "react"
+import { ViewRowSelection } from "./view-row-selection"
 import { createRoot, type Root } from "react-dom/client"
 import type {
   EidosFileColumnStatConfig,
@@ -139,6 +140,44 @@ describe("EidosFileEditorView registry", () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+  })
+
+  it("locates unique requested IDs in view order and skips filtered records", async () => {
+    const getRowIndex = vi.fn(async (_table: string, id: string) =>
+      id === "a" ? 8 : id === "b" ? 1 : null
+    )
+    function Rows() {
+      const rows = React.useContext(ViewRowSelection)
+      return <span>{rows?.map((row) => row.id).join(",")}</span>
+    }
+    const data = { ...source, getRowIndex }
+    const ids = ["a", "hidden", "b", "a"]
+    const render = (search: string, rowIds = ids) =>
+      act(async () => {
+        root.render(
+          <EidosFileEditorView
+            source={data}
+            table={table}
+            view={{ ...view, type: "grid" }}
+            search={search}
+            selection={{ rowIds }}
+            renderers={{ grid: Rows }}
+          />
+        )
+      })
+    await render("")
+    expect(getRowIndex).toHaveBeenCalledTimes(3)
+    expect(getRowIndex).toHaveBeenCalledWith(
+      table.table.id,
+      "a",
+      expect.objectContaining({ filter: view.filter })
+    )
+    expect(container.textContent).toBe("b,a")
+    await render("different search")
+    expect(container.textContent).toBe("")
+    expect(getRowIndex).toHaveBeenCalledTimes(3)
+    await render("different search", [...ids])
+    expect(container.textContent).toBe("b,a")
   })
 
   it("focuses the scroll viewport on entry and leaves keyboard focus on controls during reload", async () => {

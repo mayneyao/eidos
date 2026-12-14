@@ -4,6 +4,7 @@ import type { EidosFileFieldInsertAnchor } from "./eidos-file-field-create-popov
 /// <reference path="./glide-data-grid-css.d.ts" />
 
 import type { EidosFileRecordFocus } from "./eidos-file-record-focus"
+import { ViewRowSelection } from "./view-row-selection"
 import {
   memo,
   useContext,
@@ -3259,6 +3260,22 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     table.table.id,
     view?.id,
   ])
+
+  const requestedRows = useContext(ViewRowSelection)
+  const appliedRows = useRef<typeof requestedRows>(undefined)
+  useEffect(() => {
+    if (!requestedRows || appliedRows.current === requestedRows) return
+    if (requestedRows.some(({ index }) => index >= rowCount)) return
+    appliedRows.current = requestedRows
+    let rows = CompactSelection.empty()
+    for (const { index } of requestedRows) rows = rows.add(index)
+    handleGridSelectionChangeWithDraftRelease({
+      rows,
+      columns: CompactSelection.empty(),
+    })
+    const first = requestedRows[0]
+    if (first) gridRef.current?.scrollTo(0, first.index, "vertical", 0, 24)
+  }, [requestedRows, rowCount, handleGridSelectionChangeWithDraftRelease])
 
   // Search clears the query and unmounts its focused input in the same commit.
   // Restore a valid cell after the query's positional-selection reset. No

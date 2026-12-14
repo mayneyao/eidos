@@ -153,7 +153,7 @@ describe("Eidos Lite surface hierarchy", () => {
       actionRules.some(
         (actionRule) =>
           actionRule.includes('[data-right-sidebar-open="true"]') &&
-          actionRule.includes(".version-panel") &&
+          actionRule.includes("> .version-panel:not(.pi-main)") &&
           actionRule.includes(".file-sidebar") &&
           actionRule.includes(".sync-inspector-host") &&
           actionRule.includes(".sync-inspector-b")

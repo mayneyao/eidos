@@ -148,6 +148,7 @@ export interface EidosFileWorkbenchProps {
   onViewSelect?: (viewId: string) => void
   onRecordNavigate?: (tableId: string, rowId: string) => void
   inspectedRowId?: string | null
+  selectedRowIds?: readonly string[]
   onInspectedRowChange?: (rowId: string | null) => void
   /** How the next record opens from a non-grid view or relation. */
   recordOpenMode?: EidosLiteRecordOpenMode
@@ -186,6 +187,7 @@ export function EidosFileWorkbench({
   onViewSelect,
   onRecordNavigate,
   inspectedRowId,
+  selectedRowIds,
   onInspectedRowChange,
   recordOpenMode = "panel",
   onRecordOpenModeChange,
@@ -1255,6 +1257,9 @@ export function EidosFileWorkbench({
                   : null
               }
               recordFocus={activeRecordFocus}
+              selection={
+                selectedRowIds ? { rowIds: selectedRowIds } : undefined
+              }
               onOpenRecord={
                 sidebarRecords.openRecord
                   ? (rowId) => {

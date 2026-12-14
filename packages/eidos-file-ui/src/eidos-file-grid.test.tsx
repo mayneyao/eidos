@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, useState } from "react"
+import { ViewRowSelection } from "./view-row-selection"
 import { createRoot, type Root } from "react-dom/client"
 import {
   decodeEidosFileValues,
@@ -5907,6 +5908,28 @@ describe("EidosFileGrid", () => {
       kind: GridCellKind.Text,
       data: "Write RFC",
     })
+  })
+
+  it("selects non-adjacent referenced rows and reveals the first", async () => {
+    await act(async () => {
+      root.render(
+        <ViewRowSelection.Provider
+          value={[
+            { id: "a", index: 3 },
+            { id: "b", index: 180 },
+          ]}
+        >
+          <EidosFileGrid
+            table={table}
+            loadPage={createLoadPage()}
+            onAddRow={vi.fn()}
+            onCellEdit={createCellEdit()}
+          />
+        </ViewRowSelection.Provider>
+      )
+    })
+    expect(Array.from(mocks.props!.gridSelection!.rows)).toEqual([3, 180])
+    expect(mocks.scrollTo).toHaveBeenCalledWith(0, 3, "vertical", 0, 24)
   })
 
   it.each(["search", "record"])(

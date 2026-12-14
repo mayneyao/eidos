@@ -43,6 +43,7 @@ interface GalleryDrag {
 }
 
 export function useEidosFileGallerySelection({
+  requestedRows,
   scrollRef,
   getGeometry,
   scopeKey,
@@ -52,6 +53,7 @@ export function useEidosFileGallerySelection({
   horizontalBoard = false,
   reorderRef,
 }: {
+  requestedRows?: readonly { id: string }[]
   scrollRef: RefObject<HTMLDivElement>
   getGeometry: () => GallerySelectionGeometry
   scopeKey: string
@@ -85,6 +87,16 @@ export function useEidosFileGallerySelection({
     // A resize can change every card's coordinates; retain IDs, cancel the gesture.
     cancelRef.current()
   }, [enabled, layoutKey])
+
+  const applied = useRef<typeof requestedRows>(undefined)
+  useLayoutEffect(() => {
+    if (!enabled || !requestedRows || applied.current === requestedRows) return
+    applied.current = requestedRows
+    cancelRef.current()
+    const next = new Set(requestedRows.map(({ id }) => id))
+    selectedRef.current = next
+    setSelectedIds(next)
+  }, [enabled, requestedRows])
 
   useEffect(() => {
     const container = scrollRef.current

@@ -1,3 +1,4 @@
+import { ViewRowSelection } from "./view-row-selection"
 import {
   memo,
   useCallback,
@@ -641,7 +642,9 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
     selection: ReadonlySet<string>
     scope: object
   } | null>(null)
+  const requestedRows = useContext(ViewRowSelection)
   const selection = useEidosFileGallerySelection({
+    requestedRows,
     scrollRef: scrollContainerRef,
     reorderRef,
     enabled:
@@ -884,7 +887,7 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
     ? null
     : recordFocus
       ? (recordFocus.index ?? null)
-      : searchResultIndex
+      : (requestedRows?.[0]?.index ?? searchResultIndex)
 
   useEffect(() => {
     if (revealIndex === null || revealIndex < 0) return
@@ -901,10 +904,11 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
     }
   }, [
     columnCount,
-    recordFocus ? undefined : loading,
-    recordFocus ? undefined : loadingMore,
+    recordFocus || requestedRows ? undefined : loading,
+    recordFocus || requestedRows ? undefined : loadingMore,
     revealIndex,
     recordFocus?.token,
+    requestedRows,
     scrollToVirtualRowIndex,
     total,
   ])
