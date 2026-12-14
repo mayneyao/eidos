@@ -49,9 +49,20 @@ describe("Keyboard shortcut row actions", () => {
     ])
   })
 
+  it("does not offer the retired agent shortcut", () => {
+    const commands = (agent: boolean) =>
+      enabledShortcutGroups({ terminal: false, agent }).flatMap(
+        (group) => group.commands
+      )
+    expect(commands(true)).toContain("toggle-side-chat")
+    expect(commands(false)).not.toContain("toggle-side-chat")
+    expect(commands(true)).not.toContain("toggle-agent")
+    expect(commands(false)).not.toContain("toggle-agent")
+  })
+
   it("reveals terminal shortcuts only while its built-in plugin is enabled", () => {
     const workspaceCommands = (terminal: boolean) =>
-      enabledShortcutGroups({ terminal }).find(
+      enabledShortcutGroups({ terminal, agent: true }).find(
         (group) => group.label === "Workspace"
       )?.commands
 

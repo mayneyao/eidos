@@ -41,6 +41,7 @@ function parseEnvelope(value: unknown): PluginPackage {
     ...(manifest.views ?? []).map((v) => v.entry),
     ...(manifest.extension ? [manifest.extension] : []),
     ...(manifest.background ? [manifest.background.entry] : []),
+    ...(manifest.agent?.tools ?? []).map((tool) => tool.entry),
   ])
   if (
     Object.keys(modules).length !== entries.size ||

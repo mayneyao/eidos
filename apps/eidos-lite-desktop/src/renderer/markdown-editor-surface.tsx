@@ -3,6 +3,7 @@ import {
   Suspense,
   useEffect,
   useCallback,
+  useContext,
   useMemo,
   useRef,
   useState,
@@ -29,6 +30,8 @@ import type { ResolvedAppearance } from "./app-appearance"
 import type PierreTextEditorSurfaceImplementation from "./pierre-text-editor-surface"
 import { useMarkdownImageAttachments } from "./markdown-image-attachments"
 import { markdownKeyboardShortcuts } from "./markdown-keyboard-shortcuts"
+import { MessageSquarePlus } from "lucide-react"
+import { AddToChat } from "./workbench/resources"
 import { useEidosLiteI18n } from "./i18n"
 import { spaceFileDocumentDrop } from "./space-file-document-drop"
 
@@ -125,6 +128,7 @@ export function MarkdownEditorSurface({
   const [focusAfterModeSwitch, setFocusAfterModeSwitch] = useState(false)
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
   const previousDocumentKeyRef = useRef(documentKey)
+  const surfaceRef = useRef<HTMLDivElement>(null)
   const ownerPath = assetDocumentPath ?? relativePath
   const imageAttachments = useMarkdownImageAttachments(assetDocumentPath)
   const importImage = useCallback<MarkdownEditorPasteImageHandler>(
@@ -135,6 +139,19 @@ export function MarkdownEditorSurface({
     [imageAttachments]
   )
   const { t, locale } = useEidosLiteI18n()
+  const addToChat = useContext(AddToChat)
+  const selectionAction =
+    addToChat &&
+    inputProfile === "document" &&
+    !disabled &&
+    sessionMode === "wysiwyg"
+      ? {
+          label: t("Add to chat"),
+          icon: <MessageSquarePlus size={15} />,
+          onSelect: (quote: string) =>
+            addToChat([{ path: relativePath, quote }]),
+        }
+      : undefined
   const documentFileDrop = useMemo(
     () => ({
       ...spaceFileDocumentDrop,
@@ -295,7 +312,9 @@ export function MarkdownEditorSurface({
     const toggle = (event: Event) => {
       if (
         !(event instanceof CustomEvent) ||
-        event.detail?.relativePath !== relativePath
+        event.detail?.relativePath !== relativePath ||
+        Boolean(event.detail.sidebar) !==
+          Boolean(surfaceRef.current?.closest(".file-sidebar"))
       )
         return
       const nextMode = sessionMode === "source" ? "wysiwyg" : "source"
@@ -331,7 +350,9 @@ export function MarkdownEditorSurface({
   return (
     <div
       className="markdown-editor-surface"
+      ref={surfaceRef}
       data-markdown-editing-mode={sessionMode}
+      data-inline-chat-action={selectionAction ? true : undefined}
     >
       {attachmentError ? (
         <div className="text-editor-save-issue" role="alert">
@@ -373,6 +394,7 @@ export function MarkdownEditorSurface({
           />
         ) : (
           <LazyWysiwygEditor
+            selectionAction={selectionAction}
             documentKey={documentKey}
             documentPath={
               inputProfile === "document" ? relativePath : undefined

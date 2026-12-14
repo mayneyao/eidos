@@ -7,6 +7,7 @@ import {
   type WebContents,
 } from "electron"
 import { fileURLToPath } from "node:url"
+import { prepareBrowserGuest, attachBrowserGuest } from "./browser-guest"
 import {
   EIDOS_SPACE_DOCUMENT_SCHEME,
   IPC_CHANNELS,
@@ -33,6 +34,8 @@ const authorizedPreviews = new Map<number, HtmlPreviewRecord>()
 // Every host denies guests unless the preview IPC has authorized this exact ticket.
 export function installHtmlPreviewGuestGuard(owner: WebContents): void {
   owner.on("will-attach-webview", (event, preferences, params) => {
+    if (prepareBrowserGuest(owner, preferences, params.src, params.partition))
+      return
     const record = authorizedPreviews.get(owner.id)
     if (
       !record ||
@@ -61,6 +64,7 @@ export function installHtmlPreviewGuestGuard(owner: WebContents): void {
     })
   })
   owner.on("did-attach-webview", (_event, guest) => {
+    if (attachBrowserGuest(guest)) return
     const record = authorizedPreviews.get(owner.id)
     if (!record || record.guest) {
       guest.close()

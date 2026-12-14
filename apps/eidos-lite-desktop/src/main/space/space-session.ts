@@ -583,6 +583,9 @@ export class SpaceSession {
   private refreshInFlight: Promise<SpaceSnapshot> | null = null
   private closeInFlight: Promise<void> | null = null
   private versioningEnabled = false
+  get hasLocalHistory(): boolean {
+    return this.versioningEnabled
+  }
   private closed = false
   private systemMergeRecovery: Promise<EidosSyncMergeStatus> | null = null
   private systemMergeRecoveryAttempted = false
@@ -1634,7 +1637,8 @@ export class SpaceSession {
 
   async saveTextFile(
     request: TextFileSaveRequest,
-    source: "local" | "plugin" = "local"
+    source: "local" | "plugin" = "local",
+    beforeMutation?: () => void
   ): Promise<TextFileSaveResult> {
     this.prioritizeLocalWork()
     let previousText: string | undefined
@@ -1647,6 +1651,7 @@ export class SpaceSession {
         if (previous.type === "text" && !previous.truncated)
           previousText = previous.content
       }
+      beforeMutation?.()
       return saveTextFile(this.canonical.root, request)
     })
     if (result.status === "saved") {
@@ -2930,7 +2935,8 @@ export class SpaceSession {
     sessionId: string,
     method: M,
     args: RuntimeCalls[M]["args"],
-    consumer?: { calendarQueryVersion?: 2; calendarWindowVersion?: 1 }
+    consumer?: { calendarQueryVersion?: 2; calendarWindowVersion?: 1 },
+    beforeMutation?: (revision: string, fileId: string) => void
   ): Promise<RuntimeCalls[M]["result"]> {
     const isMutation = mutationMethods.has(method)
     if (isMutation) this.assertWritable()
@@ -2946,6 +2952,17 @@ export class SpaceSession {
     try {
       result = isMutation
         ? await this.gate.withMutation(async () => {
+            if (beforeMutation) {
+              const snapshot = await this.runtimePool.call(
+                sessionId,
+                "getSnapshot",
+                []
+              )
+              beforeMutation(
+                String(snapshot.metadata.revision),
+                snapshot.metadata.fileId
+              )
+            }
             const mutationResult = await this.runtimePool.call(
               sessionId,
               method,

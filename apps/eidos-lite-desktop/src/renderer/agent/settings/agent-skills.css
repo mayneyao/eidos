@@ -1,0 +1,301 @@
+.pi-install-options {
+  margin-bottom: 16px;
+}
+.pi-install-options .agent-skills-bar {
+  justify-content: flex-end;
+}
+.pi-capabilities {
+  display: grid;
+  gap: 10px;
+  padding: 4px 0 14px;
+  font-size: 13px;
+}
+.pi-capabilities small {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.pi-capabilities > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+.pi-capabilities strong {
+  min-width: 6.5rem;
+  font-weight: 500;
+}
+.pi-capabilities > div > div {
+  flex: 1 1 14rem;
+  display: flex;
+  gap: 5px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.pi-capabilities code {
+  user-select: text;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.agent-skills {
+  container: skills / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.agent-skills-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.agent-skills-bar > :is(strong, span) {
+  flex: 1;
+}
+.skill-toolbar {
+  display: grid;
+  gap: 12px;
+}
+.pi-skills-scroll .skill-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-top: 20px;
+  background: var(--canvas);
+}
+.pi-skills-scroll .agent-skills > .agent-skills-bar:first-child {
+  margin-top: 20px;
+}
+.skill-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  min-height: 32px;
+  flex: 1;
+  min-width: 8rem;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  color: var(--ink-muted);
+  background: var(--surface);
+}
+.skill-search input {
+  border: 0;
+  outline: none;
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+}
+.skill-search input::placeholder {
+  color: var(--ink-muted);
+}
+.skill-search:focus-within,
+.agent-skills :is(button, textarea):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.agent-skills .skill-primary {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  border-radius: 8px;
+  border-color: transparent;
+  background: var(--primary-action);
+  color: var(--primary-action-foreground);
+}
+.agent-skills .skill-primary:hover:not(:disabled) {
+  background: var(--primary-action-hover);
+}
+.agent-skills .skill-primary svg {
+  width: 15px;
+  height: 15px;
+}
+.skill-filters {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.skill-filters button {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  padding: 8px 0;
+  margin-bottom: -1px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  cursor: pointer;
+}
+.skill-filters button span {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+.skill-filters button:hover,
+.skill-filters button[aria-pressed="true"] {
+  color: var(--ink);
+}
+.skill-filters button[aria-pressed="true"] {
+  border-bottom-color: var(--primary-action);
+}
+.skill-group h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.agent-skills code {
+  font:
+    11px/1.5 ui-monospace,
+    monospace;
+  color: var(--ink-muted);
+}
+.skill-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+  scroll-margin-top: 110px;
+}
+.skill-row:hover,
+.skill-row:focus-within {
+  background: var(--surface-hover);
+}
+.skill-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+  padding: 12px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+button.skill-summary {
+  cursor: pointer;
+}
+.skill-summary > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  color: var(--ink-muted);
+}
+.skill-row[data-invalid="true"] .skill-summary > svg {
+  color: var(--danger);
+}
+.skill-row[data-enabled="false"] strong {
+  color: var(--ink-muted);
+}
+.skill-label {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.skill-label strong {
+  font-weight: 550;
+  line-height: 1.45;
+}
+.skill-label strong svg {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  vertical-align: middle;
+  margin-left: 5px;
+  color: var(--ink-muted);
+}
+.skill-summary[aria-expanded="true"] strong svg {
+  transform: rotate(90deg);
+}
+.skill-description {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+.skill-summary[aria-expanded="false"] .skill-description {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.skill-row .settings-switch:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (hover: hover) {
+  .skill-row:not(:hover, :focus-within, :has([aria-expanded="true"]))
+    .skill-edit {
+    opacity: 0;
+  }
+}
+.skills-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 42px 0;
+  color: var(--ink-muted);
+}
+@container skills (max-width:380px) {
+  .skill-filters {
+    gap: 10px;
+  }
+  .skill-row,
+  .skill-summary {
+    gap: 7px;
+  }
+  .skill-row .skill-edit {
+    padding: 3px;
+  }
+  .skill-edit:has(span) span,
+  .skill-edit:not(:has(span)) svg {
+    display: none;
+  }
+}
+.agent-skills small {
+  color: var(--ink-muted);
+  line-height: 1.5;
+  font-size: 0.75rem;
+}
+.agent-skills textarea {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--control-border);
+  border-radius: 0.45rem;
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+  min-width: 0;
+}
+.agent-skills textarea {
+  resize: vertical;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: clamp(12rem, 38vh, 28rem);
+  font:
+    0.78rem/1.6 ui-monospace,
+    monospace;
+}
+.agent-skills [role="alert"] {
+  margin: 0;
+  color: var(--danger);
+}

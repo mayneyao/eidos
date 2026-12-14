@@ -60,6 +60,25 @@ export interface PluginManifest {
   formatters?: FormatterDeclaration[]
   /** Post-operation plans over the event's document; no ambient filesystem access. */
   hooks?: FileHookDeclaration[]
+  /** Lite exposes these contributions only in Spaces where the plugin is enabled. */
+  agent?: {
+    /** API 3.15. Standalone pages may observe local session activity after approval. */
+    observe?: true
+    /** API 3.20. A declared tool also handles database page and lifecycle events. */
+    database?: { handler: string; context?: true; completed?: true }
+    /** API 3.16. Opt in to tool identifiers, timing, model and token metrics. */
+    metrics?: true
+    /** API 3.21. Session titles may include user text. Requires metrics. */
+    sessionTitles?: true
+    tools?: {
+      id: string
+      description: string
+      entry: string
+      ui?: AgentToolUI
+      extensions?: string[]
+    }[]
+    skills?: { id: string; description: string; body: string }[]
+  }
   placements?: Placement[]
   settings?: Record<string, SettingDeclaration>
   browser?: { workers?: boolean; network?: true; networkOrigins?: string[] }
@@ -450,14 +469,118 @@ export interface FileRef extends Partial<FileMetadata> {
   readonly id: string
 }
 export type ViewBinding =
-  | { kind: "page"; route: string }
+  | { kind: "page"; route: string; result?: AgentViewResult }
   | {
       kind: "file"
       file: FileRef
       location?: { kind: "eidos-table"; tableId: string; viewId: string }
     }
 
+/** API 3.17. The invoking tool's own JSON output, never its input. */
+export interface AgentViewResult {
+  /** API 3.18. Request a host preview. Resolving does not mean accepted or sent. */
+  proposeDraft?(text: string): Promise<void>
+  tool: string
+  value: unknown
+  /** Present only for approved activity observers. */
+  sessionId?: string
+}
+export interface AgentToolUI {
+  /** Let this result view propose a follow-up for the originating chat. */
+  draft?: true
+  /** Optional navigation page ID in this package. */
+  view?: string
+  title: string
+  status?: string
+  fields: { key: string; label: string }[]
+}
+export interface AgentStep {
+  /** Metrics only. Host receipt time (Unix ms) and elapsed ms for completed live events. */
+  timestamp?: number
+  duration?: number
+  toolName?: string
+  /** Model of the main turn. */
+  model?: string
+  /** Unique within this session timeline. */
+  seq: number
+  /** Local activity ID, shared between start and finish. */
+  call: number
+  /** Zero for the main agent, otherwise the parent subagent call. */
+  worker: number
+  kind: "turn" | "subagent" | "read" | "search" | "write" | "run" | "tool"
+  /** Present for recognized web tools. Older hosts omit this hint. */
+  web?: true
+  status: "running" | "done" | "failed" | "interrupted"
+}
+/** API 3.19. Reported usage of one completed main-session model request. */
+export interface AgentRequestUsage {
+  truncated?: boolean
+  index: number
+  trigger: "first" | "follow" | "tool" | "other"
+  model?: string
+  input: number
+  cacheRead: number
+  cacheWrite: number
+  output: number
+  durationMs?: number
+  /** Approximate time to first nonempty text, reasoning or tool argument delta, live worker only. */
+  ttftMs?: number
+  /** Request start in Unix milliseconds. */
+  startedAt?: number
+}
+export interface AgentSessionActivity {
+  title?: string
+  /** Currently selected main chat. */
+  selected?: boolean
+  /** In-flight model request, with approximate output tokens. */
+  pending?: { startedAt: number; sampledAt: number; output: number }
+  /** Last 128 measured requests on this branch. Only available with agent.metrics. */
+  requests?: AgentRequestUsage[]
+  id: string
+  channel: number
+  running: boolean
+  steps: AgentStep[]
+  context?: {
+    tokens: number | null
+    contextWindow: number
+    compacting: boolean
+  }
+  /** Session totals sampled at ready, not a per-step charge. */
+  usage?: {
+    input: number
+    output: number
+    cacheRead: number
+    cacheWrite: number
+    total: number
+  }
+}
+
+export interface AgentDatabaseGrant {
+  path: string
+  fileId: string
+  hash: string
+  context: boolean
+  completed: boolean
+}
+export interface AgentDatabase {
+  status(): Promise<AgentDatabaseGrant | null>
+  connect(options: {
+    path: string
+    create: boolean
+    context: boolean
+    completed: boolean
+  }): Promise<AgentDatabaseGrant | null>
+  disconnect(): Promise<void>
+  request(input: string): Promise<unknown>
+}
 export interface ViewCapabilities extends CommonCapabilities {
+  readonly agentDatabase?: AgentDatabase
+  /** API 3.15. Initial snapshot and subsequent updates for sessions open in this window. */
+  readonly agent?: {
+    onActivity(
+      listener: (sessions: AgentSessionActivity[]) => void
+    ): Promise<Disposable>
+  }
   /** Present only when mounted at sidebar/explorer. */
   readonly explorer?: ExplorerContext
   readonly document?: TextDocument

@@ -86,6 +86,7 @@ describe("QuickOpen", () => {
   })
 
   async function renderQuickOpen(props: {
+    chats?: Parameters<typeof QuickOpen>[0]["chats"]
     recentFiles?: typeof recentFiles
     onOpen?: (selection: {
       kind: string
@@ -108,6 +109,7 @@ describe("QuickOpen", () => {
     await act(async () => {
       root?.render(
         createElement(QuickOpen, {
+          chats: props.chats,
           recentFiles: props.recentFiles ?? recentFiles,
           mode: props.mode,
           onOpenText: props.onOpenText,
@@ -126,6 +128,67 @@ describe("QuickOpen", () => {
     expect(host?.textContent).toContain("readme.md")
     expect(host?.textContent).toContain("crm.eidos")
     expect(host?.textContent).toContain("notes/")
+  })
+
+  it("searches Space chats with files, including archived matches, and opens them by id", async () => {
+    const open = vi.fn()
+    const onOpen = vi.fn()
+    localStorage.setItem(
+      "eidos.pi.sessions.quick",
+      JSON.stringify({ pinned: ["p"], archived: ["a"] })
+    )
+    const dialog = await renderQuickOpen({
+      onOpen,
+      chats: {
+        spaceId: "quick",
+        open,
+        history: [
+          { id: "p", title: "Release plan" },
+          { id: "a", title: "历史会话" },
+        ],
+      },
+    })
+    const input = dialog.querySelector("input")!
+    expect(dialog.textContent).toContain("readme.md")
+    expect(dialog.textContent).toContain("Release plan")
+    expect(dialog.textContent).toContain("Pinned")
+    expect(dialog.textContent).not.toContain("历史会话")
+    await act(async () => setInputValue(input, "历话"))
+    expect(
+      dialog.querySelector('[aria-selected="true"]')?.textContent
+    ).toContain("Archived")
+    await act(async () => keyDown(input, "Enter"))
+    expect(open).toHaveBeenCalledWith("a")
+    expect(onOpen).not.toHaveBeenCalled()
+    localStorage.removeItem("eidos.pi.sessions.quick")
+  })
+
+  it("keeps the chosen chat selected when file matches arrive later", async () => {
+    vi.useFakeTimers()
+    const open = vi.fn()
+    Object.defineProperty(window, "eidosLite", {
+      configurable: true,
+      value: { searchSpacePaths: async () => recentFiles },
+    })
+    const dialog = await renderQuickOpen({
+      chats: {
+        spaceId: "quick",
+        open,
+        history: [
+          { id: "1", title: "Read one" },
+          { id: "2", title: "Read two" },
+        ],
+      },
+    })
+    const input = dialog.querySelector("input")!
+    await act(async () => setInputValue(input, "read"))
+    await act(async () => keyDown(input, "ArrowDown"))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(dialog.querySelectorAll('[role="option"]')).toHaveLength(4)
+    await act(async () => keyDown(input, "Enter"))
+    expect(open).toHaveBeenCalledWith("2")
   })
 
   it("keeps keyboard selection visible through long lists and wraparound without moving focus", async () => {

@@ -18,6 +18,10 @@ const fixedFiles = new Set([
   "preload.js",
   "site-link-preload.cjs",
   "runtime-worker.js",
+  "pi-worker.js",
+  "plugin.md",
+  "eidos.md",
+  "skill-creator.md",
 ])
 const chunkNames = [
   "application",
@@ -34,7 +38,7 @@ const chunkNames = [
   "packaged-smoke",
   "packaged-startup-smoke",
   "markdown-link-maintenance",
-  "document-file-preview",
+  "text-file-preview",
   "eidos-file-runtime",
   "file-metadata",
   "filemeta",

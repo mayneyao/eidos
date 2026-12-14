@@ -1,6 +1,57 @@
 # Eidos Plugin SDK
 
-Type-only API for the [Plugin API 3.12 contract](../../docs/specs/eidos-lite-plugins-1.0.md).
+Lite updates plugin views in place when the host theme changes. Use the CSS
+variables `--eidos-background`, `--eidos-foreground`, `--eidos-muted`,
+`--eidos-border`, `--eidos-accent`, `--eidos-surface-hover` and
+`--eidos-surface-selected` for surfaces and controls. Provide fallbacks for
+`--eidos-neutral`, `--eidos-success`, `--eidos-warning`, `--eidos-danger`,
+`--eidos-focus` and `--eidos-control-radius` on older hosts.
+
+Type-only API for the [Plugin API 3.21 contract](../../docs/specs/eidos-lite-plugins-1.0.md).
+
+API 3.21 metrics expose the selected main chat, request start times and estimated in-flight output. Declare `agent.sessionTitles: true` with observation and metrics to request titles, which may include user text.
+
+For a Lite page that visualizes agent activity, declare `agent: { observe: true }`
+and `requires.pluginApi: "3.15.0"`. After approval, use
+`await ctx.capabilities.agent?.onActivity(sessions => render(sessions))`.
+Replace the previous snapshot on each callback. Call `dispose()` on the
+returned subscription when finished. No Full access grant is needed.
+Steps from recognized web tools can carry `web: true`. Fall back to `kind`
+when absent. No query, URL or tool arguments are included.
+
+For API 3.16, add `agent.metrics: true` alongside observation to request timing, tool names, model ID and session token metrics. For custom tool status and result fields see the [image inspector](../plugin-sandbox/examples/lite-image-info/plugin.json).
+
+For API 3.17, set `agent.tools[].ui.view` to your navigation page ID and keep
+summary fields as a fallback. For a page binding, check `ctx.binding.result`
+and validate its `value` before displaying it. Activity observation in a tool
+result is restricted to its originating session.
+
+API 3.20 adds experimental `agent.database`. Declare a page and a handler tool,
+then call `ctx.capabilities.agentDatabase.connect` for a dedicated file.
+The handler receives `{event, input, tables}` for page requests. Return
+`{result, changes:[{table:"Notes",fields:{Name:"Example"}}]}` to add a row.
+Use `id` to update a row or `id` and `remove:true` to delete it. A new row
+can set `ref` for later relation arrays in the same request. See the contract
+for opt-in context and completion events.
+
+API 3.19 exposes optional `AgentSessionActivity.requests` to authorized metrics observers.
+Use the sum of cache reads divided by the sum of input, cache reads and cache writes
+for the measured window. Session totals may cover more requests.
+
+For API 3.18, add `draft: true` to the tool's `ui` alongside `view`. Use a
+button in your result page to propose the user's selection for review:
+
+```ts
+if (ctx.binding.kind === "page") {
+  const result = ctx.binding.result
+  if (result?.proposeDraft) {
+    await result.proposeDraft("Continue with the selected steps.")
+  }
+}
+```
+
+The host shows a preview. Only the user can add it to the original chat or
+send it. No activity subscription is required.
 
 Private storage can opt into `storage: { maxBytes, atomic: true }` with
 `requires.pluginApi: "3.11.0"`. `storage.readVersioned(key)` returns bytes and an

@@ -428,10 +428,14 @@ describe("EidosFileRecordFieldEditor option presentation", () => {
   })
 
   it("opens the edited URL through the host and hides navigation for unsafe values", async () => {
+    const openNewTab = vi.fn()
     const activateUrl = vi.fn().mockResolvedValue(undefined)
     await act(async () => {
       root.render(
-        <EidosFileUIProvider activateUrl={activateUrl}>
+        <EidosFileUIProvider
+          activateUrl={activateUrl}
+          urlActions={{ openNewTab, menu: () => [] }}
+        >
           <EidosFileRecordFieldEditor
             field={{ ...numberField(), type: "url" }}
             row={{ score: "https://example.com" }}
@@ -452,6 +456,15 @@ describe("EidosFileRecordFieldEditor option presentation", () => {
         .click()
     })
     expect(activateUrl).toHaveBeenCalledWith("https://example.com/edited")
+    await act(async () => {
+      container
+        .querySelector('[aria-label="Open URL"]')!
+        .dispatchEvent(
+          new MouseEvent("click", { bubbles: true, ctrlKey: true })
+        )
+    })
+    expect(openNewTab).toHaveBeenCalledWith("https://example.com/edited")
+    expect(activateUrl).toHaveBeenCalledOnce()
     activateUrl.mockRejectedValue(new Error("Host rejected navigation"))
     await act(async () => {
       container

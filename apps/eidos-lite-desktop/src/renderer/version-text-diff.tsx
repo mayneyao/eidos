@@ -20,11 +20,15 @@ import type {
   SpaceVersionTextContentState,
 } from "../shared/contracts"
 import type { ResolvedAppearance } from "./app-appearance"
-import type { VersionTextDiffComputationResponse } from "./version-text-diff-computation"
+import type {
+  VersionTextDiffComputationRequest,
+  VersionTextDiffComputationResponse,
+} from "./version-text-diff-computation"
 import { VersionTextRecovery } from "./version-text-recovery"
 
-interface PreparedTextDiff {
-  content: SpaceVersionTextContentDiff
+type DiffSource = SpaceVersionTextContentDiff | { path: string; patch: string }
+interface PreparedTextDiff<T extends DiffSource = SpaceVersionTextContentDiff> {
+  content: T
   diff: FileDiffMetadata | null
   Surface?: typeof PierreModule.default
 }
@@ -34,17 +38,22 @@ let textDiffSnapshot = 0
 // Reading and inline-only callers share the existing worker preparation. The
 // caller retains its displayed snapshot until both computation and renderer
 // preparation finish; cancellation also covers a late module/language load.
-function prepareTextDiff(
-  content: SpaceVersionTextContentDiff,
-  ready: (result: PreparedTextDiff) => void,
+function prepareTextDiff<T extends DiffSource>(
+  content: T,
+  ready: (result: PreparedTextDiff<T>) => void,
   fail: (message: string) => void,
   renameOnly = false
 ): () => void {
-  const before = contentValue(content.before),
-    after = contentValue(content.after)
-  if (before === null || after === null || renameOnly) {
-    ready({ content, diff: null })
-    return () => undefined
+  let request: VersionTextDiffComputationRequest
+  if ("patch" in content) request = content
+  else {
+    const before = contentValue(content.before),
+      after = contentValue(content.after)
+    if (before === null || after === null || renameOnly) {
+      ready({ content, diff: null })
+      return () => undefined
+    }
+    request = { before, after, path: content.path }
   }
   let active = true
   const worker = new Worker(
@@ -77,7 +86,7 @@ function prepareTextDiff(
     worker.terminate()
     if (active) fail("Unable to compute this text diff")
   }
-  worker.postMessage({ before, after, path: content.path })
+  worker.postMessage(request)
   return () => {
     active = false
     worker.terminate()
@@ -171,6 +180,47 @@ export function VersionDiffWrapControl({
   )
 }
 
+export function VersionDiffControls({
+  resolvedLayout,
+  resolvedSoftWrap,
+  setLayout,
+  setSoftWrap,
+}: {
+  resolvedLayout: "split" | "unified"
+  resolvedSoftWrap: boolean
+  setLayout?: (layout: "split" | "unified") => void
+  setSoftWrap?: (value: boolean) => void
+}) {
+  return (
+    <div className="version-text-diff-display-controls">
+      {setSoftWrap ? (
+        <VersionDiffWrapControl
+          checked={resolvedSoftWrap}
+          onCheckedChange={setSoftWrap}
+        />
+      ) : null}
+      {setLayout ? (
+        <div className="version-text-diff-layout" aria-label="Diff layout">
+          <button
+            type="button"
+            aria-pressed={resolvedLayout === "split"}
+            onClick={() => setLayout("split")}
+          >
+            Split
+          </button>
+          <button
+            type="button"
+            aria-pressed={resolvedLayout === "unified"}
+            onClick={() => setLayout("unified")}
+          >
+            Unified
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export function VersionRenameSummary({
   previousPath,
   path,
@@ -227,7 +277,7 @@ export function InlineTextDiff({
   error,
   onRetry,
 }: {
-  content?: SpaceVersionTextContentDiff
+  content?: DiffSource
   theme: ResolvedAppearance
   title?: string
   defaultLayout?: "split" | "unified"
@@ -247,10 +297,12 @@ export function InlineTextDiff({
   const [softWrap, setSoftWrap] = useState(defaultSoftWrap ?? false)
   const resolvedLayout = fixedLayout ?? layout
   const resolvedSoftWrap = fixedSoftWrap ?? softWrap
-  const [displayed, setDisplayed] = useState<PreparedTextDiff>()
+  const [displayed, setDisplayed] = useState<PreparedTextDiff<DiffSource>>()
   const [failure, setFailure] = useState<string | null>(null)
-  const before = content ? contentValue(content.before) : null
-  const after = content ? contentValue(content.after) : null
+  const snapshot = content && "before" in content ? content : undefined
+  const patch = content && "patch" in content ? content.patch : undefined
+  const before = snapshot ? contentValue(snapshot.before) : null
+  const after = snapshot ? contentValue(snapshot.after) : null
 
   useEffect(() => {
     if (!content || prepared) return
@@ -260,20 +312,25 @@ export function InlineTextDiff({
     after,
     before,
     content?.path,
-    content?.before.state,
-    content?.after.state,
+    patch,
+    snapshot?.before.state,
+    snapshot?.after.state,
     prepared,
   ])
   const shown = prepared ?? displayed
-  const shownContent = shown?.content
+  const source = shown?.content
+  const shownContent = source && "before" in source ? source : undefined
   const Surface = shown?.Surface
   const preparing =
     !prepared &&
     Boolean(content) &&
-    (!shownContent ||
-      shownContent.path !== content?.path ||
-      contentValue(shownContent.before) !== before ||
-      contentValue(shownContent.after) !== after) &&
+    (!source ||
+      source.path !== content?.path ||
+      ("patch" in source
+        ? source.patch !== patch
+        : patch !== undefined ||
+          contentValue(source.before) !== before ||
+          contentValue(source.after) !== after)) &&
     !failure
   const opening = pendingPath ?? (preparing ? content?.path : undefined)
   const message = error ?? failure
@@ -308,35 +365,16 @@ export function InlineTextDiff({
         {toolbarEnd ??
           (!fixedLayout ||
           (defaultSoftWrap !== undefined && fixedSoftWrap === undefined) ? (
-            <div className="version-text-diff-display-controls">
-              {defaultSoftWrap !== undefined && fixedSoftWrap === undefined ? (
-                <VersionDiffWrapControl
-                  checked={resolvedSoftWrap}
-                  onCheckedChange={setSoftWrap}
-                />
-              ) : null}
-              {!fixedLayout ? (
-                <div
-                  className="version-text-diff-layout"
-                  aria-label="Diff layout"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={resolvedLayout === "split"}
-                    onClick={() => setLayout("split")}
-                  >
-                    Split
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={resolvedLayout === "unified"}
-                    onClick={() => setLayout("unified")}
-                  >
-                    Unified
-                  </button>
-                </div>
-              ) : null}
-            </div>
+            <VersionDiffControls
+              resolvedLayout={resolvedLayout}
+              resolvedSoftWrap={resolvedSoftWrap}
+              setLayout={fixedLayout ? undefined : setLayout}
+              setSoftWrap={
+                defaultSoftWrap !== undefined && fixedSoftWrap === undefined
+                  ? setSoftWrap
+                  : undefined
+              }
+            />
           ) : null)}
       </header>
       <div className="version-text-diff-surface">
@@ -448,11 +486,13 @@ export function VersionTextDiff({
   previousPath,
   theme,
   onRestoreVersion,
+  toolbarIdentity,
   onDisplay,
 }: {
   path: string
   previousPath?: string
   theme: ResolvedAppearance
+  toolbarIdentity?: ReactNode
   onRestoreVersion?(revision: string): Promise<string[]>
   onDisplay?(): void
 } & (
@@ -567,7 +607,16 @@ export function VersionTextDiff({
       content={content}
       previousPath={displayed?.previousPath}
       theme={theme}
-      actions={actions}
+      actions={
+        toolbarIdentity ? (
+          <>
+            {toolbarIdentity}
+            {actions}
+          </>
+        ) : (
+          actions
+        )
+      }
       prepared={displayed?.prepared}
       pendingPath={opening}
       error={displayed?.failure}

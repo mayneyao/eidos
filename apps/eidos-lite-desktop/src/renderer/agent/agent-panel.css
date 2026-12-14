@@ -1,0 +1,1335 @@
+.pi-reply-actions {
+  position: fixed;
+  z-index: 100;
+  display: flex;
+  width: max-content;
+  max-width: calc(100vw - 12px);
+  background: var(--canvas);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: 0 3px 12px #0002;
+  overflow: hidden;
+  font-size: 13px;
+}
+.pi-reply-actions button {
+  padding: 6px 9px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+}
+.pi-reply-actions button + button {
+  border-inline-start: 1px solid var(--line);
+}
+.pi-reply-actions button:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+.pi-chat-quote {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 5px;
+}
+.pi-chat-quote span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pi-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 100px;
+  overflow: auto;
+  padding: 3px 2px 7px;
+  min-width: 0;
+}
+.pi-references > span {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  background: var(--surface-hover);
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--ink);
+}
+.pi-panel .pi-references button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px;
+  min-width: 0;
+  border-radius: 6px;
+}
+.pi-references button:hover {
+  color: var(--accent-strong);
+  background: var(--canvas);
+}
+.pi-references svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.pi-references button span,
+.pi-commands button > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pi-commands button > span {
+  min-width: 0;
+}
+.pi-panel button.pi-session-reference {
+  display: inline-flex;
+  padding: 0 3px;
+  color: var(--accent-strong);
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.version-panel.pi-panel {
+  position: relative;
+  isolation: isolate;
+  container: pi / size;
+  overflow: hidden;
+  grid-template-rows: var(--version-header-height) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.version-panel.pi-panel[hidden] {
+  display: none;
+}
+/* Collapsing the explorer moves the shared window controls into this panel. */
+.pi-panel :is(button, textarea, input):not(:where(.titlebar-navigation *)) {
+  font: inherit;
+  color: inherit;
+}
+.pi-panel button:not(:where(.titlebar-navigation *)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 5px;
+  padding: 4px 6px;
+  min-width: 0;
+}
+.pi-panel button:not(:where(.titlebar-navigation *)):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pi-panel button:not(:where(.titlebar-navigation *)):not(:disabled):hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.pi-panel button:not(:where(.titlebar-navigation *)):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.pi-panel button:not(:where(.titlebar-navigation *)) span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  flex: 1;
+}
+.pi-panel button:not(:where(.titlebar-navigation *)) svg,
+.pi-panel small svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.pi-panel button:not(:where(.titlebar-navigation *)).icon-button {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  color: var(--ink-muted);
+}
+.pi-log {
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  padding: 18px 16px;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.pi-log [data-chat-entry] {
+  scroll-margin-top: 1.25rem;
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+}
+.pi-log > * {
+  flex-shrink: 0;
+}
+.pi-result-card > .pi-inline-result {
+  display: block;
+  height: clamp(260px, 38vh, 430px);
+  margin: 8px -12px -10px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 10px 10px;
+  overflow: hidden;
+}
+.pi-result-actions {
+  margin-top: 8px;
+  justify-content: space-between;
+}
+.pi-result-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.pi-result-actions button:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.pi-result-actions button[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.pi-result-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pi-result-card > div,
+.pi-result-card dl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pi-result-card small {
+  margin-left: auto;
+}
+.pi-result-card dl {
+  margin: 8px 0 0;
+  gap: 10px 24px;
+}
+.pi-result-card dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pi-plugin-status,
+.pi-result-card dt,
+.pi-result-card small {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.pi-plugin-status {
+  padding: 4px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pi-work summary,
+.pi-call {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.55;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+.pi-work summary {
+  cursor: pointer;
+  list-style: none;
+  width: fit-content;
+  max-width: 100%;
+  padding-block: 2px;
+}
+.pi-work summary::-webkit-details-marker {
+  display: none;
+}
+.pi-work summary:hover {
+  color: var(--ink);
+}
+.pi-work summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pi-work svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.pi-work details[open] > summary .pi-disclosure,
+.pi-work[open] > summary .pi-disclosure {
+  transform: rotate(90deg);
+}
+.pi-turn-card {
+  container: turn-card / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 14px 0 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+.pi-turn-card > div {
+  flex: 1 1 132px;
+  min-width: 0;
+}
+@container turn-card (max-width: 380px) {
+  .pi-turn-card > div {
+    flex-basis: 56px;
+  }
+  .pi-panel .pi-turn-card button.pi-turn-undo span {
+    display: none;
+  }
+  .pi-panel .pi-turn-card button:not(.pi-turn-view) {
+    padding-inline: 2px;
+  }
+}
+.pi-turn-card strong {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: var(--ink);
+}
+.pi-turn-card small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pi-turn-card [role="alert"] {
+  flex-basis: 100%;
+  color: var(--danger);
+}
+.pi-panel .pi-turn-card button.pi-turn-view {
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 4px 9px;
+  margin-left: auto;
+}
+.pi-panel .pi-turn-card button.pi-turn-view + button.pi-turn-view {
+  margin-left: 0;
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  padding-inline: 6px;
+}
+.pi-turn-files {
+  flex: 0 0 100%;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.pi-panel .pi-turn-files button.pi-turn-file {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 0;
+  padding: 6px 2px;
+  font-size: 13px;
+}
+.pi-panel .pi-turn-files button.pi-turn-file > span {
+  flex: 0 1 auto;
+  max-width: 55%;
+  color: var(--ink-muted);
+}
+.pi-turn-file strong {
+  margin-right: auto;
+  text-align: left;
+}
+.pi-turn-file small {
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+.pi-turn-review {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+.pi-turn-review > div:last-child {
+  overflow: auto;
+  min-height: 0;
+}
+.pi-turn-review .version-history-scope {
+  flex-wrap: wrap;
+}
+.pi-turn-review .version-text-diff-display-controls {
+  margin-left: auto;
+}
+.space-changes .pi-turn-review > div:last-child,
+.space-changes .pi-turn-review details[open],
+.space-changes .pi-turn-review details[open]::details-content,
+.pi-turn-review details > section.pi-turn-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-width: 0;
+}
+.space-changes .pi-turn-review > div:last-child {
+  flex: 1 1 0;
+}
+.pi-turn-review details > section.pi-turn-text {
+  padding: 0;
+}
+.pi-turn-review .version-text-diff {
+  flex: 1 0 220px;
+}
+.space-changes .pi-turn-review .version-text-diff-toolbar {
+  display: none;
+}
+.space-changes .pi-turn-review .version-text-diff {
+  grid-template-rows: minmax(0, 1fr);
+}
+.pi-turn-review summary {
+  padding: 10px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.pi-turn-review summary:hover {
+  background: var(--surface-hover);
+}
+.pi-turn-review details > section {
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+}
+.pi-turn-review small {
+  display: block;
+  color: var(--ink-muted);
+  margin: 6px 0;
+}
+.pi-turn-review pre:is(.pi-turn-before, .pi-turn-after) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 2px 0 6px;
+  padding: 4px 8px;
+  font: inherit;
+}
+.pi-turn-review .pi-turn-before {
+  background: color-mix(in oklab, var(--danger) 10%, var(--canvas));
+}
+.pi-turn-review .pi-turn-after {
+  background: var(--success-surface);
+}
+.pi-changes {
+  border-block: 1px solid var(--line);
+  padding: 6px 0;
+}
+.pi-change-row {
+  display: flex;
+  align-items: center;
+  gap: 5px 10px;
+  flex-wrap: wrap;
+  padding: 5px 0;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.pi-panel .pi-change-row button {
+  color: var(--accent-strong);
+  padding: 3px 0;
+}
+.pi-panel .pi-change-row button:first-child {
+  color: var(--ink);
+  text-align: left;
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pi-change-row small {
+  font-size: inherit;
+}
+.pi-change-sample,
+.pi-change-row small[role="alert"] {
+  flex-basis: 100%;
+}
+.pi-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.pi-work > .pi-steps {
+  margin-top: 14px;
+}
+.pi-subagent > summary small {
+  flex: none;
+  font-size: inherit;
+}
+.pi-subagent > summary small::before {
+  content: "· ";
+}
+.pi-panel .pi-subagent .pi-call button.pi-session-reference {
+  display: block;
+  text-align: start;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pi-calls {
+  min-width: 0;
+}
+.pi-call-list {
+  margin: 6px 0 0 7px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+.pi-web-domains {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 0 0 5px 20px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.pi-call {
+  padding: 4px 0;
+  user-select: text;
+}
+.pi-call span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pi-call:hover {
+  color: var(--ink);
+}
+.pi-call small {
+  flex: none;
+  font-size: 12px;
+}
+.pi-work .pi-failed {
+  color: var(--danger);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pi-spin {
+    animation: pi-rotate 1s linear infinite;
+  }
+  @keyframes pi-rotate {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+.pi-intro {
+  margin: auto 4px;
+  max-width: 23rem;
+  align-self: center;
+  color: var(--ink-muted);
+}
+.pi-intro h3 {
+  font-size: 16px;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  margin: 8px 0 4px;
+  color: var(--ink);
+}
+.pi-intro p {
+  margin: 0 0 12px;
+}
+.pi-intro button {
+  max-width: 100%;
+  margin-left: -6px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.pi-user {
+  align-self: flex-end;
+  max-width: 92%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.pi-log .pi-user:has(> .pi-model-change) {
+  width: 100%;
+  max-width: 100%;
+}
+.pi-user:has(> .pi-model-change) > :not(.pi-model-change) {
+  max-width: 92%;
+}
+.pi-main .pi-user:has(> .pi-model-change) > :not(.pi-model-change) {
+  max-width: 83%;
+}
+.pi-model-change {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block: 0.65rem 0.15rem;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+  text-align: center;
+  line-height: 1.5;
+  user-select: none;
+}
+.pi-model-change::before,
+.pi-model-change::after {
+  content: "";
+  flex: 1 0 0.75rem;
+  height: 1px;
+  background: var(--line);
+}
+.pi-model-change svg {
+  display: block;
+  flex: none;
+}
+.pi-model-change > span[title] {
+  cursor: help;
+}
+.pi-user-body {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  padding: 8px 12px;
+  border-radius: 15px;
+  white-space: pre-wrap;
+}
+.pi-delivery-source {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  color: var(--ink-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pi-panel .pi-delivery-source button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--accent-strong);
+  padding: 0;
+}
+.pi-delivery-source button:hover {
+  text-decoration: underline;
+}
+.pi-delivery-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pi-panel button.pi-delivery-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 0;
+  font-size: 13px;
+}
+.pi-delivery-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.pi-pending-delivery {
+  margin: 0 0 8px auto;
+  max-height: 25vh;
+  overflow: auto;
+}
+.pi-sent-images {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.pi-panel .pi-user button.pi-sent-image {
+  width: clamp(52px, 18cqw, 80px);
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  padding: 0;
+  cursor: zoom-in;
+}
+.pi-sent-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pi-source-image img {
+  width: 20px;
+  height: 20px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  flex: none;
+}
+.pi-preview-dialog {
+  padding: 0;
+  margin: auto;
+  border: 0;
+  background: var(--canvas);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.pi-preview-dialog::backdrop {
+  background: #0008;
+}
+.pi-preview-dialog img {
+  display: block;
+  max-width: 90vw;
+  max-height: 88vh;
+  object-fit: contain;
+}
+.pi-preview-dialog button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  padding: 5px;
+  cursor: pointer;
+}
+.pi-preview-dialog button svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+.pi-panel .pi-add button {
+  min-height: 32px;
+  gap: 9px;
+  padding: 5px 9px;
+}
+.pi-panel .pi-add p {
+  color: var(--ink-muted);
+  font-size: 12px;
+  margin: 6px 9px;
+}
+.pi-panel .pi-add p:not(:first-child) {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.pi-user small {
+  display: flex;
+  color: var(--ink-muted);
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.pi-assistant {
+  line-height: 1.65;
+  min-width: 0;
+}
+.pi-assistant > div {
+  overflow-x: auto;
+}
+.pi-stream > div {
+  display: contents;
+}
+.pi-stream > div:first-child > :first-child,
+.pi-assistant > div > :first-child {
+  margin-top: 0;
+}
+.pi-stream > div:last-child > :last-child,
+.pi-assistant > div > :last-child {
+  margin-bottom: 0;
+}
+.pi-assistant :is(h1, h2, h3, h4) {
+  font-size: 14px;
+  margin: 14px 0 6px;
+  font-weight: 600;
+}
+.pi-assistant :is(p, ul, ol) {
+  margin: 8px 0;
+}
+.pi-assistant :is(ul, ol) {
+  padding-left: 20px;
+  list-style: revert;
+}
+.pi-main .pi-assistant table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.pi-main .pi-assistant :is(th, td) {
+  border-width: 0 0 1px;
+  padding: 8px;
+}
+.pi-main .pi-assistant th {
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+.pi-main .pi-assistant :is(h1, h2, h3) {
+  font-size: 16px;
+  margin-top: 20px;
+}
+.pi-main .pi-assistant {
+  line-height: 1.78;
+}
+.pi-assistant :is(th, td) {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.pi-assistant pre {
+  overflow: auto;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--surface-hover);
+  font-size: 12px;
+}
+.pi-assistant button.icon-button {
+  margin: 5px 0 0 -4px;
+}
+@media (hover: hover) {
+  .pi-assistant:not(:hover, :focus-within) button.icon-button {
+    opacity: 0;
+  }
+}
+.pi-progress {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.pi-progress,
+.pi-panel footer,
+.pi-popover p {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.pi-panel footer {
+  anchor-scope: --pi-access, --pi-model, --pi-usage;
+  padding: 8px 12px 12px;
+  position: relative;
+}
+.pi-composer,
+.pi-popover {
+  background: var(--canvas);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.pi-composer {
+  padding: 8px;
+  position: relative;
+}
+.pi-next-turn {
+  position: absolute;
+  right: 10px;
+  bottom: calc(100% + 6px);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  color: var(--ink-muted);
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 10px;
+  pointer-events: none;
+}
+.pi-composer:focus-within {
+  border-color: var(--ink-faint);
+}
+.pi-current-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 8px);
+  margin: 2px 4px 6px;
+  padding: 3px 7px;
+  background: var(--surface-hover);
+  color: var(--ink);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.pi-current-file svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--ink-muted);
+}
+.pi-current-file span,
+.pi-current-file small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pi-current-file small {
+  border-left: 1px solid var(--line);
+  padding-left: 6px;
+  color: var(--ink-muted);
+  font-size: 11px;
+  max-width: 52%;
+}
+.pi-queue {
+  margin: 0 10px -14px;
+  padding: 4px 5px 16px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 16px 16px 0 0;
+  max-height: min(32cqh, 180px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pi-queue-heading {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  padding-left: 6px;
+  color: var(--ink-muted);
+}
+.pi-queue-heading button {
+  margin-left: auto;
+}
+.pi-queue-actions {
+  width: 196px;
+}
+.pi-queue-actions button svg {
+  width: 15px;
+  height: 15px;
+}
+.pi-edit-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 6px;
+  border-bottom: 1px solid var(--line);
+  padding: 0 0 5px 4px;
+  color: var(--ink-muted);
+}
+.pi-edit-bar :is(span, small) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pi-edit-bar button:first-of-type {
+  margin-left: auto;
+}
+.pi-panel .pi-edit-bar button:last-child {
+  color: var(--accent-strong);
+  font-weight: 500;
+}
+.pi-queued[data-editing="true"] .pi-queue-row {
+  background: var(--surface-hover);
+  border-radius: 8px;
+}
+.pi-panel .pi-queue-row .pi-queue-remove:hover {
+  color: var(--danger);
+}
+.pi-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 6px;
+  min-height: 34px;
+}
+.pi-queued + .pi-queued {
+  border-top: 1px solid var(--line);
+}
+.pi-queued {
+  position: relative;
+}
+.pi-queued[data-dragging="true"] .pi-queue-row {
+  opacity: 0.5;
+}
+.pi-queued[data-insert]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 4px;
+  height: 2px;
+  top: -1px;
+  z-index: 1;
+  border-radius: 2px;
+  background: var(--accent-strong);
+  pointer-events: none;
+}
+.pi-queued[data-insert="after"]::before {
+  top: auto;
+  bottom: -1px;
+}
+.pi-panel .pi-queue-row button.pi-queue-grip {
+  cursor: grab;
+  flex: none;
+  padding: 6px 3px;
+  margin-left: -3px;
+  -webkit-app-region: no-drag;
+}
+.pi-panel .pi-queue-row button.pi-queue-grip:active {
+  cursor: grabbing;
+}
+.pi-queue-row > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.pi-panel .pi-queued-text {
+  flex: 1;
+  color: var(--ink);
+  font-size: 13px;
+  padding: 6px 4px;
+}
+.pi-panel .pi-steer {
+  flex: none;
+  gap: 4px;
+}
+.pi-panel .pi-enqueue {
+  flex: none;
+}
+@container pi (max-width:360px) {
+  .pi-queue {
+    margin-inline: 4px;
+  }
+  .pi-queue-row {
+    padding: 0;
+    gap: 0;
+  }
+  .pi-queue-row > svg {
+    display: none;
+  }
+}
+.pi-rich-input {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  line-height: 1.55;
+  cursor: text;
+}
+.pi-rich-input p {
+  margin: 0;
+}
+.pi-rich-input[data-placeholder]::before {
+  position: absolute;
+  color: var(--ink-muted);
+  opacity: 0.7;
+  pointer-events: none;
+  content: attr(data-placeholder);
+}
+.pi-strike {
+  text-decoration: line-through;
+}
+.pi-inline-code {
+  font-family: monospace;
+  background: var(--surface);
+  border-radius: 4px;
+}
+.pi-format {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 8px;
+  z-index: 4;
+  display: flex;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 3px;
+  box-shadow: 0 3px 12px #0001;
+}
+.pi-format button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+}
+.pi-pictures {
+  display: flex;
+  gap: 8px;
+  padding: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.pi-pictures > div {
+  position: relative;
+}
+.pi-pictures img {
+  display: block;
+  width: clamp(40px, 15cqw, 84px);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+}
+.pi-panel .pi-pictures button {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  padding: 2px;
+}
+.pi-pictures small {
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.pi-composer :is(textarea, .pi-rich-input) {
+  display: block;
+  padding: 3px 4px 8px;
+  font-size: 13px;
+  resize: none;
+  width: 100%;
+  field-sizing: content;
+  min-height: 54px;
+  max-height: min(160px, 26cqh);
+  outline: none;
+  background: none;
+  border: 0;
+}
+.pi-actions,
+.pi-models > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.pi-actions {
+  color: var(--ink-muted);
+}
+.pi-usage {
+  anchor-name: --pi-usage;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  flex: none;
+  height: 26px;
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+.pi-usage[data-high="true"] svg {
+  color: var(--warning);
+}
+.pi-usage-tip {
+  display: none;
+  position: absolute;
+  position-anchor: --pi-usage;
+  bottom: calc(anchor(top) + 6px);
+  left: clamp(8px, calc(anchor(center) - 135px), 100% - 278px);
+  width: min(270px, 100% - 16px);
+  z-index: 2;
+  pointer-events: none;
+  font-size: 12px;
+  white-space: pre-line;
+  background: var(--canvas);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  box-shadow: 0 4px 16px #0001;
+}
+.pi-usage:is(:hover, :focus-visible) .pi-usage-tip {
+  display: block;
+}
+.pi-panel button .model-provider-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: inherit;
+}
+.pi-panel .pi-effort-model .model-provider-icon {
+  width: 13px;
+  height: 13px;
+  margin-inline-end: 4px;
+}
+.pi-actions .pi-model {
+  max-width: calc(100% - 64px);
+}
+.pi-actions button.pi-send {
+  margin-left: 3px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ink);
+  color: var(--canvas);
+}
+.pi-actions button.pi-send:not(:disabled):hover {
+  background: var(--ink-muted);
+  color: var(--canvas);
+}
+.pi-send svg {
+  stroke-width: 2.25;
+}
+.pi-send svg.lucide-square {
+  width: 11px;
+  height: 11px;
+}
+.pi-popover {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  right: 12px;
+  padding: 6px;
+  max-height: 55cqh;
+  overflow: auto;
+  box-shadow: 0 5px 18px #0002;
+  border-radius: 9px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pi-panel .pi-commands {
+  bottom: calc(100% - 3px);
+}
+
+.pi-commands small {
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.pi-commands button[aria-current="true"] {
+  background: var(--surface-hover);
+}
+.pi-history {
+  top: var(--version-header-height);
+}
+.pi-popover :is(p, strong) {
+  display: block;
+  margin: 6px;
+}
+.pi-options button {
+  width: 100%;
+  padding: 6px 8px;
+}
+.pi-models {
+  display: flex;
+  flex-direction: column;
+}
+.pi-models input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 7px;
+  background: transparent;
+  border: none;
+  outline: 0;
+}
+.pi-models > div:first-child {
+  border-bottom: 1px solid var(--line);
+  padding: 0 2px 4px 7px;
+  color: var(--ink-muted);
+}
+.pi-model-lists,
+.pi-model-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.pi-model-lists {
+  padding: 6px 0 1px;
+}
+.pi-model-lists button,
+.pi-model-row small {
+  color: var(--ink-muted);
+}
+.pi-model-lists small,
+.pi-model-row small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.pi-model-row small {
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pi-model-row > button:first-child {
+  flex: 1;
+}
+.pi-panel .pi-model-row .pi-model-capabilities {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-muted);
+}
+.pi-panel .pi-model-capabilities [role="img"] {
+  display: inline-flex;
+  flex: none;
+}
+.pi-panel .pi-model-capabilities svg {
+  width: 14px;
+  height: 14px;
+}
+.pi-panel .pi-model-row .icon-button {
+  padding: 4px;
+}
+.pi-panel .pi-model-row .icon-button[aria-pressed="true"],
+.pi-model-row button[aria-current="true"] > svg {
+  color: var(--accent-strong);
+}
+.pi-model-lists button[aria-pressed="true"],
+.pi-model-row[data-active="true"] {
+  background: var(--surface-hover);
+  color: var(--ink);
+  border-radius: 5px;
+}
+.pi-model-lists button[aria-pressed="true"] {
+  font-weight: 550;
+}
+.pi-options {
+  overflow: auto;
+  margin: 4px 0;
+}
+.pi-popover p button,
+.pi-error button {
+  text-decoration: underline;
+  color: var(--ink);
+  padding: 0 3px;
+}
+.pi-error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--danger);
+  margin: 0 4px 8px;
+  overflow-wrap: anywhere;
+  max-height: 15cqh;
+  overflow: auto;
+}
+
+.pi-provider-intro {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+.pi-provider-intro p {
+  margin: 3px 0 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.pi-models .pi-manage-models {
+  width: 100%;
+  border-top: 1px solid var(--line);
+  padding: 9px 7px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+.pi-models .pi-manage-models:hover {
+  color: var(--ink);
+  background: var(--surface-hover);
+}

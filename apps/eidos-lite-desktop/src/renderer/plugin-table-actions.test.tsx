@@ -8,6 +8,7 @@ import type {
   EidosFileDataSource,
   EidosFileTableSnapshot,
 } from "@eidos.space/eidos-file"
+import { AddToChat } from "./workbench/resources"
 import { PluginTableActions } from "./plugin-table-actions"
 import {
   EidosFileTableActionMenu,
@@ -114,7 +115,10 @@ it("opens mapped files through the existing internal and system host flows", asy
     .fn()
     .mockResolvedValue({ _id: "notes.md", path: "notes.md" })
   const props = {
-    source: { getRow },
+    source: {
+      getRow,
+      captureTableActionTarget: async () => ["notes.md", "more.md"],
+    },
     table: {
       table: {
         id: "files",
@@ -166,6 +170,33 @@ it("opens mapped files through the existing internal and system host flows", asy
   await act(async () => items[2]!.click())
   expect(openPath).toHaveBeenCalledWith("assets/notes.md")
   expect(props.onError).not.toHaveBeenCalled()
+  const add = vi.fn()
+  await act(async () =>
+    root.render(
+      <AddToChat.Provider value={add}>
+        <PluginTableActions {...props}>
+          <EidosFileTableActionMenu
+            target={{ ranges: [{ startIndex: 0, endIndex: 2 }] }}
+            onClose={() => {}}
+          />
+        </PluginTableActions>
+      </AddToChat.Provider>
+    )
+  )
+  await act(async () =>
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    )
+      .find((item) => item.textContent === "Add to chat")!
+      .click()
+  )
+  expect(add).toHaveBeenCalledWith([
+    expect.objectContaining({
+      path: "assets/files.eidos",
+      tableId: "files",
+      rowIds: ["notes.md", "more.md"],
+    }),
+  ])
 })
 afterEach(async () => {
   await act(async () => cleanup())

@@ -70,7 +70,12 @@ export function TerminalPluginDetails() {
           aria-label={t("Terminal")}
           aria-checked={enabled}
           onClick={() =>
-            void update({ builtInPlugins: { terminal: !enabled } })
+            void update({
+              builtInPlugins: {
+                ...preferences.builtInPlugins,
+                terminal: !enabled,
+              },
+            })
           }
         >
           <span />

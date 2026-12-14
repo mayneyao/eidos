@@ -19,7 +19,11 @@ import {
   FileText,
   GitFork,
 } from "lucide-react"
-import type { PluginListing, PluginOpenResult } from "../shared/plugins"
+import type {
+  PluginListing,
+  PluginOpenResult,
+  PluginResult,
+} from "../shared/plugins"
 import { parseGitHubPluginLink } from "../shared/github-plugin-link"
 import type { TextChange } from "@eidos.space/plugin-runtime/rpc"
 import { PluginEditor } from "./plugin-editor"
@@ -47,6 +51,8 @@ const commandIcons: Record<string, typeof Command> = {
 }
 const githubInstallCommand = "host/install-github-plugin"
 export function PluginWorkspace({
+  onPages,
+  onPageInSidebar,
   onPage,
   document,
   onDraft,
@@ -60,6 +66,8 @@ export function PluginWorkspace({
   commands = [],
 }: {
   onPage(key: string): void
+  onPages?(pages: { key: string; title: string }[]): void
+  onPageInSidebar?(key: string, title: string): void
   document?: { path: string; draft?: TextChange }
   onDraft(path: string, draft: TextChange | null): void
   onActionComplete?(path: string): void | Promise<void>
@@ -191,6 +199,9 @@ export function PluginWorkspace({
         pluginName: manifest.name,
       }))
   )
+  useEffect(() => {
+    if (listing) onPages?.(pages)
+  }, [listing, locale, onPages])
   const actions = plugins
     .flatMap(({ manifest }) =>
       (manifest.actions ?? [])
@@ -371,6 +382,7 @@ export function PluginWorkspace({
               activePage={activePage}
               disabled={disabled}
               onPage={onPage}
+              onPageInSidebar={onPageInSidebar}
             />
           ) : (
             <nav
@@ -558,25 +570,30 @@ export function PluginWorkspace({
 
 export function PluginPage({
   pageKey,
+  resultBinding,
   onClose,
   onNavigate,
   onOpenFile,
   onTitleChange,
 }: {
   pageKey: string
+  resultBinding?: PluginResult
   onClose(): void
   onNavigate(key: string, reuse?: boolean): void
   onOpenFile?(path: string): void
   onTitleChange?(label: string): void
 }) {
+  const { t } = useEidosLiteI18n()
   const [instance, setInstance] = useState<Instance | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
   useEffect(() => {
     let active = true
     let ticket: string | undefined
+    setInstance(null)
+    setError(null)
     void window.eidosLite
-      .openPluginPage(pageKey)
+      .openPluginPage(pageKey, undefined, resultBinding)
       .then((result) => {
         if (!result.instance) throw new Error("Page unavailable")
         ticket = result.instance.ticket
@@ -593,16 +610,34 @@ export function PluginPage({
       })
     return () => {
       active = false
-      if (ticket) void window.eidosLite.closePluginEditor(ticket)
+      if (ticket)
+        void window.eidosLite.closePluginEditor(ticket).catch(() => {})
     }
-  }, [pageKey, revision])
+  }, [
+    pageKey,
+    revision,
+    resultBinding?.hash,
+    resultBinding?.tool,
+    resultBinding?.json,
+    resultBinding?.sessionId,
+    resultBinding?.inline,
+  ])
   return (
     <section className="plugin-page">
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert">
+          {resultBinding
+            ? t(
+                "Interactive result unavailable. Run the tool again with the enabled plugin."
+              )
+            : error}
+        </p>
+      )}
       {instance && (
         <PluginEditor
           key={instance.ticket}
           instance={instance}
+          closeOnUnmount={false}
           onDraft={() => {}}
           onNavigate={onNavigate}
           onOpenFile={onOpenFile}

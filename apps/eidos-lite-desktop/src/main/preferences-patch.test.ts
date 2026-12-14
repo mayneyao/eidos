@@ -2,6 +2,19 @@ import { DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS } from "../shared/keyboard-shortc
 import { eidosLitePreferencesPatch } from "./preferences-patch"
 
 describe("Eidos Lite preference IPC patch", () => {
+  it("validates background mode", () => {
+    for (const agentBackground of ["tasks", "never", "always"])
+      expect(eidosLitePreferencesPatch({ agentBackground })).toEqual({
+        agentBackground,
+      })
+    expect(() => eidosLitePreferencesPatch({ agentBackground: true })).toThrow()
+  })
+  it("only accepts boolean Agent navigation preferences", () => {
+    expect(eidosLitePreferencesPatch({ agentFirst: true })).toEqual({
+      agentFirst: true,
+    })
+    expect(() => eidosLitePreferencesPatch({ agentFirst: "false" })).toThrow()
+  })
   it("accepts both desktop runtimes and rejects unknown backends", () => {
     for (const runtimeBackend of ["js", "rust"])
       expect(eidosLitePreferencesPatch({ runtimeBackend })).toEqual({
@@ -83,7 +96,7 @@ describe("Eidos Lite preference IPC patch", () => {
       terminalLayout: "side" as const,
       timeZone: "Europe/London",
       weekStartsOnMonday: false,
-      builtInPlugins: { terminal: true },
+      builtInPlugins: { terminal: true, agent: true },
       terminalShell: "/bin/zsh",
       keyboardShortcuts: DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS,
       automaticUpdates: false,
@@ -141,8 +154,10 @@ describe("Eidos Lite preference IPC patch", () => {
 
   it("accepts only the complete built-in plugin preference shape", () => {
     expect(
-      eidosLitePreferencesPatch({ builtInPlugins: { terminal: false } })
-    ).toEqual({ builtInPlugins: { terminal: false } })
+      eidosLitePreferencesPatch({
+        builtInPlugins: { terminal: false, agent: true },
+      })
+    ).toEqual({ builtInPlugins: { terminal: false, agent: true } })
     expect(() =>
       eidosLitePreferencesPatch({ builtInPlugins: { terminal: "yes" } })
     ).toThrow("Invalid built-in plugin preferences")

@@ -1,4 +1,5 @@
 import { installHtmlPreviewGuestGuard } from "./html-preview-view"
+import type { AgentBackground } from "./agent/agent-background"
 import { SystemFileClipboard } from "./system-file-clipboard"
 import { ClipboardExportStore } from "./clipboard-export-store"
 import { isDevelopmentReadonlyRoot } from "./development-readonly"
@@ -79,6 +80,7 @@ import { LaunchNotificationRetry } from "./launch-notification-retry"
 import { eidosLiteLogSummary, logCorrelationKey } from "./logging"
 import { RuntimePool } from "./runtime/runtime-pool"
 import {
+  assertSpaceRootIdentity,
   canonicalizeSpaceRoot,
   flattenSpaceTree,
   listSpaceTree,
@@ -153,6 +155,7 @@ async function createSpaceSession(
 }
 
 export class WindowController {
+  background?: AgentBackground
   private sparkFeatureGuard?: (feature: SparkFeature) => Promise<void>
   setSparkFeatureGuard(guard: (feature: SparkFeature) => Promise<void>) {
     this.sparkFeatureGuard = guard
@@ -891,6 +894,9 @@ export class WindowController {
       this.pluginInstallIntents.delete(contents.id)
   }
 
+  isSettingsSender(sender: WebContents) {
+    return sender === this.settingsWindow?.webContents
+  }
   showSettingsWindow(
     route = "/settings/preferences",
     source?: WebContents,
@@ -904,6 +910,7 @@ export class WindowController {
     if (this.settingsWindow && !this.settingsWindow.isDestroyed()) {
       this.focusWindow(this.settingsWindow)
       if (
+        route === "/settings/models" ||
         route === "/settings/devices" ||
         route === "/settings/account-sync" ||
         route === "/settings/files"
@@ -1649,6 +1656,22 @@ export class WindowController {
     if (input.type !== "keyDown") return
     const ownerWindow = BrowserWindow.fromWebContents(owner)
     if (ownerWindow && this.windowKind.get(ownerWindow) === "settings") return
+    // Handle the native Close Window accelerator before the macOS menu does.
+    if (
+      ownerWindow &&
+      this.windowKind.get(ownerWindow) === "space" &&
+      (process.platform === "darwin"
+        ? input.meta && !input.control
+        : input.control && !input.meta) &&
+      !input.alt &&
+      !input.shift &&
+      input.code === "KeyW"
+    ) {
+      event.preventDefault()
+      if (!input.isAutoRepeat && !owner.isDestroyed())
+        owner.send(IPC_CHANNELS.workspaceShortcutCommand, "close-workspace-tab")
+      return
+    }
     const command = eidosLiteShortcutCommandForKeyboardEvent(
       {
         key: input.key,
@@ -1664,7 +1687,11 @@ export class WindowController {
     )
     // Editor-scoped shortcuts must reach the renderer DOM. Only global
     // workspace commands are intercepted before Electron dispatches them.
-    if (command === "format-document" && input.isComposing) return
+    if (
+      (command === "format-document" || command === "new-workspace-tab") &&
+      input.isComposing
+    )
+      return
     if (!command) {
       const match = pluginShortcutForEvent(
         {
@@ -1905,6 +1932,7 @@ export class WindowController {
     if (!window) return "cancel"
     const locale = await this.locale()
     const t = (message: string) => translateEidosLite(locale, message)
+    if (!window.isVisible()) this.focusWindow(window)
     const result = await dialog.showMessageBox(window, {
       type: "warning",
       message: t("Save changes before closing?"),
@@ -1948,6 +1976,17 @@ export class WindowController {
     const ownerWindow = BrowserWindow.fromWebContents(webContents)
     if (ownerWindow && this.windowKind.get(ownerWindow) === "properties")
       throw new Error("File properties cannot open a Space")
+    if (
+      ownerWindow &&
+      this.sessionByWebContents.has(webContents.id) &&
+      this.background?.busy(ownerWindow)
+    ) {
+      // A clone must keep its admission and unlock checks on the original owner.
+      if (options.assertAdmission)
+        throw new Error("Finish Agent tasks before replacing this Space.")
+      await this.createSpaceWindow(root)
+      return null
+    }
     if (this.bindingOwners.has(webContents.id))
       throw new Error("A Space is already opening")
     this.bindingOwners.add(webContents.id)
@@ -2050,6 +2089,8 @@ export class WindowController {
     }
     if (previous) {
       try {
+        if (this.background?.busy(window))
+          throw new Error("Finish Agent tasks before replacing this Space.")
         await this.closeEditorSession(previous)
       } catch (error) {
         this.windowBySpaceId.delete(canonical.id)
@@ -2063,6 +2104,18 @@ export class WindowController {
       this.pluginSpaceClosed?.(webContents.id)
     }
     this.sessionByWebContents.set(webContents.id, session)
+    const notificationSpace = session.canonical
+    this.background?.attach(
+      window,
+      session.canonical.id,
+      session.canonical.name,
+      async () => {
+        if (this.closing || !(await this.getPreferences()).builtInPlugins.agent)
+          throw Error("Agent unavailable")
+        await assertSpaceRootIdentity(notificationSpace)
+        return this.createSpaceWindow(notificationSpace.root)
+      }
+    )
     if (this.settingsFileEditorContext?.owner === webContents)
       this.setSettingsFileEditorContext(webContents)
     session.fileHookRunner = (event) =>
@@ -2076,9 +2129,23 @@ export class WindowController {
         event.preventDefault()
         if (this.bindingOwners.has(webContents.id)) return
         if (checkingDrafts) return
+        if (this.background?.interceptClose(window)) return
+        const wasVisible = window.isVisible()
+        const wasBusy = this.background?.busy(window)
         checkingDrafts = true
         void this.textDraftClose.prepare(webContents).then((allowed) => {
           checkingDrafts = false
+          if (
+            allowed &&
+            !window.isDestroyed() &&
+            ((!wasVisible && window.isVisible()) ||
+              (!wasBusy &&
+                this.background?.busy(window) &&
+                this.background.interceptClose(window)))
+          ) {
+            this.textDraftClose.cancel(webContents)
+            return
+          }
           if (allowed && !window.isDestroyed()) {
             closeApproved = true
             window.close()

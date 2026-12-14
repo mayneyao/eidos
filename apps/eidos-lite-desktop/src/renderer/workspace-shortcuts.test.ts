@@ -22,6 +22,56 @@ function shortcutEvent(
 }
 
 describe("Eidos Lite workspace shortcuts", () => {
+  it("opens a new workspace tab with Mod+T", () => {
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
+      const event = shortcutEvent({ ...modifier, key: "t", code: "KeyT" })
+      expect(workspaceShortcutForKeyboardEvent(event)).toBe("new-workspace-tab")
+      expect(
+        workspaceShortcutForKeyboardEvent({ ...event, repeat: true })
+      ).toBeNull()
+    }
+  })
+  it("toggles the right sidebar using the shifted backslash key", () => {
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
+      const event = shortcutEvent({
+        ...modifier,
+        code: "Backslash",
+        key: "|",
+        shiftKey: true,
+      })
+      expect(workspaceShortcutForKeyboardEvent(event)).toBe(
+        "toggle-right-sidebar"
+      )
+      expect(
+        workspaceShortcutForKeyboardEvent({ ...event, repeat: true })
+      ).toBeNull()
+    }
+  })
+  it("switches Files and Chats with Mod+Shift+E", () => {
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
+      const event = shortcutEvent({
+        ...modifier,
+        code: "KeyE",
+        key: "E",
+        shiftKey: true,
+      })
+      expect(workspaceShortcutForKeyboardEvent(event)).toBe(
+        "toggle-files-chats"
+      )
+      expect(
+        workspaceShortcutForKeyboardEvent({ ...event, repeat: true })
+      ).toBeNull()
+    }
+  })
+  it("opens side chat with Mod+J", () => {
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
+      expect(
+        workspaceShortcutForKeyboardEvent(
+          shortcutEvent({ key: "j", ...modifier })
+        )
+      ).toBe("toggle-side-chat")
+    }
+  })
   it("maps the platform modifier and 2 to Markdown mode switching", () => {
     for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
       expect(

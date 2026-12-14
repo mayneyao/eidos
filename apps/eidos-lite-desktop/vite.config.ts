@@ -1,3 +1,4 @@
+import { bundlePiWorker } from "./scripts/bundle-pi-worker"
 import path from "node:path"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -21,8 +22,44 @@ import {
 import { resolveSparkPublicKey } from "./scripts/spark-key-policy.mjs"
 
 import { withStartupShell } from "./src/main/startup-document"
+import { builtins } from "./src/shared/agent/agent-skills"
 
 const appRoot = path.dirname(fileURLToPath(import.meta.url))
+
+// Pi's provider modules include CommonJS and dynamic imports. Emit a self-contained
+// worker so the desktop package doesn't need a second production node_modules tree.
+function piWorker(): Plugin {
+  return {
+    name: "lite-pi-worker",
+    async generateBundle() {
+      const entry = path.join(appRoot, "src/runtime/agent/pi-worker.ts")
+      this.addWatchFile(entry)
+      for (const name of builtins) {
+        const skill = path.join(
+          appRoot,
+          "src/runtime/agent/skills",
+          name,
+          "SKILL.md"
+        )
+        this.addWatchFile(skill)
+        this.emitFile({
+          type: "asset",
+          fileName: name + ".md",
+          source: readFileSync(skill),
+        })
+      }
+      const result = await bundlePiWorker(entry)
+      for (const input of Object.keys(result.metafile.inputs))
+        if (!input.includes("node_modules/"))
+          this.addWatchFile(path.resolve(input))
+      this.emitFile({
+        type: "asset",
+        fileName: "pi-worker.js",
+        source: result.outputFiles[0].contents,
+      })
+    },
+  }
+}
 
 function buildEnvironmentManifest(
   environment: EidosLiteEnvironmentName,
@@ -177,6 +214,7 @@ export default defineConfig(({ mode, command }) => {
             define: environmentDefine,
             plugins: [
               cleanElectronOutput(path.join(appRoot, "dist-electron")),
+              piWorker(),
               buildEnvironmentManifest(
                 defaultEnvironment,
                 graftSourceSnapshot,

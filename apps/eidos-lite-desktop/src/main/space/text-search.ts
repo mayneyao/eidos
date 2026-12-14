@@ -20,7 +20,7 @@ const EXCLUDED = new Set([
   "build",
   ".cache",
 ])
-const TEXT_EXTENSIONS = new Set([
+export const TEXT_EXTENSIONS = new Set([
   ".md",
   ".markdown",
   ".txt",
@@ -64,7 +64,8 @@ export async function searchSpaceText(
   signal: AbortSignal,
   onProgress: (progress: TextSearchProgress) => void,
   limits = TEXT_SEARCH_LIMITS,
-  options: TextSearchOptions = {}
+  options: TextSearchOptions = {},
+  includeFile?: (relativePath: string) => boolean
 ): Promise<TextSearchProgress> {
   if (!query || query.length > 512 || /[\r\n\0]/u.test(query))
     throw new Error("Use a single-line search query of 1–512 characters")
@@ -137,6 +138,7 @@ export async function searchSpaceText(
         }
         if (
           !entry.isFile() ||
+          (includeFile && !includeFile(relativePath)) ||
           !TEXT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())
         ) {
           progress.skipped++

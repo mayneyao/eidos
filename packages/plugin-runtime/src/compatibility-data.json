@@ -1,7 +1,7 @@
 {
   "hosts": {
     "eidos-lite": {
-      "pluginApi": "3.13.0",
+      "pluginApi": "3.21.0",
       "features": [
         "data.file",
         "data.eidos/table",
@@ -20,6 +20,7 @@
         "actions",
         "formatters",
         "hooks",
+        "agent",
         "connections",
         "settings",
         "storage",
@@ -54,6 +55,7 @@
     { "key": "actions", "feature": "actions" },
     { "key": "formatters", "feature": "formatters" },
     { "key": "hooks", "feature": "hooks" },
+    { "key": "agent", "feature": "agent" },
     { "key": "connections", "feature": "connections" },
     { "key": "resources", "feature": "resources" },
     { "key": "settings", "feature": "settings" },

@@ -158,6 +158,7 @@ export async function compilePlugin(input: string): Promise<CompiledPlugin> {
       ...(manifest.views ?? []).map((v) => v.entry),
       ...(manifest.extension ? [manifest.extension] : []),
       ...(manifest.background ? [manifest.background.entry] : []),
+      ...(manifest.agent?.tools ?? []).map((tool) => tool.entry),
     ]),
   ]
   const lock = await loadDependencyLock(root, read)
@@ -340,7 +341,11 @@ export async function compilePlugin(input: string): Promise<CompiledPlugin> {
   options.allowImportingTsExtensions = true
   const checks = new Map<string, string>()
   for (const [index, entry] of entries.entries()) {
-    if (entry === manifest.background?.entry) continue
+    if (
+      entry === manifest.background?.entry ||
+      manifest.agent?.tools?.some((tool) => tool.entry === entry)
+    )
+      continue
     const expected = manifest.extension === entry ? "Activate" : "Mount"
     checks.set(
       path.join(root, `__eidos_entry_check_${index}.ts`),

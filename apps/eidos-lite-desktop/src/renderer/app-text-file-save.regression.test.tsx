@@ -54,6 +54,7 @@ const surface = vi.hoisted(() =>
     (props: {
       content: string
       documentKey: string
+      editingMode: string
       onChange(content: string): void
     }) => void
   >()
@@ -62,7 +63,11 @@ vi.mock("./markdown-editor-surface", () => ({
   prepareMarkdownEditorSurface: vi.fn(async () => undefined),
   MarkdownEditorSurface: (props: Parameters<typeof surface>[0]) => {
     surface(props)
-    return <div data-test-markdown={props.documentKey}>{props.content}</div>
+    return (
+      <div data-test-markdown={props.documentKey} data-mode={props.editingMode}>
+        {props.content}
+      </div>
+    )
   },
 }))
 const treeSurface = vi.hoisted(() =>
@@ -274,6 +279,880 @@ it("shows recovery instead of the selector when initial restoration fails", asyn
   expect(host.textContent).toContain("Choose another Space")
 })
 
+it("prefills the creator in a separate chat and waits for manual submission", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    navigationHash("s", { type: "agent", sessionId: "original" })
+  )
+  const listeners = new Set<Parameters<EidosLiteApi["onPiEvent"]>[0]>()
+  const commands: Parameters<EidosLiteApi["piCommand"]>[1][] = []
+  const piCommand: EidosLiteApi["piCommand"] = async (space, cmd) => {
+    commands.push(cmd)
+    if (cmd.type !== "open") return
+    for (const listener of listeners)
+      listener(space, {
+        type: "ready",
+        channel: cmd.channel,
+        id: cmd.id ?? "creator",
+        models: ["test/model"],
+        model: "test/model",
+        messages: cmd.id ? [{ role: "user", text: "Original" }] : [],
+        history: [{ id: "original", title: "Original" }],
+      })
+  }
+  installHost({
+    piCommand,
+    piSkills: async () => [
+      { name: "lite:skill-creator", enabled: true, description: "" },
+      { name: "space:review", enabled: true, description: "Review" },
+    ],
+    onPiEvent: (listener: Parameters<EidosLiteApi["onPiEvent"]>[0]) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  })
+  await act(async () => root!.render(<App />))
+  await act(async () => vi.dynamicImportSettled())
+  await act(async () => {
+    for (const listener of listeners)
+      listener("s", { type: "delta", text: "Still working" })
+  })
+  const click = (selector: string) =>
+    act(async () => host.querySelector<HTMLButtonElement>(selector)!.click())
+  await click(".pi-skills-link")
+  await click(".pi-skills-page .skill-primary")
+  expect(commands.some((c) => c.type === "send")).toBe(false)
+  const input = document.activeElement as HTMLTextAreaElement
+  expect(input).toBeInstanceOf(HTMLTextAreaElement)
+  expect(input.value).toBe("/lite:skill-creator ")
+  expect(input.selectionStart).toBe(input.value.length)
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )!.set!.call(input, input.value + "recap")
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await act(async () => {
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    )
+  })
+  expect(commands.filter((c) => c.type === "send")).toEqual([
+    expect.objectContaining({
+      channel: 1,
+      text: "/lite:skill-creator recap",
+      model: "test/model",
+      attachment: undefined,
+    }),
+  ])
+  expect(commands.some((c) => c.type === "stop" || c.type === "dispose")).toBe(
+    false
+  )
+  expect(location.hash).toBe("#/spaces/s/sessions/creator")
+  await click('.pi-session-link[title="Original"]')
+  expect(host.textContent).toContain("Still working")
+  expect(commands.filter((c) => c.type === "send")).toHaveLength(1)
+  await click(".pi-skills-link")
+  await click('.pi-skills-page button[title="Use skill · /space:review"]')
+  expect((document.activeElement as HTMLTextAreaElement).value).toBe(
+    "/space:review "
+  )
+  expect(commands.filter((c) => c.type === "send")).toHaveLength(1)
+})
+
+it("opens Sessions first on a plain Space launch and allows returning to files", async () => {
+  window.history.replaceState(null, "", "#/opening")
+  const piCommand = vi.fn(async () => {})
+  installHost({
+    getPreferences: async () => ({
+      ...DEFAULT_RENDERER_PREFERENCES,
+      agentFirst: true,
+    }),
+    piCommand,
+  })
+  await act(async () => root!.render(<App />))
+  await vi.waitFor(() =>
+    expect(
+      host
+        .querySelector('[data-layout="sessions"]')
+        ?.getAttribute("aria-pressed")
+    ).toBe("true")
+  )
+  expect(
+    [...host.querySelectorAll(".explorer-layout-switch button")]
+      .map((el) => el.getAttribute("data-layout"))
+      .slice(0, 3)
+  ).toEqual(["sessions", "tree", "modified"])
+  await act(async () => vi.dynamicImportSettled())
+  expect(piCommand).toHaveBeenCalledWith("s", { type: "start", archived: [] })
+  expect(window.localStorage.getItem("eidos.pi.surface.s")).toBeNull()
+  const sessions = host.querySelector<HTMLButtonElement>(
+    '[data-layout="sessions"]'
+  )!
+  await act(async () => {
+    sessions.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })
+    )
+  })
+  expect(
+    host.querySelector('[data-layout="tree"]')?.getAttribute("aria-pressed")
+  ).toBe("true")
+  expect(window.location.hash).toBe(navigationHash("s", null))
+})
+
+it("keeps an explicit file route even with Agent first enabled", async () => {
+  const fileHash = window.location.hash
+  const piCommand = vi.fn(async () => {})
+  installHost({
+    getPreferences: async () => ({
+      ...DEFAULT_RENDERER_PREFERENCES,
+      agentFirst: true,
+    }),
+    piCommand,
+  })
+  await act(async () => root!.render(<App />))
+  await vi.waitFor(() =>
+    expect(
+      host
+        .querySelector(".explorer-layout-switch button")
+        ?.getAttribute("data-layout")
+    ).toBe("sessions")
+  )
+  expect(window.location.hash).toBe(fileHash)
+  expect(piCommand).not.toHaveBeenCalled()
+})
+
+it("opens the completed turn in Changes without leaving chat or enabling Graft", async () => {
+  const hash = navigationHash("s", { type: "agent", sessionId: "a" })
+  window.history.replaceState(null, "", hash)
+  let emit!: Parameters<EidosLiteApi["onPiEvent"]>[0]
+  const enableVersioning = vi.fn()
+  installHost({
+    enableVersioning,
+    cancelVersionReads: async () => {},
+    piChangeSet: async () => ({
+      path: "blog.eidos",
+      status: "available",
+      table: "Posts",
+      diff: {
+        kind: "rows",
+        rows: [
+          {
+            id: "abc",
+            inserted: true,
+            cells: [{ id: "c", name: "Title", after: "New post" }],
+          },
+        ],
+      },
+    }),
+    onPiEvent: (fn: typeof emit) => {
+      emit = fn
+      return () => {}
+    },
+    piCommand: async (
+      space: string,
+      cmd: Parameters<EidosLiteApi["piCommand"]>[1]
+    ) => {
+      if (cmd.type !== "open" && cmd.type !== "start") return
+      emit(space, {
+        type: "ready",
+        id: "a",
+        channel: cmd.channel,
+        models: [],
+        history: [{ id: "a", title: "Alpha" }],
+        messages: [
+          { role: "user", text: "Write" },
+          {
+            role: "assistant",
+            text: "",
+            activity: {
+              id: "t",
+              name: "eidos_mutate",
+              target: "blog.eidos",
+              filePath: "blog.eidos",
+              action: "insert_rows",
+              status: "done",
+              changeId: "r",
+            },
+          },
+          { role: "assistant", text: "Complete" },
+        ],
+      })
+    },
+  })
+  await act(async () => root!.render(<App />))
+  await vi.waitFor(() =>
+    expect(host.querySelector(".pi-assistant .pi-turn-view")).toBeTruthy()
+  )
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>(".pi-turn-view")!.click()
+  )
+  await vi.waitFor(() =>
+    expect(
+      host.querySelector(".space-changes .pi-turn-review")?.textContent
+    ).toContain("New post")
+  )
+  expect(window.location.hash).toBe(hash)
+  expect(enableVersioning).not.toHaveBeenCalled()
+})
+
+it("shares history and Sync across chats without opening another chat or enabling versioning", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    navigationHash("s", { type: "agent", sessionId: "a" })
+  )
+  let emit!: Parameters<EidosLiteApi["onPiEvent"]>[0]
+  const enableVersioning = vi.fn()
+  let shortcut!: Parameters<EidosLiteApi["onWorkspaceShortcutCommand"]>[0]
+  installHost({
+    onWorkspaceShortcutCommand: (handler: typeof shortcut) => {
+      shortcut = handler
+      return () => {}
+    },
+    enableVersioning,
+    listExplorerFiles: async () => ({
+      entries: [],
+      earlierCount: 0,
+      total: 0,
+      hasMore: false,
+    }),
+    peerSync: undefined,
+    getSpaceIgnoreRules: undefined,
+    cancelVersionReads: async () => {},
+    onPiEvent: (fn: typeof emit) => {
+      emit = fn
+      return () => {}
+    },
+    piCommand: async (
+      space: string,
+      cmd: Parameters<EidosLiteApi["piCommand"]>[1]
+    ) => {
+      if (cmd.type !== "open" && cmd.type !== "start") return
+      const id = cmd.type === "open" ? cmd.id : "a"
+      emit(space, {
+        type: "ready",
+        id,
+        channel: cmd.channel,
+        models: [],
+        history: [
+          { id: "a", title: "Alpha" },
+          { id: "b", title: "Beta" },
+        ],
+        messages: [{ role: "user", text: id === "a" ? "Alpha" : "Beta" }],
+      })
+    },
+  })
+  await act(async () => root!.render(<App />))
+  const click = async (selector: string) => {
+    await vi.waitFor(() => expect(host.querySelector(selector)).toBeTruthy())
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(selector)!.click()
+    )
+  }
+  const checkActions = (expanded: boolean) => {
+    const actions = host.querySelectorAll(
+      ".pi-main > header > .version-header-actions > button"
+    )
+    expect(
+      Array.from(actions, (button) => button.getAttribute("aria-label"))
+    ).toEqual(
+      expanded ? ["Session activity"] : ["Session activity", "Workspace tabs"]
+    )
+    expect(
+      host.querySelectorAll('.workspace-tabs button[aria-label="Hide panel"]')
+    ).toHaveLength(expanded ? 1 : 0)
+  }
+  await vi.waitFor(() => checkActions(false))
+  await click('.space-sidebar [data-sidebar-toggle="close"]')
+  await act(async () => shortcut("toggle-files-chats"))
+  expect(
+    host.querySelector('[data-layout="tree"]')?.getAttribute("aria-pressed")
+  ).toBe("true")
+  await click('[data-layout="modified"]')
+  await act(async () => shortcut("toggle-files-chats"))
+  await vi.waitFor(() => checkActions(false))
+  expect(window.location.hash).toBe(
+    navigationHash("s", { type: "agent", sessionId: "a" })
+  )
+  await act(async () => shortcut("toggle-files-chats"))
+  expect(
+    host.querySelector('[data-layout="modified"]')?.getAttribute("aria-pressed")
+  ).toBe("true")
+  await act(async () => shortcut("toggle-files-chats"))
+  await vi.waitFor(() => checkActions(false))
+  await click('.space-sidebar [data-sidebar-toggle="close"]')
+  checkActions(false)
+  await click('.pi-main button[aria-label="Workspace tabs"]')
+  checkActions(true)
+  await act(async () => shortcut("toggle-right-sidebar"))
+  checkActions(false)
+  await click('.pi-main [data-sidebar-toggle="open"]')
+  await click('.pi-main button[aria-label="Workspace tabs"]')
+  checkActions(true)
+  expect(
+    Array.from(host.querySelectorAll("[data-launch]"), (button) =>
+      button.getAttribute("data-launch")
+    )
+  ).toEqual(["side-chat", "changes", "browser", "history"])
+  expect(host.querySelector('[data-launch="session"]')).toBeNull()
+  expect(host.querySelector('[data-launch="tasks"]')).toBeNull()
+  await click('.pi-main button[aria-label="Session activity"]')
+  await act(async () =>
+    document
+      .querySelector<HTMLButtonElement>(
+        '.space-activity-menu [aria-label="Subagents"]'
+      )!
+      .click()
+  )
+  await click('.workspace-tabs [aria-label="Add tab"]')
+  expect(host.querySelector('[data-launch="sync"]')).toBeNull()
+  await click('[data-launch="changes"]')
+  const activity = host.querySelector<HTMLButtonElement>(
+    '.pi-main button[aria-label="Session activity"]'
+  )!
+  await act(async () => activity.click())
+  const menu = document.querySelector<HTMLElement>(".space-activity-menu")!
+  expect(document.activeElement).toBe(menu.querySelector("button"))
+  await act(async () => {
+    menu.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+    )
+  })
+  expect(menu.querySelector('[aria-label="Subagents"]')).toBeTruthy()
+  expect(menu.textContent).not.toContain("Sync")
+  await act(async () => {
+    menu.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    )
+  })
+  expect(document.activeElement).toBe(activity)
+  expect(document.querySelector(".space-activity-menu")).toBeNull()
+  expect(host.querySelector(".space-sync-status")).toBeNull()
+  await act(async () => shortcut("toggle-sync"))
+  await click(".workspace-tabs [data-sync-open-versions]")
+  await vi.waitFor(() =>
+    expect(
+      host.querySelector(".workspace-tabs .version-panel-setup")
+    ).toBeTruthy()
+  )
+  expect(enableVersioning).not.toHaveBeenCalled()
+  expect(host.querySelectorAll(".workspace-tab")).toHaveLength(4)
+  await click('.pi-session-link[title="Beta"]')
+  expect(host.querySelectorAll(".workspace-tab")).toHaveLength(3)
+  checkActions(true)
+  expect(host.querySelector(".pi-session-title")?.textContent).toBe("Beta")
+  expect(host.querySelector(".space-changes")?.getAttribute("data-view")).toBe(
+    "history"
+  )
+  expect(host.querySelector(".version-tabs")).toBeNull()
+  await click('.workspace-tab [title="Changes"]')
+  expect(host.querySelector(".space-changes")?.getAttribute("data-view")).toBe(
+    "changes"
+  )
+  await click('.workspace-tab [title="Sync settings"]')
+  expect(host.querySelector(".space-changes")?.getAttribute("data-view")).toBe(
+    "sync"
+  )
+  expect(host.querySelectorAll(".workspace-tab")).toHaveLength(3)
+  await click('.workspace-tab [aria-label="Close Sync settings"]')
+  await click('.workspace-tab [title="Changes"]')
+  await click('.workspace-tab [aria-label="Close Changes"]')
+  expect(host.querySelector(".space-changes")?.getAttribute("data-view")).toBe(
+    "history"
+  )
+  await act(async () => shortcut("new-workspace-tab"))
+  expect(document.activeElement).toBe(
+    host.querySelector(".workspace-launcher input")
+  )
+  expect(
+    host.querySelector(".workspace-tab:last-child [role=tab]")?.textContent
+  ).toContain("New tab")
+  await act(async () => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, bubbles: true })
+    )
+  })
+  expect(
+    host.querySelector(".workspace-tab [aria-selected=true]")?.textContent
+  ).toContain("History")
+  await act(async () => shortcut("close-workspace-tab"))
+  expect(host.querySelectorAll(".workspace-tab")).toHaveLength(1)
+  await act(async () => shortcut("close-workspace-tab"))
+  expect(host.querySelector(".workspace-tabs")).toBeNull()
+  await click('.pi-session-link[title="Alpha"]')
+  expect(host.querySelector('.workspace-tab [title="Subagents"]')).toBeTruthy()
+})
+
+it("keeps the workspace button independent of the Agent plugin", async () => {
+  window.history.replaceState(null, "", "#/opening")
+  window.localStorage.setItem("eidos.pi.surface.s", "sessions")
+  const preferences = (agent: boolean) => ({
+    ...DEFAULT_RENDERER_PREFERENCES,
+    builtInPlugins: { agent, terminal: true },
+  })
+  const listeners = new Set<
+    Parameters<EidosLiteApi["onPreferencesChanged"]>[0]
+  >()
+  const changed = (value: typeof DEFAULT_RENDERER_PREFERENCES) =>
+    listeners.forEach((fn) => fn(value))
+  const piCommand = vi.fn(async () => {})
+  let shortcut!: Parameters<EidosLiteApi["onWorkspaceShortcutCommand"]>[0]
+  installHost({
+    onWorkspaceShortcutCommand: (handler: typeof shortcut) => {
+      shortcut = handler
+      return () => {}
+    },
+    listExplorerFiles: async () => ({
+      entries: [],
+      earlierCount: 0,
+      total: 0,
+      hasMore: false,
+    }),
+    getPreferences: async () => preferences(false),
+    onPreferencesChanged: (fn: typeof changed) => {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+    piCommand,
+  })
+  await act(async () => root!.render(<App />))
+  const agent = '[data-titlebar-action="agent"]'
+  const sessions = '[data-layout="sessions"]'
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-titlebar-action="terminal"]')).toBeTruthy()
+  )
+  expect(host.querySelector(agent)).toBeNull()
+  expect(host.querySelector(sessions)).toBeNull()
+  const fileActions = () =>
+    Array.from(
+      host.querySelectorAll(".file-titlebar-actions [data-titlebar-action]"),
+      (button) => button.getAttribute("data-titlebar-action")
+    )
+  expect(fileActions()).toEqual(["terminal", "version", "workspace"])
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-layout="modified"]')!.click()
+  )
+  await act(async () => shortcut("toggle-files-chats"))
+  expect(
+    host.querySelector('[data-layout="tree"]')?.getAttribute("aria-pressed")
+  ).toBe("true")
+  await act(async () => shortcut("toggle-right-sidebar"))
+  expect(host.querySelector(".workspace-tabs")).toBeTruthy()
+  await act(async () => shortcut("toggle-right-sidebar"))
+  expect(host.querySelector(".workspace-tabs")).toBeNull()
+  expect(piCommand).not.toHaveBeenCalled()
+  await act(async () =>
+    changed({
+      ...preferences(false),
+      builtInPlugins: { agent: false, terminal: false },
+    })
+  )
+  expect(fileActions()).toEqual(["version", "workspace"])
+  await act(async () => changed(preferences(true)))
+  expect(host.querySelector(agent)).toBeNull()
+  expect(host.querySelector(sessions)).toBeTruthy()
+  expect(
+    host
+      .querySelector(".explorer-layout-switch button")
+      ?.getAttribute("data-layout")
+  ).toBe("tree")
+  expect(piCommand).toHaveBeenCalledWith("s", { type: "start", archived: [] })
+  await act(async () => changed(preferences(false)))
+  expect(piCommand).toHaveBeenLastCalledWith("s", { type: "dispose" })
+  expect(host.querySelector(".pi-panel")).toBeNull()
+  expect(host.querySelector(sessions)).toBeNull()
+  expect(host.querySelector('[data-titlebar-action="terminal"]')).toBeTruthy()
+})
+
+it("opens matching chat messages inside collapsed work and navigates between hits", async () => {
+  const shortcuts = new Set<
+    Parameters<EidosLiteApi["onWorkspaceShortcutCommand"]>[0]
+  >()
+  const events = new Set<Parameters<EidosLiteApi["onPiEvent"]>[0]>()
+  const history = [{ id: "a", title: "Alpha" }]
+  const piCommand: EidosLiteApi["piCommand"] = async (space, cmd) => {
+    const channel = cmd.channel
+    for (const emit of events) {
+      if (cmd.type === "history")
+        emit(space, {
+          type: "history",
+          history,
+          channel,
+          query: cmd.query,
+          matches: cmd.query
+            ? ["first", "last"].map((entryId) => ({
+                sessionId: "a",
+                entryId,
+                role: "assistant",
+                snippet: "定位" + entryId,
+              }))
+            : [],
+        })
+      if (cmd.type === "open")
+        emit(space, {
+          type: "ready",
+          channel,
+          id: cmd.id,
+          history,
+          models: [],
+          messages: [
+            { role: "user", text: "Alpha", entryId: "p" },
+            { role: "assistant", text: "定位first", entryId: "first" },
+            {
+              role: "assistant",
+              text: "",
+              activity: {
+                name: "read_context",
+                target: "notes.md",
+                action: "",
+                status: "done",
+                id: "t",
+              },
+            },
+            { role: "assistant", text: "定位last", entryId: "last" },
+          ],
+        })
+    }
+  }
+  window.history.replaceState(null, "", navigationHash("s", null))
+  installHost({
+    piCommand,
+    onPiEvent: (fn: Parameters<EidosLiteApi["onPiEvent"]>[0]) => {
+      events.add(fn)
+      return () => events.delete(fn)
+    },
+    onWorkspaceShortcutCommand: (
+      fn: Parameters<EidosLiteApi["onWorkspaceShortcutCommand"]>[0]
+    ) => {
+      shortcuts.add(fn)
+      return () => shortcuts.delete(fn)
+    },
+  })
+  const proto = HTMLDialogElement.prototype
+  const modal = proto.showModal,
+    close = proto.close,
+    scroll = HTMLElement.prototype.scrollIntoView
+  const jump = vi.fn()
+  try {
+    proto.showModal = vi.fn()
+    proto.close = vi.fn()
+    HTMLElement.prototype.scrollIntoView = jump
+    await act(async () => root!.render(<App />))
+    let sessionList: Element | null = null
+    for (const [index, entryId] of ["first", "last"].entries()) {
+      await act(async () => {
+        for (const fn of shortcuts) fn("quick-open")
+      })
+      await act(async () =>
+        Array.from(
+          host.querySelectorAll<HTMLButtonElement>(".quick-open-modes button")
+        )
+          .find((b) => b.textContent === "Chats")!
+          .click()
+      )
+      const input = host.querySelector("dialog input")!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )!.set!.call(input, "定位")
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 220))
+      })
+      const hits = host.querySelectorAll<HTMLElement>(".quick-open-chat-match")
+      expect(hits).toHaveLength(2)
+      expect(hits[index].querySelector("mark")?.textContent).toBe("定位")
+      await act(async () => hits[index].click())
+      expect(location.hash).toBe(
+        navigationHash("s", { type: "agent", sessionId: "a", entryId })
+      )
+      const target = host.querySelector(`[data-chat-entry="${entryId}"]`)!
+      expect(target.textContent).toContain(entryId)
+      expect(jump.mock.contexts).toContain(target)
+      if (!index) expect(target.closest("details")?.open).toBe(true)
+      sessionList ??= host.querySelector(".pi-session-host > .pi-sessions")
+      expect(host.querySelectorAll(".pi-sessions")).toHaveLength(1)
+      expect(host.querySelector(".pi-sessions")).toBe(sessionList)
+      expect(host.querySelectorAll(".pi-main")).toHaveLength(1)
+    }
+    const list = host.querySelector<HTMLElement>(".pi-session-scroll")!
+    const row = list.querySelector<HTMLElement>('[aria-current="page"]')!
+    list.getBoundingClientRect = () => new DOMRect(0, 80, 220, 300)
+    row.getBoundingClientRect = () => new DOMRect(0, 440, 220, 32)
+    await act(async () => {
+      host
+        .querySelector(".pi-session-title")!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))
+    })
+    const reveal = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '.space-context-menu [role="menuitem"]'
+      )
+    ).find((item) => item.textContent === "Reveal in Sessions")!
+    await act(async () => reveal.click())
+    await vi.waitFor(() => expect(document.activeElement).toBe(row))
+    expect(list.scrollTop).toBe(92)
+    expect(jump.mock.contexts).not.toContain(row)
+    expect(host.querySelector(".pi-sessions")).toBe(sessionList)
+    expect(host.querySelector(".space-sidebar")?.scrollTop).toBe(0)
+  } finally {
+    proto.showModal = modal
+    proto.close = close
+    HTMLElement.prototype.scrollIntoView = scroll
+  }
+})
+
+it("keeps chat navigation separate from the per-session workspace tabs", async () => {
+  const shortcuts = new Set<
+    Parameters<EidosLiteApi["onWorkspaceShortcutCommand"]>[0]
+  >()
+  const file = navigationHash("s", oldPath)
+  window.history.replaceState(null, "", file)
+  const receivers = new Set<Parameters<EidosLiteApi["onPiEvent"]>[0]>()
+  const emit: Parameters<EidosLiteApi["onPiEvent"]>[0] = (space, e) =>
+    receivers.forEach((fn) => fn(space, e))
+  const piCommand: EidosLiteApi["piCommand"] = async (space, cmd) => {
+    if (cmd.type === "history") {
+      emit(space, {
+        type: "history",
+        history: [
+          { id: "Alpha", title: "Alpha" },
+          { id: "Beta", title: "Beta" },
+        ],
+      })
+      return
+    }
+    if (cmd.type !== "start" && cmd.type !== "open") return
+    const id = cmd.type === "start" ? "Alpha" : cmd.id
+    emit(space, {
+      type: "ready",
+      channel: cmd.channel,
+      id,
+      models: [],
+      history: ["Alpha", "Beta"].map((id) => ({ id, title: id })),
+      messages: id
+        ? [
+            { role: "user", text: id },
+            {
+              role: "assistant",
+              text: "",
+              activity: {
+                id: "test-call",
+                name: "subagent",
+                target: "Review",
+                action: "",
+                status: "done",
+                answer: "Verified result",
+                steps: [
+                  {
+                    id: "files",
+                    name: "find",
+                    target: "**/*.md",
+                    action: "",
+                    status: "done",
+                    total: 1005,
+                  },
+                ],
+              },
+            },
+          ]
+        : [],
+    })
+  }
+  installHost({
+    previewTextFile: async () => initial,
+    reportFileOpened: async () => {},
+    onPiEvent: (fn: typeof emit) => {
+      receivers.add(fn)
+      return () => receivers.delete(fn)
+    },
+    onWorkspaceShortcutCommand: (
+      fn: Parameters<EidosLiteApi["onWorkspaceShortcutCommand"]>[0]
+    ) => {
+      shortcuts.add(fn)
+      return () => shortcuts.delete(fn)
+    },
+    piCommand,
+  })
+  await act(async () => root!.render(<App />))
+  const click = (selector: string) =>
+    act(async () => host.querySelector<HTMLElement>(selector)!.click())
+  const check = (id: string) => {
+    expect(location.hash).toBe(
+      navigationHash("s", { type: "agent", sessionId: id })
+    )
+    expect(host.querySelector(".pi-session-title")?.textContent).toBe(id)
+    expect(
+      host
+        .querySelector(".pi-session-link[aria-current]")
+        ?.getAttribute("title")
+    ).toBe(id)
+  }
+  const go = (delta: number) =>
+    act(async () => {
+      const done = new Promise((resolve) =>
+        window.addEventListener("popstate", resolve, { once: true })
+      )
+      window.history.go(delta)
+      await done
+    })
+  const prototype = HTMLDialogElement.prototype
+  const modal = prototype.showModal
+  const close = prototype.close
+  try {
+    prototype.showModal = vi.fn()
+    prototype.close = vi.fn()
+    await act(async () => {
+      for (const fn of shortcuts) fn("quick-open")
+    })
+    expect(host.querySelector("dialog")?.textContent).toContain("Chats")
+    const chats = Array.from(
+      host.querySelectorAll<HTMLButtonElement>(".quick-open-modes button")
+    ).find((b) => b.textContent === "Chats")!
+    await act(async () => chats.click())
+    const input = host.querySelector("dialog input")!
+    expect(host.querySelectorAll('dialog [role="option"]')).toHaveLength(2)
+    await act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      )
+    })
+    expect(host.querySelector("dialog")).toBeNull()
+  } finally {
+    prototype.showModal = modal
+    prototype.close = close
+  }
+  check("Alpha")
+  const composer = host.querySelector<HTMLTextAreaElement>(
+    ".pi-composer textarea"
+  )!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )!.set!.call(composer, "Keep my draft")
+    composer.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await click(".pi-new + .pi-skills-link")
+  expect(location.hash).toBe("#/spaces/s/sessions/skills")
+  expect(
+    host.querySelector(".pi-skills-link[aria-current=page]")?.textContent
+  ).toBe("Skills")
+  expect(host.querySelector(".pi-skills-page .agent-skills")).not.toBeNull()
+  expect(host.querySelector(".pi-session-link[aria-current]")).toBeNull()
+  await go(-1)
+  check("Alpha")
+  expect(
+    host.querySelector<HTMLTextAreaElement>(".pi-composer textarea")?.value
+  ).toBe("Keep my draft")
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )!.set!.call(composer, "")
+    composer.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  const create = () =>
+    act(async () => {
+      for (const fn of shortcuts) fn("new-file")
+    })
+  await create()
+  expect(location.hash).toBe(
+    navigationHash("s", { type: "agent", sessionId: null })
+  )
+  expect(host.querySelector(".path-dialog")).toBeNull()
+  expect(host.querySelector(".pi-user")).toBeNull()
+  await go(-1)
+  check("Alpha")
+  await click('.pi-session-link[title="Beta"]')
+  check("Beta")
+  await go(-1)
+  check("Alpha")
+  await go(-1)
+  expect(location.hash).toBe(file)
+  expect(host.querySelector(".pi-session-title")).toBeNull()
+  await go(1)
+  check("Alpha")
+  await go(1)
+  check("Beta")
+  await act(async () => {
+    host
+      .querySelector(".pi-session-title")!
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))
+  })
+  const items = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '.space-context-menu [role="menuitem"]'
+    )
+  )
+  expect(items.map((item) => item.textContent)).toContain("Copy path")
+  await act(async () =>
+    items.find((item) => item.textContent === "Open in side panel")!.click()
+  )
+  check("Beta")
+  expect(
+    host.querySelector(".workspace-tabs [role=tabpanel]")?.textContent
+  ).toContain("Beta")
+  await click('.pi-main button[aria-label="Session activity"]')
+  expect(
+    document.querySelector('.space-activity-menu [title="Review"]')
+  ).toBeTruthy()
+  expect(
+    host.querySelector('.pi-main button[aria-label="Workspace tabs"]')
+  ).toBeNull()
+  await act(async () =>
+    document
+      .querySelector<HTMLButtonElement>(
+        '.space-activity-menu button[aria-label="Subagents"]'
+      )!
+      .click()
+  )
+  expect(host.querySelectorAll(".workspace-tab")).toHaveLength(2)
+  await click('.workspace-list button[title="Review"]')
+  expect(host.querySelector(".workspace-list")?.textContent).toContain(
+    "**/*.md · 1005"
+  )
+  expect(host.querySelector(".workspace-list")?.textContent).toContain(
+    "Verified result"
+  )
+  await click('[aria-label="Maximize panel"]')
+  expect(host.querySelector(".workbench")?.getAttribute("data-tab-max")).toBe(
+    "true"
+  )
+  await click('.space-sidebar [data-sidebar-toggle="close"]')
+  await click('.workspace-tabs [data-sidebar-toggle="open"]')
+  expect(
+    host.querySelector(".workbench")?.getAttribute("data-sidebar-collapsed")
+  ).toBe("false")
+  expect(host.querySelector(".workspace-tabs .titlebar-navigation")).toBeNull()
+  await click('[aria-label="Restore panel"]')
+  await click('.pi-session-link[title="Alpha"]')
+  expect(host.querySelector(".workspace-tabs")).toBeNull()
+  await click('.pi-session-link[title="Beta"]')
+  expect(host.querySelector(".workspace-list")?.textContent).toContain(
+    "Verified result"
+  )
+  await click('[aria-label="Hide panel"]')
+  expect(host.querySelector(".workspace-tabs")).toBeNull()
+  await click('.pi-main button[aria-label="Workspace tabs"]')
+  expect(host.querySelectorAll(".workspace-tab")).toHaveLength(2)
+  await click('[aria-label="Close Subagents"]')
+  await click('[aria-label="Close Beta"]')
+  expect(host.querySelector(".workspace-tabs")).toBeNull()
+  await go(-1)
+  await go(-1)
+  await go(-1)
+  await go(-1)
+  expect(location.hash).toBe(file)
+  await create()
+  expect(host.querySelector('.path-dialog[aria-label="New File"]')).toBeTruthy()
+})
+
 it("uses one batch move request and refuses a late pre-move snapshot", async () => {
   window.history.replaceState(null, "", navigationHash("s", null))
   let changed!: (snapshot: SpaceSnapshot) => void
@@ -322,8 +1201,213 @@ it("uses one batch move request and refuses a late pre-move snapshot", async () 
   expect(treeSurface.mock.lastCall![0].entries).toEqual(moved.entries)
 })
 
+it("keeps the main task running while a side chat sends a separate question", async () => {
+  const route = navigationHash("s", { type: "agent", sessionId: "parent" })
+  window.history.replaceState(null, "", route)
+  type Listener = Parameters<EidosLiteApi["onPiEvent"]>[0]
+  const listeners = new Set<Listener>()
+  const emit = (event: Parameters<Listener>[1]) =>
+    listeners.forEach((fn) => fn("s", event))
+  const commands: Parameters<EidosLiteApi["piCommand"]>[1][] = []
+  type Shortcut = Parameters<EidosLiteApi["onWorkspaceShortcutCommand"]>[0]
+  const shortcuts = new Set<Shortcut>()
+  installHost({
+    onWorkspaceShortcutCommand: (fn: Shortcut) => {
+      shortcuts.add(fn)
+      return () => shortcuts.delete(fn)
+    },
+    onPiEvent: (fn: Listener) => {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+    piCommand: async (_: string, cmd: (typeof commands)[number]) => {
+      commands.push(cmd)
+      if (cmd.type !== "open" && cmd.type !== "start") return
+      emit({
+        type: "ready",
+        channel: cmd.channel,
+        id: cmd.channel ? "child" : "parent",
+        model: "test",
+        models: ["test"],
+        history: [{ id: "parent", title: "Parent" }],
+        messages: cmd.channel ? [] : [{ role: "user", text: "Parent" }],
+      })
+    },
+  })
+  await act(async () => root!.render(<App />))
+  await vi.waitFor(() =>
+    expect(host.querySelector(".pi-main textarea")).toBeTruthy()
+  )
+  await act(async () => emit({ type: "delta", text: "working" }))
+  const toggle = () =>
+    act(async () => shortcuts.forEach((fn) => fn("toggle-side-chat")))
+  await toggle()
+
+  const field = () =>
+    host.querySelector<HTMLTextAreaElement>(".pi-side-host textarea")!
+  expect(
+    host.querySelector(".pi-side-host .pi-references")?.textContent
+  ).toContain("@Parent")
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )!.set!.call(field(), "BTW")
+    field().dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await toggle()
+  expect(field()).toBeNull()
+  await toggle()
+  expect(field().value).toBe("BTW")
+  await act(async () => {
+    field().dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    )
+  })
+  expect(commands.filter((c) => c.type === "send")).toEqual([
+    expect.objectContaining({
+      channel: 1,
+      sessionId: "child",
+      parentSessionId: "parent",
+      text: expect.stringContaining("session:parent"),
+    }),
+  ])
+  await act(async () => {
+    emit({ type: "delta", channel: 1, text: "side reply" })
+    emit({ type: "delta", text: " still running" })
+    await new Promise(requestAnimationFrame)
+  })
+  expect(host.querySelector(".pi-main")?.textContent).toContain("still running")
+  expect(host.querySelector(".pi-main")?.textContent).not.toContain(
+    "side reply"
+  )
+  expect(host.querySelector(".pi-side-host")?.textContent).toContain(
+    "side reply"
+  )
+  await toggle()
+  await act(async () =>
+    emit({
+      type: "assignment",
+      channel: 1,
+      assignment: {
+        token: "transfer",
+        from: "child",
+        target: "parent",
+        message: "Please review the URL field",
+      },
+    })
+  )
+  expect(host.querySelector(".pi-main .pi-delivery-preview")?.textContent).toBe(
+    "Please review the URL field"
+  )
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>(".pi-main .pi-delivery-source button")!
+      .click()
+  )
+  expect(field()).toBeTruthy()
+  expect(location.hash).toBe(route)
+  expect(commands.some((c) => c.type === "accept")).toBe(false)
+  await act(async () =>
+    emit({
+      type: "ready",
+      id: "parent",
+      history: [{ id: "child", title: "URL review" }],
+      model: "test",
+      models: ["test"],
+      messages: [
+        { role: "user", text: "Parent" },
+        { role: "assistant", text: "Done" },
+      ],
+    })
+  )
+  expect(commands.filter((c) => c.type === "accept")).toEqual([
+    { type: "accept", token: "transfer" },
+  ])
+  expect(
+    host.querySelector(".pi-main .pi-delivery-source")?.textContent
+  ).toContain("Sent by Eidos fromURL review")
+  expect(host.querySelector(".pi-main .pi-delivery-preview")?.textContent).toBe(
+    "Please review the URL field"
+  )
+  expect(commands.some((c) => c.type === "dispose")).toBe(false)
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>(
+        '.workspace-tab [aria-label="Close Side chat"]'
+      )!
+      .click()
+  )
+  expect(field()).toBeNull()
+  expect(commands.some((c) => c.type === "dispose")).toBe(false)
+  await toggle()
+  expect(host.querySelector(".pi-side-host")?.textContent).not.toContain(
+    "side reply"
+  )
+  expect(commands.filter((c) => c.type === "open")).toHaveLength(3)
+})
+
+it("adds a folder to a chat draft from the explorer without running the agent", async () => {
+  const originalRoute = location.hash
+  let emit!: Parameters<EidosLiteApi["onPiEvent"]>[0]
+  const commands: Parameters<EidosLiteApi["piCommand"]>[1][] = []
+  installHost({
+    onPiEvent: (listener: typeof emit) => {
+      emit = listener
+      return () => {}
+    },
+    piCommand: async (space: string, cmd: (typeof commands)[number]) => {
+      commands.push(cmd)
+      if (cmd.type === "start" || cmd.type === "open")
+        emit(space, {
+          type: "ready",
+          channel: cmd.channel,
+          id: "session",
+          models: ["test"],
+          model: "test",
+          messages: [],
+          history: [],
+        })
+    },
+  })
+  await act(async () => root!.render(<App />))
+  await vi.waitFor(() =>
+    expect(host.querySelector("[data-test-folder-menu]")).toBeTruthy()
+  )
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>("[data-test-folder-menu]")!.click()
+  )
+  await act(async () =>
+    Array.from(
+      host.querySelectorAll<HTMLButtonElement>(".space-context-menu button")
+    )
+      .find((b) => b.textContent?.trim() === "Add to chat")!
+      .click()
+  )
+  await vi.waitFor(() =>
+    expect(
+      host.querySelector(".pi-side-host .pi-composer .pi-references")
+        ?.textContent
+    ).toContain("business")
+  )
+  expect(commands.some((c) => c.type === "send")).toBe(false)
+  expect(host.querySelector(".pi-main")).toBeNull()
+  expect(location.hash).toBe(originalRoute)
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>(
+        '.pi-references button[aria-label="Remove business"]'
+      )!
+      .click()
+  )
+  expect(host.querySelector(".pi-references")).toBeNull()
+})
+
 function installHost(overrides: Record<string, unknown>) {
   const methods: Record<string, unknown> = {
+    piCommand: async () => {},
+    piActivity: () => {},
+    piSessionReady: vi.fn(),
     getPreferences: async () => DEFAULT_RENDERER_PREFERENCES,
     getAppInfo: async () => ({
       platform: "darwin",
@@ -349,6 +1433,8 @@ function installHost(overrides: Record<string, unknown>) {
     getPluginInstallIntent: async () => null,
     selectFileProperties: async () => {},
     openPluginEditor: async () => ({ instance: null }),
+    piSkills: async () => [],
+    piExtensions: async () => ({ items: [] }),
     ...overrides,
   }
   window.eidosLite = new Proxy(methods, {
@@ -469,7 +1555,7 @@ it.each([
     installHost({
       getPreferences: async () => ({
         ...DEFAULT_RENDERER_PREFERENCES,
-        builtInPlugins: { terminal: true },
+        builtInPlugins: { terminal: true, agent: true },
       }),
       getSpace: async () => ({ ...staleSpace, id: spaceId, entries: [entry] }),
       previewTextFile: async () =>
@@ -976,7 +2062,11 @@ it("retains the main plugin iframe for route-free navigation and reopens explici
 
   await navigate("other")
   await vi.waitFor(() => expect(openPage).toHaveBeenCalledTimes(4))
-  expect(openPage).toHaveBeenLastCalledWith("test.agent/other")
+  expect(openPage).toHaveBeenLastCalledWith(
+    "test.agent/other",
+    undefined,
+    undefined
+  )
   expect(host.querySelector(".plugin-page iframe")).not.toBe(explicitSession)
 })
 
@@ -1178,7 +2268,7 @@ it("preserves date/plugin switching while tree filtering and modal search own se
     await invoke("quick-open")
     expect(host.querySelector("dialog")).toBe(dialog)
     expect(
-      dialog.querySelector('[aria-label="Search files by name"]')
+      dialog.querySelector('[aria-label="Search files and chats"]')
     ).not.toBeNull()
     await invoke("search-space-text")
     expect(
@@ -1480,9 +2570,7 @@ it.each(["toolbar", "recent"])(
     }
     const activate = Array.from(
       host.querySelectorAll<HTMLButtonElement>("button")
-    ).find(
-      (button) => button.textContent === "Activate Spark in Account & Services"
-    )!
+    ).find((button) => button.textContent === "Activate Spark in Account")!
     expect(activate).toBeDefined()
     await act(async () => activate.click())
     expect(openSettingsDestination).toHaveBeenCalledWith("account-sync")
@@ -1591,6 +2679,7 @@ it.each(["root", "folder", "restore", "recent"])(
           "Show this folder",
           "New File",
           "New folder",
+          "Add to chat",
           "Cut⌘X",
           "Copy⌘C",
           "Paste⌘V",
@@ -1732,6 +2821,65 @@ it.each(["missing.md", ".eidos/settings.eidos"])(
     expect(loadSpaceDirectory).not.toHaveBeenCalled()
   }
 )
+
+it("keeps Open with in the originating sidebar tab and preserves main history", async () => {
+  let openSide!: Parameters<EidosLiteApi["onPluginOpenFileInSidebar"]>[0]
+  installHost({
+    pluginEditors: async () => [],
+    previewTextFile: async (relativePath: string) => ({
+      ...initial,
+      relativePath,
+    }),
+    onPluginOpenFileInSidebar: (fn: typeof openSide) => {
+      openSide = fn
+      return () => {}
+    },
+    getPreferences: async () => ({
+      ...DEFAULT_RENDERER_PREFERENCES,
+      markdownFileEditingMode: "wysiwyg",
+    }),
+  })
+  await act(async () => root!.render(<App />))
+  await vi.waitFor(() => expect(surface).toHaveBeenCalled())
+  const main = host.querySelector("[data-test-markdown]")
+  const history = readNavigationHistory("s")
+  const sideMode = () =>
+    host
+      .querySelector(".file-sidebar [data-test-markdown]")
+      ?.getAttribute("data-mode")
+  await act(async () => {
+    openSide("s", "other.md")
+  })
+  await vi.waitFor(() => expect(sideMode()).toBe("wysiwyg"))
+  for (const [label, mode] of [
+    ["Source", "source"],
+    ["Rich text", "wysiwyg"],
+  ]) {
+    await act(async () => {
+      host
+        .querySelector(".workspace-tabs [role=tab][aria-selected=true]")!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }))
+    })
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>(
+          '.space-context-menu button[aria-haspopup="menu"]'
+        )!
+        .click()
+    )
+    await act(async () =>
+      Array.from(
+        host.querySelectorAll<HTMLButtonElement>(".space-context-menu button")
+      )
+        .find((button) => button.textContent?.trim() === label)!
+        .click()
+    )
+    await vi.waitFor(() => expect(sideMode()).toBe(mode))
+    expect(main?.isConnected).toBe(true)
+    expect(readNavigationHistory("s")).toEqual(history)
+    expect(host.querySelectorAll(".workspace-tabs [role=tab]")).toHaveLength(1)
+  }
+})
 
 it("follows the saved hook rename without reopening against a stale file list", async () => {
   let complete!: (result: unknown) => void

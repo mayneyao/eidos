@@ -1,5 +1,7 @@
+import type { WorkspaceTab } from "./workspace-tabs"
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { RefreshCw, X } from "lucide-react"
+import { createPortal } from "react-dom"
 import type {
   OpenEidosFileResult,
   TextFilePreviewResult,
@@ -40,6 +42,12 @@ type FileModel = {
 )
 
 export function FileSidebar(props: {
+  target?: WorkspaceTab["target"]
+  toolbarTarget?: HTMLElement | null
+  pluginEditor?: string
+  onSelectEditor?(
+    editor: EidosLiteMarkdownEditingMode | { plugin: string }
+  ): void
   relativePath: string
   disabled: boolean
   theme: ResolvedAppearance
@@ -112,7 +120,7 @@ export function FileSidebar(props: {
         const draft = textDraftLifecycle.getDraft(path)
         plugin = await window.eidosLite.openPluginEditor(
           path,
-          builtinPath === path ? "builtin" : undefined,
+          builtinPath === path ? "builtin" : props.pluginEditor,
           draft
             ? { text: draft.content, expectedRevision: draft.revision }
             : undefined
@@ -182,7 +190,18 @@ export function FileSidebar(props: {
       active = false
       preparedImage?.removeAttribute("src")
     }
-  }, [props.relativePath, reload, builtinPath])
+  }, [props.relativePath, reload, builtinPath, props.pluginEditor])
+  const session = model?.type === "eidos" ? model.opened.sessionId : undefined
+  useEffect(() => {
+    const target = props.target
+    if (!session || !target || !("tableId" in target)) return
+    setModel((current) =>
+      current?.type === "eidos" &&
+      current.opened.snapshot.tables.some((t) => t.table.id === target.tableId)
+        ? { ...current, ...target }
+        : current
+    )
+  }, [session, props.target])
 
   useEffect(() => {
     if (body.current) body.current.inert = loading || props.disabled
@@ -197,6 +216,25 @@ export function FileSidebar(props: {
     )
   }
   const titlePath = model?.path ?? props.relativePath
+  const refresh = (
+    <button
+      type="button"
+      className="icon-button"
+      aria-label={t("Refresh")}
+      title={t("Refresh")}
+      aria-description={
+        loading
+          ? t("Opening {name}…", {
+              name: props.relativePath.split("/").at(-1)!,
+            })
+          : undefined
+      }
+      disabled={loading || props.disabled}
+      onClick={() => setReload((value) => value + 1)}
+    >
+      <RefreshCw className={loading ? "spin" : undefined} />
+    </button>
+  )
   const instance = model?.plugin.instance
   return (
     <aside
@@ -204,65 +242,61 @@ export function FileSidebar(props: {
       aria-label={t("File preview")}
       aria-busy={loading}
     >
-      <header>
-        <div className="file-sidebar-identity">
+      {props.toolbarTarget !== undefined ? (
+        props.toolbarTarget &&
+        createPortal(
+          <>
+            <span className="text-file-save-slot" ref={setSaveStatusTarget} />
+            {refresh}
+          </>,
+          props.toolbarTarget
+        )
+      ) : (
+        <header>
+          <div className="file-sidebar-identity">
+            <button
+              type="button"
+              className="file-sidebar-title"
+              title={titlePath}
+              disabled={loading || props.disabled}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                if (!loading && !props.disabled)
+                  props.onTitleContextMenu?.(
+                    titlePath,
+                    event.clientX,
+                    event.clientY
+                  )
+              }}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "ContextMenu" ||
+                  (event.shiftKey && event.key === "F10")
+                ) {
+                  event.preventDefault()
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  props.onTitleContextMenu?.(titlePath, rect.left, rect.bottom)
+                }
+              }}
+            >
+              <strong>{titlePath.split("/").at(-1)}</strong>
+              {model?.type === "file" && model.preview.type === "media" ? (
+                <MediaFileMetadata preview={model.preview} />
+              ) : null}
+            </button>
+            <span className="text-file-save-slot" ref={setSaveStatusTarget} />
+          </div>
+          {refresh}
           <button
             type="button"
-            className="file-sidebar-title"
-            title={titlePath}
-            disabled={loading || props.disabled}
-            onContextMenu={(event) => {
-              event.preventDefault()
-              if (!loading && !props.disabled)
-                props.onTitleContextMenu?.(
-                  titlePath,
-                  event.clientX,
-                  event.clientY
-                )
-            }}
-            onKeyDown={(event) => {
-              if (
-                event.key === "ContextMenu" ||
-                (event.shiftKey && event.key === "F10")
-              ) {
-                event.preventDefault()
-                const rect = event.currentTarget.getBoundingClientRect()
-                props.onTitleContextMenu?.(titlePath, rect.left, rect.bottom)
-              }
-            }}
+            className="icon-button"
+            aria-label={t("Close file preview")}
+            onClick={props.onClose}
           >
-            <strong>{titlePath.split("/").at(-1)}</strong>
-            {model?.type === "file" && model.preview.type === "media" ? (
-              <MediaFileMetadata preview={model.preview} />
-            ) : null}
+            <X />
           </button>
-          <span className="text-file-save-slot" ref={setSaveStatusTarget} />
-        </div>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t("Refresh")}
-          aria-description={
-            loading
-              ? t("Opening {name}…", {
-                  name: props.relativePath.split("/").at(-1)!,
-                })
-              : undefined
-          }
-          disabled={loading || props.disabled}
-          onClick={() => setReload((value) => value + 1)}
-        >
-          <RefreshCw className={loading ? "spin" : undefined} />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t("Close file preview")}
-          onClick={props.onClose}
-        >
-          <X />
-        </button>
-      </header>
+        </header>
+      )}
       {(error || model?.plugin.warning) && (
         <div className="file-sidebar-error" role="alert">
           {error ?? model?.plugin.warning}
@@ -293,7 +327,11 @@ export function FileSidebar(props: {
                   : null
               )
             }
-            onFallback={() => setBuiltinPath(model.path)}
+            onFallback={() =>
+              props.onSelectEditor
+                ? props.onSelectEditor({ plugin: "builtin" })
+                : setBuiltinPath(model.path)
+            }
             onRetry={() => setReload((value) => value + 1)}
             onNavigate={props.onNavigatePlugin}
             onOpenFile={props.onOpenFile}
@@ -360,7 +398,21 @@ export function FileSidebar(props: {
             <MediaFilePreview preview={model.preview} />
           ) : (
             <TextFilePreview
+              navigationTarget={
+                props.target && "quote" in props.target
+                  ? {
+                      requestId: props.target.requestId,
+                      textSearch: {
+                        requestId: props.target.requestId,
+                        query: props.target.quote,
+                        start: 0,
+                        end: props.target.quote.length,
+                      },
+                    }
+                  : undefined
+              }
               allowAutoFocus={false}
+              onEditingModeChange={props.onSelectEditor}
               preview={model.preview}
               draft={props.drafts[model.path]}
               saveStatusTarget={saveStatusTarget}

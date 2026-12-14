@@ -97,6 +97,7 @@ export function ExplorerEntryContextMenuItems({
   expansionActions,
   selectedEditor,
   editingModeShortcut,
+  chatAction,
   publishAction,
   actions,
   onClose,
@@ -111,6 +112,7 @@ export function ExplorerEntryContextMenuItems({
   expansionActions?: TreeExpansionActions
   selectedEditor: string
   editingModeShortcut: string
+  chatAction?: ReactNode
   publishAction?: ReactNode
   actions: {
     open(mode?: EidosLiteMarkdownEditingMode | "preview"): void
@@ -197,6 +199,7 @@ export function ExplorerEntryContextMenuItems({
             />
           ),
           <>
+            {chatAction}
             {clipboardItems}
             {single && (
               <button

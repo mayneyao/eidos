@@ -25,6 +25,7 @@ import {
 import { FilePropertiesSection } from "./file-properties-section"
 import { FilePropertiesFields } from "./file-properties-fields"
 import { IpcEidosFileDataSource } from "./ipc-data-source"
+import { useWebLinks } from "./web-links"
 import { useEidosLiteI18n } from "./i18n"
 import { formatBytes } from "./format-bytes"
 import type { ResolvedAppearance } from "./app-appearance"
@@ -154,6 +155,7 @@ export const FilePropertiesContent = forwardRef<
   FilePropertiesContentHandle,
   FilePropertiesContentProps
 >(function FilePropertiesContent(props, ref) {
+  const webLinks = useWebLinks()
   const { t, locale } = useEidosLiteI18n()
   const contentRef = useRef<HTMLElement>(null)
   const [model, setModel] = useState<Model | null>(null)
@@ -535,7 +537,8 @@ export const FilePropertiesContent = forwardRef<
     <EidosFileUIProvider
       locale={locale}
       themeName={props.theme}
-      activateUrl={(url) => window.eidosLite.openExternalUrl(url)}
+      activateUrl={webLinks.activateUrl}
+      urlActions={webLinks.urlActions}
     >
       <aside
         ref={contentRef}

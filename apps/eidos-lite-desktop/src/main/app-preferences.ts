@@ -34,6 +34,8 @@ export const DEFAULT_EIDOS_LITE_PREFERENCES: EidosLitePreferences = {
   weekStartsOnMonday: true,
   hideSystemFieldsInRecords: false,
   builtInPlugins: { ...DEFAULT_EIDOS_LITE_BUILT_IN_PLUGINS },
+  agentFirst: false,
+  agentBackground: "tasks",
   terminalShell: null,
   keyboardShortcuts: { ...DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS },
   automaticUpdates: true,
@@ -145,6 +147,12 @@ export function normalizeEidosLitePreferences(
         ? candidate.weekStartsOnMonday
         : DEFAULT_EIDOS_LITE_PREFERENCES.weekStartsOnMonday,
     builtInPlugins: normalizeEidosLiteBuiltInPlugins(candidate.builtInPlugins),
+    agentFirst: candidate.agentFirst === true,
+    agentBackground:
+      candidate.agentBackground === "always" ||
+      candidate.agentBackground === "never"
+        ? candidate.agentBackground
+        : "tasks",
     terminalShell: normalizeEidosLiteTerminalShell(candidate.terminalShell),
     keyboardShortcuts: normalizeEidosLiteKeyboardShortcuts(
       candidate.keyboardShortcuts

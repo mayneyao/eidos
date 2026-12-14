@@ -112,6 +112,17 @@ export function eidosLitePreferencesPatch(
     }
     patch.weekStartsOnMonday = candidate.weekStartsOnMonday
   }
+  if ("agentFirst" in candidate) {
+    if (typeof candidate.agentFirst !== "boolean")
+      throw new Error("Invalid Agent navigation preference")
+    patch.agentFirst = candidate.agentFirst
+  }
+  if ("agentBackground" in candidate) {
+    const mode = candidate.agentBackground
+    if (mode !== "tasks" && mode !== "always" && mode !== "never")
+      throw new Error("Invalid Agent background preference")
+    patch.agentBackground = mode
+  }
   if ("builtInPlugins" in candidate) {
     if (!isEidosLiteBuiltInPlugins(candidate.builtInPlugins)) {
       throw new Error("Invalid built-in plugin preferences")

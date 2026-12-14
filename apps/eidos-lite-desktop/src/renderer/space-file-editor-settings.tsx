@@ -199,7 +199,6 @@ export function SpaceScopedFileEditors({
                   <div
                     className="settings-row settings-row-stacked"
                     key={extension}
-                    tabIndex={-1}
                     data-setting-ids={`files.default-editor:${extension} ${settingId}`.trim()}
                   >
                     <div className="settings-row-copy">

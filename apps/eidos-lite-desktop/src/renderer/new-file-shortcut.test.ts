@@ -9,7 +9,7 @@ const windowControllerSource = readFileSync(
 )
 
 describe("New file shortcut", () => {
-  it("opens the file dialog from the Electron input layer regardless of focus", () => {
+  it("routes the workspace shortcut through the Electron input layer", () => {
     const newFileHandler = appSource.indexOf('workspaceShortcut === "new-file"')
 
     expect(newFileHandler).toBeGreaterThan(-1)

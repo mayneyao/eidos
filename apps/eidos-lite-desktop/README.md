@@ -66,6 +66,117 @@ from the repository root keeps an isolated plugin store and never touches the
 shared Eidos home. The first launch after upgrading migrates an existing
 `userData/plugins` store into the home.
 
+### Agent home and Pi extensions
+
+Lite stores each Space's Pi conversations as JSONL files under
+`~/.eidos/sessions/<space-id>/`. They stay outside Space sync. The same
+`EIDOS_HOME` override and isolated profile rules apply to sessions and plugins.
+Global skills live in `agent/skills/<name>/SKILL.md` under this home.
+The default profile also reads `~/.agents/skills` as a read-only library.
+Eidos skills take precedence on name collisions. Space skills remain in
+`<space>/.agents/skills`.
+
+Open **Settings → Models** or select **Set up models** in an empty chat.
+Choose **Add provider** if you already have a connection. Search by provider
+name or ID. For ChatGPT and OpenRouter, complete sign-in in your browser.
+For GitHub Copilot (github.com), Kimi Code, Meta Muse, xAI and Radius, select
+**Open browser** and enter the displayed device code if prompted.
+
+You can also save a provider API key or enter an OpenAI-compatible
+base URL, model ID and key. Use HTTPS or a local loopback HTTP endpoint.
+Select a model in chat. **Test connection** sends a short request after
+confirmation and may incur usage charges. No separate Pi installation is needed.
+
+Eidos Lite stores credentials as plain JSON in `~/.eidos/agent/auth.json` by default.
+All Spaces in the same profile share them. The default profile falls back to
+Pi credentials per provider and uses Pi's `models.json` when its own is absent.
+Expand an inherited provider and choose **Ignore in Eidos Lite** to hide its models
+across Spaces in this profile. Use **Ignored providers → Restore** to bring it
+back. This leaves Pi credentials and environment variables untouched. A key
+saved in Eidos Lite overrides this preference. Removing it restores the previous
+visibility of the inherited provider.
+
+For an isolated Vite development profile, set
+`EIDOS_LITE_DEV_USE_PI_PROVIDERS=1` before running `pnpm dev:eidos-lite`
+to use credentials missing from Lite and prefer `models.json` from
+`PI_CODING_AGENT_DIR` (default `~/.pi/agent`).
+Sessions, model cache, skills, extensions and plugins stay isolated.
+Packaged apps ignore this switch.
+
+To try a local Pi extension, save this file as `~/.eidos/agent/extensions/hello.ts`.
+
+```ts
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
+
+export default function (pi: ExtensionAPI) {
+  pi.registerCommand("hello", {
+    description: "Greet the current user",
+    async handler(args) {
+      pi.sendMessage({
+        customType: "hello",
+        content: "Hello " + args,
+        display: true,
+      })
+    },
+  })
+}
+```
+
+Open **Plugins → Pi extensions** or **Manage extensions** in
+Agent settings. **Open folder** opens the extension directory for the current
+profile. Lite discovers individual files and folders with an `index.ts` or
+`index.js` entry. Click a filename to preview its source, then use the switch
+and confirm **Trust and enable**. A missing entry can still be disabled.
+
+You can also list trusted entry points in `~/.eidos/agent/settings.json`.
+
+```json
+{ "trustedExtensions": ["hello.ts"] }
+```
+
+Select **Full access** in a chat and send `/pi:hello Eidos`. The short form
+`/hello Eidos` also works when no skill claims that name. Remove an entry
+from the list to disable it.
+
+Send `/reload` to reload trusted Pi extensions in the current Full access chat
+without sending a model request. The **Reload extensions** button on the
+management page refreshes the list and reloads active Full access chats.
+Turn on **Developer mode** there to watch local source files under
+`agent/extensions`. Changes are grouped and applied after running tasks finish.
+Developer mode is off by default. A new entry still requires explicit trust.
+Extension commands can request a reload with `await ctx.reload()` and should
+return immediately. Use `session_shutdown` to clean up listeners and timers.
+If a source edit fails to load, fix the error and reload again.
+
+Only allow code and dependencies you trust. Extensions run as native Node.js
+code with your OS permissions, can read credentials and messages, and can
+start background work. Restart Lite to stop the worker after revoking trust.
+Lite enables local tools, events and commands on Full access turns. It skips
+extension loading for delegated tasks and ignores Space extension directories.
+Interactive terminal UI is unavailable in Lite.
+
+Choose **Install from npm** and enter `npm:pi-web-access`, a scoped name,
+or an exact version such as `npm:pi-web-access@0.48.0`. Lite uses npm on
+your PATH to install dependencies separately for each package, with install
+scripts disabled. Only the package’s `pi.extensions` files and directory
+entries with an `index.ts` or `index.js` are loaded. Packages start disabled.
+Expand a package to preview its first entry, update to latest, or uninstall.
+Updating an enabled package asks for trust again.
+
+After a Full access chat loads an extension, expand its row to see the tools
+and commands it registered. Search by tool or command name. Use `/pi:name`
+to invoke a command. Commands that need a terminal UI may not work in Lite.
+For pi-web-access, expand Activity to see queries, counts and source domains.
+
+### Sandboxed Agent tools and skills
+
+With Agent enabled, install and approve the [image inspector](../../packages/plugin-sandbox/examples/lite-image-info)
+in a Space. It reads PNG, JPEG, WebP, GIF, BMP and ICO dimensions from the first 64 KiB. Open an image with its File View or send
+`/plugin:example.image-info:inspect photo.png` in a read-only chat.
+Plugin skills appear under **Skills → Plugins**. The plugin's Features tab
+lists its tools, file types and skill instructions. Re-enable the plugin
+to review a revision installed from another Space.
+
 For development verification, an unpackaged app accepts
 `EIDOS_LITE_DEV_READONLY_ROOT=/absolute/protected/folder`. It matches the canonical
 Space root exactly; other Spaces retain normal access. The protected Space opens

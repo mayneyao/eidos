@@ -284,6 +284,12 @@ export interface MarkdownEditorProps {
   showToolbar?: boolean
   /** Touch toolbar docked to the host viewport; desktop remains floating. */
   toolbarMode?: "floating" | "mobile"
+  /** Optional host action appended to the desktop text selection toolbar. */
+  selectionAction?: {
+    label: string
+    icon: ReactNode
+    onSelect(text: string): void
+  }
   /** Native hosts dismiss the software keyboard when a touch panel opens. */
   onDismissKeyboard?: () => void
   /** Independent interaction switches. Explicit values override legacy defaults. */

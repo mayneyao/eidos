@@ -897,7 +897,7 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
     creationContext?: EidosFileCreationContext,
     creationQuery?: EidosFileRowQuery,
     placement?: EidosFileRowViewPlacement
-  ): Promise<EidosFileRowMutationResult> {
+  ): Promise<EidosFileRowMutationResult & { createdRowIds: string[] }> {
     if (!rows.length) throw new Error("No records to paste")
     if (
       creationQuery?.filter &&
@@ -956,11 +956,14 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
           )
         )[0]
       : null
-    return this.rowMutationResult(
-      tableId,
-      returned ?? loaded ?? { _id: rowId ?? "" },
-      result.revision
-    )
+    return {
+      ...(await this.rowMutationResult(
+        tableId,
+        returned ?? loaded ?? { _id: rowId ?? "" },
+        result.revision
+      )),
+      createdRowIds: result.created.map((entry) => entry.rowId),
+    }
   }
 
   insertRow(

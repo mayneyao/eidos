@@ -4,6 +4,8 @@ import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import {
+  agentPaths,
+  providerDirectories,
   migrateLegacyPluginsDirectory,
   resolveEidosHome,
   type EidosHomeInputs,
@@ -44,6 +46,47 @@ it("keeps redirected dev and smoke profiles isolated from the Eidos home", () =>
   })
 })
 
+it("prioritizes Pi providers only for opted-in Vite profiles", () => {
+  const profile = resolveEidosHome(inputs({ userDataPath: "/tmp/lite" }))
+  const dev = {
+    VITE_DEV_SERVER_URL: "http://localhost:5179",
+    EIDOS_LITE_DEV_USE_PI_PROVIDERS: "1",
+  }
+  const local = agentPaths(profile.home).agent
+  const pi = path.join("/user", ".pi", "agent")
+  expect(providerDirectories(profile, "/user", dev, false)).toEqual([pi, local])
+  expect(
+    providerDirectories(
+      profile,
+      "/user",
+      { ...dev, PI_CODING_AGENT_DIR: "/custom" },
+      false
+    )
+  ).toEqual(["/custom", local])
+  expect(providerDirectories(profile, "/user", dev, true)).toEqual([local])
+  expect(
+    providerDirectories(
+      profile,
+      "/user",
+      { EIDOS_LITE_DEV_USE_PI_PROVIDERS: "1" },
+      false
+    )
+  ).toEqual([local])
+  expect(
+    providerDirectories(
+      profile,
+      "/user",
+      { VITE_DEV_SERVER_URL: dev.VITE_DEV_SERVER_URL },
+      false
+    )
+  ).toEqual([local])
+  const normal = resolveEidosHome(inputs())
+  expect(providerDirectories(normal, "/user", dev, false)).toEqual([
+    agentPaths(normal.home).agent,
+    pi,
+  ])
+})
+
 it("honors an absolute EIDOS_HOME override", () => {
   const home = resolveEidosHome(
     inputs({ env: { EIDOS_HOME: "/shared/eidos" } })
@@ -54,6 +97,13 @@ it("honors an absolute EIDOS_HOME override", () => {
     source: "env",
     legacyPlugins: null,
   })
+})
+
+it("keeps sessions per Space under the selected home", () => {
+  const paths = agentPaths("/shared/eidos")
+  expect(paths.sessions("abc")).toBe("/shared/eidos/sessions/abc")
+  expect(paths.skills).toBe("/shared/eidos/agent/skills")
+  expect(() => paths.sessions("../other")).toThrow()
 })
 
 it("rejects a relative EIDOS_HOME", () => {

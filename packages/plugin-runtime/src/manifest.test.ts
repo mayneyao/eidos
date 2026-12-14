@@ -22,6 +22,117 @@ const manifest = () => ({
   placements: [{ location: "file/open", view: "csv", extensions: [".csv"] }],
 })
 describe("manifest and offline envelope", () => {
+  it("requires API 3.15 and a page for activity observation", () => {
+    const input = {
+      ...manifest(),
+      requires: { pluginApi: "3.15.0" },
+      agent: { observe: true },
+      views: [{ id: "home", kind: "page", entry: "./main.ts", title: "Home" }],
+      placements: [{ location: "navigation", view: "home" }],
+    }
+    expect(parseManifest(input).agent?.observe).toBe(true)
+    const metrics = { ...input, agent: { observe: true, metrics: true } }
+    expect(() => parseManifest(metrics)).toThrow()
+    const current = { ...metrics, requires: { pluginApi: "3.16.0" } }
+    expect(parseManifest(current).agent?.metrics).toBe(true)
+    const titles = {
+      ...current,
+      requires: { ...current.requires },
+      agent: { ...current.agent, sessionTitles: true },
+    }
+    expect(() => parseManifest(titles)).toThrow()
+    titles.requires.pluginApi = "3.21.0"
+    expect(parseManifest(titles).agent?.sessionTitles).toBe(true)
+    expect(() =>
+      parseManifest({
+        ...titles,
+        agent: { observe: true, sessionTitles: true },
+      })
+    ).toThrow()
+    expect(() =>
+      parseManifest({ ...current, agent: { metrics: true } })
+    ).toThrow()
+    const card = (keys: string[]) => ({
+      ...current,
+      agent: {
+        tools: [
+          {
+            id: "size",
+            entry: "./tool.ts",
+            description: "Size",
+            ui: {
+              title: "Size",
+              fields: keys.map((key) => ({ key, label: "Size" })),
+            },
+          },
+        ],
+      },
+    })
+    expect(parseManifest(card(["width"])).agent?.tools?.[0]?.ui?.title).toBe(
+      "Size"
+    )
+    expect(() => parseManifest(card(["width", "width"]))).toThrow()
+    const connected = card(["width"])
+    const database = { handler: "size", context: true }
+    Object.assign(connected.agent, { database })
+    expect(() => parseManifest(connected)).toThrow()
+    connected.requires = { pluginApi: "3.20.0" }
+    expect(parseManifest(connected).agent?.database).toEqual(database)
+    database.handler = "unknown"
+    expect(() => parseManifest(connected)).toThrow()
+    const result = card(["width"])
+    Object.assign(result.agent.tools[0]!.ui, { view: "home" })
+    expect(() => parseManifest(result)).toThrow()
+    result.requires.pluginApi = "3.17.0"
+    expect(parseManifest(result).agent?.tools?.[0]?.ui?.view).toBe("home")
+    expect(() => parseManifest({ ...result, placements: [] })).toThrow()
+    Object.assign(result.agent.tools[0]!.ui, { draft: true })
+    expect(() => parseManifest(result)).toThrow()
+    result.requires.pluginApi = "3.18.0"
+    expect(parseManifest(result).agent?.tools?.[0]?.ui?.draft).toBe(true)
+    Object.assign(result.agent.tools[0]!.ui, { view: undefined })
+    expect(() => parseManifest(result)).toThrow()
+    Object.assign(result.agent.tools[0]!.ui, { view: "unknown" })
+    expect(() => parseManifest(result)).toThrow()
+    expect(() =>
+      parseManifest({ ...card(["width"]), requires: input.requires })
+    ).toThrow()
+    expect(() =>
+      parseManifest({ ...input, requires: { pluginApi: "3.14.0" } })
+    ).toThrow()
+    expect(() => parseManifest({ ...input, ...manifest() })).toThrow()
+  })
+  it("binds agent tools to declared modules, supported file types and API 3.14", () => {
+    const tool = {
+      id: "inspect",
+      description: "Inspect header",
+      entry: "./tool.ts",
+      extensions: [".csv"],
+    }
+    const input = {
+      ...manifest(),
+      requires: { pluginApi: "3.14.0" },
+      agent: { tools: [tool] },
+    }
+    const parsed = parseManifest(input)
+    expect(parsed.agent?.tools).toEqual([tool])
+    expect(() =>
+      encodePackage(parsed, {
+        "./main.ts": "export default function mount() {}",
+      })
+    ).toThrow()
+    expect(() =>
+      parseManifest({ ...input, requires: { pluginApi: "3.13.0" } })
+    ).toThrow()
+    for (const agent of [
+      { tools: [tool, tool] },
+      { tools: [{ ...tool, extensions: [".png"] }] },
+      { tools: [{ ...tool, entry: "../escape.ts" }] },
+      { skills: [{ id: "run", description: "Run", body: "" }] },
+      { extension: "./native.ts" },
+    ])
+      expect(() => parseManifest({ ...input, agent })).toThrow()
+  })
   it("reads only declarations from a package for discovery", () => {
     const bytes = encodePackage(parseManifest(manifest()), {
       "./main.ts": "export default function mount() {}",

@@ -18,6 +18,10 @@ export const EIDOS_LITE_WORKSPACE_SHORTCUT_COMMANDS = [
   "toggle-markdown-editing-mode",
   "command-palette",
   "format-document",
+  "toggle-side-chat",
+  "toggle-right-sidebar",
+  "toggle-files-chats",
+  "new-workspace-tab",
 ] as const
 
 export const EIDOS_LITE_EDITOR_SHORTCUT_COMMANDS = [
@@ -54,6 +58,10 @@ export const EIDOS_LITE_SHORTCUT_COMMANDS = [
   ...EIDOS_LITE_DOCUMENT_SHORTCUT_COMMANDS,
   "command-palette",
   "format-document",
+  "toggle-side-chat",
+  "toggle-right-sidebar",
+  "toggle-files-chats",
+  "new-workspace-tab",
 ] as const
 
 export type EidosLiteShortcutCommand =
@@ -84,6 +92,10 @@ export const DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS: EidosLiteKeyboardShortcuts =
     "toggle-theme": "Mod+Shift+L",
     "toggle-version": "Mod+Shift+H",
     "toggle-sync": "Mod+Shift+S",
+    "toggle-side-chat": "Mod+J",
+    "toggle-right-sidebar": "Mod+Shift+Backslash",
+    "toggle-files-chats": "Mod+Shift+E",
+    "new-workspace-tab": "Mod+T",
     "new-record": "Mod+Enter",
     "previous-view": "Ctrl+PageUp",
     "next-view": "Ctrl+PageDown",

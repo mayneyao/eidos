@@ -382,7 +382,7 @@ export function CustomSyncSetup({
               {t(
                 servers.length
                   ? "Choose a saved server for this Space."
-                  : "Add a server in Account & Services, then return here to connect this Space."
+                  : "Add a server in Account, then return here to connect this Space."
               )}
             </p>
           ) : selected !== "official" && !enabled ? null : preview ? (

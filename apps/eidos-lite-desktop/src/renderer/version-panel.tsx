@@ -2,15 +2,20 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react"
 import { createPortal } from "react-dom"
+import { ActivityMenu } from "./space-activity-menu"
 import { loadFileHistoryBatch } from "./load-file-history"
-import { translateEidosLite, type EidosLiteLocale } from "../shared/i18n"
-import { commitTitle, versionTime } from "./version-presentation"
+import {
+  commitTitle,
+  versionTime,
+  historySyncPresentation,
+} from "./version-presentation"
 import { useEidosLiteI18n } from "./i18n"
 import {
   useContextMenuPosition,
@@ -36,6 +41,7 @@ import {
   ListTree,
   RefreshCw,
   RotateCcw,
+  Search,
   Table2,
   X,
 } from "lucide-react"
@@ -360,75 +366,7 @@ function CommitInfo({ commit }: { commit: SpaceVersionCommit }) {
   )
 }
 
-interface HistorySyncPresentation {
-  tone: SpaceSyncHistoryStatus["state"]
-  title: string
-  detail: string
-}
-
-export function historySyncPresentation(
-  sync: SpaceSyncHistoryStatus,
-  locale: EidosLiteLocale = "en"
-): HistorySyncPresentation {
-  const t = (key: string, values?: Record<string, string>) =>
-    translateEidosLite(locale, key, values)
-  const checked = sync.checkedAtMs
-    ? t("Last checked {time}.", {
-        time: versionTime(sync.checkedAtMs, locale),
-      })
-    : t("Open Sync to check the cloud.")
-  switch (sync.state) {
-    case "up_to_date":
-      return {
-        tone: sync.state,
-        title: t("Latest saved version is in the cloud"),
-        detail: checked,
-      }
-    case "ahead":
-      return {
-        tone: sync.state,
-        title:
-          sync.ahead === 1
-            ? t("1 local saved version waiting to upload")
-            : t("{count} local saved versions waiting to upload", {
-                count: sync.ahead.toLocaleString(locale),
-              }),
-        detail: checked,
-      }
-    case "behind":
-      return {
-        tone: sync.state,
-        title:
-          sync.behind === 1
-            ? t("Cloud has 1 newer saved version")
-            : t("Cloud has {count} newer saved versions", {
-                count: sync.behind.toLocaleString(locale),
-              }),
-        detail: t("Open Sync to download the latest changes.") + " " + checked,
-      }
-    case "diverged":
-      return {
-        tone: sync.state,
-        title: t("This device and the cloud both have new saved versions"),
-        detail:
-          t(
-            "{local} local-only · {remote} cloud-only. Open Sync to review them safely.",
-            {
-              local: sync.ahead.toLocaleString(locale),
-              remote: sync.behind.toLocaleString(locale),
-            }
-          ) +
-          " " +
-          checked,
-      }
-    case "unknown":
-      return {
-        tone: sync.state,
-        title: t("Cloud history has not been checked yet"),
-        detail: checked,
-      }
-  }
-}
+export { historySyncPresentation } from "./version-presentation"
 
 function HistorySyncSummary({ sync }: { sync: SpaceSyncHistoryStatus }) {
   const { locale } = useEidosLiteI18n()
@@ -733,6 +671,7 @@ export function VersionDiffPreview({
   onNavigate,
   theme,
   titlebarNavigation,
+  compactReview = false,
   focusRequestToken = 0,
   onRestoreTextVersion,
 }: {
@@ -741,6 +680,7 @@ export function VersionDiffPreview({
   onNavigate?(inspection: VersionInspection): void
   theme: ResolvedAppearance
   titlebarNavigation?: ReactNode
+  compactReview?: boolean
   focusRequestToken?: number
   onRestoreTextVersion?(path: string, revision: string): Promise<string[]>
 }) {
@@ -917,73 +857,81 @@ export function VersionDiffPreview({
     commit: inspection.commit,
   })
 
+  const inlineTitle =
+    compactReview && showsTextDiff && inspection.mode === "changes"
+  const identity = (
+    <div className="file-titlebar-identity">
+      <div className="version-inspector-breadcrumbs">
+        {inspection.type === "table" ? (
+          <button
+            type="button"
+            className="version-inspector-crumb"
+            aria-label={`Back to ${fileName(inspection.change.path)} file changes`}
+            onClick={() => onNavigate?.(fileInspection())}
+          >
+            {fileName(inspection.change.path)}
+          </button>
+        ) : (
+          <strong
+            title={
+              inspection.change.kind === "text_file"
+                ? (displayedTextPath ?? inspection.change.path)
+                : inspection.change.path
+            }
+          >
+            {title}
+          </strong>
+        )}
+        {inspection.type === "table" ? (
+          <>
+            <ChevronRight aria-hidden="true" />
+            {recordSelection ? (
+              <button
+                type="button"
+                className="version-inspector-crumb"
+                aria-label={`Back to ${inspection.table.name} table changes`}
+                onClick={() => setRecordSelection(null)}
+              >
+                {inspection.table.name}
+              </button>
+            ) : (
+              <strong>{inspection.table.name}</strong>
+            )}
+            {recordSelection ? (
+              <>
+                <ChevronRight aria-hidden="true" />
+                <strong title={recordSelection.label}>
+                  {recordSelection.label}
+                </strong>
+              </>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+      <button
+        type="button"
+        className="icon-button active-file-close"
+        onClick={onClose}
+        aria-label="Close change details"
+        title="Close change details"
+      >
+        <X />
+      </button>
+    </div>
+  )
   return (
     <section
+      data-inline-title={inlineTitle}
       className="version-inspector version-inspector-route"
       aria-label={`Change details for ${title}`}
       data-version-inspector={inspection.type}
     >
-      <header className="version-inspector-bar">
-        {titlebarNavigation}
-        <div className="file-titlebar-identity">
-          <div className="version-inspector-breadcrumbs">
-            {inspection.type === "table" ? (
-              <button
-                type="button"
-                className="version-inspector-crumb"
-                aria-label={`Back to ${fileName(inspection.change.path)} file changes`}
-                onClick={() => onNavigate?.(fileInspection())}
-              >
-                {fileName(inspection.change.path)}
-              </button>
-            ) : (
-              <strong
-                title={
-                  inspection.change.kind === "text_file"
-                    ? (displayedTextPath ?? inspection.change.path)
-                    : inspection.change.path
-                }
-              >
-                {title}
-              </strong>
-            )}
-            {inspection.type === "table" ? (
-              <>
-                <ChevronRight aria-hidden="true" />
-                {recordSelection ? (
-                  <button
-                    type="button"
-                    className="version-inspector-crumb"
-                    aria-label={`Back to ${inspection.table.name} table changes`}
-                    onClick={() => setRecordSelection(null)}
-                  >
-                    {inspection.table.name}
-                  </button>
-                ) : (
-                  <strong>{inspection.table.name}</strong>
-                )}
-                {recordSelection ? (
-                  <>
-                    <ChevronRight aria-hidden="true" />
-                    <strong title={recordSelection.label}>
-                      {recordSelection.label}
-                    </strong>
-                  </>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            className="icon-button active-file-close"
-            onClick={onClose}
-            aria-label="Close change details"
-            title="Close change details"
-          >
-            <X />
-          </button>
-        </div>
-      </header>
+      {!inlineTitle && (
+        <header className="version-inspector-bar">
+          {titlebarNavigation}
+          {identity}
+        </header>
+      )}
 
       <div
         ref={contentRef}
@@ -1063,6 +1011,7 @@ export function VersionDiffPreview({
             />
           ) : (
             <VersionTextDiff
+              toolbarIdentity={inlineTitle ? identity : undefined}
               mode="changes"
               onDisplay={() => setDisplayedTextPath(inspection.change.path)}
               expectedHead={inspection.diff.currentHead}
@@ -1328,6 +1277,14 @@ function HistoryDiffList({
 }
 
 export function VersionPanel({
+  active = true,
+  reviewTheme,
+  workspaceMode,
+  onSaved,
+  onOpenSync,
+  sessionFiles,
+  onLatestTurn,
+  scope,
   space,
   currentDocumentPath = null,
   refreshKey,
@@ -1337,6 +1294,14 @@ export function VersionPanel({
   onRefresh,
   onInspectionChange,
 }: {
+  active?: boolean
+  workspaceMode?: PanelMode
+  reviewTheme?: ResolvedAppearance
+  onSaved?: () => void
+  onOpenSync?: () => void
+  onLatestTurn?: () => void
+  scope?: [boolean, (value: boolean) => void]
+  sessionFiles?: readonly string[]
   space: SpaceSnapshot
   currentDocumentPath?: string | null
   refreshKey: number
@@ -1397,9 +1362,9 @@ export function VersionPanel({
     changesLayout === "list" ? VersionChangeList : VersionChangeTree
   const historyPath = historyScope === "current" ? currentDocumentPath : null
   const [mode, setMode] = useState<PanelMode>(
-    space.graft.clean === false ? "changes" : "history"
+    workspaceMode ?? (space.graft.clean === false ? "changes" : "history")
   )
-  const manuallySelectedMode = useRef(false)
+  const manuallySelectedMode = useRef(!!workspaceMode)
   const [changes, setChanges] = useState<SpaceVersionDiff | null>(null)
   const [commits, setCommits] = useState<SpaceVersionCommit[]>([])
   const [historyHead, setHistoryHead] = useState<string | null>(null)
@@ -1416,7 +1381,15 @@ export function VersionPanel({
   const selectedInspectionKeyRef = useRef<string | null>(null)
   const selectedInspectionRef = useRef<VersionInspection | null>(null)
   const onInspectionChangeRef = useRef(onInspectionChange)
-  onInspectionChangeRef.current = onInspectionChange
+  const review = !!reviewTheme && mode === "changes"
+  const [reviewSelection, setReviewSelection] =
+    useState<VersionInspection | null>(null)
+  onInspectionChangeRef.current = review
+    ? setReviewSelection
+    : onInspectionChange
+  useLayoutEffect(() => {
+    setReviewSelection(review ? selectedInspectionRef.current : null)
+  }, [review])
   const previousWorkingChangeTokenRef = useRef(space.graft.changeToken)
   const suppressDiscardPendingReloadRef = useRef(false)
   const checkpointInFlightRef = useRef(false)
@@ -1433,22 +1406,58 @@ export function VersionPanel({
   const [selectionLoading, setSelectionLoading] = useState(false)
   const [paginationLoading, setPaginationLoading] = useState(false)
   const [busy, setBusy] = useState<
-    "enable" | "checkpoint" | "restore" | "discard" | null
+    "enable" | "checkpoint" | "restore" | "discard" | "push" | "sync" | null
   >(null)
+  const connected = space.cloudSyncConnection ?? !!space.graft.sync
+  const [transferError, setTransferError] = useState<{
+    action: "push" | "sync"
+    message: string
+  } | null>(null)
+  const currentSpace = useRef<string | null>(space.id)
+  useLayoutEffect(() => {
+    currentSpace.current = space.id
+    setTransferError(null)
+    return () => {
+      currentSpace.current = null
+    }
+  }, [space.id])
   const [checkpointMessage, setCheckpointMessage] = useState("")
   const [checkpointPaths, setCheckpointPaths] = useState<Set<string> | null>(
     null
   )
-  const checkedCheckpointPaths = useMemo(
-    () =>
-      checkpointPaths ??
-      new Set(changes?.paths.map((change) => change.path) ?? []),
-    [checkpointPaths, changes]
-  )
+  const localScope = useState(false)
+  const [sessionOnly, setSessionOnly] = scope ?? localScope
+  const [filterText, setFilterText] = useState("")
+  const query = filterText.trim().toLowerCase()
+  const sessionFilter = sessionOnly && !!sessionFiles
+  const filtered = sessionFilter || !!query
+  const shown = useMemo(() => {
+    if (!filtered || !changes) return changes
+    const paths = sessionFilter ? new Set(sessionFiles) : null
+    const matches = (item: { path: string; previousPath?: string }) =>
+      (!paths ||
+        paths.has(item.path) ||
+        (!!item.previousPath && paths.has(item.previousPath))) &&
+      (item.path.toLowerCase().includes(query) ||
+        !!item.previousPath?.toLowerCase().includes(query))
+    return {
+      ...changes,
+      paths: changes.paths.filter(matches),
+      files: changes.files.filter(matches),
+    }
+  }, [changes, filtered, sessionFiles, sessionFilter, query])
+  const checkedCheckpointPaths = useMemo(() => {
+    if (!filtered && checkpointPaths) return checkpointPaths
+    const loaded = shown?.paths.map((item) => item.path) ?? []
+    return new Set(
+      loaded.filter((path) => !checkpointPaths || checkpointPaths.has(path))
+    )
+  }, [checkpointPaths, shown, filtered])
+  const selection = filtered ? checkedCheckpointPaths : checkpointPaths
   const checkpointCount =
-    checkpointPaths === null
+    selection === null
       ? (changes?.totalPaths ?? changes?.paths.length ?? 0)
-      : checkpointPaths.size
+      : selection.size
   const [confirmRestore, setConfirmRestore] = useState<{
     commit: SpaceVersionCommit
     head: string
@@ -1805,7 +1814,7 @@ export function VersionPanel({
   }, [onRefresh])
 
   useEffect(() => {
-    if (!space.graft.initialized) return
+    if (!active || !space.graft.initialized) return
     if (
       suppressDiscardPendingReloadRef.current &&
       space.materializedPaths !== undefined
@@ -1815,6 +1824,7 @@ export function VersionPanel({
     }
     void loadMode()
   }, [
+    active,
     loadMode,
     refreshKey,
     space.graft.initialized,
@@ -1824,6 +1834,7 @@ export function VersionPanel({
 
   useEffect(() => {
     if (
+      !active ||
       mode !== "history" ||
       !space.graft.initialized ||
       loadedHistoryHeadRef.current === undefined ||
@@ -1833,9 +1844,10 @@ export function VersionPanel({
       return
     }
     void loadMode()
-  }, [loadMode, mode, space.graft.currentHead, space.graft.initialized])
+  }, [active, loadMode, mode, space.graft.currentHead, space.graft.initialized])
 
   useEffect(() => {
+    if (!active) return
     const previousToken = previousWorkingChangeTokenRef.current
     const nextToken = space.graft.changeToken
     previousWorkingChangeTokenRef.current = nextToken
@@ -1876,7 +1888,7 @@ export function VersionPanel({
             detailsError: undefined,
           }
     void inspect(nextInspection)
-  }, [inspect, mode, space.graft.changeToken])
+  }, [active, inspect, mode, space.graft.changeToken])
 
   useEffect(() => {
     if (space.graft.clean === false && !manuallySelectedMode.current) {
@@ -1888,11 +1900,26 @@ export function VersionPanel({
     clearInspection()
   }, [clearInspection, mode, refreshKey])
 
-  useEffect(
+  // Reads are shared by the Space. Closing a background tab must not
+  // cancel the foreground tab's request.
+  const activeRef = useRef(active)
+  useLayoutEffect(() => {
+    activeRef.current = active
+    if (!active) {
+      setRestoreMenu(null)
+      setDiscardConfirmation(null)
+      setConfirmRestore(null)
+    }
+    return () => {
+      activeRef.current = false
+    }
+  }, [active])
+  useLayoutEffect(
     () => () => {
-      void window.eidosLite.cancelVersionReads().catch(() => undefined)
+      if (active)
+        void window.eidosLite.cancelVersionReads().catch(() => undefined)
     },
-    []
+    [active]
   )
 
   const selectCommit = async (commit: SpaceVersionCommit) => {
@@ -1954,16 +1981,54 @@ export function VersionPanel({
     }
   }
 
-  const createCheckpoint = async () => {
-    if (checkpointCount === 0) return
+  const commitDisabled =
+    busy !== null || space.operation.phase !== "ready" || checkpointCount === 0
+  const partial =
+    checkpointCount < (changes?.totalPaths ?? changes?.paths.length ?? 0) ||
+    (selection !== null && !!changes?.hasMore)
+  const transfer = async (action: "push" | "sync") => {
+    setBusy(action)
+    setTransferError(null)
+    try {
+      const response = await window.eidosLite.runSync(action, space.id)
+      if (currentSpace.current !== space.id) return
+      if (!response.ok) {
+        setTransferError({ action, message: t(response.failure.title) })
+        return
+      }
+      const result = response.result
+      onSpaceChange(result.snapshot)
+      if (result.pulled) {
+        await onFilesMaterialized(
+          result.snapshot,
+          result.materializedPaths ?? undefined
+        )
+      }
+      if (currentSpace.current !== space.id) return
+      if (result.state !== "synced") {
+        setTransferError({ action, message: t(result.message) })
+        if (result.state === "conflict" && activeRef.current) onOpenSync?.()
+      }
+    } catch (cause) {
+      if (currentSpace.current === space.id)
+        setTransferError({ action, message: errorMessage(cause) })
+    } finally {
+      setBusy(null)
+      if (currentSpace.current === space.id) onRefresh()
+    }
+  }
+  const createCheckpoint = async (after?: "push" | "sync") => {
+    if (commitDisabled || checkpointInFlightRef.current) return
     checkpointInFlightRef.current = true
+    setTransferError(null)
     setBusy("checkpoint")
     setError(null)
     try {
       const snapshot = await window.eidosLite.createCheckpoint(
         checkpointMessage.trim() || undefined,
-        checkpointPaths === null ? undefined : [...checkpointPaths]
+        selection === null ? undefined : [...selection]
       )
+      if (currentSpace.current !== space.id || snapshot.id !== space.id) return
       // The saved snapshot changes the working-tree identity. Drop the old selection before
       // publishing it so the change-token effect cannot replay an obsolete table diff that will
       // immediately be cleared by the refresh below. On a large Eidos File that redundant read
@@ -1971,18 +2036,30 @@ export function VersionPanel({
       clearInspection()
       onSpaceChange(snapshot)
       setCheckpointMessage("")
-      if (checkpointPaths !== null) {
+      if (after) {
+        setCheckpointPaths(selection === null ? null : new Set())
+        setChanges(null)
+        if (after === "sync" && snapshot.graft.clean === false) {
+          setTransferError({
+            action: after,
+            message: t("Save local changes to sync"),
+          })
+          onRefresh()
+        } else {
+          await transfer(after)
+        }
+        return
+      }
+      if (selection !== null) {
         setCheckpointPaths(new Set())
         setChanges(await window.eidosLite.getVersionChanges(100))
         return
       }
-      // The checkpoint is durable when IPC resolves. Show the saved history
-      // immediately while post-commit worktree classification continues in the
-      // background; reloading Changes here would put that expensive status read
-      // back onto the save interaction's visible path.
-      manuallySelectedMode.current = false
       setChanges(null)
-      setMode("history")
+      if (!workspaceMode) {
+        manuallySelectedMode.current = false
+        setMode("history")
+      }
       onRefresh()
     } catch (cause) {
       setError(errorMessage(cause))
@@ -1997,7 +2074,8 @@ export function VersionPanel({
     setError(null)
     try {
       const snapshot = await window.eidosLite.enableVersioning()
-      setMode("history")
+      if (!workspaceMode) setMode("history")
+      if (activeRef.current) onSaved?.()
       onSpaceChange(snapshot)
       onRefresh()
     } catch (cause) {
@@ -2167,6 +2245,10 @@ export function VersionPanel({
     setDiscardConfirmation(null)
     clearInspection()
   }
+
+  useLayoutEffect(() => {
+    if (workspaceMode) changeMode(workspaceMode)
+  }, [workspaceMode])
 
   const loadMoreChanges = async () => {
     if (!changes?.hasMore || !changes.nextCursor) return
@@ -2441,478 +2523,717 @@ export function VersionPanel({
     )
   }
 
-  return (
-    <aside
-      className="version-panel"
-      aria-label="Space version management"
-      data-version-initialized="true"
+  const refreshButton = (
+    <button
+      type="button"
+      className="icon-button"
+      onClick={refreshVersionData}
+      aria-label={t("Refresh versions")}
+      title={t("Refresh versions")}
+      disabled={modeLoading || space.graft.checking}
+      data-refresh-versions
     >
-      <header>
-        <div>
-          <strong>{t("Versions")}</strong>
-        </div>
-        <div className="version-header-actions">
-          <button
-            type="button"
-            className="icon-button"
-            onClick={refreshVersionData}
-            aria-label={t("Refresh versions")}
-            title={t("Refresh versions")}
-            disabled={modeLoading || space.graft.checking}
-            data-refresh-versions
-          >
-            {modeLoading || space.graft.checking ? (
-              <LoaderCircle
-                className="spin"
-                role="status"
-                aria-label="Refreshing local changes"
-              />
-            ) : (
-              <RefreshCw />
-            )}
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onClose}
-            aria-label={t("Close versions")}
-          >
-            <X />
-          </button>
-        </div>
-      </header>
-
-      <div
-        className="version-tabs"
-        role="tablist"
-        aria-label={t("Versions")}
-        onKeyDown={(event) => {
-          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
-            return
-          event.preventDefault()
-          const next =
-            event.key === "Home"
-              ? "changes"
-              : event.key === "End"
-                ? "history"
-                : mode === "history"
-                  ? "changes"
-                  : "history"
-          changeMode(next)
-          event.currentTarget
-            .querySelectorAll<HTMLButtonElement>('[role="tab"]')
-            [next === "changes" ? 0 : 1]?.focus()
-        }}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "changes"}
-          tabIndex={mode === "changes" ? 0 : -1}
-          onClick={() => changeMode("changes")}
-        >
-          {t("Changes")}
-          {changedPathCount > 0 ? <span>{changedPathCount}</span> : null}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "history"}
-          tabIndex={mode === "history" ? 0 : -1}
-          onClick={() => changeMode("history")}
-        >
-          {t("History")}
-        </button>
+      {modeLoading || space.graft.checking ? (
+        <LoaderCircle
+          className="spin"
+          role="status"
+          aria-label="Refreshing local changes"
+        />
+      ) : (
+        <RefreshCw />
+      )}
+    </button>
+  )
+  const renderFiles = (data: SpaceVersionDiff, View: typeof ChangesView) => (
+    <View
+      diff={data}
+      checkedPaths={checkedCheckpointPaths}
+      onTogglePaths={(paths) =>
+        setCheckpointPaths((current) => {
+          const next = new Set(current ?? checkedCheckpointPaths)
+          const remove = paths.every((path) => next.has(path))
+          for (const path of paths) {
+            if (remove) next.delete(path)
+            else next.add(path)
+          }
+          return next
+        })
+      }
+      selectedKey={selectedInspectionKey}
+      mode="changes"
+      selectionDisabled={busy !== null}
+      onSelect={(inspection) => void inspect(inspection)}
+      onRequestDiscard={requestDiscard}
+      discardDisabled={
+        filtered ||
+        busy !== null ||
+        space.graft.checking ||
+        space.operation.phase !== "ready"
+      }
+    />
+  )
+  const filterControl =
+    onSaved && shown && changes?.paths.length ? (
+      <div className="space-change-filter">
+        <Search aria-hidden="true" />
+        <input
+          type="search"
+          aria-label={t("Filter files")}
+          placeholder={t("Filter files")}
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+        />
       </div>
-
-      {error && !discardConfirmation ? (
-        <div className="version-error" role="alert">
-          <CircleAlert />
-          <span>{error}</span>
+    ) : null
+  const selectionActions = (
+    <>
+      {" "}
+      <button
+        role={workspaceMode ? "menuitem" : undefined}
+        type="button"
+        disabled={busy !== null}
+        onClick={() =>
+          setCheckpointPaths(
+            new Set(shown?.paths.map((change) => change.path) ?? [])
+          )
+        }
+      >
+        {t("Select loaded files")}
+      </button>
+      <button
+        role={workspaceMode ? "menuitem" : undefined}
+        type="button"
+        disabled={busy !== null || checkpointCount === 0}
+        onClick={() => setCheckpointPaths(new Set())}
+      >
+        {t("Clear selection")}
+      </button>
+    </>
+  )
+  const checkpointForm = hasLocalChanges ? (
+    <section className="checkpoint-form">
+      {!workspaceMode && (
+        <div className="version-pick-controls">
+          {selectionActions}
+          <span>{`${checkpointCount} ${t("selected")}`}</span>
         </div>
-      ) : null}
-
-      <div className={`version-panel-body version-panel-${mode}`}>
-        {mode === "history" ? (
-          <div className="version-history-scope">
-            <span title={historyPath ?? t("All versions")}>
-              {historyPath ?? t("History scope")}
-            </span>
-            <select
-              className="version-mode-select"
-              aria-label={t("History scope")}
-              value={historyScope}
-              onChange={(event) =>
-                setHistoryScope(event.target.value as "all" | "current")
-              }
+      )}
+      <label htmlFor="checkpoint-message">{t("Version note")}</label>
+      <input
+        id="checkpoint-message"
+        value={checkpointMessage}
+        maxLength={200}
+        placeholder={t("What changed? (optional)")}
+        disabled={busy !== null}
+        onKeyDown={(event) => {
+          if (
+            event.key === "Enter" &&
+            (event.metaKey || event.ctrlKey) &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault()
+            event.stopPropagation()
+            void createCheckpoint()
+          }
+        }}
+        onChange={(event) => setCheckpointMessage(event.target.value)}
+      />
+      <div className="version-commit-actions">
+        <button
+          type="button"
+          className="panel-primary-action"
+          title={t(
+            "Saves current file contents. Include new attachments with Markdown files."
+          )}
+          disabled={commitDisabled}
+          onClick={() => void createCheckpoint()}
+        >
+          {busy === "checkpoint" ? (
+            <LoaderCircle className="spin" />
+          ) : workspaceMode ? (
+            <Check />
+          ) : null}
+          {busy === "checkpoint"
+            ? t("Saving…")
+            : `${workspaceMode ? t("Commit") : t("Save selected files")} (${checkpointCount})`}
+        </button>
+        {workspaceMode && active && onSaved && (
+          <ActivityMenu
+            type="button"
+            className="panel-primary-action"
+            aria-label={t("Commit options")}
+            disabled={commitDisabled}
+            content={() => (
+              <>
+                <button role="menuitem" onClick={() => void createCheckpoint()}>
+                  {t("Commit")}
+                </button>
+                {connected ? (
+                  <>
+                    <button
+                      role="menuitem"
+                      title={t(
+                        "Push all pending commits without receiving remote changes."
+                      )}
+                      onClick={() => void createCheckpoint("push")}
+                    >
+                      {t("Commit & Push")}
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={partial}
+                      title={
+                        partial
+                          ? t("Select all changes to sync.")
+                          : t(
+                              "Receive remote changes and upload pending commits."
+                            )
+                      }
+                      onClick={() => void createCheckpoint("sync")}
+                    >
+                      {t("Commit & Sync")}
+                    </button>
+                  </>
+                ) : onOpenSync ? (
+                  <button role="menuitem" onClick={onOpenSync}>
+                    {t("Sync settings")}
+                  </button>
+                ) : null}
+              </>
+            )}
+          >
+            <ChevronDown />
+          </ActivityMenu>
+        )}
+      </div>
+    </section>
+  ) : null
+  const layoutButton = (
+    <button
+      className="icon-button version-layout-toggle"
+      title={t(changesLayout === "tree" ? "Show as list" : "Show as tree")}
+      aria-label={t(changesLayout === "tree" ? "Show as list" : "Show as tree")}
+      onClick={() => {
+        const next = changesLayout === "tree" ? "list" : "tree"
+        setChangesLayout(next)
+        try {
+          localStorage.setItem("eidos-lite:changes-layout", next)
+        } catch {
+          /* Keep the in-memory preference when storage is unavailable. */
+        }
+      }}
+    >
+      {changesLayout === "tree" ? <List /> : <ListTree />}
+    </button>
+  )
+  return (
+    <>
+      {review && reviewTheme && (
+        <div className="space-review">
+          {reviewSelection?.mode === "changes" ? (
+            <VersionDiffPreview
+              compactReview
+              inspection={reviewSelection}
+              theme={reviewTheme}
+              onClose={clearInspection}
+              onNavigate={(next) => void inspect(next)}
+            />
+          ) : (
+            <>
+              <div className="space-review-heading">
+                <GitBranch />
+                {changes?.currentBranch || space.name}
+                <span>
+                  {t("Changes")} · {shown?.paths.length ?? 0}
+                  {changes?.hasMore ? "+" : ""}
+                </span>
+              </div>
+              {shown?.paths.length ? (
+                renderFiles(shown, VersionChangeList)
+              ) : (
+                <p className="version-empty-copy">
+                  {t(
+                    modeLoading
+                      ? "Loading version data…"
+                      : filtered
+                        ? "No matching files"
+                        : "No local changes"
+                  )}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      <aside
+        className="version-panel"
+        aria-label="Space version management"
+        data-version-initialized="true"
+      >
+        <header>
+          <div>
+            <strong>{t("Versions")}</strong>
+          </div>
+          <div className="version-header-actions">
+            {!onSaved && refreshButton}
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onClose}
+              aria-label={t("Close versions")}
             >
-              <option value="all">{t("All versions")}</option>
-              <option value="current" disabled={!currentDocumentPath}>
-                {t("Current document")}
-              </option>
-            </select>
+              <X />
+            </button>
+          </div>
+        </header>
+
+        {!onSaved && (
+          <div
+            className="version-tabs"
+            role="tablist"
+            aria-label={t("Versions")}
+            onKeyDown={(event) => {
+              if (
+                !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+              )
+                return
+              event.preventDefault()
+              const next =
+                event.key === "Home"
+                  ? "changes"
+                  : event.key === "End"
+                    ? "history"
+                    : mode === "history"
+                      ? "changes"
+                      : "history"
+              changeMode(next)
+              event.currentTarget
+                .querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                [next === "changes" ? 0 : 1]?.focus()
+            }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "changes"}
+              tabIndex={mode === "changes" ? 0 : -1}
+              onClick={() => changeMode("changes")}
+            >
+              {t("Changes")}
+              {changedPathCount > 0 ? <span>{changedPathCount}</span> : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "history"}
+              tabIndex={mode === "history" ? 0 : -1}
+              onClick={() => changeMode("history")}
+            >
+              {t("History")}
+            </button>
+          </div>
+        )}
+
+        {error && !discardConfirmation ? (
+          <div className="version-error" role="alert">
+            <CircleAlert />
+            <span>{error}</span>
           </div>
         ) : null}
-        {modeLoading && !changes && commits.length === 0 ? (
-          <div className="version-loading" role="status">
-            <LoaderCircle className="spin" /> {t("Loading version data…")}
-          </div>
-        ) : mode === "changes" ? (
-          <>
-            <section className="version-summary">
-              {hasLocalChanges ? <GitCommitHorizontal /> : <Check />}
-              <div>
-                <strong>
-                  {hasLocalChanges ? (
-                    <>
-                      {changedPathCount === 1
-                        ? t("1 changed file")
-                        : t("{count} changed files", {
-                            count: changedPathCount,
-                          })}
-                      {changedRowCount
-                        ? " · " +
-                          t("{count} loaded row changes", {
-                            count: changedRowCount,
-                          })
-                        : null}
-                    </>
-                  ) : (
-                    t("No local changes")
-                  )}
-                </strong>
-                <p>
-                  {hasLocalChanges
-                    ? t("Click to review; check files to save separately.")
-                    : t("The Space matches its latest saved version.")}
-                </p>
-              </div>
-              <button
-                className="icon-button version-layout-toggle"
-                title={t(
-                  changesLayout === "tree" ? "Show as list" : "Show as tree"
-                )}
-                aria-label={t(
-                  changesLayout === "tree" ? "Show as list" : "Show as tree"
-                )}
-                onClick={() => {
-                  const next = changesLayout === "tree" ? "list" : "tree"
-                  setChangesLayout(next)
-                  try {
-                    localStorage.setItem("eidos-lite:changes-layout", next)
-                  } catch {
-                    /* Keep the in-memory preference when storage is unavailable. */
-                  }
-                }}
+
+        <div className={`version-panel-body version-panel-${mode}`}>
+          {mode === "history" ? (
+            <div className="version-history-scope">
+              <span title={historyPath ?? t("All versions")}>
+                {historyPath ?? (onSaved ? "" : t("History scope"))}
+              </span>
+              <select
+                className="version-mode-select"
+                aria-label={t("History scope")}
+                value={historyScope}
+                onChange={(event) =>
+                  setHistoryScope(event.target.value as "all" | "current")
+                }
               >
-                {changesLayout === "tree" ? <List /> : <ListTree />}
-              </button>
-            </section>
-            {changes && changes.paths.length ? (
-              <div className="version-change-tree-shell">
-                <ChangesView
-                  diff={changes}
-                  checkedPaths={checkedCheckpointPaths}
-                  onTogglePaths={(paths) =>
-                    setCheckpointPaths((current) => {
-                      const next = new Set(current ?? checkedCheckpointPaths)
-                      const remove = paths.every((path) => next.has(path))
-                      for (const path of paths) {
-                        if (remove) next.delete(path)
-                        else next.add(path)
+                <option value="all">{t("All versions")}</option>
+                <option value="current" disabled={!currentDocumentPath}>
+                  {t("Current document")}
+                </option>
+              </select>
+              {onSaved && refreshButton}
+            </div>
+          ) : null}
+          {modeLoading && !changes && commits.length === 0 ? (
+            <div className="version-loading" role="status">
+              <LoaderCircle className="spin" /> {t("Loading version data…")}
+            </div>
+          ) : mode === "changes" ? (
+            <>
+              {onSaved && (
+                <div className="version-history-scope">
+                  {sessionFiles && (
+                    <>
+                      <select
+                        className="version-mode-select"
+                        aria-label={t("Changes")}
+                        value={sessionFilter ? "session" : "all"}
+                        onChange={(e) => {
+                          if (e.target.value === "turn") {
+                            onLatestTurn?.()
+                            return
+                          }
+                          setSessionOnly(e.target.value === "session")
+                          setCheckpointPaths(new Set())
+                          setDiscardConfirmation(null)
+                          clearInspection()
+                        }}
+                      >
+                        <option value="all">{t("All files")}</option>
+                        <option value="session">{t("This session")}</option>
+                        {onLatestTurn && (
+                          <option value="turn">{t("Latest turn")}</option>
+                        )}
+                      </select>
+                    </>
+                  )}
+                  {!sessionFiles && !filterControl && (
+                    <span>{t("All files")}</span>
+                  )}
+                  {filterControl}
+                  <div className="space-version-actions">
+                    {!review && layoutButton}
+                    {refreshButton}
+                    {active && hasLocalChanges && (
+                      <ActivityMenu
+                        type="button"
+                        className="icon-button"
+                        aria-label={t("More actions")}
+                        content={() => selectionActions}
+                      >
+                        <Ellipsis />
+                      </ActivityMenu>
+                    )}
+                  </div>
+                </div>
+              )}
+              {(!onSaved ||
+                !hasLocalChanges ||
+                (changedRowCount > 0 && !filtered)) && (
+                <section
+                  className="version-summary"
+                  data-has-changes={hasLocalChanges}
+                >
+                  {hasLocalChanges ? <GitCommitHorizontal /> : <Check />}
+                  <div>
+                    <strong>
+                      {hasLocalChanges ? (
+                        <>
+                          {changedPathCount === 1
+                            ? t("1 changed file")
+                            : t("{count} changed files", {
+                                count: changedPathCount,
+                              })}
+                          {changedRowCount
+                            ? " · " +
+                              t("{count} loaded row changes", {
+                                count: changedRowCount,
+                              })
+                            : null}
+                        </>
+                      ) : (
+                        t("No local changes")
+                      )}
+                    </strong>
+                    <p>
+                      {hasLocalChanges
+                        ? t("Click to review; check files to save separately.")
+                        : t("The Space matches its latest saved version.")}
+                    </p>
+                  </div>
+                  {!onSaved && layoutButton}
+                </section>
+              )}
+              {shown && changes && changes.paths.length ? (
+                <div className="version-change-tree-shell">
+                  {shown.paths.length > 0 ? (
+                    renderFiles(shown, review ? VersionChangeTree : ChangesView)
+                  ) : (
+                    <p className="version-empty-copy">
+                      {t("No matching files")}
+                    </p>
+                  )}
+                  {changes.hasMore && changes.nextCursor ? (
+                    <button
+                      type="button"
+                      className="version-load-more"
+                      disabled={paginationLoading}
+                      onClick={() => void loadMoreChanges()}
+                    >
+                      {t(
+                        paginationLoading
+                          ? "Loading…"
+                          : "Load more changed files"
+                      )}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {busy === "push" || busy === "sync" ? (
+                <div className="version-transfer" role="status">
+                  <LoaderCircle className="spin" />
+                  {t(busy === "push" ? "Uploading local changes…" : "Syncing…")}
+                </div>
+              ) : transferError && connected ? (
+                <div className="version-transfer" role="alert">
+                  <span>
+                    {t("Committed locally")} · {transferError.message}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={
+                      busy !== null ||
+                      space.operation.phase !== "ready" ||
+                      (transferError.action === "sync" &&
+                        space.graft.clean === false)
+                    }
+                    onClick={() => void transfer(transferError.action)}
+                  >
+                    {t("Retry")}
+                  </button>
+                  {onOpenSync && (
+                    <button type="button" onClick={onOpenSync}>
+                      {t("Sync settings")}
+                    </button>
+                  )}
+                </div>
+              ) : null}
+              {checkpointForm}
+            </>
+          ) : commits.length || space.graft.sync || historyHasMore ? (
+            <ol className="commit-list">
+              {space.graft.sync ? (
+                <HistorySyncSummary sync={space.graft.sync} />
+              ) : null}
+              {commits.map((commit) => {
+                const expanded = selectedCommit?.id === commit.id
+                const title = commitTitle(commit.message, t)
+                const cloudCheckpoint =
+                  space.graft.sync?.remoteHead === commit.id
+                const localCheckpoint = space.graft.currentHead === commit.id
+                return (
+                  <Fragment key={commit.id}>
+                    <li
+                      className={`commit-entry${expanded ? " expanded" : ""}`}
+                      data-cloud-checkpoint={
+                        cloudCheckpoint ? "true" : undefined
                       }
-                      return next
-                    })
-                  }
-                  selectedKey={selectedInspectionKey}
-                  mode="changes"
-                  selectionDisabled={busy !== null}
-                  onSelect={(inspection) => void inspect(inspection)}
-                  onRequestDiscard={requestDiscard}
-                  discardDisabled={
-                    busy !== null ||
-                    space.graft.checking ||
-                    space.operation.phase !== "ready"
-                  }
-                />
-                {changes.hasMore && changes.nextCursor ? (
+                      data-local-checkpoint={
+                        localCheckpoint ? "true" : undefined
+                      }
+                    >
+                      <button
+                        type="button"
+                        className="commit-row"
+                        aria-expanded={expanded}
+                        onClick={() => void selectCommit(commit)}
+                        onContextMenu={(event) => {
+                          event.preventDefault()
+                          restoreMenuTriggerRef.current = event.currentTarget
+                          setRestoreMenu({
+                            commit,
+                            x: event.clientX,
+                            y: event.clientY,
+                          })
+                        }}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key !== "ContextMenu" &&
+                            !(event.shiftKey && event.key === "F10")
+                          )
+                            return
+                          event.preventDefault()
+                          restoreMenuTriggerRef.current = event.currentTarget
+                          const rect =
+                            event.currentTarget.getBoundingClientRect()
+                          setRestoreMenu({
+                            commit,
+                            x: rect.left,
+                            y: rect.bottom,
+                          })
+                        }}
+                      >
+                        <span>
+                          <strong title={commit.message}>{title}</strong>
+                          <small className="commit-metadata">
+                            <CommitInfo commit={commit} />
+                            {localCheckpoint ? (
+                              <span
+                                className="commit-cloud-marker"
+                                title={t("Current local version")}
+                              >
+                                {t("Current local version")}
+                              </span>
+                            ) : null}
+                            {cloudCheckpoint ? (
+                              <span
+                                className="commit-cloud-marker"
+                                title={t("Remote version at the last check")}
+                              >
+                                {t("Current remote version")}
+                              </span>
+                            ) : null}
+                          </small>
+                        </span>
+                        <ChevronRight aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="commit-actions icon-button"
+                        aria-label={`${t("Version actions")} · ${title}`}
+                        title={t("Version actions")}
+                        aria-haspopup="menu"
+                        aria-expanded={restoreMenu?.commit.id === commit.id}
+                        onClick={(event) => {
+                          if (restoreMenu?.commit.id === commit.id) {
+                            setRestoreMenu(null)
+                            return
+                          }
+                          const trigger = event.currentTarget
+                          restoreMenuTriggerRef.current = trigger
+                          const rect = trigger.getBoundingClientRect()
+                          setRestoreMenu({
+                            commit,
+                            x: rect.left,
+                            y: rect.bottom,
+                          })
+                        }}
+                      >
+                        <Ellipsis aria-hidden="true" />
+                      </button>
+                      {expanded ? (
+                        <div className="commit-expanded">
+                          {selectionLoading && !selectedDiff ? (
+                            <p className="commit-loading">
+                              <LoaderCircle className="spin" />{" "}
+                              {t("Loading changes…")}
+                            </p>
+                          ) : selectedDiff ? (
+                            <>
+                              <HistoryDiffList
+                                diff={selectedDiff}
+                                commit={commit}
+                                selectedKey={selectedInspectionKey}
+                                onSelect={(inspection) =>
+                                  void inspect(inspection)
+                                }
+                              />
+                              {selectedDiff.hasMore &&
+                              selectedDiff.nextCursor ? (
+                                <button
+                                  type="button"
+                                  className="version-load-more"
+                                  disabled={paginationLoading}
+                                  onClick={() => void loadMoreSelectedDiff()}
+                                >
+                                  {t(
+                                    paginationLoading
+                                      ? "Loading…"
+                                      : "Load more changed files"
+                                  )}
+                                </button>
+                              ) : null}
+                            </>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  </Fragment>
+                )
+              })}
+              {!commits.length ? (
+                <li className="version-empty-copy">
+                  {historyHasMore
+                    ? t("No versions in this section of history.")
+                    : t("No recorded versions.")}
+                </li>
+              ) : null}
+              {historyHasMore && historyCursor ? (
+                <li className="commit-load-more">
                   <button
                     type="button"
                     className="version-load-more"
                     disabled={paginationLoading}
-                    onClick={() => void loadMoreChanges()}
+                    onClick={() => void loadMoreHistory()}
                   >
-                    {t(
-                      paginationLoading ? "Loading…" : "Load more changed files"
-                    )}
+                    {t(paginationLoading ? "Loading…" : "Load older versions")}
                   </button>
-                ) : null}
-              </div>
-            ) : null}
-            {hasLocalChanges ? (
-              <section className="checkpoint-form">
-                <div className="version-pick-controls">
-                  <button
-                    type="button"
-                    disabled={busy !== null}
-                    onClick={() =>
-                      setCheckpointPaths(
-                        new Set(
-                          changes?.paths.map((change) => change.path) ?? []
-                        )
-                      )
-                    }
-                  >
-                    {t("Select loaded files")}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy !== null || checkpointCount === 0}
-                    onClick={() => setCheckpointPaths(new Set())}
-                  >
-                    {t("Clear selection")}
-                  </button>
-                  <span>{`${checkpointCount} ${t("selected")}`}</span>
-                </div>
-                <label htmlFor="checkpoint-message">{t("Version note")}</label>
-                <input
-                  id="checkpoint-message"
-                  value={checkpointMessage}
-                  maxLength={200}
-                  placeholder={t("What changed? (optional)")}
-                  disabled={busy !== null}
-                  onChange={(event) => setCheckpointMessage(event.target.value)}
-                />
-                <button
-                  type="button"
-                  className="panel-primary-action"
-                  title={t(
-                    "Saves current file contents. Include new attachments with Markdown files."
-                  )}
-                  disabled={
-                    busy !== null ||
-                    space.operation.phase !== "ready" ||
-                    checkpointCount === 0
-                  }
-                  onClick={() => void createCheckpoint()}
-                >
-                  {busy === "checkpoint" ? (
-                    <LoaderCircle className="spin" />
-                  ) : null}
-                  {busy === "checkpoint"
-                    ? t("Saving…")
-                    : `${t("Save selected files")} (${checkpointCount})`}
-                </button>
-              </section>
-            ) : null}
-          </>
-        ) : commits.length || space.graft.sync || historyHasMore ? (
-          <ol className="commit-list">
-            {space.graft.sync ? (
-              <HistorySyncSummary sync={space.graft.sync} />
-            ) : null}
-            {commits.map((commit) => {
-              const expanded = selectedCommit?.id === commit.id
-              const title = commitTitle(commit.message, t)
-              const cloudCheckpoint = space.graft.sync?.remoteHead === commit.id
-              const localCheckpoint = space.graft.currentHead === commit.id
-              return (
-                <Fragment key={commit.id}>
-                  <li
-                    className={`commit-entry${expanded ? " expanded" : ""}`}
-                    data-cloud-checkpoint={cloudCheckpoint ? "true" : undefined}
-                    data-local-checkpoint={localCheckpoint ? "true" : undefined}
-                  >
-                    <button
-                      type="button"
-                      className="commit-row"
-                      aria-expanded={expanded}
-                      onClick={() => void selectCommit(commit)}
-                      onContextMenu={(event) => {
-                        event.preventDefault()
-                        restoreMenuTriggerRef.current = event.currentTarget
-                        setRestoreMenu({
-                          commit,
-                          x: event.clientX,
-                          y: event.clientY,
-                        })
-                      }}
-                      onKeyDown={(event) => {
-                        if (
-                          event.key !== "ContextMenu" &&
-                          !(event.shiftKey && event.key === "F10")
-                        )
-                          return
-                        event.preventDefault()
-                        restoreMenuTriggerRef.current = event.currentTarget
-                        const rect = event.currentTarget.getBoundingClientRect()
-                        setRestoreMenu({ commit, x: rect.left, y: rect.bottom })
-                      }}
-                    >
-                      <span>
-                        <strong title={commit.message}>{title}</strong>
-                        <small className="commit-metadata">
-                          <CommitInfo commit={commit} />
-                          {localCheckpoint ? (
-                            <span
-                              className="commit-cloud-marker"
-                              title={t("Current local version")}
-                            >
-                              {t("Current local version")}
-                            </span>
-                          ) : null}
-                          {cloudCheckpoint ? (
-                            <span
-                              className="commit-cloud-marker"
-                              title={t("Remote version at the last check")}
-                            >
-                              {t("Current remote version")}
-                            </span>
-                          ) : null}
-                        </small>
-                      </span>
-                      <ChevronRight aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="commit-actions icon-button"
-                      aria-label={`${t("Version actions")} · ${title}`}
-                      title={t("Version actions")}
-                      aria-haspopup="menu"
-                      aria-expanded={restoreMenu?.commit.id === commit.id}
-                      onClick={(event) => {
-                        if (restoreMenu?.commit.id === commit.id) {
-                          setRestoreMenu(null)
-                          return
-                        }
-                        const trigger = event.currentTarget
-                        restoreMenuTriggerRef.current = trigger
-                        const rect = trigger.getBoundingClientRect()
-                        setRestoreMenu({ commit, x: rect.left, y: rect.bottom })
-                      }}
-                    >
-                      <Ellipsis aria-hidden="true" />
-                    </button>
-                    {expanded ? (
-                      <div className="commit-expanded">
-                        {selectionLoading && !selectedDiff ? (
-                          <p className="commit-loading">
-                            <LoaderCircle className="spin" />{" "}
-                            {t("Loading changes…")}
-                          </p>
-                        ) : selectedDiff ? (
-                          <>
-                            <HistoryDiffList
-                              diff={selectedDiff}
-                              commit={commit}
-                              selectedKey={selectedInspectionKey}
-                              onSelect={(inspection) =>
-                                void inspect(inspection)
-                              }
-                            />
-                            {selectedDiff.hasMore && selectedDiff.nextCursor ? (
-                              <button
-                                type="button"
-                                className="version-load-more"
-                                disabled={paginationLoading}
-                                onClick={() => void loadMoreSelectedDiff()}
-                              >
-                                {t(
-                                  paginationLoading
-                                    ? "Loading…"
-                                    : "Load more changed files"
-                                )}
-                              </button>
-                            ) : null}
-                          </>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </li>
-                </Fragment>
-              )
-            })}
-            {!commits.length ? (
-              <li className="version-empty-copy">
-                {historyHasMore
-                  ? t("No versions in this section of history.")
-                  : t("No recorded versions.")}
-              </li>
-            ) : null}
-            {historyHasMore && historyCursor ? (
-              <li className="commit-load-more">
-                <button
-                  type="button"
-                  className="version-load-more"
-                  disabled={paginationLoading}
-                  onClick={() => void loadMoreHistory()}
-                >
-                  {t(paginationLoading ? "Loading…" : "Load older versions")}
-                </button>
-              </li>
-            ) : null}
-          </ol>
-        ) : (
-          <p className="version-empty-copy">{t("No saved versions yet.")}</p>
-        )}
-      </div>
-      {restoreMenu
-        ? createPortal(
-            <div
-              ref={restoreMenuRef}
-              data-lite-menu
-              className="space-context-menu version-restore-menu"
-              role="menu"
-              aria-label={t("Version actions")}
-              tabIndex={-1}
-              onPointerMove={trackMenuPointer}
-              onKeyDown={navigateMenu}
-            >
-              <button
-                type="button"
-                role="menuitem"
-                disabled={restoreUnavailableReason !== null}
-                onClick={() => {
-                  if (restoreUnavailableReason || !historyHead) return
-                  setError(null)
-                  setConfirmRestore({
-                    commit: restoreMenu.commit,
-                    head: historyHead,
-                  })
-                  setRestoreMenu(null)
-                }}
-              >
-                <RotateCcw /> {t("Restore this version…")}
-              </button>
-              {restoreUnavailableReason ? (
-                <p>{t(restoreUnavailableReason)}</p>
+                </li>
               ) : null}
-            </div>,
-            document.body
-          )
-        : null}
-      {confirmRestore ? (
-        <RestoreVersionDialog
-          commit={confirmRestore.commit}
-          busy={busy === "restore"}
-          error={error}
-          onCancel={() => {
-            setConfirmRestore(null)
-            setError(null)
-            requestAnimationFrame(() => restoreMenuTriggerRef.current?.focus())
-          }}
-          onConfirm={() => void restore()}
-        />
-      ) : null}
-      {discardConfirmation ? (
-        <DiscardWorkingChangesDialog
-          target={discardConfirmation.target}
-          busy={busy === "discard"}
-          error={error}
-          onCancel={() => setDiscardConfirmation(null)}
-          onConfirm={() => void discardWorkingChanges()}
-        />
-      ) : null}
-    </aside>
+            </ol>
+          ) : (
+            <p className="version-empty-copy">{t("No saved versions yet.")}</p>
+          )}
+        </div>
+        {restoreMenu
+          ? createPortal(
+              <div
+                ref={restoreMenuRef}
+                data-lite-menu
+                className="space-context-menu version-restore-menu"
+                role="menu"
+                aria-label={t("Version actions")}
+                tabIndex={-1}
+                onPointerMove={trackMenuPointer}
+                onKeyDown={navigateMenu}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={restoreUnavailableReason !== null}
+                  onClick={() => {
+                    if (restoreUnavailableReason || !historyHead) return
+                    setError(null)
+                    setConfirmRestore({
+                      commit: restoreMenu.commit,
+                      head: historyHead,
+                    })
+                    setRestoreMenu(null)
+                  }}
+                >
+                  <RotateCcw /> {t("Restore this version…")}
+                </button>
+                {restoreUnavailableReason ? (
+                  <p>{t(restoreUnavailableReason)}</p>
+                ) : null}
+              </div>,
+              document.body
+            )
+          : null}
+        {confirmRestore ? (
+          <RestoreVersionDialog
+            commit={confirmRestore.commit}
+            busy={busy === "restore"}
+            error={error}
+            onCancel={() => {
+              setConfirmRestore(null)
+              setError(null)
+              requestAnimationFrame(() =>
+                restoreMenuTriggerRef.current?.focus()
+              )
+            }}
+            onConfirm={() => void restore()}
+          />
+        ) : null}
+        {discardConfirmation ? (
+          <DiscardWorkingChangesDialog
+            target={discardConfirmation.target}
+            busy={busy === "discard"}
+            error={error}
+            onCancel={() => setDiscardConfirmation(null)}
+            onConfirm={() => void discardWorkingChanges()}
+          />
+        ) : null}
+      </aside>
+    </>
   )
 }

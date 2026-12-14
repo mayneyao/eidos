@@ -1245,6 +1245,7 @@ describe("EidosFileGrid", () => {
   )
 
   it("activates only the link text while leaving the rest of a URL cell editable", async () => {
+    const openNewTab = vi.fn()
     const uri = "https://example.com/artwork?id=42#preview"
     const activateUrl = vi.fn(async () => undefined)
     const urlTable: EidosFileTableSnapshot = {
@@ -1269,7 +1270,10 @@ describe("EidosFileGrid", () => {
 
     await act(async () => {
       root.render(
-        <EidosFileUIProvider activateUrl={activateUrl}>
+        <EidosFileUIProvider
+          activateUrl={activateUrl}
+          urlActions={{ openNewTab, menu: () => [] }}
+        >
           <EidosFileGrid
             table={urlTable}
             loadPage={loadPage}
@@ -1300,6 +1304,11 @@ describe("EidosFileGrid", () => {
 
     expect(preventDefault).toHaveBeenCalledOnce()
     expect(activateUrl).toHaveBeenCalledWith(uri)
+    cell.onClickUri?.({ preventDefault, metaKey: true } as never)
+    cell.onClickUri?.({ preventDefault, ctrlKey: true } as never)
+    expect(openNewTab).toHaveBeenCalledTimes(2)
+    expect(openNewTab).toHaveBeenCalledWith(uri)
+    expect(activateUrl).toHaveBeenCalledOnce()
   })
 
   it("leaves URL cell selection untouched when the Host cannot activate URLs", async () => {

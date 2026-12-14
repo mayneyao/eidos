@@ -19,7 +19,11 @@ describe("Eidos Lite preferences", () => {
       await fs.writeFile(file, '{"language":"zh"}')
       await expect(
         new EidosLitePreferencesStore(file).get()
-      ).resolves.toMatchObject({ runtimeBackend: "rust", language: "zh" })
+      ).resolves.toMatchObject({
+        runtimeBackend: "rust",
+        language: "zh",
+        agentBackground: "tasks",
+      })
       for (const runtimeBackend of ["js", "rust"] as const) {
         await new EidosLitePreferencesStore(file).update({ runtimeBackend })
         await expect(
@@ -89,7 +93,9 @@ describe("Eidos Lite preferences", () => {
         timeZone: "America/New_York",
         weekStartsOnMonday: false,
         hideSystemFieldsInRecords: true,
-        builtInPlugins: { terminal: true },
+        builtInPlugins: { terminal: true, agent: false },
+        agentFirst: true,
+        agentBackground: "always",
         terminalShell: "/bin/zsh",
         keyboardShortcuts: {
           ...DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS,
@@ -110,7 +116,9 @@ describe("Eidos Lite preferences", () => {
       terminalLayout: "side",
       timeZone: "America/New_York",
       weekStartsOnMonday: false,
-      builtInPlugins: { terminal: true },
+      builtInPlugins: { terminal: true, agent: false },
+      agentFirst: true,
+      agentBackground: "always",
       hideSystemFieldsInRecords: true,
       terminalShell: "/bin/zsh",
       keyboardShortcuts: {
@@ -136,7 +144,9 @@ describe("Eidos Lite preferences", () => {
       terminalLayout: "side",
       timeZone: "America/New_York",
       weekStartsOnMonday: false,
-      builtInPlugins: { terminal: true },
+      builtInPlugins: { terminal: true, agent: false },
+      agentFirst: true,
+      agentBackground: "always",
       hideSystemFieldsInRecords: true,
       terminalShell: "/bin/zsh",
       keyboardShortcuts: {

@@ -15,7 +15,7 @@ it("splits Terminal only inside the middle work area", async () => {
 
   expect(appSource).toContain("resolveWorkbenchSurfaces({")
   expect(appSource).toContain('workbenchSurfaces.right === "history"')
-  expect(appSource).toContain('workbenchSurfaces.right === "sync"')
+  expect(appSource).toContain("sync={syncInspector}")
   expect(appSource).toContain('workbenchSurfaces.content === "diff"')
   expect(appSource).not.toContain('workbenchSurfaces.right === "file"')
   expect(appSource).not.toContain('data-terminal-action="files"')

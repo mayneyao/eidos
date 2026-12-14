@@ -67,6 +67,32 @@ export async function executionReview(
   cwd?: string
 ): Promise<ExecutionReview> {
   const details: string[] = []
+  if (manifest.agent) {
+    if (manifest.agent.database)
+      details.push(
+        "Can request a separate Space database grant. Context sharing and completed-turn access are optional and off until approved."
+      )
+    if (manifest.agent.observe)
+      details.push(
+        "Observe recent and live agent activity in this window and Space (session IDs, tool categories and status, without messages or arguments)."
+      )
+    if (manifest.agent.metrics)
+      details.push(
+        "Include tool names, model ID, activity times, token totals and context usage."
+      )
+    if (manifest.agent.sessionTitles)
+      details.push(
+        "Read session titles, which can contain text from your first message."
+      )
+    for (const tool of manifest.agent.tools ?? [])
+      details.push(
+        `Agent tool: ${tool.id} (sandboxed)${tool.ui?.draft ? " · can suggest chat drafts for review" : ""}${tool.extensions ? " · reads the selected file header for " + tool.extensions.join(", ") : ""}`
+      )
+    for (const skill of manifest.agent.skills ?? [])
+      details.push(
+        `Agent skill: /plugin:${manifest.id}:${skill.id} · adds instructions when invoked`
+      )
+  }
   if (manifest.background) {
     details.push(
       `Background: may run after its View closes${manifest.background.autoStart ? " and automatically when this Space opens" : " when a View requests it"}.`
@@ -133,6 +159,8 @@ export async function grantReviewedExecution(
 ) {
   const scope = (await store.config()).spaces[space]?.plugins[manifest.id]
   if (!scope?.enabled) return
+  if (manifest.agent)
+    await store.approveExecution(manifest.id, space, hash, "agentApproval")
   if (review.background) await store.approveBackground(manifest.id, space, hash)
   if (
     review.native &&

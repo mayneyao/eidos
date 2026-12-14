@@ -1,3 +1,6 @@
+import type { AgentContributions } from "../agent/plugins/agent-contributions"
+import type { SpaceSession } from "../space/space-session"
+import { activityStream } from "../agent/activity-stream"
 import { viewResource } from "@eidos.space/plugin-runtime/view"
 import { parseFileExport } from "@eidos.space/plugin-runtime/file-export"
 import { resourcePath, resourceSource, resourceRect } from "./plugin-resources"
@@ -75,6 +78,12 @@ interface Instance {
   eidos?: boolean
   media?: boolean
   mediaPreviewUrl?: string
+  agentDatabase?: boolean
+  agentObserver?: boolean
+  resultSession?: string
+  draftSession?: string
+  agentMetrics?: boolean
+  sessionTitles?: boolean
   tableWritable?: boolean
   table?: { tableId: string; viewId: string }
   csp?: string
@@ -175,7 +184,8 @@ export class PluginService {
       owner: number,
       space: string
     ) => boolean = () => true,
-    private readonly sidecars?: PluginSidecarHost
+    private readonly sidecars?: PluginSidecarHost,
+    private readonly agentTools?: AgentContributions
   ) {}
   private async backgroundBinding(
     owner: number,
@@ -689,8 +699,10 @@ export class PluginService {
     route?: string,
     table?: { tableId: string; viewId: string },
     explorer?: ExplorerState,
-    embedded = false
+    embedded = false,
+    input?: unknown
   ): Promise<PluginOpenResult> {
+    if (input !== undefined) route = ""
     route ??= await this.store.pageRoute(session.canonical.id, key)
     if (
       Buffer.byteLength(route) > 2048 ||
@@ -719,7 +731,63 @@ export class PluginService {
         "PERMISSION_DENIED",
         "Explorer contribution was not declared"
       )
-    if (!table && !explorer)
+    let draftSession: string | undefined
+    let result:
+      | { tool: string; json: string; sessionId?: string; draft?: boolean }
+      | undefined
+    if (input !== undefined) {
+      const data = object(input)
+      const space = session.canonical.id
+      const tool = pkg.manifest.agent?.tools?.find((t) => t.id === data.tool)
+      if (
+        table ||
+        explorer ||
+        !tool ||
+        tool.ui?.view !== viewId ||
+        binding.hash !== data.hash ||
+        (await this.store.config()).spaces[space]?.plugins[id!]
+          ?.agentApproval !== binding.hash
+      )
+        throw new PluginError(
+          "PERMISSION_DENIED",
+          "This result requires the original approved plugin version"
+        )
+      if (
+        typeof data.inline !== "boolean" ||
+        typeof data.json !== "string" ||
+        Buffer.byteLength(data.json) > 65536 ||
+        (data.sessionId !== undefined &&
+          (typeof data.sessionId !== "string" ||
+            !data.sessionId ||
+            data.sessionId.length > 256))
+      )
+        throw new PluginError("INVALID_REQUEST", "Invalid tool result")
+      try {
+        JSON.parse(data.json)
+      } catch {
+        throw new PluginError("INVALID_REQUEST", "Invalid result JSON")
+      }
+      embedded = data.inline
+      if (tool.ui.draft) draftSession = data.sessionId
+      result = {
+        tool: tool.id,
+        draft: !!draftSession,
+        json: data.json,
+        sessionId: pkg.manifest.agent?.observe ? data.sessionId : undefined,
+      }
+    }
+    const agentDatabase =
+      !!pkg.manifest.agent?.database &&
+      !table &&
+      !explorer &&
+      !embedded &&
+      !result
+    const agentObserver =
+      !!pkg.manifest.agent?.observe &&
+      !table &&
+      !explorer &&
+      (result ? !!result.sessionId : !embedded)
+    if (!table && !explorer && !result)
       await this.store.setPageRoute(session.canonical.id, key, route)
     if (
       [...this.instances.values()].filter((i) => i.owner === owner).length >= 16
@@ -737,18 +805,26 @@ export class PluginService {
         languageData: pluginLanguageData(pkg.manifest, pkg.resources),
         locale: this.locale,
         workerFetch: usesWorkerFetch(pkg.manifest),
+        agentDatabase,
+        agent: agentObserver,
         sidecar: !!pkg.manifest.sidecar && !embedded,
         embedded,
         exportFile: !!this.exportFile,
         sidebarFileOpen: !embedded && !!session.statFile,
         ...(table
           ? { kind: "table" as const, ...table }
-          : { kind: "page" as const, route }),
+          : { kind: "page" as const, route, result }),
         capabilities: view.capabilities,
         connections: !!Object.keys(pkg.manifest.connections ?? {}).length,
         explorer,
       }),
       table,
+      agentMetrics: pkg.manifest.agent?.metrics === true,
+      sessionTitles: pkg.manifest.agent?.sessionTitles === true,
+      agentDatabase,
+      agentObserver,
+      resultSession: result?.sessionId,
+      draftSession,
       embedded,
       capabilities: view.capabilities,
       tableWritable: view.access === "write",
@@ -1302,6 +1378,134 @@ export class PluginService {
         capabilityScope = invocation.scope
         capabilityScope.assertActive()
         capabilityParams = envelope.args
+      }
+      if (request.method === "agent.database") {
+        if (
+          !instance.agentDatabase ||
+          !this.agentTools ||
+          binding.hash !== instance.hash ||
+          !("callRuntime" in session)
+        )
+          throw new PluginError("PERMISSION_DENIED", "Database unavailable")
+        const result = await this.agentTools.databasePage(
+          session as SpaceSession,
+          instance.pluginId,
+          instance.hash,
+          object(request.params),
+          () =>
+            this.instances.get(ticket) === instance &&
+            this.backgroundOwnerActive(owner, session.canonical.id)
+        )
+        return { response: { ...base, result } }
+      }
+      if (request.method === "agent.proposeDraft") {
+        const sessionId = instance.draftSession
+        const spaceId = session.canonical.id
+        if (
+          !sessionId ||
+          binding.hash !== instance.hash ||
+          (await this.store.config()).spaces[spaceId]?.plugins[
+            instance.pluginId
+          ]?.agentApproval !== instance.hash
+        )
+          throw new PluginError(
+            "PERMISSION_DENIED",
+            "Draft proposals unavailable"
+          )
+        const { text } = object(capabilityParams)
+        if (
+          typeof text !== "string" ||
+          !text.trim() ||
+          text.length > 8192 ||
+          text.trimStart().startsWith("/") ||
+          /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(
+            text
+          )
+        )
+          throw new PluginError("INVALID_REQUEST", "Invalid draft text")
+        capabilityScope.assertActive()
+        return {
+          response: { ...base, result: null },
+          agentDraft: { spaceId, sessionId, text: text.trim() },
+        }
+      }
+      if (
+        request.method === "agent.observe" ||
+        request.method === "agent.unobserve"
+      ) {
+        const { id } = object(capabilityParams)
+        if (typeof id !== "string" || !id || id.length > 128)
+          throw new PluginError("INVALID_REQUEST", "Invalid activity observer")
+        if (request.method === "agent.unobserve") {
+          instance.observations.get(id)?.dispose()
+          return { response: { ...base, result: null } }
+        }
+        const space = session.canonical.id
+        const approved = async () => {
+          const config = await this.store.config()
+          const grant = config.spaces[space]?.plugins[instance.pluginId]
+          return (
+            grant?.enabled &&
+            grant.agentApproval === instance.hash &&
+            config.installed[instance.pluginId]?.hash === instance.hash &&
+            this.backgroundOwnerActive(owner, space)
+          )
+        }
+        if (
+          !instance.agentObserver ||
+          binding.hash !== instance.hash ||
+          !(await this.store.read(instance.hash)).manifest.agent?.observe ||
+          !(await approved())
+        )
+          throw new PluginError(
+            "PERMISSION_DENIED",
+            "Agent observation unavailable"
+          )
+        capabilityScope.assertActive()
+        if (instance.observations.has(id) || instance.observations.size >= 64)
+          throw new PluginError(
+            "INVALID_REQUEST",
+            "Duplicate or excessive observers"
+          )
+        let revision = 0
+        const off = activityStream(owner, space).subscribe(
+          (sessions) => {
+            const current = ++revision
+            void approved()
+              .then((ok) => {
+                if (current !== revision || capabilityScope.signal.aborted)
+                  return
+                if (!ok) return subscription.dispose()
+                emit({
+                  protocol: PLUGIN_PROTOCOL,
+                  apiVersion: 1,
+                  observation: id,
+                  value: instance.resultSession
+                    ? sessions.filter((s) => s.id === instance.resultSession)
+                    : sessions,
+                })
+              })
+              .catch(() => subscription.dispose())
+          },
+          instance.agentMetrics,
+          instance.sessionTitles
+        )
+        const subscription = {
+          dispose: () => {
+            revision++
+            off()
+            instance.observations.delete(id)
+            capabilityScope.signal.removeEventListener(
+              "abort",
+              subscription.dispose
+            )
+          },
+        }
+        instance.observations.set(id, subscription)
+        capabilityScope.signal.addEventListener("abort", subscription.dispose, {
+          once: true,
+        })
+        return { response: { ...base, result: null } }
       }
       if (request.method.startsWith("sidecar.")) {
         const pkg = await this.store.read(instance.hash)

@@ -31,8 +31,15 @@ export interface RecordNavigationLocation {
   directory?: string
 }
 
+export type AgentLocation = {
+  type: "agent"
+  page?: "skills" | "extensions"
+  sessionId?: string | null
+  entryId?: string
+}
 export type NavigationLocation =
   | string
+  | AgentLocation
   | VersionDiffNavigationLocation
   | RecordNavigationLocation
   | { type: "plugins"; pluginId?: string }
@@ -178,6 +185,19 @@ export function navigationHash(
   location: NavigationLocation
 ): string {
   const space = encodeURIComponent(spaceId)
+  if (typeof location === "object" && location?.type === "agent") {
+    const base = `#/spaces/${space}/sessions`
+    if (location.page) return base + "/" + location.page
+    if (location.sessionId === undefined) return base
+    return location.sessionId === null
+      ? base + "/new"
+      : base +
+          "/" +
+          encodeURIComponent(location.sessionId) +
+          (location.entryId
+            ? "/messages/" + encodeURIComponent(location.entryId)
+            : "")
+  }
   if (typeof location === "object" && location?.type === "publish")
     return (
       `#/spaces/${space}/publish` +
@@ -257,6 +277,33 @@ export function parseNavigationHash(
       if (match[2] === "mobile")
         return { spaceId, location: { type: "mobile-guide" } }
       const parts = match[2].split("/").map(decodeURIComponent)
+      if (parts[0] === "sessions") {
+        if (
+          parts.length === 2 &&
+          (parts[1] === "skills" || parts[1] === "extensions")
+        )
+          return { spaceId, location: { type: "agent", page: parts[1] } }
+        if (parts.length === 1) return { spaceId, location: { type: "agent" } }
+        if (
+          parts.length === 4 &&
+          parts[1] &&
+          parts[1] !== "new" &&
+          parts[2] === "messages" &&
+          parts[3]
+        )
+          return {
+            spaceId,
+            location: { type: "agent", sessionId: parts[1], entryId: parts[3] },
+          }
+        if (parts.length !== 2 || !parts[1]) return null
+        return {
+          spaceId,
+          location: {
+            type: "agent",
+            sessionId: parts[1] === "new" ? null : parts[1],
+          },
+        }
+      }
       if (
         parts.length === 3 &&
         parts[0] === "publish" &&

@@ -1,5 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Database, FileText, Folder, Search, Table2, X } from "lucide-react"
+import {
+  Database,
+  FileText,
+  Folder,
+  Search,
+  Table2,
+  X,
+  MessagesSquare,
+} from "lucide-react"
+import {
+  useChatMatches,
+  useChatHistory,
+  readSessionGroups,
+  type Chats,
+  type ChatMatch,
+} from "./agent/search"
 
 import type { SpacePathSearchHit, SpaceTreeEntry } from "../shared/contracts"
 import type { TextSearchHit, TextSearchOptions } from "../shared/text-search"
@@ -18,6 +33,9 @@ export interface QuickOpenTableSource {
   tables: { tableId: string; name: string }[]
 }
 interface QuickOpenItem {
+  chatId?: string
+  match?: ChatMatch
+  badge?: "Archived" | "Pinned"
   relativePath: string
   name: string
   kind: SpacePathSearchHit["kind"]
@@ -35,19 +53,26 @@ export function filterQuickOpenTables(
 ): QuickOpenTableSource["tables"] {
   const needle = query.trim().toLowerCase()
   if (!needle) return tables
-  return tables.filter((table) => {
-    const name = table.name.toLowerCase()
-    let cursor = 0
-    for (const character of needle) {
-      const index = name.indexOf(character, cursor)
-      if (index === -1) return false
-      cursor = index + 1
-    }
-    return true
-  })
+  return tables.filter((table) => matchesName(table.name, needle))
+}
+function matchesName(title: string, needle: string) {
+  const name = title.toLowerCase()
+  let cursor = 0
+  for (const character of needle) {
+    const index = name.indexOf(character, cursor)
+    if (index === -1) return false
+    cursor = index + 1
+  }
+  return true
 }
 
+function chatKey(item: QuickOpenItem) {
+  return item.chatId
+    ? JSON.stringify([item.chatId, item.match?.entryId])
+    : undefined
+}
 export function QuickOpen({
+  chats,
   recentFiles,
   activeTableSource,
   mode: requestedMode,
@@ -58,6 +83,7 @@ export function QuickOpen({
   onOpenText,
   onClose,
 }: {
+  chats?: Chats
   recentFiles: RecentFileEntry[]
   activeTableSource?: QuickOpenTableSource | null
   mode?: QuickOpenMode
@@ -70,13 +96,15 @@ export function QuickOpen({
 }) {
   const { t } = useEidosLiteI18n()
   const [localMode, setLocalMode] = useState<QuickOpenMode>("name")
-  const mode = requestedMode ?? localMode
+  const requested = requestedMode ?? localMode
+  const mode = requested === "chats" && !chats ? "name" : requested
   const [query, setQuery] = useState(initialQuery)
   const [options, setOptions] = useState<TextSearchOptions>({})
   const [composing, setComposing] = useState(false)
   const composingRef = useRef(false)
   const [generation, setGeneration] = useState(0)
-  const [selectedIndex, setSelectedIndex] = useState(0)
+  const chat = useChatHistory(mode === "text" ? undefined : chats, generation)
+  const [selection, setSelection] = useState<number | string>(0)
   const [opening, setOpening] = useState(false)
   const openingRef = useRef(false)
   const openingControllerRef = useRef<AbortController | null>(null)
@@ -86,6 +114,12 @@ export function QuickOpen({
   const dialogRef = useRef<HTMLDialogElement>(null)
   const revealSelectionRef = useRef(true)
   const trimmedQuery = mode === "text" ? query : query.trim()
+  const chatQuery =
+    mode !== "text" && chats && !composing
+      ? trimmedQuery.replace(/\s+/gu, " ")
+      : ""
+  const result = useChatMatches(chats?.spaceId, chatQuery, generation)
+  const chatLoading = !!chatQuery && !result
   let invalidRegex = false
   if (mode === "text" && options.regex && trimmedQuery) {
     try {
@@ -103,7 +137,11 @@ export function QuickOpen({
   )
   const error =
     openError ??
-    (invalidRegex ? t("Invalid regular expression.") : search.error)
+    (invalidRegex
+      ? t("Invalid regular expression.")
+      : mode === "chats" && (chat.failed || result?.failed)
+        ? t("Could not load chats")
+        : search.error)
   const tableItems = useMemo<QuickOpenItem[]>(
     () =>
       mode === "name"
@@ -118,6 +156,51 @@ export function QuickOpen({
         : [],
     [activeTableSource, query, mode]
   )
+  const chatItems = useMemo<QuickOpenItem[]>(() => {
+    if (!chats || mode === "text" || composing || !(chat.history || result))
+      return []
+    const { pinned, archived } = readSessionGroups(chats.spaceId)
+    const needle = trimmedQuery.toLowerCase()
+    const results: QuickOpenItem[] = []
+    const history = chat.history ?? result?.history ?? []
+    const badgeFor = (id: string): QuickOpenItem["badge"] =>
+      archived.includes(id)
+        ? "Archived"
+        : pinned.includes(id)
+          ? "Pinned"
+          : undefined
+    for (const row of history) {
+      if (!matchesName(row.title, needle)) continue
+      const badge = badgeFor(row.id)
+      if (!needle && mode === "name" && badge === "Archived") continue
+      results.push({
+        chatId: row.id,
+        name: row.title,
+        relativePath: "",
+        kind: "file",
+        badge,
+      })
+    }
+    const titles = new Map(history.map((row) => [row.id, row.title]))
+    const messages: QuickOpenItem[] = []
+    for (const match of result?.matches ?? []) {
+      const name = titles.get(match.sessionId)
+      if (name === undefined) continue
+      messages.push({
+        chatId: match.sessionId,
+        match,
+        name,
+        relativePath: "",
+        kind: "file",
+        badge: badgeFor(match.sessionId),
+      })
+    }
+    return [
+      ...results.slice(0, mode === "chats" ? 50 : needle ? 10 : 5),
+      ...messages.slice(0, mode === "chats" ? 50 : 10),
+    ]
+  }, [chats?.spaceId, chat.history, mode, composing, trimmedQuery, result])
+  const files = trimmedQuery ? search.paths : recentFiles
   const items: QuickOpenItem[] =
     mode === "text"
       ? (search.progress?.hits ?? []).map((hit) => ({
@@ -126,8 +209,17 @@ export function QuickOpen({
           kind: "file",
           hit,
         }))
-      : [...tableItems, ...(trimmedQuery ? search.paths : recentFiles)]
+      : mode === "chats"
+        ? chatItems
+        : [...tableItems, ...files, ...chatItems]
+  // A late path search inserts files before the chat the user chose.
+  const selectedIndex =
+    typeof selection === "string"
+      ? items.findIndex((item) => chatKey(item) === selection)
+      : selection
   const selectedItem = items[selectedIndex]
+  const selectItem = (index: number) =>
+    setSelection(items[index] ? (chatKey(items[index]) ?? index) : index)
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current
@@ -158,19 +250,25 @@ export function QuickOpen({
     selectedIndex,
     selectedItem?.relativePath,
     selectedItem?.tableId,
+    selectedItem?.chatId,
+    selectedItem?.match?.entryId,
     selectedItem?.hit?.start,
   ])
   useLayoutEffect(() => {
-    setSelectedIndex(0)
+    setSelection(0)
     setOpenError(null)
     revealSelectionRef.current = true
     inputRef.current?.focus({ preventScroll: true })
   }, [mode, trimmedQuery, options, generation])
   useEffect(() => {
-    if (selectedIndex >= items.length) setSelectedIndex(0)
+    if (selectedIndex < 0 || selectedIndex >= items.length) setSelection(0)
   }, [items.length, selectedIndex])
   const pick = (item: QuickOpenItem | undefined) => {
     if (!item || openingRef.current || composingRef.current) return
+    if (item.chatId)
+      return item.match
+        ? chats?.open(item.chatId, item.match.entryId)
+        : chats?.open(item.chatId)
     if (item.hit && onOpenText) {
       openingRef.current = true
       setOpening(true)
@@ -198,7 +296,13 @@ export function QuickOpen({
     inputRef.current?.focus({ preventScroll: true })
   }
   const placeholder =
-    mode === "name" ? t("Search files by name") : t("Search saved text")
+    mode === "chats"
+      ? t("Search sessions")
+      : mode === "name"
+        ? chats
+          ? t("Search files and chats")
+          : t("Search files by name")
+        : t("Search saved text")
   return (
     <dialog
       ref={dialogRef}
@@ -218,7 +322,7 @@ export function QuickOpen({
           data-loading={
             (search.loading && search.showProgress) || opening || undefined
           }
-          aria-busy={search.loading || opening}
+          aria-busy={search.loading || opening || chatLoading}
         >
           <Search aria-hidden="true" />
           <input
@@ -232,14 +336,14 @@ export function QuickOpen({
             role="combobox"
             aria-autocomplete="list"
             aria-expanded="true"
-            aria-busy={search.loading || opening}
+            aria-busy={search.loading || opening || chatLoading}
             aria-controls="quick-open-results"
             aria-activedescendant={
               selectedItem ? `quick-open-item-${selectedIndex}` : undefined
             }
             onChange={(event) => {
               revealSelectionRef.current = true
-              setSelectedIndex(0)
+              setSelection(0)
               setQuery(event.target.value)
             }}
             onCompositionStart={() => {
@@ -261,9 +365,9 @@ export function QuickOpen({
                 event.preventDefault()
                 revealSelectionRef.current = true
                 const delta = event.key === "ArrowDown" ? 1 : -1
-                setSelectedIndex((current) =>
+                selectItem(
                   items.length
-                    ? (current + delta + items.length) % items.length
+                    ? (selectedIndex + delta + items.length) % items.length
                     : 0
                 )
               } else if (event.key === "Enter") {
@@ -314,7 +418,10 @@ export function QuickOpen({
             <X />
           </button>
         </div>
-        <div className="quick-open-body" aria-busy={search.loading || opening}>
+        <div
+          className="quick-open-body"
+          aria-busy={search.loading || opening || chatLoading}
+        >
           {error ? (
             <div className="quick-open-error" role="alert">
               {error}
@@ -337,33 +444,49 @@ export function QuickOpen({
             aria-label={
               mode === "text"
                 ? t("Search Space text")
-                : trimmedQuery
-                  ? t("Matching files")
-                  : t("Recent files")
+                : chats
+                  ? placeholder
+                  : trimmedQuery
+                    ? t("Matching files")
+                    : t("Recent files")
             }
           >
             {items.length === 0 ? (
               <li className="quick-open-empty" role="presentation">
                 {!error
-                  ? search.loading
-                    ? null
-                    : trimmedQuery
-                      ? mode === "text"
-                        ? t("No text matches in the scanned files.")
-                        : t("No matching files")
-                      : placeholder
+                  ? (mode === "chats" && !chat.history && !result) ||
+                    chatLoading
+                    ? t("Loading…")
+                    : search.loading
+                      ? null
+                      : trimmedQuery
+                        ? mode === "text"
+                          ? t("No text matches in the scanned files.")
+                          : mode === "chats"
+                            ? t("No matching sessions")
+                            : chats
+                              ? t("No matches")
+                              : t("No matching files")
+                        : placeholder
                   : null}
               </li>
             ) : (
               items.map((item, index) => {
-                const directory = item.tableId
-                  ? item.relativePath
-                  : item.relativePath.slice(
-                      0,
-                      item.relativePath.length - item.name.length
-                    )
-                const groupLabel =
-                  mode === "name" && index === 0
+                const directory = item.chatId
+                  ? item.badge
+                    ? t(item.badge)
+                    : ""
+                  : item.tableId
+                    ? item.relativePath
+                    : item.relativePath.slice(
+                        0,
+                        item.relativePath.length - item.name.length
+                      )
+                const groupLabel = item.chatId
+                  ? index === 0 || !items[index - 1]?.chatId
+                    ? t("Chats")
+                    : null
+                  : mode === "name" && index === 0
                     ? tableItems.length
                       ? t("Tables")
                       : trimmedQuery
@@ -377,8 +500,10 @@ export function QuickOpen({
                 return (
                   <li
                     key={
-                      item.tableId ??
-                      `${item.relativePath}:${item.hit?.start ?? ""}`
+                      item.chatId
+                        ? chatKey(item)
+                        : (item.tableId ??
+                          `${item.relativePath}:${item.hit?.start ?? ""}`)
                     }
                     role="presentation"
                     className={
@@ -402,9 +527,11 @@ export function QuickOpen({
                       aria-disabled={opening || undefined}
                       className={`quick-open-item${item.hit ? " quick-open-text-item" : ""}`}
                       title={
-                        item.hit
-                          ? `${item.relativePath}:${item.hit.line}:${item.hit.column}\n${item.hit.snippet}`
-                          : item.relativePath
+                        item.chatId
+                          ? (item.match?.snippet ?? item.name)
+                          : item.hit
+                            ? `${item.relativePath}:${item.hit.line}:${item.hit.column}\n${item.hit.snippet}`
+                            : item.relativePath
                       }
                       data-selected={
                         index === selectedIndex ? "true" : undefined
@@ -413,11 +540,13 @@ export function QuickOpen({
                       onMouseMove={(event) => {
                         if (!event.movementX && !event.movementY) return
                         revealSelectionRef.current = false
-                        setSelectedIndex(index)
+                        selectItem(index)
                       }}
                       onClick={() => pick(item)}
                     >
-                      {item.tableId ? (
+                      {item.chatId ? (
+                        <MessagesSquare aria-hidden="true" />
+                      ) : item.tableId ? (
                         <Table2 aria-hidden="true" />
                       ) : item.kind === "directory" ? (
                         <Folder aria-hidden="true" />
@@ -426,7 +555,27 @@ export function QuickOpen({
                       ) : (
                         <FileText aria-hidden="true" />
                       )}
-                      {item.hit ? (
+                      {item.match ? (
+                        <span className="quick-open-chat-match">
+                          <span>
+                            <SearchHighlight
+                              text={item.match.snippet}
+                              query={chatQuery}
+                            />
+                          </span>
+                          <small>
+                            {[
+                              item.match.role === "assistant"
+                                ? t("Agent")
+                                : t("You"),
+                              directory,
+                              item.name,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </small>
+                        </span>
+                      ) : item.hit ? (
                         <>
                           <span className="quick-open-snippet">
                             <SearchHighlight
@@ -461,6 +610,14 @@ export function QuickOpen({
             )}
           </ul>
           <div className="quick-open-status" role="status" aria-live="polite">
+            {chatQuery &&
+              !error &&
+              items.length > 0 &&
+              (!result
+                ? t("Loading…")
+                : result.failed
+                  ? t("Could not load chats")
+                  : null)}
             {mode === "text" && search.progress && !search.loading
               ? search.progress.stopped === "limit"
                 ? t(
@@ -488,8 +645,19 @@ export function QuickOpen({
               onClick={() => changeMode("name")}
             >
               <Folder />
-              {t("Files")}
+              {chats ? t("All") : t("Files")}
             </button>
+            {chats && (
+              <button
+                type="button"
+                aria-pressed={mode === "chats"}
+                disabled={opening}
+                onClick={() => changeMode("chats")}
+              >
+                <MessagesSquare />
+                {t("Chats")}
+              </button>
+            )}
             <button
               type="button"
               aria-pressed={mode === "text"}

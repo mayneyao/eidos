@@ -1,3 +1,5 @@
+import type { BrowserCommand, BrowserEvent } from "./sidebar-browser"
+import { AGENT_CHANNELS, type AgentBridge } from "./agent/contracts"
 import type { TextSearchProgress, TextSearchOptions } from "./text-search"
 import type { MarkdownLinkBatchOperation } from "./markdown-link-batch"
 import type {
@@ -152,6 +154,7 @@ export const IPC_CHANNELS = {
   navigationCommand: "eidos-lite:navigation-command",
   workspaceShortcutCommand: "eidos-lite:workspace-shortcut-command",
   terminalStart: "eidos-lite:terminal-start",
+  ...AGENT_CHANNELS,
   terminalShells: "eidos-lite:terminal-shells",
   terminalWrite: "eidos-lite:terminal-write",
   terminalWritePath: "eidos-lite:terminal-write-path",
@@ -163,6 +166,8 @@ export const IPC_CHANNELS = {
   takeLaunchFile: "eidos-lite:launch-file-take",
   openFile: "eidos-lite:file-open",
   previewTextFile: "eidos-lite:text-file-preview",
+  browserCommand: "eidos-lite:browser-command",
+  browserEvent: "eidos-lite:browser-event",
   htmlPreviewOpen: "eidos-lite:html-preview-open",
   htmlPreviewPointerDown: "eidos-lite:html-preview-pointer-down",
   htmlPreviewReload: "eidos-lite:html-preview-reload",
@@ -1008,6 +1013,8 @@ export interface EidosLitePreferences {
   /** Missing in older preference files; normalized to false. */
   hideSystemFieldsInRecords?: boolean
   builtInPlugins: EidosLiteBuiltInPlugins
+  agentFirst: boolean
+  agentBackground: "never" | "tasks" | "always"
   terminalShell: string | null
   keyboardShortcuts: EidosLiteKeyboardShortcuts
   /** Check for updates on startup; downloading always requires a user action. */
@@ -1780,7 +1787,9 @@ interface RuntimeCustomCalls {
   }
   pasteRows: {
     args: Parameters<NonNullable<EidosFileEditorDataSource["pasteRows"]>>
-    result: Awaited<ReturnType<EidosFileDataSource["insertRow"]>>
+    result: Awaited<ReturnType<EidosFileDataSource["insertRow"]>> & {
+      createdRowIds?: string[]
+    }
   }
   readContentLinkDocuments: {
     args: []
@@ -2156,7 +2165,9 @@ export interface PeerTransferDetail {
   error?: string
 }
 
-export interface EidosLiteApi extends PluginApi {
+export type { AgentActivity } from "./agent/contracts"
+
+export interface EidosLiteApi extends PluginApi, AgentBridge {
   readonly systemLocale?: string
   getSparkStatus(refresh?: boolean): Promise<SparkStatus>
   activateSpark(licenseId: number): Promise<SparkStatus>
@@ -2183,7 +2194,7 @@ export interface EidosLiteApi extends PluginApi {
   checkForUpdates(): Promise<EidosLiteUpdateStatus>
   downloadUpdate(): Promise<EidosLiteUpdateStatus>
   restartToInstallUpdate(): Promise<void>
-  openSettings(): Promise<void>
+  openSettings(page?: "models"): Promise<void>
   openFileProperties(path: string): Promise<void>
   selectFileProperties(path: string | null): Promise<void>
   getFilePropertiesTarget(): Promise<string | null>
@@ -2193,7 +2204,7 @@ export interface EidosLiteApi extends PluginApi {
   onFilePropertiesPrepareClose(listener: (token: string) => void): () => void
   replyFilePropertiesClose(token: string, allowed: boolean): void
   onSettingsNavigate?(
-    listener: (page: "devices" | "account-sync" | "files") => void
+    listener: (page: "devices" | "account-sync" | "files" | "models") => void
   ): () => void
   onSettingsSpaceFileEditorsChanged(listener: () => void): () => void
   openWhatsNew(): Promise<void>
@@ -2259,7 +2270,9 @@ export interface EidosLiteApi extends PluginApi {
     listener: (direction: EidosLiteNavigationDirection) => void
   ): () => void
   onWorkspaceShortcutCommand(
-    listener: (command: EidosLiteShortcutCommand) => void
+    listener: (
+      command: EidosLiteShortcutCommand | "close-workspace-tab"
+    ) => void
   ): () => void
   onClipboardCommand(
     listener: (command: EidosLiteClipboardCommand) => boolean
@@ -2290,6 +2303,8 @@ export interface EidosLiteApi extends PluginApi {
     modifiedAtMs: number
   } | null>
   previewTextFile(relativePath: string): Promise<TextFilePreviewResult>
+  browserCommand(command: BrowserCommand): Promise<void>
+  onBrowserEvent(handler: (event: BrowserEvent) => void): () => void
   openHtmlPreview(request: HtmlPreviewOpenRequest): Promise<string>
   onHtmlPreviewPointerDown(listener: () => void): () => void
   reloadHtmlPreview(previewId: string): Promise<void>
@@ -2488,7 +2503,10 @@ export interface EidosLiteApi extends PluginApi {
     encryption?: EidosSyncPasswordInput,
     selection?: EidosSyncProviderSelection
   ): Promise<EidosSyncCloneResponse>
-  runSync(action?: EidosSyncAction): Promise<EidosSyncRunResponse>
+  runSync(
+    action?: EidosSyncAction,
+    expectedSpaceId?: string
+  ): Promise<EidosSyncRunResponse>
   setSyncDraftState(spaceId: string | null, pending: boolean): void
   onSyncPrepareMaterialization(
     listener: (token: string, spaceId: string) => void

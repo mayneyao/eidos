@@ -303,6 +303,7 @@ function MarkdownEditorImplementation({
   focusRequestToken = 0,
   showToolbar = true,
   toolbarMode = "floating",
+  selectionAction,
   onDismissKeyboard,
   interactions,
   codeHighlightTokenizer,
@@ -407,6 +408,7 @@ function MarkdownEditorImplementation({
               />
             ) : (
               <FloatingToolbarPlugin
+                selectionAction={selectionAction}
                 items={registry.toolbar}
                 labels={resolvedLabels}
               />

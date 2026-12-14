@@ -141,6 +141,22 @@ const render = async (changes: Partial<typeof props> = {}) => {
   await act(async () => root.render(<FileSidebar {...props} />))
 }
 
+it("uses the workspace toolbar without a second title row for docked files", async () => {
+  const toolbarTarget = document.createElement("div")
+  await render({ toolbarTarget: null })
+  expect(container.querySelector(".file-sidebar > header")).toBeNull()
+  await render({ toolbarTarget })
+  expect(container.querySelector(".file-sidebar > header")).toBeNull()
+  expect(toolbarTarget.querySelector(".text-file-save-slot")).toBeTruthy()
+  const calls = preview.mock.calls.length
+  await act(async () =>
+    toolbarTarget
+      .querySelector<HTMLButtonElement>('[aria-label="Refresh"]')!
+      .click()
+  )
+  expect(preview.mock.calls.length).toBeGreaterThan(calls)
+})
+
 it("keeps media metadata beside the title and opens its file context menu", async () => {
   const onTitleContextMenu = vi.fn()
   await render({ onTitleContextMenu })

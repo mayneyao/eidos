@@ -440,22 +440,22 @@ const textHistoryProbe = `
   )
   if (!versionAction) throw new Error("Version History UI action is missing")
   if (document.querySelector(".version-panel")) {
-    versionAction.click()
+    document.querySelector('.workspace-tab [aria-label="Close History"]').click()
     await waitFor(
       () => !document.querySelector(".version-panel") && true,
       "closed Version History panel"
     )
   }
   versionAction.click()
+  const changesTab = await waitFor(
+    () => document.querySelector('.space-activity-menu [data-view="changes"]'),
+    "Changes menu item"
+  )
+  changesTab.click()
   const panel = await waitFor(
     () => document.querySelector(".version-panel"),
     "reopened Version History panel"
   )
-  const changesTab = [...panel.querySelectorAll('[role="tab"]')].find(
-    (candidate) => candidate.textContent?.trim() === "Changes"
-  )
-  if (!changesTab) throw new Error("Changes tab is missing")
-  changesTab.click()
   const changeTreeShell = await waitFor(
     () => document.querySelector(".version-change-tree-shell"),
     "working change tree"
@@ -507,10 +507,11 @@ const textHistoryProbe = `
     () => !document.querySelector(".version-inspector") && true,
     "closed working text diff"
   )
-  const historyTab = [...panel.querySelectorAll('[role="tab"]')].find(
-    (candidate) => candidate.textContent?.trim() === "History"
+  versionAction.click()
+  const historyTab = await waitFor(
+    () => document.querySelector('.space-activity-menu [data-view="history"]'),
+    "History menu item"
   )
-  if (!historyTab) throw new Error("History tab is missing")
   historyTab.click()
   const commitRow = await waitFor(
     () => [...document.querySelectorAll(".commit-row")].find(
@@ -998,10 +999,15 @@ const rendererProbe = `
     throw new Error("Resizable workbench shell is incomplete")
   }
   const syncAction = document.querySelector(
-    'button[data-titlebar-action="sync"]'
+    'button[data-titlebar-action="version"]'
   )
   if (!syncAction) throw new Error("Eidos Sync action is missing")
   syncAction.click()
+  const syncTab = await waitFor(
+    () => document.querySelector('.space-activity-menu [data-view="sync"]'),
+    "Sync settings menu item"
+  )
+  syncTab.click()
   const syncVersionGate = await waitFor(
     () => document.querySelector('.sync-dialog[data-sync-local-versions="required"]'),
     "local versioning prerequisite for Eidos Sync"
@@ -1010,7 +1016,7 @@ const rendererProbe = `
       syncVersionGate.querySelector("[data-sync-sign-in]")) {
     throw new Error("Eidos Sync did not require local versions before sign-in")
   }
-  const closeSyncVersionGate = syncVersionGate.querySelector('[aria-label="Close Eidos Sync"]')
+  const closeSyncVersionGate = document.querySelector('.workspace-tab [aria-label="Close Sync settings"]')
   if (!closeSyncVersionGate) throw new Error("Eidos Sync prerequisite close action is missing")
   closeSyncVersionGate.click()
   await waitFor(
@@ -1460,6 +1466,11 @@ const rendererProbe = `
   )
   if (!versionAction) throw new Error("Version action is missing")
   versionAction.click()
+  const changesItem = await waitFor(
+    () => document.querySelector('.space-activity-menu [data-view="changes"]'),
+    "Changes menu item before setup"
+  )
+  changesItem.click()
   const versionSetup = await waitFor(
     () => document.querySelector('.version-panel[data-version-initialized="false"]'),
     "Version setup panel"
@@ -1478,17 +1489,31 @@ const rendererProbe = `
         JSON.stringify(versioned.graft)
     )
   }
-  versionAction.click()
+  const closeHistory = await waitFor(
+    () => document.querySelector('.workspace-tab[data-selected="true"] [aria-label="Close History"]'),
+    "History opened after enabling versions"
+  )
+  closeHistory.click()
+  const closeChanges = await waitFor(
+    () => document.querySelector('.workspace-tab [aria-label="Close Changes"]'),
+    "Changes tab after closing History"
+  )
+  closeChanges.click()
   await waitFor(
     () => !document.querySelector(".version-panel") && true,
     "closed Version panel"
   )
   window.__eidosLiteSmokeStep = "signed-out Sync after enabling versions"
   const currentSyncAction = document.querySelector(
-    'button[data-titlebar-action="sync"]'
+    'button[data-titlebar-action="version"]'
   )
   if (!currentSyncAction) throw new Error("Eidos Sync action is missing after enabling versions")
   currentSyncAction.click()
+  const enabledSyncTab = await waitFor(
+    () => document.querySelector('.space-activity-menu [data-view="sync"]'),
+    "Sync settings after enabling versions"
+  )
+  enabledSyncTab.click()
   const syncPanel = await waitFor(
     () => {
       const candidate = document.querySelector('.sync-dialog[data-sync-mode="enable"]')
@@ -1555,7 +1580,7 @@ const rendererProbe = `
       "Eidos Sync signed-out gate is incomplete: " + JSON.stringify(syncControl)
     )
   }
-  const closeSync = syncPanel.querySelector('[aria-label="Close Eidos Sync"]')
+  const closeSync = document.querySelector('.workspace-tab [aria-label="Close Sync settings"]')
   if (!closeSync) throw new Error("Eidos Sync close action is missing")
   closeSync.click()
   await waitFor(
@@ -2101,6 +2126,11 @@ const rendererProbe = `
   )
   if (!historyButton) throw new Error("Version History UI action is missing")
   historyButton.click()
+  const historyItem = await waitFor(
+    () => document.querySelector('.space-activity-menu [data-view="history"]'),
+    "History menu item"
+  )
+  historyItem.click()
   await waitFor(() => document.querySelector(".version-panel"), "Version History panel")
   await new Promise((resolve) => setTimeout(resolve, 500))
   const diagnosticSummary = await window.eidosLite.getDiagnostics()

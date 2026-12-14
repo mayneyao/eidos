@@ -1,3 +1,4 @@
+import type { ExtensionInfo } from "../shared/agent/pi-extensions"
 import { viewResource } from "@eidos.space/plugin-runtime/view"
 import { localizePluginManifest } from "@eidos.space/plugin-runtime/i18n"
 import { localizeMarketplacePlugin } from "./plugin-localization"
@@ -58,8 +59,10 @@ export interface PluginDetailViewProps {
     name: string
     description?: string
     enabled: boolean
+    pi?: ExtensionInfo
     details: ReactNode
   }
+  compatibilityActions?: ReactNode
   marketplacePlugin?: MarketplacePlugin | null
   spaceAvailable?: boolean
   installSpaceName?: string
@@ -91,6 +94,7 @@ export function PluginDetailView({
   plugin,
   packagePreview,
   builtin,
+  compatibilityActions,
   marketplacePlugin,
   spaceAvailable = false,
   installSpaceName,
@@ -169,9 +173,11 @@ export function PluginDetailView({
   const githubRepository = packagePreview?.githubRepository
   const marketplaceOnly =
     !plugin && !builtin && !packagePreview && Boolean(marketplacePlugin)
+  const pi = builtin?.pi
   const pluginId = manifest?.id ?? builtin?.id ?? marketplacePlugin?.id ?? ""
-  const pluginVersion =
-    manifest?.version ?? marketplacePlugin?.version ?? "1.0.0"
+  const pluginVersion = pi
+    ? pi.npm?.version
+    : (manifest?.version ?? marketplacePlugin?.version ?? "1.0.0")
   const pluginIcon = manifest?.icon ?? marketplacePlugin?.icon
   const hasUpdate = Boolean(
     plugin &&
@@ -234,7 +240,7 @@ export function PluginDetailView({
   const repo = marketplacePlugin?.repo
 
   useEffect(() => {
-    if (!pluginId || !window.eidosLite?.pluginReadme) {
+    if (pi || !pluginId || !window.eidosLite?.pluginReadme) {
       setReadmeContent(null)
       setReadmeFallback(null)
       setReadmeSource(null)
@@ -320,6 +326,8 @@ export function PluginDetailView({
   const actions = manifest?.actions ?? []
   const formatters = manifest?.formatters ?? []
   const hooks = manifest?.hooks ?? []
+  const tools = manifest?.agent?.tools ?? []
+  const skills = manifest?.agent?.skills ?? []
   const placements = manifest?.placements ?? []
   const background = manifest?.background
   const backgroundNetwork =
@@ -337,11 +345,22 @@ export function PluginDetailView({
       : background
         ? "Isolated iframe sandbox and QuickJS background sandbox"
         : "Isolated iframe sandbox (null origin)"
+  const runtimeLabel =
+    [
+      views.length || manifest?.extension || manifest?.sidecar || background
+        ? t(execution)
+        : "",
+      tools.length ? "QuickJS · Agent" : "",
+    ]
+      .filter(Boolean)
+      .join(" + ") || t("No executable code")
   const totalContributions =
     views.length +
     actions.length +
     formatters.length +
     hooks.length +
+    tools.length +
+    skills.length +
     (background ? 1 : 0)
 
   const backgroundDetails = background && (
@@ -419,7 +438,7 @@ export function PluginDetailView({
   }
 
   const tabs: { key: DetailTab; label: string; count?: number }[] =
-    marketplaceOnly
+    marketplaceOnly || pi
       ? [
           { key: "details", label: t("Details") },
           ...(isMobile
@@ -498,186 +517,230 @@ export function PluginDetailView({
               <code>{pluginId}</code>
             </dd>
           </div>
-          <div className="plugin-prop-item">
-            <dt>{t("Version")}</dt>
-            <dd>
-              {hasUpdate && marketplacePlugin ? (
-                <span>
-                  v{manifest?.version} → v{marketplacePlugin.version}{" "}
-                  <span
-                    className="plugin-pill-status is-update"
-                    style={{ marginLeft: 6, verticalAlign: "middle" }}
-                  >
-                    {t("Update available")}
+          {pluginVersion && (
+            <div className="plugin-prop-item">
+              <dt>{t("Version")}</dt>
+              <dd>
+                {hasUpdate && marketplacePlugin ? (
+                  <span>
+                    v{manifest?.version} → v{marketplacePlugin.version}{" "}
+                    <span
+                      className="plugin-pill-status is-update"
+                      style={{ marginLeft: 6, verticalAlign: "middle" }}
+                    >
+                      {t("Update available")}
+                    </span>
                   </span>
-                </span>
-              ) : (
-                pluginVersion
-              )}
-            </dd>
-          </div>
-          <div className="plugin-prop-item">
-            <dt>{t("Minimum Plugin API")}</dt>
-            <dd>{manifest?.requires?.pluginApi ?? t("Undeclared")}</dd>
-          </div>
-          <div className="plugin-prop-item">
-            <dt>{t("Host Plugin API")}</dt>
-            <dd>{pluginHostInfo("eidos-lite").pluginApiVersion}</dd>
-          </div>
+                ) : (
+                  pluginVersion
+                )}
+              </dd>
+            </div>
+          )}
+          {!pi && (
+            <>
+              <div className="plugin-prop-item">
+                <dt>{t("Minimum Plugin API")}</dt>
+                <dd>{manifest?.requires?.pluginApi ?? t("Undeclared")}</dd>
+              </div>
+              <div className="plugin-prop-item">
+                <dt>{t("Host Plugin API")}</dt>
+                <dd>{pluginHostInfo("eidos-lite").pluginApiVersion}</dd>
+              </div>
+            </>
+          )}
           <div className="plugin-prop-item">
             <dt>{t("Type")}</dt>
             <dd>
-              {builtin
-                ? t("Built-in")
-                : isTheme
-                  ? t("Theme")
-                  : githubRepository
-                    ? "GitHub"
-                    : packagePreview
-                      ? t("Local package")
-                      : marketplaceOnly
-                        ? t("Marketplace")
-                        : plugin?.developmentPath
-                          ? t("Development")
-                          : t("Packaged")}
+              {pi
+                ? t("Pi extension")
+                : builtin
+                  ? t("Built-in")
+                  : isTheme
+                    ? t("Theme")
+                    : githubRepository
+                      ? "GitHub"
+                      : packagePreview
+                        ? t("Local package")
+                        : marketplaceOnly
+                          ? t("Marketplace")
+                          : plugin?.developmentPath
+                            ? t("Development")
+                            : t("Packaged")}
             </dd>
           </div>
         </dl>
       </div>
 
-      {/* Capabilities count */}
-      {!isTheme && (
+      {pi ? (
         <div className="plugin-sidebar-group">
           <h3 className="plugin-sidebar-heading">{t("Capabilities")}</h3>
           <dl className="plugin-prop-list">
             <div className="plugin-prop-item">
-              <dt>{t("Views")}</dt>
-              <dd>{views.length}</dd>
+              <dt>{t("Execution")}</dt>
+              <dd>{t("Full access only")}</dd>
             </div>
-            <div className="plugin-prop-item">
-              <dt>{t("Actions & Commands")}</dt>
-              <dd>{actions.length}</dd>
-            </div>
-            <div className="plugin-prop-item">
-              <dt>{t("Formatters")}</dt>
-              <dd>{formatters.length}</dd>
-            </div>
-            {hooks.length > 0 && (
-              <div className="plugin-prop-item">
-                <dt>{t("File hooks")}</dt>
-                <dd>{hooks.length}</dd>
-              </div>
-            )}
-            {background && (
-              <div className="plugin-prop-item">
-                <dt>{t("Background service")}</dt>
-                <dd>1</dd>
-              </div>
-            )}
-            {manifest?.sidecar && (
-              <div className="plugin-prop-item">
-                <dt>{t("Native process")}</dt>
-                <dd>{manifest.sidecar.command}</dd>
-              </div>
+            {pi.capabilities && (
+              <>
+                <div className="plugin-prop-item">
+                  <dt>{t("Tools")}</dt>
+                  <dd>{pi.capabilities.tools.length}</dd>
+                </div>
+                <div className="plugin-prop-item">
+                  <dt>{t("Commands")}</dt>
+                  <dd>{pi.capabilities.commands.length}</dd>
+                </div>
+              </>
             )}
           </dl>
         </div>
-      )}
-
-      {/* Security Summary */}
-      <div className="plugin-sidebar-group">
-        <h3 className="plugin-sidebar-heading">{t("Security & Sandbox")}</h3>
-        <dl className="plugin-prop-list">
-          <div className="plugin-prop-item">
-            <dt>{t("Execution")}</dt>
-            <dd>{t(execution)}</dd>
-          </div>
-          <div className="plugin-prop-item">
-            <dt>{t(background ? "Page network access" : "Network Access")}</dt>
-            <dd>
-              {isTheme ? (
-                <span>{t("No network access")}</span>
-              ) : publicPageNetwork ? (
-                <span>{t("All public HTTPS services")}</span>
-              ) : hasConnections ? (
-                <span>{t("Authenticated connections")}</span>
-              ) : manifest?.browser?.networkOrigins?.length ? (
-                <span>{manifest.browser.networkOrigins.length} domain(s)</span>
-              ) : (
-                <span>{t("No external network access (100% offline)")}</span>
-              )}
-            </dd>
-          </div>
-        </dl>
-      </div>
-
-      {background && (
-        <div className="plugin-sidebar-group">
-          <h3 className="plugin-sidebar-heading">{t("Background service")}</h3>
-          <dl className="plugin-prop-list">
-            <div className="plugin-prop-item">
-              <dt>{t("Startup")}</dt>
-              <dd>
-                {t(
-                  background.autoStart
-                    ? "Automatically when this Space opens, after approval"
-                    : "Started by a plugin page or command, after approval"
+      ) : (
+        <>
+          {/* Capabilities count */}
+          {!isTheme && (
+            <div className="plugin-sidebar-group">
+              <h3 className="plugin-sidebar-heading">{t("Capabilities")}</h3>
+              <dl className="plugin-prop-list">
+                <div className="plugin-prop-item">
+                  <dt>{t("Views")}</dt>
+                  <dd>{views.length}</dd>
+                </div>
+                <div className="plugin-prop-item">
+                  <dt>{t("Actions & Commands")}</dt>
+                  <dd>{actions.length}</dd>
+                </div>
+                <div className="plugin-prop-item">
+                  <dt>{t("Formatters")}</dt>
+                  <dd>{formatters.length}</dd>
+                </div>
+                {hooks.length > 0 && (
+                  <div className="plugin-prop-item">
+                    <dt>{t("File hooks")}</dt>
+                    <dd>{hooks.length}</dd>
+                  </div>
                 )}
-              </dd>
+                {background && (
+                  <div className="plugin-prop-item">
+                    <dt>{t("Background service")}</dt>
+                    <dd>1</dd>
+                  </div>
+                )}
+                {manifest?.sidecar && (
+                  <div className="plugin-prop-item">
+                    <dt>{t("Native process")}</dt>
+                    <dd>{manifest.sidecar.command}</dd>
+                  </div>
+                )}
+              </dl>
             </div>
-            <div className="plugin-prop-item">
-              <dt>{t("Background network access")}</dt>
-              <dd className="break-all">
-                {backgroundNetwork || t("No network access")}
-              </dd>
-            </div>
-          </dl>
-        </div>
-      )}
+          )}
 
-      {/* Resources & Links */}
-      <div className="plugin-sidebar-group">
-        <h3 className="plugin-sidebar-heading">{t("Resources")}</h3>
-        <div className="plugin-resource-links">
-          {marketplacePlugin?.repo ? (
-            <a
-              href={
-                marketplacePlugin.repo.startsWith("http")
-                  ? marketplacePlugin.repo
-                  : `https://github.com/${marketplacePlugin.repo}`
-              }
-              target="_blank"
-              rel="noreferrer"
-              className="plugin-resource-link"
-              onClick={(e) => {
-                e.preventDefault()
-                const url = marketplacePlugin.repo.startsWith("http")
-                  ? marketplacePlugin.repo
-                  : `https://github.com/${marketplacePlugin.repo}`
-                void window.eidosLite?.openExternalUrl(url)
-              }}
-            >
-              <ExternalLink size={13} aria-hidden="true" />
-              <span>{t("Repository")}</span>
-            </a>
-          ) : null}
-          {plugin?.developmentPath ? (
-            <div className="plugin-resource-dev-path">
-              <span className="text-muted-foreground text-xs">
-                {t("Load development source…")}:
-              </span>
-              <code className="break-all text-[11px] block mt-1">
-                {plugin.developmentPath}
-              </code>
+          {/* Security Summary */}
+          <div className="plugin-sidebar-group">
+            <h3 className="plugin-sidebar-heading">
+              {t("Security & Sandbox")}
+            </h3>
+            <dl className="plugin-prop-list">
+              <div className="plugin-prop-item">
+                <dt>{t("Execution")}</dt>
+                <dd>{runtimeLabel}</dd>
+              </div>
+              <div className="plugin-prop-item">
+                <dt>
+                  {t(background ? "Page network access" : "Network Access")}
+                </dt>
+                <dd>
+                  {isTheme ? (
+                    <span>{t("No network access")}</span>
+                  ) : publicPageNetwork ? (
+                    <span>{t("All public HTTPS services")}</span>
+                  ) : hasConnections ? (
+                    <span>{t("Authenticated connections")}</span>
+                  ) : manifest?.browser?.networkOrigins?.length ? (
+                    <span>
+                      {manifest.browser.networkOrigins.length} domain(s)
+                    </span>
+                  ) : (
+                    <span>
+                      {t("No external network access (100% offline)")}
+                    </span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          {background && (
+            <div className="plugin-sidebar-group">
+              <h3 className="plugin-sidebar-heading">
+                {t("Background service")}
+              </h3>
+              <dl className="plugin-prop-list">
+                <div className="plugin-prop-item">
+                  <dt>{t("Startup")}</dt>
+                  <dd>
+                    {t(
+                      background.autoStart
+                        ? "Automatically when this Space opens, after approval"
+                        : "Started by a plugin page or command, after approval"
+                    )}
+                  </dd>
+                </div>
+                <div className="plugin-prop-item">
+                  <dt>{t("Background network access")}</dt>
+                  <dd className="break-all">
+                    {backgroundNetwork || t("No network access")}
+                  </dd>
+                </div>
+              </dl>
             </div>
-          ) : null}
-          {!marketplacePlugin?.repo && !plugin?.developmentPath ? (
-            <p className="text-muted-foreground text-xs">
-              {t("Eidos Plugins 1.0 Local Runtime")}
-            </p>
-          ) : null}
-        </div>
-      </div>
+          )}
+
+          {/* Resources & Links */}
+          <div className="plugin-sidebar-group">
+            <h3 className="plugin-sidebar-heading">{t("Resources")}</h3>
+            <div className="plugin-resource-links">
+              {marketplacePlugin?.repo ? (
+                <a
+                  href={
+                    marketplacePlugin.repo.startsWith("http")
+                      ? marketplacePlugin.repo
+                      : `https://github.com/${marketplacePlugin.repo}`
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  className="plugin-resource-link"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    const url = marketplacePlugin.repo.startsWith("http")
+                      ? marketplacePlugin.repo
+                      : `https://github.com/${marketplacePlugin.repo}`
+                    void window.eidosLite?.openExternalUrl(url)
+                  }}
+                >
+                  <ExternalLink size={13} aria-hidden="true" />
+                  <span>{t("Repository")}</span>
+                </a>
+              ) : null}
+              {plugin?.developmentPath ? (
+                <div className="plugin-resource-dev-path">
+                  <span className="text-muted-foreground text-xs">
+                    {t("Load development source…")}:
+                  </span>
+                  <code className="break-all text-[11px] block mt-1">
+                    {plugin.developmentPath}
+                  </code>
+                </div>
+              ) : null}
+              {!marketplacePlugin?.repo && !plugin?.developmentPath ? (
+                <p className="text-muted-foreground text-xs">
+                  {t("Eidos Plugins 1.0 Local Runtime")}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   )
 
@@ -746,11 +809,15 @@ export function PluginDetailView({
             </span>
             <span className="plugin-detail-dot">·</span>
             <span className="plugin-detail-version">
-              {builtin
-                ? t("Built-in")
-                : plugin?.unavailable
-                  ? t("Unknown version")
-                  : `v${pluginVersion}`}
+              {pi
+                ? [t("Pi extension"), pi.npm && `npm · v${pi.npm.version}`]
+                    .filter(Boolean)
+                    .join(" · ")
+                : builtin
+                  ? t("Built-in")
+                  : plugin?.unavailable
+                    ? t("Unknown version")
+                    : `v${pluginVersion}`}
             </span>
             {previewPending && plugin && (
               <span className="plugin-detail-version">
@@ -783,13 +850,13 @@ export function PluginDetailView({
                 <span className="plugin-detail-dot">·</span>
               </>
             )}
-            {plugin ? (
+            {plugin || pi ? (
               <span
                 className={`plugin-status-pill ${
-                  plugin.enabled ? "is-enabled" : "is-disabled"
+                  (plugin ?? pi)?.enabled ? "is-enabled" : "is-disabled"
                 }`}
               >
-                {plugin.unavailable ? (
+                {(plugin ?? pi)?.unavailable ? (
                   <>
                     <CircleSlash
                       size={12}
@@ -798,7 +865,7 @@ export function PluginDetailView({
                     />
                     <span>{t("Unavailable")}</span>
                   </>
-                ) : plugin.enabled ? (
+                ) : (plugin ?? pi)?.enabled ? (
                   <>
                     <CheckCircle2
                       size={12}
@@ -848,6 +915,7 @@ export function PluginDetailView({
           )}
 
           <div className="plugin-detail-actions">
+            {compatibilityActions}
             {packagePreview && previewPending && onInstall && (
               <PluginMarketplaceInstallButton
                 same={false}
@@ -1217,6 +1285,33 @@ export function PluginDetailView({
 
           {activeTab === "features" && (
             <div className="plugin-tab-features space-y-6">
+              {manifest?.agent && (
+                <section className="plugin-section-card">
+                  <h2 className="plugin-section-title">Agent</h2>
+                  <div className="plugin-table-list">
+                    {tools.map((tool) => (
+                      <div key={tool.id} className="plugin-table-row">
+                        <div className="plugin-table-row-info">
+                          <strong>{tool.id} · QuickJS</strong>
+                          <span>{tool.description}</span>
+                          {tool.extensions && (
+                            <code>{tool.extensions.join(", ")}</code>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    {skills.map((skill) => (
+                      <details className="plugin-table-row-info" key={skill.id}>
+                        <summary>
+                          /plugin:{manifest.id}:{skill.id}
+                        </summary>
+                        <p>{skill.description}</p>
+                        <pre className="pi-extension-source">{skill.body}</pre>
+                      </details>
+                    ))}
+                  </div>
+                </section>
+              )}
               {backgroundDetails}
               {/* Views */}
               {views.length > 0 && (
@@ -1449,7 +1544,7 @@ export function PluginDetailView({
                       <span className="plugin-spec-label">
                         {t("Execution")}
                       </span>
-                      <span className="plugin-spec-value">{t(execution)}</span>
+                      <span className="plugin-spec-value">{runtimeLabel}</span>
                     </div>
                     <div className="plugin-spec-item">
                       <span className="plugin-spec-label">

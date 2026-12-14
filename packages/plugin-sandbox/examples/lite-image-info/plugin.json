@@ -1,0 +1,58 @@
+{
+  "apiVersion": 1,
+  "id": "example.image-info",
+  "name": "Image inspector",
+  "version": "1.1.0",
+  "requires": {
+    "pluginApi": "3.16.0"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Image inspector",
+      "kind": "file",
+      "access": "read",
+      "entry": "./main.ts"
+    }
+  ],
+  "placements": [
+    {
+      "location": "file/open",
+      "view": "main",
+      "extensions": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".ico"]
+    }
+  ],
+  "agent": {
+    "tools": [
+      {
+        "id": "dimensions",
+        "description": "Read encoded pixel dimensions from PNG, JPG/JPEG, WebP, GIF, BMP or ICO headers. Returns the canvas size for animations and the largest icon for ICO.",
+        "extensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".webp",
+          ".gif",
+          ".bmp",
+          ".ico"
+        ],
+        "entry": "./dimensions.ts",
+        "ui": {
+          "title": "Image dimensions",
+          "status": "Reading image dimensions…",
+          "fields": [
+            { "key": "width", "label": "Width (px)" },
+            { "key": "height", "label": "Height (px)" }
+          ]
+        }
+      }
+    ],
+    "skills": [
+      {
+        "id": "inspect",
+        "description": "Inspect image dimensions and aspect ratio",
+        "body": "Use dimensions to inspect the specified PNG, JPG/JPEG, WebP, GIF, BMP or ICO file. Report encoded width and height in pixels and the reduced aspect ratio. For animations use canvas size, for ICO the largest icon. Ask for an image path if missing. If the header is unsupported or incomplete, explain the limitation without guessing."
+      }
+    ]
+  }
+}

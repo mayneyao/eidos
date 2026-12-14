@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties, type KeyboardEvent } from "react"
-import { FolderTree, LayoutList } from "lucide-react"
+import { FolderTree, LayoutList, MessagesSquare } from "lucide-react"
 import type { ExplorerLayout } from "./explorer-layout"
 import { useEidosLiteI18n } from "./i18n"
 import { PluginIcon, type PluginIconDefinition } from "./plugin-icon"
@@ -11,6 +11,9 @@ export function ExplorerLayoutSwitch({
   plugins = [],
   selectedPlugin = null,
   onPluginSelect,
+  sessions,
+  onSessions,
+  agentFirst = false,
 }: {
   value: ExplorerLayout
   disabled?: boolean
@@ -23,14 +26,26 @@ export function ExplorerLayoutSwitch({
   }[]
   selectedPlugin?: string | null
   onPluginSelect?(key: string): void
+  sessions?: boolean
+  onSessions?(): void
+  agentFirst?: boolean
 }) {
   const { t } = useEidosLiteI18n()
   const group = useRef<HTMLDivElement>(null)
-  const choices = ["tree", "modified", ...plugins.map((plugin) => plugin.key)]
-  const selected = selectedPlugin ?? value
+  const files = [
+    { key: "tree", label: t("Folders"), Icon: FolderTree },
+    { key: "modified", label: t("Recent files"), Icon: LayoutList },
+  ]
+  const chats = onSessions
+    ? [{ key: "sessions", label: t("Sessions"), Icon: MessagesSquare }]
+    : []
+  const builtIns = agentFirst ? [...chats, ...files] : [...files, ...chats]
+  const choices = [...builtIns, ...plugins].map((item) => item.key)
+  const selected = sessions ? "sessions" : (selectedPlugin ?? value)
   const index = Math.max(0, choices.indexOf(selected))
   const choose = (key: string) => {
     if (key === "tree" || key === "modified") onChange(key)
+    else if (key === "sessions") onSessions?.()
     else onPluginSelect?.(key)
   }
   const keyboard = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -72,28 +87,20 @@ export function ExplorerLayoutSwitch({
       onKeyDown={keyboard}
     >
       <span className="explorer-layout-indicator" aria-hidden="true" />
-      <button
-        type="button"
-        data-layout="tree"
-        disabled={disabled}
-        aria-label={t("Folders")}
-        title={t("Folders")}
-        aria-pressed={selected === "tree"}
-        onClick={() => onChange("tree")}
-      >
-        <FolderTree aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        data-layout="modified"
-        disabled={disabled}
-        aria-label={t("Recent files")}
-        title={t("Recent files")}
-        aria-pressed={selected === "modified"}
-        onClick={() => onChange("modified")}
-      >
-        <LayoutList aria-hidden="true" />
-      </button>
+      {builtIns.map(({ key, label, Icon }) => (
+        <button
+          key={key}
+          type="button"
+          data-layout={key}
+          disabled={disabled}
+          aria-label={label}
+          title={label}
+          aria-pressed={selected === key}
+          onClick={() => choose(key)}
+        >
+          <Icon aria-hidden="true" />
+        </button>
+      ))}
       {plugins.map((plugin) => (
         <button
           key={plugin.key}

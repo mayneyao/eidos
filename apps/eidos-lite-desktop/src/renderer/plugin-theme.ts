@@ -16,6 +16,11 @@ export function pluginTheme(
       "surface-selected": "--surface-selected",
       border: "--line",
       accent: "--lite-accent",
+      neutral: "--tone-neutral",
+      warning: "--warning",
+      danger: "--danger",
+      success: "--success",
+      focus: "--focus",
       "scrollbar-thumb": "--scrollbar-thumb",
       "scrollbar-thumb-hover": "--scrollbar-thumb-hover",
       "scrollbar-thumb-active": "--scrollbar-thumb-active",
@@ -23,6 +28,9 @@ export function pluginTheme(
       probe.style.color = `var(${token})`
       values[`--eidos-${name}`] = getComputedStyle(probe).color
     }
+    probe.style.borderRadius = "var(--control-radius)"
+    values["--eidos-control-radius"] =
+      getComputedStyle(probe).borderTopLeftRadius
     values["--eidos-font-family"] = style.fontFamily
     values["--eidos-color-scheme"] = style.colorScheme
     return values

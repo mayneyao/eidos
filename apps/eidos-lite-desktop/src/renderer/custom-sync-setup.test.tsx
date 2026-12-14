@@ -13,38 +13,30 @@ it("shows transfer activity without inventing a total or rounding small transfer
   Object.defineProperty(window, "eidosLite", {
     configurable: true,
     value: {
-      getSparkStatus: vi
-        .fn()
-        .mockResolvedValue({
-          state: "active",
-          features: ["custom-graft-sync"],
-          licenses: [],
-        }),
-      listCustomSyncServers: vi
-        .fn()
-        .mockResolvedValue([
-          {
-            id: "home",
-            name: "Home",
-            origin: "https://example.test",
-            credentialAvailable: true,
-          },
-        ]),
-      getSyncStatus: vi
-        .fn()
-        .mockResolvedValue({
-          canEnable: true,
-          deviceUnlockAvailable: true,
-          defaultPasswordConfigured: true,
-        }),
-      getSyncPreflight: vi
-        .fn()
-        .mockResolvedValue({
-          manifestId: "manifest",
-          blockerCount: 0,
-          fileCount: 1,
-          totalBytes: 8192,
-        }),
+      getSparkStatus: vi.fn().mockResolvedValue({
+        state: "active",
+        features: ["custom-graft-sync"],
+        licenses: [],
+      }),
+      listCustomSyncServers: vi.fn().mockResolvedValue([
+        {
+          id: "home",
+          name: "Home",
+          origin: "https://example.test",
+          credentialAvailable: true,
+        },
+      ]),
+      getSyncStatus: vi.fn().mockResolvedValue({
+        canEnable: true,
+        deviceUnlockAvailable: true,
+        defaultPasswordConfigured: true,
+      }),
+      getSyncPreflight: vi.fn().mockResolvedValue({
+        manifestId: "manifest",
+        blockerCount: 0,
+        fileCount: 1,
+        totalBytes: 8192,
+      }),
       enableSync: vi.fn().mockReturnValue(result),
     },
   })
@@ -151,7 +143,7 @@ it("offers a retry if Spark or saved servers cannot be loaded", async () => {
     )
     expect(getSparkStatus).toHaveBeenCalledTimes(2)
     expect(host.querySelector('[role="alert"]')).toBeNull()
-    expect(host.textContent).toContain("Add a server in Account & Services")
+    expect(host.textContent).toContain("Add a server in Account")
   } finally {
     await act(async () => root.unmount())
   }

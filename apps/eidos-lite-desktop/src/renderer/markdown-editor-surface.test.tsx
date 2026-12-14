@@ -601,6 +601,42 @@ describe("MarkdownEditorSurface", () => {
     expect(sourceEditor).not.toHaveBeenCalled()
   })
 
+  it("targets only the requested pane when both show the same Markdown file", async () => {
+    const editor = () =>
+      createElement(MarkdownEditorSurface, {
+        documentKey: "readme.md",
+        relativePath: "readme.md",
+        assetDocumentPath: "readme.md",
+        content: "# Draft",
+        editingMode: "wysiwyg",
+        theme: "light",
+        onChange: vi.fn(),
+      })
+    await act(async () => {
+      root.render(
+        createElement(
+          "div",
+          null,
+          editor(),
+          createElement("aside", { className: "file-sidebar" }, editor())
+        )
+      )
+    })
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent("eidos-lite:toggle-markdown-editing-mode", {
+          detail: { relativePath: "readme.md", sidebar: true },
+        })
+      )
+    })
+    expect(
+      Array.from(
+        container.querySelectorAll("[data-markdown-editing-mode]"),
+        (el) => el.getAttribute("data-markdown-editing-mode")
+      )
+    ).toEqual(["wysiwyg", "source"])
+  })
+
   it.each(["source", "wysiwyg"] as const)(
     "toggles %s mode while preserving the current draft",
     async (editingMode) => {

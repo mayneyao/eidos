@@ -103,6 +103,31 @@ async function show(path: string, head = "head") {
 const title = () =>
   host.querySelector(".version-inspector-breadcrumbs")?.textContent
 
+it("keeps a single file title and close action inside the expanded review toolbar", async () => {
+  window.eidosLite = {
+    getWorkingTextDiff: async () => content("README.md"),
+  } as unknown as EidosLiteApi
+  await act(async () =>
+    root.render(
+      createElement(VersionDiffPreview, {
+        compactReview: true,
+        inspection: inspection("README.md"),
+        theme: "light",
+        onClose() {},
+      })
+    )
+  )
+  expect(host.querySelector(".version-inspector-bar")).toBeNull()
+  const toolbar = host.querySelector(".version-text-diff-toolbar")!
+  expect(
+    toolbar.querySelector(".version-inspector-breadcrumbs")?.textContent
+  ).toBe("README.md")
+  expect(toolbar.querySelector(".active-file-close")).toBeTruthy()
+  expect(host.querySelectorAll(".version-inspector-breadcrumbs")).toHaveLength(
+    1
+  )
+})
+
 it("keeps the first editor frame and shows only delayed toolbar progress", async () => {
   vi.useFakeTimers()
   const read = deferred<SpaceVersionTextContentDiff>()

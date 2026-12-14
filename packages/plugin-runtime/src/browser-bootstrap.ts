@@ -57,11 +57,22 @@ export type BrowserBinding = {
   capabilities?: ViewCapability[]
   connections?: boolean
   explorer?: ExplorerState
+  agent?: boolean
+  agentDatabase?: boolean
   sidecar?: boolean
 } & (
   | { kind: "eidos"; file?: FileMetadata }
   | { kind: "document"; file?: FileMetadata }
-  | { kind: "page"; route: string }
+  | {
+      kind: "page"
+      route: string
+      result?: {
+        tool: string
+        json: string
+        sessionId?: string
+        draft?: boolean
+      }
+    }
   | { kind: "table"; tableId: string; viewId: string }
   | {
       kind: "media"
@@ -102,6 +113,12 @@ export function bootstrap(
       "surface-selected",
       "border",
       "accent",
+      "neutral",
+      "warning",
+      "danger",
+      "success",
+      "focus",
+      "control-radius",
       "scrollbar-thumb",
       "scrollbar-thumb-hover",
       "scrollbar-thumb-active",
@@ -112,11 +129,13 @@ export function bootstrap(
       const token = tokens[key]
       if (typeof token !== "string" || token.length > 256) continue
       const property =
-        name === "font-family"
-          ? "font-family"
-          : name === "color-scheme"
-            ? "color-scheme"
-            : "color"
+        name === "control-radius"
+          ? "border-radius"
+          : name === "font-family"
+            ? "font-family"
+            : name === "color-scheme"
+              ? "color-scheme"
+              : "color"
       if (CSS.supports(property, token) && !/url\s*\(|var\s*\(/i.test(token))
         window.document.documentElement.style.setProperty(key, token)
     }
@@ -384,6 +403,40 @@ export function bootstrap(
     i18n,
     presentation: { mode: binding.embedded ? "embedded" : "standalone" },
     capabilities: {
+      agentDatabase: binding.agentDatabase
+        ? {
+            status: () => call("agent.database", { action: "status" }),
+            connect: (options) =>
+              call("agent.database", { ...options, action: "connect" }),
+            disconnect: () => call("agent.database", { action: "disconnect" }),
+            request: (input) =>
+              call("agent.database", { action: "request", input }),
+          }
+        : undefined,
+      agent: binding.agent
+        ? {
+            async onActivity(listener) {
+              const id = crypto.randomUUID()
+              observers.set(id, (data) =>
+                listener(data as Parameters<typeof listener>[0])
+              )
+              const subscription = own({
+                dispose() {
+                  observers.delete(id)
+                  subscriptions.delete(subscription)
+                  void call("agent.unobserve", { id }).catch(() => {})
+                },
+              })
+              try {
+                await call("agent.observe", { id })
+                return subscription
+              } catch (error) {
+                subscription.dispose()
+                throw error
+              }
+            },
+          }
+        : undefined,
       sidecar: binding.sidecar
         ? {
             status: () => call("sidecar.status"),
@@ -837,7 +890,25 @@ export function bootstrap(
     },
     binding:
       binding.kind === "page"
-        ? { kind: "page", route: binding.route }
+        ? {
+            kind: "page",
+            route: binding.route,
+            ...(binding.result
+              ? {
+                  result: {
+                    ...(binding.result.draft
+                      ? {
+                          proposeDraft: (text: string) =>
+                            call<void>("agent.proposeDraft", { text }),
+                        }
+                      : {}),
+                    tool: binding.result.tool,
+                    value: JSON.parse(binding.result.json),
+                    sessionId: binding.result.sessionId,
+                  },
+                }
+              : {}),
+          }
         : {
             kind: "file",
             file: { id: file?.path ?? "current", ...file },

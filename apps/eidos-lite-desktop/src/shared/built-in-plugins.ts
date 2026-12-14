@@ -1,6 +1,6 @@
 import type { EidosLiteShortcutCommand } from "./keyboard-shortcuts"
 
-export const EIDOS_LITE_BUILT_IN_PLUGIN_IDS = ["terminal"] as const
+export const EIDOS_LITE_BUILT_IN_PLUGIN_IDS = ["terminal", "agent"] as const
 
 export type EidosLiteBuiltInPluginId =
   (typeof EIDOS_LITE_BUILT_IN_PLUGIN_IDS)[number]
@@ -8,7 +8,7 @@ export type EidosLiteBuiltInPluginId =
 export type EidosLiteBuiltInPlugins = Record<EidosLiteBuiltInPluginId, boolean>
 
 export const DEFAULT_EIDOS_LITE_BUILT_IN_PLUGINS: EidosLiteBuiltInPlugins =
-  Object.freeze({ terminal: false })
+  Object.freeze({ terminal: false, agent: true })
 
 export function isEidosLiteBuiltInPlugins(
   value: unknown
@@ -31,6 +31,10 @@ export function normalizeEidosLiteBuiltInPlugins(
       ? (value as Record<string, unknown>)
       : {}
   return {
+    agent:
+      typeof candidate.agent === "boolean"
+        ? candidate.agent
+        : DEFAULT_EIDOS_LITE_BUILT_IN_PLUGINS.agent,
     terminal:
       typeof candidate.terminal === "boolean"
         ? candidate.terminal
@@ -42,6 +46,7 @@ export function isEidosLiteShortcutEnabled(
   command: EidosLiteShortcutCommand,
   plugins: EidosLiteBuiltInPlugins
 ): boolean {
+  if (command === "toggle-side-chat") return plugins.agent
   if (command === "toggle-terminal" || command === "toggle-terminal-position") {
     return plugins.terminal
   }

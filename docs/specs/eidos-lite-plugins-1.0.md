@@ -1,8 +1,144 @@
-# Eidos Plugins — API 3.13
+# Eidos Plugins — API 3.21
 
 Status: Normative source-tree contract; release availability is determined by the installed host
 
-Plugin API: 3.13.0
+Plugin API: 3.21.0
+
+## Concurrent activity
+
+API 3.21 metrics observers may receive `selected` for the selected main chat,
+`startedAt` on measured requests and a `pending` sample with request start
+`startedAt`, sample time `sampledAt` (Unix milliseconds) and estimated output
+token count `output`. Only the same window and Space are visible. Result views
+remain scoped to their originating session. Only approved packages declaring
+`agent.sessionTitles: true` with metrics and API 3.21 or later may also receive
+`title` (up to 120 UTF-16 code units). Approval must disclose that titles can
+contain user message text.
+
+## Experimental agent database
+
+API 3.20 supports `agent.database` with a required page and a declared agent tool
+ID as `handler`. Optional `context` and `completed` flags accept true only. Standalone
+pages use `ctx.capabilities.agentDatabase` for status, connection requests, page
+requests and disconnection. The host must confirm access and scope grants to the
+Space, package hash, path and file ID of one dedicated root-level .eidos file.
+Disabling or disconnecting revokes access. Tool results may reach the model.
+
+The sandbox receives schema, page, context, completed or tool events. The schema
+response maps table names to fields, with an implicit Name text label, null for
+other text fields and target table names for forward many-valued relations.
+Other events include a snapshot of text and relation fields (up to eight tables,
+1000 rows per table and 400000 bytes of row data). Return result and optional
+changes. Up to 20 sequential row operations use Runtime revision checks.
+A group of operations is not atomic.
+
+Context and completion require separate opt-ins, off by default. Ordinary prompts
+may supply up to 8192 characters. Context is read-only. The host considers up to
+four handlers, waits up to 1.5 seconds, and includes up to 2000 characters each
+and 4000 combined as ephemeral untrusted reference data for that turn. Successful
+ordinary writable turns may supply final visible user and assistant text (up to
+8192 characters each) and session and message IDs. Delegated tasks do not trigger
+these events.
+
+## Request usage
+
+Starting with API 3.19, approved activity observers declaring `agent.metrics` may
+receive `AgentSessionActivity.requests` for up to 128 recent measured main-session
+model requests on the current branch. Each sample reports its index, trigger
+(first, tool, follow, other), uncached input, cache read, cache write and output
+token counts, with optional model and duration in milliseconds. Failed, aborted
+and unmeasured requests are excluded. Samples contain no message content, tool
+arguments or results. Missing measurements do not imply a hit rate.
+Optional `ttftMs` estimates milliseconds from request start to the first nonempty
+text, reasoning or tool argument delta observed by the worker. This timing is
+only available in the live worker and may be absent for restored messages.
+
+## Chat draft proposals
+
+With minimum API 3.18.0, a tool declaring `ui.view` can also set `ui.draft: true`.
+When the approved result is bound to a chat, the page can call
+`await ctx.binding.result?.proposeDraft?.(text)`. Activity observation is
+independent. The host binds the target Space and session without exposing
+their identifiers through the draft capability.
+
+Pass nonempty plain text up to 8192 UTF-16 code units. Leading slash commands,
+control characters other than tab and line breaks, and bidirectional overrides
+or isolates are rejected. The host trims surrounding whitespace. A successful
+call acknowledges the request only. One proposal is reviewed at a time and
+additional proposals during review are ignored. The user can cancel or append
+the displayed text to the visible original composer. An active queued edit
+blocks insertion. The plugin cannot read existing drafts, send a message,
+or learn the review outcome through this method.
+
+## Interactive tool results
+
+With minimum API 3.17.0, `agent.tools[].ui.view` can name a navigation page in
+the same package. Include summary fields for display without the page. When
+a JSON object yields a summary, the user can open its View inline or in the
+sidebar. The approved package hash and tool-to-page mapping must match the
+original result. The host passes at most 64 KiB of JSON as a parsed value in
+`ctx.binding.result` on page bindings. Validate `result.value` as untrusted
+input. `result.tool` identifies the tool. With approved observation, the host
+can supply `result.sessionId` and scopes activity to that session. Without a
+session, result pages receive no activity. Pinning retains the page shortcut
+without saving the result payload in workspace preferences.
+
+## Metrics and tool presentation
+
+These declarations require minimum API 3.16.0. A standalone page approved for its package
+hash with both `agent.observe: true` and `agent.metrics: true` may receive optional step
+fields `model` (main turn identifier), `toolName`, `timestamp` (host receipt, Unix ms)
+and `duration` (elapsed ms at completion). Reconstructed history has no timing.
+A session may carry live `context` (nullable `tokens`, `contextWindow`, `compacting`)
+and Pi's last ready snapshot of session `usage` in tokens (`input`, `output`,
+`cacheRead`, `cacheWrite`, `total`). Context counts may be estimates.
+Hosts MUST omit these fields without metrics opt-in. Recognized web tools may include
+`web: true` independently. Otherwise use the step category.
+
+Tools may declare `ui` with `title` (64 characters), optional running `status` (80)
+and 1–8 `fields`. Each unique `key` selects a top-level string, boolean or number
+under a `label` (48). Keys start with an ASCII letter and contain up to 64 ASCII
+letters, digits, underscores or hyphens. Hosts render plain text values up to 256
+characters. Failures and empty selections produce no card. Cards stay in the original
+conversation and MUST NOT be sent to activity observers.
+
+## Agent activity
+
+Lite API 3.15 adds optional `agent.observe: true`. This declaration requires
+a page View and a minimum API of 3.15.0. It may stand alone without tools or
+skills. Only a standalone page enabled and approved for this Space and package
+hash may subscribe through `ctx.capabilities.agent.onActivity(listener)`.
+The promise resolves to a disposable. Closing the page ends the subscription.
+
+Each notification replaces the previous snapshot of open sessions in this
+window and Space. Each session has an ID, channel, running flag and at most
+128 recent steps. A step contains a sequence number, local call number, parent
+worker call (zero for the main agent), category and status. History reconstructed
+from saved messages gives order, not original timing or parallelism. Hosts MUST
+exclude message content, arguments, results and file paths. Observation grants
+no control over execution or access to native extensions.
+
+## Agent contributions
+
+Lite API 3.14 supports an optional `agent` object with up to 16 `tools` and
+16 `skills`, at least one in total. Both lists use unique lowercase kebab-case
+IDs of up to 32 characters and descriptions up to 512 characters. See the
+[image inspector](../../packages/plugin-sandbox/examples/lite-image-info/plugin.json).
+The host MUST require an enabled plugin and approval for this Space and package
+hash. Delegated turns do not receive these contributions.
+
+Each tool declares `id`, `description`, a bundled module `entry` and optionally
+`extensions` covered by the plugin's File View open placements. Lite runs
+one QuickJS sandbox per invocation without device or network grants. Its
+`onmessage` receives `{data: {id, input, file}}`. Input is a string up to 8192
+characters. File is null unless extensions are declared. For a matching
+Agent-visible Space file up to 16 MiB, it contains the relative path, size in
+bytes and first 64 KiB as a byte array (`path`, `size`, `header`).
+The first JSON value sent via `postMessage` is the result, limited to 64 KiB.
+
+Each skill declares `id`, `description` and an inline Markdown `body` up to
+64 KiB. Lite inserts instructions on explicit `/plugin:<plugin-id>:<skill-id>`
+invocation. These declarations do not authorize native Pi extensions.
 
 Canonical language: English
 

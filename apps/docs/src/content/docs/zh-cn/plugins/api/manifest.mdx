@@ -183,6 +183,37 @@ hooks?: FileHookDeclaration[];
 ```
 
 
+### PluginManifest.agent
+
+Eidos Lite 按 Space 和插件包哈希授权。工具与技能要求 API 3.14，活动观察要求 3.15，指标与摘要卡片要求 3.16，结果页面要求 3.17，草稿建议要求 3.18，数据库访问要求 3.20，会话标题要求 3.21。标题可能包含用户原文。
+
+
+```ts
+agent?: {
+    observe?: true;
+    database?: {
+        handler: string;
+        context?: true;
+        completed?: true;
+    };
+    metrics?: true;
+    sessionTitles?: true;
+    tools?: {
+        id: string;
+        description: string;
+        entry: string;
+        ui?: AgentToolUI;
+        extensions?: string[];
+    }[];
+    skills?: {
+        id: string;
+        description: string;
+        body: string;
+    }[];
+};
+```
+
+
 ### PluginManifest.placements
 
 
@@ -259,11 +290,11 @@ theme?: ThemeDeclaration;
 ```
 
 
-关联类型: [PluginIconDefinition](/zh-cn/plugins/api/types/#pluginicondefinition), [BluetoothServicePermission](/zh-cn/plugins/api/manifest/#bluetoothservicepermission), [ViewDeclaration](/zh-cn/plugins/api/manifest/#viewdeclaration), [FileTemplateDeclaration](/zh-cn/plugins/api/manifest/#filetemplatedeclaration), [ActionDeclaration](/zh-cn/plugins/api/manifest/#actiondeclaration), [FormatterDeclaration](/zh-cn/plugins/api/manifest/#formatterdeclaration), [FileHookDeclaration](/zh-cn/plugins/api/manifest/#filehookdeclaration), [Placement](/zh-cn/plugins/api/manifest/#placement), [SettingDeclaration](/zh-cn/plugins/api/manifest/#settingdeclaration), [ThemeDeclaration](/zh-cn/plugins/api/manifest/#themedeclaration).
+关联类型: [PluginIconDefinition](/zh-cn/plugins/api/types/#pluginicondefinition), [BluetoothServicePermission](/zh-cn/plugins/api/manifest/#bluetoothservicepermission), [ViewDeclaration](/zh-cn/plugins/api/manifest/#viewdeclaration), [FileTemplateDeclaration](/zh-cn/plugins/api/manifest/#filetemplatedeclaration), [ActionDeclaration](/zh-cn/plugins/api/manifest/#actiondeclaration), [FormatterDeclaration](/zh-cn/plugins/api/manifest/#formatterdeclaration), [FileHookDeclaration](/zh-cn/plugins/api/manifest/#filehookdeclaration), [AgentToolUI](/zh-cn/plugins/api/types/#agenttoolui), [Placement](/zh-cn/plugins/api/manifest/#placement), [SettingDeclaration](/zh-cn/plugins/api/manifest/#settingdeclaration), [ThemeDeclaration](/zh-cn/plugins/api/manifest/#themedeclaration).
 
 ## ThemeDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L80)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L99)
 
 ### ThemeDeclaration.stylesheet
 
@@ -275,7 +306,7 @@ stylesheet: string;
 
 ## FileTemplateDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L84)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L103)
 
 ### FileTemplateDeclaration.id
 
@@ -319,7 +350,7 @@ content: string;
 
 ## ViewDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L124)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L143)
 
 ### ViewDeclaration.id
 
@@ -389,7 +420,7 @@ icon?: PluginIconDefinition;
 
 ## ViewConfiguration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L137)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L156)
 
 ### ViewConfiguration.type
 
@@ -413,7 +444,7 @@ properties: Record<string, SettingDeclaration & {
 
 ## ActionDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L141)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L160)
 
 ### ActionDeclaration.id
 
@@ -467,7 +498,7 @@ icon?: PluginIconDefinition;
 
 ## FormatterDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L150)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L169)
 
 ### FormatterDeclaration.id
 
@@ -495,7 +526,7 @@ extensions: string[];
 
 ## FileHookDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L157)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L176)
 
 ### FileHookDeclaration.id
 
@@ -541,7 +572,7 @@ access?: "read" | "write";
 
 ## Placement
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L195)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L214)
 
 
 ```ts
@@ -586,7 +617,7 @@ export type Placement = {
 
 ## BluetoothServicePermission
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L282)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L301)
 
 ### BluetoothServicePermission.uuid
 
@@ -622,7 +653,7 @@ notify?: boolean;
 
 ## SettingDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L696)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L819)
 
 
 ```ts

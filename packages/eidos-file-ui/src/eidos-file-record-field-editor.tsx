@@ -137,6 +137,7 @@ function FieldEditorControl({
 }: FieldEditorProps & InlineOptions & { inspector?: boolean }) {
   const {
     activateUrl,
+    urlActions,
     timeZone,
     locale,
     interactionMode,
@@ -1090,12 +1091,15 @@ function FieldEditorControl({
                 type="button"
                 className="eidos-field-url-action absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-editor-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
                 aria-label={t("Open URL")}
+                data-web-url={urlActions ? draft : undefined}
                 title={t("Open URL")}
                 disabled={disabled}
-                onClick={async () => {
+                onClick={async (event) => {
                   setUrlError(false)
                   try {
-                    await activateUrl(draft)
+                    if (urlActions && (event.ctrlKey || event.metaKey))
+                      urlActions.openNewTab(draft)
+                    else await activateUrl(draft)
                   } catch {
                     setUrlError(true)
                   }

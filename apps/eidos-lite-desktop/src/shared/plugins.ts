@@ -1,3 +1,4 @@
+import type { AgentDatabaseGrant } from "@eidos.space/plugin-sdk"
 import type {
   PluginManifest,
   PluginRequest,
@@ -17,6 +18,14 @@ import type {
 } from "@eidos.space/plugin-runtime/i18n"
 import { viewResource } from "@eidos.space/plugin-runtime/view"
 
+/** Ephemeral result binding. Never persist this with workspace pins. */
+export interface PluginResult {
+  hash: string
+  tool: string
+  json: string
+  sessionId?: string
+  inline: boolean
+}
 export function canAssociateEditor(extension: string): boolean {
   return /^\.[a-z0-9]{1,16}$/.test(extension) && extension !== ".eidos"
 }
@@ -73,6 +82,8 @@ export interface PluginSpaceConfig {
     {
       enabled: boolean
       backgroundApproval?: string
+      agentApproval?: string
+      database?: AgentDatabaseGrant
       sidecarApproval?: { hash: string; identity: string }
     }
   >
@@ -137,6 +148,7 @@ export interface PluginRpcResult {
   resource?: PluginResourceChange
   draftPath?: string
   navigation?: { key: string; route: string; reuse?: boolean }
+  agentDraft?: { spaceId: string; sessionId: string; text: string }
   notification?: string
   openFile?: string
   openFileInSidebar?: string
@@ -272,7 +284,11 @@ export interface PluginApi {
   ): Promise<{ draft?: TextChange | null; changed?: boolean }>
   setPluginShortcuts(bindings: string[]): Promise<string[]>
   onPluginShortcut(listener: (binding: string) => void): () => void
-  openPluginPage(key: string, route?: string): Promise<PluginOpenResult>
+  openPluginPage(
+    key: string,
+    route?: string,
+    result?: PluginResult
+  ): Promise<PluginOpenResult>
   openPluginExplorer(
     key: string,
     state: ExplorerState

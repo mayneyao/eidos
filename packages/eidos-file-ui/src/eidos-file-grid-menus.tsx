@@ -667,7 +667,7 @@ export function EidosFileCellMenu({
   onDeleteRows: (ranges: EidosFileRowRange[]) => void
   onCloseAutoFocus?: (event: Event) => void
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, urlActions } = useEidosFileUI()
   const dragging = useRef(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const run = (action: () => void) => {
@@ -787,6 +787,16 @@ export function EidosFileCellMenu({
                 group: "record" as const,
                 run: () => run(() => onOpenUrl?.(url)),
               },
+              ...(urlActions?.menu(url) ?? []).map((action) => ({
+                ...action,
+                icon: action.copy ? (
+                  <Copy className="h-3.5 w-3.5" />
+                ) : (
+                  <ExternalLink className="h-3.5 w-3.5" />
+                ),
+                group: "record" as const,
+                run: () => run(action.run),
+              })),
             ]
           : []),
         ...(canInsertRow && onInsertRowAbove

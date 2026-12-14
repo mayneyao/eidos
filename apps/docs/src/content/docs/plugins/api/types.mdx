@@ -31,7 +31,7 @@ export type PluginIconDefinition = string | {
 
 ## ResourceSource
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L91)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L110)
 
 
 ```ts
@@ -50,7 +50,7 @@ export type ResourceSource = {
 
 ## ResourceViewInfo
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L94)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L113)
 
 
 ```ts
@@ -72,7 +72,7 @@ export type ResourceViewInfo = {
 
 ## ViewCapability
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L118)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L137)
 
 
 ```ts
@@ -82,7 +82,7 @@ export type ViewCapability = "document" | "eidos/schema" | "eidos/table" | "eido
 
 ## FileHookEventType
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L156)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L175)
 
 
 ```ts
@@ -92,7 +92,7 @@ export type FileHookEventType = "document.saved" | "file.renamed";
 
 ## FileHookEvent
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L164)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L183)
 
 ### FileHookEvent.type
 
@@ -157,7 +157,7 @@ Related types: [FileHookEventType](/plugins/api/types/#filehookeventtype).
 
 ## FileHookPlan
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L173)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L192)
 
 ### FileHookPlan.text
 
@@ -177,7 +177,7 @@ name?: string;
 
 ## FormatterInput
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L187)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L206)
 
 ### FormatterInput.text
 
@@ -205,7 +205,7 @@ signal: AbortSignal;
 
 ## Disposable
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L214)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L233)
 
 ### Disposable.dispose
 
@@ -219,7 +219,7 @@ Returns: `void`.
 
 ## BackgroundMessage
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L234)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L253)
 
 
 ```ts
@@ -231,7 +231,7 @@ export type BackgroundMessage = null | boolean | number | string | BackgroundMes
 
 ## FileStat
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L323)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L342)
 
 ### FileStat.path
 
@@ -283,7 +283,7 @@ readonly modifiedAtMs?: number;
 
 ## FileListOptions
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L332)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L351)
 
 ### FileListOptions.extensions
 
@@ -311,7 +311,7 @@ includeDirectories?: boolean;
 
 ## FileMetaValue
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L380)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L399)
 
 
 ```ts
@@ -323,7 +323,7 @@ export type FileMetaValue = null | string | number | boolean | FileMetaValue[] |
 
 ## FileMetaValues
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L387)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L406)
 
 
 ```ts
@@ -335,7 +335,7 @@ Related types: [FileMetaValue](/plugins/api/types/#filemetavalue).
 
 ## FileMetaPatch
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L388)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L407)
 
 ### FileMetaPatch.set
 
@@ -357,7 +357,7 @@ Related types: [FileMetaValues](/plugins/api/types/#filemetavalues).
 
 ## ExplorerState
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L392)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L411)
 
 ### ExplorerState.rootDirectory
 
@@ -388,7 +388,7 @@ sort: {
 
 ## FileMetadata
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L406)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L425)
 
 ### FileMetadata.path
 
@@ -440,7 +440,7 @@ readonly size: number;
 
 ## FileRef
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L449)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L468)
 
 
 ```ts
@@ -460,13 +460,14 @@ Related types: [FileMetadata](/plugins/api/types/#filemetadata).
 
 ## ViewBinding
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L452)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L471)
 
 
 ```ts
 export type ViewBinding = {
     kind: "page";
     route: string;
+    result?: AgentViewResult;
 } | {
     kind: "file";
     file: FileRef;
@@ -479,11 +480,478 @@ export type ViewBinding = {
 ```
 
 
-Related types: [FileRef](/plugins/api/types/#fileref).
+Related types: [AgentViewResult](/plugins/api/types/#agentviewresult), [FileRef](/plugins/api/types/#fileref).
+
+## AgentViewResult
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L480)
+
+### AgentViewResult.proposeDraft
+
+Requires ui.draft and ui.view. Pass plain text up to 8192 UTF-16 code units. Leading slash commands are rejected. Resolution acknowledges a preview request only. The user controls insertion and sending.
+
+
+```ts
+proposeDraft?(text: string): Promise<void>;
+```
+
+| Parameter | Type | Required |
+| --- | --- | --- |
+| `text` | `string` | Yes |
+
+Returns: `Promise<void>`.
+
+### AgentViewResult.tool
+
+
+```ts
+tool: string;
+```
+
+
+### AgentViewResult.value
+
+
+```ts
+value: unknown;
+```
+
+
+### AgentViewResult.sessionId
+
+
+```ts
+sessionId?: string;
+```
+
+
+## AgentToolUI
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L488)
+
+### AgentToolUI.draft
+
+
+```ts
+draft?: true;
+```
+
+
+### AgentToolUI.view
+
+
+```ts
+view?: string;
+```
+
+
+### AgentToolUI.title
+
+
+```ts
+title: string;
+```
+
+
+### AgentToolUI.status
+
+
+```ts
+status?: string;
+```
+
+
+### AgentToolUI.fields
+
+
+```ts
+fields: {
+    key: string;
+    label: string;
+}[];
+```
+
+
+## AgentStep
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L497)
+
+### AgentStep.timestamp
+
+
+```ts
+timestamp?: number;
+```
+
+
+### AgentStep.duration
+
+
+```ts
+duration?: number;
+```
+
+
+### AgentStep.toolName
+
+
+```ts
+toolName?: string;
+```
+
+
+### AgentStep.model
+
+
+```ts
+model?: string;
+```
+
+
+### AgentStep.seq
+
+
+```ts
+seq: number;
+```
+
+
+### AgentStep.call
+
+
+```ts
+call: number;
+```
+
+
+### AgentStep.worker
+
+
+```ts
+worker: number;
+```
+
+
+### AgentStep.kind
+
+
+```ts
+kind: "turn" | "subagent" | "read" | "search" | "write" | "run" | "tool";
+```
+
+
+### AgentStep.web
+
+
+```ts
+web?: true;
+```
+
+
+### AgentStep.status
+
+
+```ts
+status: "running" | "done" | "failed" | "interrupted";
+```
+
+
+## AgentRequestUsage
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L516)
+
+### AgentRequestUsage.truncated
+
+
+```ts
+truncated?: boolean;
+```
+
+
+### AgentRequestUsage.index
+
+
+```ts
+index: number;
+```
+
+
+### AgentRequestUsage.trigger
+
+
+```ts
+trigger: "first" | "follow" | "tool" | "other";
+```
+
+
+### AgentRequestUsage.model
+
+
+```ts
+model?: string;
+```
+
+
+### AgentRequestUsage.input
+
+
+```ts
+input: number;
+```
+
+
+### AgentRequestUsage.cacheRead
+
+
+```ts
+cacheRead: number;
+```
+
+
+### AgentRequestUsage.cacheWrite
+
+
+```ts
+cacheWrite: number;
+```
+
+
+### AgentRequestUsage.output
+
+
+```ts
+output: number;
+```
+
+
+### AgentRequestUsage.durationMs
+
+
+```ts
+durationMs?: number;
+```
+
+
+### AgentRequestUsage.ttftMs
+
+
+```ts
+ttftMs?: number;
+```
+
+
+### AgentRequestUsage.startedAt
+
+
+```ts
+startedAt?: number;
+```
+
+
+## AgentSessionActivity
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L531)
+
+### AgentSessionActivity.title
+
+
+```ts
+title?: string;
+```
+
+
+### AgentSessionActivity.selected
+
+
+```ts
+selected?: boolean;
+```
+
+
+### AgentSessionActivity.pending
+
+
+```ts
+pending?: {
+    startedAt: number;
+    sampledAt: number;
+    output: number;
+};
+```
+
+
+### AgentSessionActivity.requests
+
+
+```ts
+requests?: AgentRequestUsage[];
+```
+
+
+### AgentSessionActivity.id
+
+
+```ts
+id: string;
+```
+
+
+### AgentSessionActivity.channel
+
+
+```ts
+channel: number;
+```
+
+
+### AgentSessionActivity.running
+
+
+```ts
+running: boolean;
+```
+
+
+### AgentSessionActivity.steps
+
+
+```ts
+steps: AgentStep[];
+```
+
+
+### AgentSessionActivity.context
+
+
+```ts
+context?: {
+    tokens: number | null;
+    contextWindow: number;
+    compacting: boolean;
+};
+```
+
+
+### AgentSessionActivity.usage
+
+
+```ts
+usage?: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    total: number;
+};
+```
+
+
+Related types: [AgentRequestUsage](/plugins/api/types/#agentrequestusage), [AgentStep](/plugins/api/types/#agentstep).
+
+## AgentDatabaseGrant
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L558)
+
+### AgentDatabaseGrant.path
+
+
+```ts
+path: string;
+```
+
+
+### AgentDatabaseGrant.fileId
+
+
+```ts
+fileId: string;
+```
+
+
+### AgentDatabaseGrant.hash
+
+
+```ts
+hash: string;
+```
+
+
+### AgentDatabaseGrant.context
+
+
+```ts
+context: boolean;
+```
+
+
+### AgentDatabaseGrant.completed
+
+
+```ts
+completed: boolean;
+```
+
+
+## AgentDatabase
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L565)
+
+### AgentDatabase.status
+
+
+```ts
+status(): Promise<AgentDatabaseGrant | null>;
+```
+
+
+Returns: `Promise<AgentDatabaseGrant &#124; null>`.
+
+### AgentDatabase.connect
+
+
+```ts
+connect(options: {
+    path: string;
+    create: boolean;
+    context: boolean;
+    completed: boolean;
+}): Promise<AgentDatabaseGrant | null>;
+```
+
+| Parameter | Type | Required |
+| --- | --- | --- |
+| `options` | `{     path: string;     create: boolean;     context: boolean;     completed: boolean; }` | Yes |
+
+Returns: `Promise<AgentDatabaseGrant &#124; null>`.
+
+### AgentDatabase.disconnect
+
+
+```ts
+disconnect(): Promise<void>;
+```
+
+
+Returns: `Promise<void>`.
+
+### AgentDatabase.request
+
+
+```ts
+request(input: string): Promise<unknown>;
+```
+
+| Parameter | Type | Required |
+| --- | --- | --- |
+| `input` | `string` | Yes |
+
+Returns: `Promise<unknown>`.
+
+Related types: [AgentDatabaseGrant](/plugins/api/types/#agentdatabasegrant).
 
 ## ActionBinding
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L482)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L605)
 
 
 ```ts
@@ -500,7 +968,7 @@ Related types: [FileRef](/plugins/api/types/#fileref).
 
 ## TableActionItem
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L513)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L636)
 
 ### TableActionItem.id
 
@@ -538,7 +1006,7 @@ targets: Array<"row" | "selection" | "view">;
 
 ## TableActionRecord
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L520)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L643)
 
 ### TableActionRecord.id
 
@@ -566,7 +1034,7 @@ readToken: string;
 
 ## PluginPackage
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L577)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L700)
 
 ### PluginPackage.format
 
@@ -604,7 +1072,7 @@ Related types: [PluginManifest](/plugins/api/manifest/#pluginmanifest).
 
 ## TextSnapshot
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L584)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L707)
 
 ### TextSnapshot.text
 
@@ -656,7 +1124,7 @@ conflicted: boolean;
 
 ## EidosConfigSnapshot
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L634)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L757)
 
 ### EidosConfigSnapshot.value
 
@@ -676,7 +1144,7 @@ version: string;
 
 ## EidosTableSnapshot
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L638)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L761)
 
 ### EidosTableSnapshot.fields
 
@@ -696,7 +1164,7 @@ view: EidosFileViewInfo;
 
 ## TableAggregateMetric
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L668)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L791)
 
 
 ```ts
@@ -706,7 +1174,7 @@ export type TableAggregateMetric = "count" | "sum" | "average" | "min" | "max";
 
 ## TableAggregateDateInterval
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L670)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L793)
 
 
 ```ts
@@ -716,7 +1184,7 @@ export type TableAggregateDateInterval = "exact" | "day" | "month" | "year";
 
 ## TableAggregateOptions
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L672)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L795)
 
 ### TableAggregateOptions.groupBy
 
@@ -752,7 +1220,7 @@ Related types: [TableAggregateDateInterval](/plugins/api/types/#tableaggregateda
 
 ## TableAggregateItem
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L684)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L807)
 
 ### TableAggregateItem.key
 
@@ -780,7 +1248,7 @@ value: number;
 
 ## TableAggregateResult
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L690)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L813)
 
 ### TableAggregateResult.items
 
@@ -802,7 +1270,7 @@ Related types: [TableAggregateItem](/plugins/api/types/#tableaggregateitem).
 
 ## SettingValue
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L695)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L818)
 
 
 ```ts
@@ -812,7 +1280,7 @@ export type SettingValue = boolean | string | number;
 
 ## FileExportRequest
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L706)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L829)
 
 ### FileExportRequest.name
 
@@ -840,7 +1308,7 @@ data: Uint8Array;
 
 ## FileExportResult
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L713)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L836)
 
 
 ```ts
@@ -852,7 +1320,7 @@ export type FileExportResult = {
 
 ## ObserverErrorHandler
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L735)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L858)
 
 
 ```ts

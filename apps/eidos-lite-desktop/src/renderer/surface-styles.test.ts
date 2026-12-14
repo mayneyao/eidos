@@ -186,7 +186,8 @@ describe("Eidos Lite surface hierarchy", () => {
     expect(captionButton).toContain(".sync-dialog-inspector > header")
     expect(captionButton).toContain(".sync-inspector-b > header")
     expect(captionButton).toContain(".icon-button")
-    expect(captionButton).toContain(".sync-account-meter")
+    expect(styles).not.toContain(".sync-account-meter")
+    expect(captionButton).toContain(":not(:where(.titlebar-navigation *))")
     expect(captionButton).toContain("width: var(--window-caption-width)")
     expect(captionButton).toContain("height: var(--window-caption-height)")
     expect(captionButton).toContain("flex-shrink: 0")
@@ -230,7 +231,6 @@ describe("Eidos Lite surface hierarchy", () => {
       "@container sync-panel (max-width: 24rem)"
     )
     expect(narrowSync).not.toContain("flex: none")
-    expect(styles).not.toMatch(/\.sync-account-meter\s*\{\s*margin-left: auto/)
   })
 
   it("aligns macOS sidebar actions to the right without changing caption-platform defaults", () => {

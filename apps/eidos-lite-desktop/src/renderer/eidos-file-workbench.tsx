@@ -72,6 +72,7 @@ import {
 } from "./eidos-file-assets"
 import { eidosFileKeyboardShortcuts } from "./eidos-file-keyboard-shortcuts"
 import { shouldFocusEidosFileSearch } from "./eidos-file-workbench-shortcuts"
+import { useWebLinks } from "./web-links"
 import { useEidosLiteI18n } from "./i18n"
 import type { IpcEidosFileDataSource } from "./ipc-data-source"
 import { MarkdownEditorSurface } from "./markdown-editor-surface"
@@ -202,6 +203,7 @@ export function EidosFileWorkbench({
   onError,
 }: EidosFileWorkbenchProps) {
   const { locale } = useEidosLiteI18n()
+  const webLinks = useWebLinks()
   const readOnly = source.readOnly
   const mutationsDisabled = disabled || readOnly
   const tablePlugins = usePluginTableViews()
@@ -940,7 +942,8 @@ export function EidosFileWorkbench({
       weekStartsOnMonday={weekStartsOnMonday}
       defaultHideSystemFieldsInRecords={hideSystemFieldsInRecords}
       timeZone={timeZone}
-      activateUrl={window.eidosLite?.openExternalUrl}
+      activateUrl={webLinks.activateUrl}
+      urlActions={webLinks.urlActions}
       activateMarkdownLink={activateContentLink}
       openRelationRecord={openRelationRecord}
       assetSession={assetSession}
@@ -1232,6 +1235,7 @@ export function EidosFileWorkbench({
           table={activeTable}
           view={activeView}
           query={recordNavigationQuery ?? {}}
+          allowChatWhenReadOnly={!disabled && readOnly}
           disabled={mutationsDisabled}
           onSnapshot={onSnapshot}
           fileRelativePath={relativePath}

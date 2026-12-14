@@ -90,7 +90,7 @@ function resolveMediaPreviewUrl(url: string): MediaPreviewTicket | null {
   return mediaPreviewTickets.get(token) ?? null
 }
 
-async function statServicableFile(
+export async function resolveMediaFile(
   root: string,
   relativePath: string
 ): Promise<string | null> {
@@ -121,7 +121,7 @@ export async function serveMediaPreview(
       status: 404,
       headers: MEDIA_PREVIEW_CORS_HEADERS,
     })
-  const candidate = await statServicableFile(ticket.root, ticket.relativePath)
+  const candidate = await resolveMediaFile(ticket.root, ticket.relativePath)
   if (!candidate) {
     return new Response("Media file is unavailable", {
       status: 404,

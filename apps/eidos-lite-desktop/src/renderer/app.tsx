@@ -1,3 +1,14 @@
+import type { PluginResult } from "../shared/plugins"
+import { agentContributions, agentTabs } from "./agent/contributions"
+import {
+  AgentPanel,
+  AgentPluginDetails,
+  TurnReview,
+  SessionPreview,
+} from "./agent"
+import { Globe } from "lucide-react"
+import { WebLinkProvider } from "./web-links"
+import { SidebarBrowser } from "./sidebar-browser"
 import {
   lazy,
   Suspense,
@@ -14,6 +25,9 @@ import {
 } from "react"
 import { flushSync } from "react-dom"
 import { AutomaticMaterializationFence } from "./automatic-materialization"
+import { SpaceChanges } from "./space-changes"
+import { SpaceActivityMenu } from "./space-activity-menu"
+import { historySyncPresentation } from "./version-presentation"
 import type { TreeExpansionActions } from "./tree-expansion-menu"
 import {
   EIDOS_FILE_CALENDAR_TIME_ZONE_DATA,
@@ -34,11 +48,18 @@ import {
   FolderOpen,
   FolderPlus,
   GitMerge,
-  History,
   LoaderCircle,
   PanelLeft,
   RefreshCw,
   Settings,
+  PanelRight,
+  Puzzle,
+  Plus,
+  Files,
+  History,
+  ListChecks,
+  SquareTerminal as DockTerminal,
+  File as DockFile,
   SquareTerminal,
   Upload,
   X,
@@ -80,6 +101,7 @@ import { PluginManager } from "./plugin-manager"
 import { PublishManagement } from "./publish-management"
 import { invalidatePublishCache } from "./publish-management-cache"
 import { TerminalPluginDetails } from "./terminal-plugin-details"
+
 import type { PluginOpenResult, PluginInstallIntent } from "../shared/plugins"
 import {
   resolveTextSearchTarget,
@@ -124,6 +146,18 @@ import { setSpacePathDragData } from "./space-path-drag"
 import { isMarkdownTextFile } from "./text-editor-options"
 import type { EidosFileWorkbench as EidosFileWorkbenchImplementation } from "./eidos-file-workbench"
 import { IpcEidosFileDataSource } from "./ipc-data-source"
+import {
+  WorkspaceTabs,
+  TabActions,
+  WorkspaceFiles,
+  useWorkspaceTabs,
+  type WorkspaceTab,
+  type TabDefinition,
+} from "./workspace-tabs"
+
+import { AddToChat, SelectionAction } from "./workbench/resources"
+import { MessageSquarePlus } from "lucide-react"
+
 import { useEidosLiteI18n } from "./i18n"
 import {
   navigateMenu,
@@ -155,6 +189,13 @@ import {
 } from "./obsidian-vault"
 import { PathActionDialog, type PathDialogState } from "./path-action-dialog"
 import { QuickOpen, type QuickOpenMode } from "./quick-open"
+import {
+  AgentProvider,
+  useAgentWorkspace,
+  useAgentNavigation,
+  useSessionEvents,
+  useAgentResources,
+} from "./agent/provider"
 import {
   isPublishableEntry,
   publishMenuAvailability,
@@ -404,7 +445,7 @@ const MIN_TERMINAL_PANEL_HEIGHT = 128
 const MAX_TERMINAL_PANEL_HEIGHT = 640
 const DEFAULT_TERMINAL_PANEL_WIDTH = 480
 const MIN_TERMINAL_PANEL_WIDTH = 300
-const DEFAULT_RIGHT_SIDEBAR_WIDTH = 400
+const DEFAULT_RIGHT_SIDEBAR_WIDTH = 370
 const MIN_RIGHT_SIDEBAR_WIDTH = 288
 const MIN_EDITOR_WORK_HEIGHT = 160
 const TERMINAL_PANEL_HEIGHT_STORAGE_KEY = "eidos-lite:terminal-panel-height"
@@ -789,7 +830,7 @@ function WorkspaceApp({
   onSpaceReplaced(): void
 }) {
   const whatsNew = useWhatsNew()
-  const { t } = useEidosLiteI18n()
+  const { t, locale } = useEidosLiteI18n()
   const [appInfo, setAppInfo] = useState<EidosLiteAppInfo | null>(null)
   const platform = appInfo?.platform ?? rendererPlatform()
   const macos = platform === "darwin"
@@ -852,10 +893,26 @@ function WorkspaceApp({
       storedLegacyTerminalLayout() ??
       DEFAULT_RENDERER_PREFERENCES.terminalLayout
   )
-  const [builtInPlugins, setBuiltInPlugins] = useState(
-    DEFAULT_RENDERER_PREFERENCES.builtInPlugins
-  )
+  const [loadedPlugins, setBuiltInPlugins] = useState<
+    EidosLitePreferences["builtInPlugins"] | null
+  >(null)
+  const builtInPlugins =
+    loadedPlugins ?? DEFAULT_RENDERER_PREFERENCES.builtInPlugins
+  const agentPluginEnabled = loadedPlugins?.agent === true
+  const [agentFirst, setAgentFirst] = useState(false)
+  const [agentBackground, setAgentBackground] =
+    useState<EidosLitePreferences["agentBackground"]>("tasks")
   const terminalPluginEnabled = builtInPlugins.terminal
+  const dockShortcutLabel = workspaceShortcutLabel(
+    "toggle-right-sidebar",
+    macos,
+    keyboardShortcuts
+  )
+  const dockShortcutAria = workspaceShortcutAriaKeyShortcuts(
+    "toggle-right-sidebar",
+    macos,
+    keyboardShortcuts
+  )
   const versionShortcutLabel = workspaceShortcutLabel(
     "toggle-version",
     macos,
@@ -972,19 +1029,107 @@ function WorkspaceApp({
   const [recentSpaces, setRecentSpaces] = useState<RecentSpaceEntry[]>([])
   const [busyFile, setBusyFile] = useState<string | null>(null)
   const [refreshingFiles, setRefreshingFiles] = useState(false)
-  const [versionPanelOpen, setVersionPanelOpen] = useState(false)
-  const [sidebarFilePath, setSidebarFilePath] = useState<string | null>(null)
+  const [navigationSnapshot, setNavigationSnapshot] =
+    useState<NavigationSnapshot | null>(null)
+  const mergeLocation = navigationSnapshot?.location
+  const agentRoute =
+    typeof mergeLocation === "object" && mergeLocation?.type === "agent"
+      ? mergeLocation
+      : undefined
+  const {
+    agentPanel,
+    setAgentPanel,
+    sessionList,
+    setSessionList,
+    newSessionButton,
+    startingSkill,
+    setStartingSkill,
+    chatHistory,
+    leaveSessions,
+    setSideHost,
+  } = useAgentWorkspace(space?.id, agentPluginEnabled, agentRoute?.sessionId)
+  const unavailableTabs = useMemo(
+    () => [
+      ...(!agentPluginEnabled ? [agentTabs] : []),
+      ...(!terminalPluginEnabled ? [{ kinds: ["terminal"] }] : []),
+    ],
+    [agentPluginEnabled, terminalPluginEnabled]
+  )
+  const dock = useWorkspaceTabs(
+    space?.id,
+    agentRoute
+      ? "chat:" + (agentRoute.page ?? agentRoute.sessionId ?? "new")
+      : "files",
+    unavailableTabs
+  )
+  const openPluginInSidebar = (
+    resource: string,
+    title: string,
+    resultBinding?: PluginResult
+  ) => dock.open({ kind: "plugin", resource, title, resultBinding })
+  const changesTab = dock.sharedActive
+  const changesOpen = dock.visible && !!changesTab && dock.active === changesTab
+  const changesView = changesTab?.entry ?? changesTab?.kind ?? "changes"
+  const versionPanelOpen =
+    changesOpen && (changesView === "changes" || changesView === "history")
+  const [latestTurn, setLatestTurn] = useState<string[]>([])
+  const [reviewTurn, setReviewTurn] = useState<{
+    ids: string[]
+    path?: string
+  }>()
+  const changeScope = useState(false)
+  const hasChangesTab = dock.tabs.some((tab) => tab.kind === "changes")
+  useEffect(() => {
+    if (!hasChangesTab) setReviewTurn(undefined)
+  }, [hasChangesTab])
+  useEffect(() => {
+    setReviewTurn(undefined)
+  }, [space?.id, agentRoute?.sessionId, agentPluginEnabled])
+  const [sessionFiles, setSessionFiles] = useState<string[]>([])
+  const [fileToolbar, setFileToolbar] = useState<HTMLDivElement | null>(null)
+  const openChanges = useCallback(
+    (entry = "changes") => {
+      if (entry === "changes") setReviewTurn(undefined)
+      const kind = entry === "clone" ? "sync" : entry
+      dock.open({ kind, shared: true, entry })
+    },
+    [dock.open]
+  )
+  const openHistory = useCallback(() => openChanges("history"), [openChanges])
+  const openSync = useCallback(
+    (mode: "enable" | "clone" = "enable") =>
+      openChanges(mode === "clone" ? "clone" : "sync"),
+    [openChanges]
+  )
+  const reviewOrigin = useRef<typeof agentRoute>(undefined)
+  useLayoutEffect(() => {
+    reviewOrigin.current = undefined
+  }, [space?.id])
+  useLayoutEffect(() => {
+    if (
+      !isVersionDiffNavigationLocation(mergeLocation ?? null) &&
+      !(typeof mergeLocation === "object" && mergeLocation?.type === "merge")
+    )
+      reviewOrigin.current = agentRoute
+  }, [mergeLocation, space?.id])
+  const sidebarFilePath =
+    dock.visible && dock.active?.kind === "file" ? dock.active.resource : null
+  const sidebarEditor = dock.active?.editor
+  function selectSidebarEditor(editor: WorkspaceTab["editor"]) {
+    if (sidebarFilePath && dock.active && editor)
+      dock.open({ ...dock.active, editor })
+  }
   const openFileProperties = useCallback((path: string) => {
     void window.eidosLite
       .openFileProperties(path)
       .catch((cause) => setError(errorMessage(cause)))
   }, [])
-  useEffect(() => setSidebarFilePath(null), [space?.id])
-  const openFileInSidebar = useCallback((path: string) => {
-    setVersionPanelOpen(false)
-    setSyncPanelMode(null)
-    setSidebarFilePath(path)
-  }, [])
+  const openFileInSidebar = useCallback(
+    (path: string) => {
+      dock.open({ kind: "file", resource: path, title: path.split("/").at(-1) })
+    },
+    [dock.open]
+  )
   const sidebarSpaceId = space?.id
   useEffect(
     () =>
@@ -1018,9 +1163,13 @@ function WorkspaceApp({
   const [versionRouteError, setVersionRouteError] = useState<string | null>(
     null
   )
-  const [syncPanelMode, setSyncPanelMode] = useState<"enable" | "clone" | null>(
-    null
-  )
+  const [welcomeClone, setWelcomeClone] = useState(false)
+  const syncPanelMode =
+    changesOpen && !versionPanelOpen
+      ? changesView === "clone"
+        ? "clone"
+        : "enable"
+      : null
   const [syncQueueStatus, setSyncQueueStatus] =
     useState<EidosSyncQueueStatus | null>(null)
   const [syncMergeStatus, setSyncMergeStatus] = useState<EidosSyncMergeStatus>({
@@ -1075,7 +1224,13 @@ function WorkspaceApp({
   const [rightSidebarWidth, setRightSidebarWidth] = useState(
     storedRightSidebarWidth
   )
-  const terminalPanelVisible = terminalPluginEnabled && terminalPanelOpen
+  const terminalPanelVisible =
+    terminalPluginEnabled &&
+    terminalPanelOpen &&
+    !(dock.visible && dock.active?.kind === "terminal")
+  const [inspectorHost, setInspectorHost] = useState<HTMLDivElement | null>(
+    null
+  )
   const [terminalPanelResizing, setTerminalPanelResizing] = useState(false)
   const [rightSidebarResizing, setRightSidebarResizing] = useState(false)
   const workbenchRef = useRef<HTMLDivElement>(null)
@@ -1087,8 +1242,6 @@ function WorkspaceApp({
   const [updateStatus, setUpdateStatus] =
     useState<EidosLiteUpdateStatus | null>(null)
 
-  const [navigationSnapshot, setNavigationSnapshot] =
-    useState<NavigationSnapshot | null>(null)
   const [selectedEntry, setSelectedEntry] = useState<SpaceTreeEntry | null>(
     null
   )
@@ -1191,6 +1344,7 @@ function WorkspaceApp({
   }, [titleHovered])
   const titleActionRef = useRef({ path: "", spaceId: "", sidebarPath: "" })
   const [contextMenu, setContextMenu] = useState<{
+    sidebarTab?: WorkspaceTab
     entry: SpaceTreeEntry
     entries: SpaceTreeEntry[]
     x: number
@@ -1435,6 +1589,8 @@ function WorkspaceApp({
       setMarkdownCompatibilityProfile(preferences.markdownCompatibilityProfile)
       setTerminalLayout(resolvedTerminalLayout)
       setBuiltInPlugins(preferences.builtInPlugins)
+      setAgentFirst(preferences.agentFirst === true)
+      setAgentBackground(preferences.agentBackground)
       if (!preferences.builtInPlugins.terminal) {
         setTerminalPanelOpen(false)
         setTerminalPanelInitialized(false)
@@ -1936,16 +2092,16 @@ function WorkspaceApp({
         if (!active || !response.ok) return
         setSyncMergeStatus(response.value)
         if (response.value.state === "merging") {
-          setSyncPanelMode("enable")
-          setVersionPanelOpen(false)
+          openSync()
         } else {
           const location = navigationSnapshotRef.current?.location
           if (typeof location === "object" && location?.type === "merge") {
             // The repository event can finish a merge before its inspector's
             // IPC callback returns. Reconcile the route from durable status too.
-            recordNavigationLocation(activeDocumentPath)
-            setVersionPanelOpen(false)
-            setSyncPanelMode("enable")
+            if (reviewOrigin.current && agentPluginEnabled)
+              recordNavigationLocation(reviewOrigin.current)
+            else recordNavigationLocation(activeDocumentPath)
+            openSync()
             void window.eidosLite.refreshSpace().then(
               (snapshot) => {
                 if (active && snapshot) acceptSpaceSnapshot(snapshot)
@@ -2058,10 +2214,11 @@ function WorkspaceApp({
     ? ("history" as const)
     : syncPanelMode
       ? ("sync" as const)
-      : sidebarFilePath
-        ? ("file-preview" as const)
+      : dock.visible && dock.active
+        ? sidebarFilePath
+          ? ("file-preview" as const)
+          : ("workspace" as const)
         : null
-  const mergeLocation = navigationSnapshot?.location
   const mobileGuideOpen =
     typeof mergeLocation === "object" && mergeLocation?.type === "mobile-guide"
   const helpPageOpen = mobileGuideOpen || whatsNew.open
@@ -2089,8 +2246,62 @@ function WorkspaceApp({
     diffOpen: versionDiffRouteOpen,
     mergeOpen: mergeWorkbenchOpen,
   })
+  const historyVisible = workbenchSurfaces.right === "history"
+  const dockVisible = workbenchSurfaces.right !== null && !mergeWorkbenchOpen
+  useEffect(() => {
+    function tabShortcut(e: KeyboardEvent) {
+      if (
+        !space ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        pathDialog ||
+        quickOpenVisible ||
+        mergeWorkbenchOpen ||
+        versionDiffRouteOpen ||
+        mobileGuideOpen ||
+        document.querySelector("dialog[open]")
+      )
+        return
+      if (
+        dockVisible &&
+        e.ctrlKey &&
+        !e.metaKey &&
+        e.key === "Tab" &&
+        dock.active
+      ) {
+        e.preventDefault()
+        const tabs = dock.tabs
+        const index = tabs.indexOf(dock.active)
+        dock.open(
+          tabs[(index + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]
+        )
+      }
+    }
+    window.addEventListener("keydown", tabShortcut, true)
+    return () => window.removeEventListener("keydown", tabShortcut, true)
+  }, [
+    space,
+    macos,
+    dock,
+    dockVisible,
+    pathDialog,
+    quickOpenVisible,
+    mergeWorkbenchOpen,
+    versionDiffRouteOpen,
+    mobileGuideOpen,
+  ])
+  const dockTerminal =
+    dockVisible && dock.active?.kind === "terminal" && terminalPluginEnabled
   const rightSidebarVisible = workbenchSurfaces.right !== null
   const editorSurfaceVisible = workbenchSurfaces.content === "file"
+  const sessionMode =
+    agentPluginEnabled &&
+    !!agentRoute &&
+    editorSurfaceVisible &&
+    !pluginsVisible &&
+    !pluginPage &&
+    !helpPageOpen
   const terminalSurfaceVisible = workbenchSurfaces.terminal !== null
   const terminalSideVisible = workbenchSurfaces.terminal === "side"
 
@@ -2572,6 +2783,8 @@ function WorkspaceApp({
     ): Promise<boolean> => {
       if (entry.kind === "directory") return false
       if (fileOpenInFlight.current) return false
+      // Restoring the underlying editor on launch must preserve the Sessions surface.
+      if (options.recordHistory !== false) leaveSessions()
       setPluginsVisible(false)
       setPluginPage(null)
       const resolveTable = (snapshot: EidosFileSnapshot) => {
@@ -2922,6 +3135,7 @@ function WorkspaceApp({
       cachedFiles,
       activeSession,
       textPreview,
+      leaveSessions,
       markdownFileEditingMode,
       htmlFileOpenMode,
       recordNavigationLocation,
@@ -3129,6 +3343,15 @@ function WorkspaceApp({
   )
 
   const launchSpace = useRef(space)
+  const { showSideChat, addToChat, share, delivery } = useAgentResources({
+    dock,
+    dockVisible,
+    spaceId: space?.id,
+    launchSpace,
+    enabled: agentPluginEnabled,
+    blocked: !!(mergeWorkbenchOpen || versionDiffRouteOpen || mobileGuideOpen),
+    mainChat: sessionMode && !agentRoute?.page,
+  })
   const launchOpenEntry = useRef(openEntry)
   const launchAcceptSpaceSnapshot = useRef(acceptSpaceSnapshot)
   useEffect(() => {
@@ -3218,6 +3441,13 @@ function WorkspaceApp({
 
             let currentSpace = launchSpace.current
             if (!currentSpace) continue
+            if (typeof target === "object" && target?.type === "agent") {
+              setPluginsVisible(false)
+              setPluginPage(null)
+
+              setAgentPanel("sessions")
+              continue
+            }
             if (typeof target === "object" && target?.type === "publish") {
               setPublishSiteId(target.siteId ?? null)
               setWorkspaceTool("publish")
@@ -3250,14 +3480,13 @@ function WorkspaceApp({
             }
             setPluginPage(null)
             if (typeof target === "object" && target?.type === "mobile-guide") {
-              setSyncPanelMode(null)
               continue
             }
             if (typeof target === "object" && target?.type === "whats-new")
               continue
             if (typeof target === "object" && target?.type === "merge") {
-              setSyncPanelMode("enable")
-              setVersionPanelOpen(false)
+              openSync()
+
               continue
             }
             if (target === null) {
@@ -3381,8 +3610,14 @@ function WorkspaceApp({
       const next = readNavigationHistory(space.id)
       navigationSnapshotRef.current = next
       setNavigationSnapshot(next)
-      if (!(event instanceof CustomEvent && event.detail?.restore === false))
+      if (!(event instanceof CustomEvent && event.detail?.restore === false)) {
+        if (
+          typeof next.location !== "object" ||
+          next.location?.type !== "agent"
+        )
+          leaveSessions()
         applyNavigationLocation(next.location)
+      }
     }
     window.addEventListener("popstate", handlePopState)
     window.addEventListener(NAVIGATION_EVENT, handlePopState)
@@ -3390,7 +3625,20 @@ function WorkspaceApp({
       window.removeEventListener("popstate", handlePopState)
       window.removeEventListener(NAVIGATION_EVENT, handlePopState)
     }
-  }, [applyNavigationLocation, space?.id])
+  }, [applyNavigationLocation, leaveSessions, space?.id])
+
+  const { navigateAgent, returnToDocument } = useAgentNavigation({
+    spaceId: space?.id,
+    agentPluginEnabled,
+    agentFirst,
+    loadedPlugins,
+    navigationSnapshot,
+    navigationSnapshotRef,
+    setNavigationSnapshot,
+    recordNavigationLocation,
+    leaveSessions,
+    bindScope: dock.bindScope,
+  })
 
   useEffect(() => {
     if (
@@ -3426,10 +3674,12 @@ function WorkspaceApp({
       setVersionRouteError(null)
       return
     }
-    recordNavigationLocation(activeDocumentPath)
+    if (reviewOrigin.current && agentPluginEnabled)
+      recordNavigationLocation(reviewOrigin.current)
+    else recordNavigationLocation(activeDocumentPath)
     setVersionInspection(null)
     setVersionRouteError(null)
-  }, [activeDocumentPath, recordNavigationLocation])
+  }, [activeDocumentPath, recordNavigationLocation, agentPluginEnabled])
 
   const handleVersionInspectionChange = useCallback(
     (inspection: VersionInspection | null) => {
@@ -3467,26 +3717,85 @@ function WorkspaceApp({
       .catch((cause) => setError(errorMessage(cause)))
   }, [theme])
 
+  const showFiles = (layout: typeof explorerLayout) => {
+    if (agentPluginEnabled) returnToDocument()
+    if (pluginExplorer.selected) void pluginExplorer.select(null)
+    setExplorerLayout(layout)
+    setExplorerSearchVisible(false)
+    setExplorerSearchQuery("")
+  }
+  const toggleFilesChats = () => {
+    if (
+      !space ||
+      pathDialog ||
+      pathMutationBusy ||
+      blocksLocalInteraction(space.operation.phase) ||
+      mergeWorkbenchOpen ||
+      versionDiffRouteOpen ||
+      mobileGuideOpen ||
+      document.querySelector("dialog[open]")
+    )
+      return
+    if (agentPluginEnabled && !sessionMode) {
+      openSessions()
+      return
+    }
+    setSidebarCollapsed(false)
+    showFiles(agentPluginEnabled ? explorerLayout : "tree")
+  }
+  const showSessions = () => openSessions()
+  const newSkill =
+    space &&
+    agentPluginEnabled &&
+    !mergeWorkbenchOpen &&
+    !versionDiffRouteOpen &&
+    !mobileGuideOpen
+      ? (name = "lite:skill-creator") => {
+          setStartingSkill(name)
+          openSessions(null)
+        }
+      : undefined
+  const openSessions = (id?: string | null, entryId?: string) => {
+    if (!agentPluginEnabled) return
+    if (!space || mergeWorkbenchOpen || versionDiffRouteOpen || mobileGuideOpen)
+      return
+    if (pluginExplorer.selected) void pluginExplorer.select(null)
+    setPluginsVisible(false)
+    setPluginPage(null)
+    if (whatsNew.open) whatsNew.close()
+    setSidebarCollapsed(false)
+    setExplorerSearchVisible(false)
+    setAgentPanel("sessions")
+    navigateAgent(id, false, entryId)
+  }
+  useSessionEvents(space?.id, agentPluginEnabled, openSessions, loadedPlugins)
   const toggleVersionPanel = useCallback(() => {
-    if (!space) return
-    setSidebarFilePath(null)
-    setSyncPanelMode(null)
-    setVersionPanelOpen((current) => !current)
-  }, [space])
-
+    if (!space || mergeWorkbenchOpen) return
+    if (versionPanelOpen && changesView === "history") dock.hide()
+    else openHistory()
+  }, [
+    space,
+    mergeWorkbenchOpen,
+    versionPanelOpen,
+    changesView,
+    dock.hide,
+    openHistory,
+  ])
   const toggleSyncPanel = useCallback(() => {
-    if (!space) return
-    setSidebarFilePath(null)
-    setVersionPanelOpen(false)
-    setSyncPanelMode((current) => (current === null ? "enable" : null))
-  }, [space])
-
+    if (!space || mergeWorkbenchOpen) return
+    if (syncPanelMode) dock.hide()
+    else openSync()
+  }, [space, mergeWorkbenchOpen, syncPanelMode, dock.hide, openSync])
   const toggleTerminalPanel = useCallback(() => {
     if (!space || !terminalPluginEnabled) return
+    if (dockTerminal) {
+      dock.hide()
+      return
+    }
     if (terminalPanelOpen) terminalToggleRef.current?.focus()
     setTerminalPanelInitialized(true)
     setTerminalPanelOpen((current) => !current)
-  }, [space, terminalPanelOpen, terminalPluginEnabled])
+  }, [space, terminalPanelOpen, terminalPluginEnabled, dockTerminal, dock.hide])
 
   const requestFileContentFocus = useCallback(() => {
     if (quickOpenVisible || pathDialog || publishPanel) return
@@ -3514,6 +3823,7 @@ function WorkspaceApp({
     if (!space || !terminalPluginEnabled) return
     setTerminalPanelInitialized(true)
     setTerminalPanelOpen(true)
+    if (dockTerminal) dock.hide()
     const previousLayout = terminalLayout
     const nextLayout = nextTerminalLayout(previousLayout)
     setTerminalLayout(nextLayout)
@@ -3523,15 +3833,30 @@ function WorkspaceApp({
         setTerminalLayout(previousLayout)
         setError(errorMessage(cause))
       })
-  }, [space, terminalLayout, terminalPluginEnabled])
+  }, [space, terminalLayout, terminalPluginEnabled, dockTerminal, dock.hide])
 
   useEffect(() => {
     const handleKeyboardShortcut = (
-      workspaceShortcut: EidosLiteShortcutCommand
+      workspaceShortcut: EidosLiteShortcutCommand | "close-workspace-tab"
     ) => {
-      if (workspaceShortcut === "new-file" && space) {
+      if (workspaceShortcut === "close-workspace-tab") {
         if (
-          !pathDialog &&
+          pathDialog ||
+          quickOpenVisible ||
+          document.querySelector("dialog[open]")
+        )
+          return
+        if (dockVisible && dock.active) dock.close(dock.active)
+        else if (macos) window.close()
+        return
+      }
+      if (workspaceShortcut === "new-file" && space) {
+        if (pathDialog || quickOpenVisible) return
+        if (sessionMode) {
+          newSessionButton.current?.click()
+          return
+        }
+        if (
           !pathMutationBusy &&
           !blocksLocalInteraction(space.operation.phase)
         ) {
@@ -3568,16 +3893,22 @@ function WorkspaceApp({
         return
       }
       if (workspaceShortcut === "toggle-markdown-editing-mode") {
+        const sidebar = Boolean(
+          sidebarFilePath &&
+          (dock.max || document.activeElement?.closest(".workspace-tabs"))
+        )
+        const relativePath = sidebar
+          ? sidebarFilePath
+          : textPreview?.relativePath
         if (
-          textPreview &&
-          !helpPageOpen &&
-          !versionInspection &&
-          !mergeWorkbenchOpen &&
+          relativePath &&
+          (sidebar ||
+            (!helpPageOpen && !versionInspection && !mergeWorkbenchOpen)) &&
           !pathDialog
         ) {
           window.dispatchEvent(
             new CustomEvent("eidos-lite:toggle-markdown-editing-mode", {
-              detail: { relativePath: textPreview.relativePath },
+              detail: { relativePath, sidebar },
             })
           )
         }
@@ -3594,9 +3925,44 @@ function WorkspaceApp({
         if (workspaceShortcut === "toggle-version" && !space.graft.available) {
           return
         }
+        if (workspaceShortcut === "new-workspace-tab") {
+          if (
+            pathDialog ||
+            quickOpenVisible ||
+            mergeWorkbenchOpen ||
+            versionDiffRouteOpen ||
+            mobileGuideOpen ||
+            document.querySelector('dialog[open],[aria-modal="true"]')
+          )
+            return
+          if (dockVisible && dock.active?.kind === "new") {
+            document
+              .querySelector<HTMLInputElement>(".workspace-launcher input")
+              ?.select()
+          } else dock.open({ kind: "new" })
+          return
+        }
         if (workspaceShortcut === "toggle-sidebar") toggleSidebar()
-        else if (workspaceShortcut === "toggle-version") toggleVersionPanel()
-        else if (workspaceShortcut === "toggle-sync") toggleSyncPanel()
+        else if (workspaceShortcut === "toggle-files-chats") {
+          if (!quickOpenVisible) toggleFilesChats()
+        } else if (workspaceShortcut === "toggle-right-sidebar") {
+          if (
+            pathDialog ||
+            quickOpenVisible ||
+            mergeWorkbenchOpen ||
+            versionDiffRouteOpen ||
+            mobileGuideOpen ||
+            document.querySelector("dialog[open]")
+          )
+            return
+          toggleDock()
+        } else if (workspaceShortcut === "toggle-version") toggleVersionPanel()
+        else if (workspaceShortcut === "toggle-side-chat") {
+          if (mergeWorkbenchOpen || versionDiffRouteOpen || mobileGuideOpen)
+            return
+          if (dock.visible && dock.active?.kind === "side-chat") dock.hide()
+          else showSideChat()
+        } else if (workspaceShortcut === "toggle-sync") toggleSyncPanel()
         else if (workspaceShortcut === "toggle-terminal") toggleTerminalPanel()
         else if (workspaceShortcut === "toggle-terminal-position") {
           cycleTerminalLayout()
@@ -3615,6 +3981,11 @@ function WorkspaceApp({
     }
   }, [
     navigateHistory,
+    sessionMode,
+    sidebarFilePath,
+    dock.max,
+    workbenchSurfaces.right,
+    quickOpenVisible,
     pathDialog,
     pathMutationBusy,
     requestFileContentFocus,
@@ -3627,7 +3998,21 @@ function WorkspaceApp({
     explorerDirectoryEntry,
     space,
     toggleSidebar,
+    toggleFilesChats,
+    agentPluginEnabled,
+    agentRoute?.page,
+    dock.open,
+    openChanges,
     toggleSyncPanel,
+    showSideChat,
+    dockVisible,
+    dock.close,
+    macos,
+    dock.visible,
+    dock.active,
+    dock.hide,
+    versionDiffRouteOpen,
+    mobileGuideOpen,
     toggleTerminalPanel,
     cycleTerminalLayout,
     builtInPlugins,
@@ -4029,6 +4414,24 @@ function WorkspaceApp({
         installRequest={pluginInstallRequest}
         builtins={[
           {
+            id: "builtin.agent",
+            name: t("Agent"),
+            description: t(
+              "Chat about the current file or work across your Space in sessions."
+            ),
+            enabled: builtInPlugins.agent,
+            details: (
+              <AgentPluginDetails
+                spaceId={space?.id}
+                readOnly={space?.readOnly}
+                background={agentBackground}
+                onNewSkill={newSkill}
+                agentFirst={agentFirst}
+                plugins={builtInPlugins}
+              />
+            ),
+          },
+          {
             id: "builtin.terminal",
             name: t("Terminal"),
             description: t(
@@ -4114,7 +4517,7 @@ function WorkspaceApp({
           onOpen={openSpace}
           onOpenRecent={(id) => void openRecentSpace(id)}
           onRemoveRecent={(id) => void removeRecentSpace(id)}
-          onClone={() => setSyncPanelMode("clone")}
+          onClone={() => setWelcomeClone(true)}
           onOpenSettings={() => void window.eidosLite.openSettings()}
           pendingPluginName={
             pluginInstallRequest?.package?.manifest.name ??
@@ -4123,18 +4526,18 @@ function WorkspaceApp({
           onCopyDiagnostics={() => void copyDiagnostics()}
           diagnosticsCopied={diagnosticsCopied}
         />
-        {syncPanelMode ? (
+        {welcomeClone ? (
           <Suspense fallback={null}>
             <SyncPanel
-              mode={syncPanelMode}
+              mode="clone"
               platform={platform}
               cacheKey="welcome"
               hasUncheckpointedChanges={false}
-              onClose={() => setSyncPanelMode(null)}
-              onRequestClone={() => setSyncPanelMode("clone")}
+              onClose={() => setWelcomeClone(false)}
+              onRequestClone={() => setWelcomeClone(true)}
               onClone={(snapshot) => {
                 acceptSpaceSnapshot(snapshot)
-                setSyncPanelMode(null)
+                setWelcomeClone(false)
                 void window.eidosLite
                   .listRecentSpaces()
                   .then(setRecentSpaces, (cause) =>
@@ -4210,13 +4613,15 @@ function WorkspaceApp({
     x: number,
     y: number,
     entries: SpaceTreeEntry[] = [entry],
-    expansionActions?: TreeExpansionActions
+    expansionActions?: TreeExpansionActions,
+    sidebarTab?: WorkspaceTab
   ) => {
     setRootClipboardMenu(null)
-    setSelectedEntry(entries.length === 1 ? entry : null)
+    if (!sidebarTab) setSelectedEntry(entries.length === 1 ? entry : null)
     void refreshPublicationBindings()
     void refreshPublishAccountState()
     setContextMenu({
+      sidebarTab,
       entry,
       entries,
       expansionActions,
@@ -4310,14 +4715,189 @@ function WorkspaceApp({
       if (!resolved.entry)
         throw new Error(`${path} is no longer available in this Space.`)
       acceptSpaceSnapshot(resolved.snapshot)
-      openEntryContextMenu(resolved.entry, x, y)
+      openEntryContextMenu(
+        resolved.entry,
+        x,
+        y,
+        [resolved.entry],
+        undefined,
+        dock.active
+      )
     } catch (cause) {
       setError(errorMessage(cause))
     }
   }
+  const syncStatus = mergeConflictCount
+    ? t("{count} unresolved conflicts", { count: mergeConflictCount })
+    : automaticDraftsWaiting ||
+        (hostedSyncQueueStatus && hostedSyncQueueStatus.state !== "idle")
+      ? t(hostedSyncLabel)
+      : space.graft.sync
+        ? historySyncPresentation(space.graft.sync, locale).title
+        : t("Sync")
+  const versionAction = (
+    <SpaceActivityMenu
+      name={space.name}
+      count={space.graft.changedPaths ?? 0}
+      conflict={!!mergeConflictCount}
+      status={syncStatus}
+      open={openChanges}
+      type="button"
+      className="icon-button titlebar-tool-button"
+      data-titlebar-action="version"
+      data-version-change-count={versionChangeCount}
+      data-sync-queue-state={hostedSyncQueueStatus?.state ?? "idle"}
+      data-sync-drafts-pending={automaticDraftsWaiting || undefined}
+      aria-label={t("Space activity")}
+      aria-keyshortcuts={workspaceShortcutAriaKeyShortcuts(
+        "toggle-version",
+        macos,
+        keyboardShortcuts
+      )}
+      title={
+        shortcutTitle(
+          t("Space activity"),
+          workspaceShortcutLabel("toggle-version", macos, keyboardShortcuts)
+        ) +
+        " · " +
+        shortcutTitle(syncStatus, syncShortcutLabel)
+      }
+    >
+      {mergeConflictCount ? (
+        <GitMerge />
+      ) : hostedSyncQueueStatus?.state === "running" ? (
+        <LoaderCircle className="spin" />
+      ) : (
+        <ListChecks />
+      )}
+      {(versionChangeCount > 0 || syncBadgeCount > 0) && (
+        <span className="version-change-badge" aria-hidden="true">
+          {mergeConflictCount
+            ? "!"
+            : versionChangeCount
+              ? versionChangeLabel
+              : "↑" + syncBadgeCount}
+        </span>
+      )}
+    </SpaceActivityMenu>
+  )
+  const agent = agentContributions({
+    t,
+    enabled: agentPluginEnabled,
+    sessionMode,
+    showTasks: sessionMode && !agentRoute?.page,
+    newSession: () => newSessionButton.current?.click(),
+    showSessions,
+    showSideChat,
+    shortcut: workspaceShortcutLabel("new-file", macos, keyboardShortcuts),
+  })
+  const tabTypes: Record<string, TabDefinition> = {
+    plugin: { title: t("Plugins"), icon: Puzzle, menu: false },
+    new: { title: t("New tab"), icon: Plus, menu: false },
+    ...agent.tabs,
+    changes: {
+      title: t("Changes"),
+      icon: ListChecks,
+      count: versionChangeCount || undefined,
+    },
+    browser: { title: t("Browser"), icon: Globe },
+    history: { title: t("History"), icon: History },
+    sync: { title: t("Sync settings"), icon: Cloud, menu: false },
+    files: { title: t("Files"), icon: Files },
+    file: { title: t("File preview"), icon: DockFile, menu: false },
+    ...(terminalPluginEnabled
+      ? { terminal: { title: t("Terminal"), icon: DockTerminal } }
+      : {}),
+  }
+  function selectTab(tab: WorkspaceTab) {
+    if (tab.kind === "browser" && !tab.resource && !tab.preview)
+      return dock.open({ ...tab, resource: crypto.randomUUID() })
+    const activate = tabTypes[tab.kind]?.activate
+    if (activate) return activate()
+    if (tab.kind === "terminal") {
+      setTerminalPanelInitialized(true)
+      setTerminalPanelOpen(false)
+    }
+    if (tab.kind === "changes" || tab.kind === "history") openChanges(tab.kind)
+    else dock.open(tab)
+  }
+  function toggleDock() {
+    if (dockVisible) dock.hide()
+    else
+      selectTab(
+        dock.active && tabTypes[dock.active.kind]
+          ? dock.active
+          : { kind: "new" }
+      )
+  }
+  const closeChanges = () => changesTab && dock.close(changesTab)
+  const syncTab = dock.tabs.find((tab) => tab.kind === "sync")
+  const closeSync = () => syncTab && dock.close(syncTab)
+  const syncInspector =
+    syncTab || mergeWorkbenchOpen ? (
+      <Suspense fallback={null}>
+        {space.graft.initialized || syncTab?.entry === "clone" ? (
+          <SyncPanel
+            key={space.id}
+            mode={syncTab?.entry === "clone" ? "clone" : "enable"}
+            variant="inspector"
+            platform={platform}
+            cacheKey={space.id}
+            onClone={() => {
+              onSpaceReplaced()
+            }}
+            hasUncheckpointedChanges={
+              syncMergeStatus.state !== "merging" &&
+              space.graft.initialized &&
+              space.graft.clean === false
+            }
+            syncHistory={space.graft.sync}
+            hasCloudConnection={space.cloudSyncConnection}
+            onClose={closeSync}
+            onRequestClone={() => openSync("clone")}
+            onReviewLocal={() => {
+              openChanges()
+            }}
+            onMergeStatusChange={(merge) => {
+              setSyncMergeStatus(merge)
+              if (merge.state === "none" && mergeInitialPath !== undefined) {
+                setVersionRefreshKey((current) => current + 1)
+                reloadVersionDiffRoute()
+                if (reviewOrigin.current && agentPluginEnabled)
+                  recordNavigationLocation(reviewOrigin.current)
+                else recordNavigationLocation(activeDocumentPath)
+                openSync()
+              }
+            }}
+            mergeStatus={syncMergeStatus}
+            onReviewMerge={(path, table) => {
+              dock.setMax(false)
+              recordNavigationLocation({
+                type: "merge",
+                path: path ?? "",
+                tableName: table,
+              })
+              openSync()
+            }}
+            onSpaceChange={acceptSpaceSnapshot}
+            onFilesMaterialized={refreshMaterializedFiles}
+          />
+        ) : (
+          <SyncLocalVersionGate
+            variant="inspector"
+            platform={platform}
+            onSpaceChange={acceptSpaceSnapshot}
+            onClose={closeSync}
+            onOpenVersions={() => {
+              openHistory()
+            }}
+          />
+        )}
+      </Suspense>
+    ) : null
   const terminalOwnsTitlebarNavigation =
     sidebarCollapsed && workbenchSurfaces.terminal === "side"
-  const collapsedTitlebarNavigation = sidebarCollapsed ? (
+  const navigationControls = sidebarCollapsed ? (
     <TitlebarNavigation
       collapsed
       canGoBack={canGoBack}
@@ -4329,6 +4909,8 @@ function WorkspaceApp({
       onForward={() => navigateHistory(1)}
     />
   ) : null
+  const maximizedDock = dockVisible && dock.max
+  const collapsedTitlebarNavigation = maximizedDock ? null : navigationControls
   const closeExplorerSearch = () => {
     flushSync(() => setExplorerSearchVisible(false))
     setExplorerSearchQuery("")
@@ -4338,6 +4920,19 @@ function WorkspaceApp({
         ?.focus({ preventScroll: true })
     else searchEntryRef.current?.focus({ preventScroll: true })
   }
+  const spaceSwitcher = (
+    <SpaceSwitcher
+      name={space.name}
+      readOnly={space.readOnly}
+      currentId={space.id}
+      recents={recentSpaces}
+      disabled={openingSpace || localInteractionBlocked}
+      onOpen={openSpace}
+      onNew={newSpace}
+      onRecent={openRecentSpace}
+      onClone={() => openSync("clone")}
+    />
+  )
   const workspaceSearchPanel = (
     <>
       <WorkspaceHeading
@@ -4353,19 +4948,7 @@ function WorkspaceApp({
             : undefined
         }
         name={space.name}
-        spaceSwitcher={
-          <SpaceSwitcher
-            name={space.name}
-            readOnly={space.readOnly}
-            currentId={space.id}
-            recents={recentSpaces}
-            disabled={openingSpace || localInteractionBlocked}
-            onOpen={openSpace}
-            onNew={newSpace}
-            onRecent={openRecentSpace}
-            onClone={() => setSyncPanelMode("clone")}
-          />
-        }
+        spaceSwitcher={spaceSwitcher}
         path={space.displayPath}
         directory={explorerDirectory}
         onNavigateDirectory={(path) => void navigateExplorerDirectory(path)}
@@ -4441,10 +5024,13 @@ function WorkspaceApp({
       ) : null}
     </>
   )
-  return (
+  const workbench = (
     <div
       ref={workbenchRef}
       className="workbench"
+      data-tab-max={maximizedDock}
+      data-tab-terminal={dockTerminal}
+      data-session-mode={sessionMode}
       data-help-page-open={helpPageOpen ? "true" : "false"}
       data-platform={platform}
       data-service-environment={appInfo?.services.name ?? "unknown"}
@@ -4499,28 +5085,32 @@ function WorkspaceApp({
             onForward={() => navigateHistory(1)}
           />
           <ExplorerLayoutSwitch
+            agentFirst={agentFirst}
             value={explorerLayout}
+            sessions={sessionMode}
+            onSessions={agentPluginEnabled ? showSessions : undefined}
             plugins={pluginExplorer.choices}
             selectedPlugin={
               pluginExplorer.error ? null : pluginExplorer.selected
             }
             onPluginSelect={(key) => {
+              returnToDocument()
               void pluginExplorer.select(key)
               setExplorerSearchVisible(false)
               setExplorerSearchQuery("")
             }}
             disabled={localInteractionBlocked || pathMutationBusy}
-            onChange={(layout) => {
-              if (pluginExplorer.selected) void pluginExplorer.select(null)
-              setExplorerLayout(layout)
-              setExplorerSearchVisible(false)
-              setExplorerSearchQuery("")
-            }}
+            onChange={showFiles}
           />
         </header>
         {pluginExplorer.instance && !pluginExplorer.error ? (
           <StartupComplete />
         ) : null}
+        <div
+          className="pi-session-host"
+          ref={setSessionList}
+          hidden={!sessionMode}
+        />
         <PluginExplorerPanel
           key={space.id}
           explorer={pluginExplorer}
@@ -4813,10 +5403,11 @@ function WorkspaceApp({
         className="editor-region"
         id="main-content"
         hidden={
-          !editorSurfaceVisible &&
-          !helpPageOpen &&
-          !pluginPage &&
-          !pluginsVisible
+          sessionMode ||
+          (!editorSurfaceVisible &&
+            !helpPageOpen &&
+            !pluginPage &&
+            !pluginsVisible)
         }
         data-help-page-open={helpPageOpen ? "true" : "false"}
       >
@@ -5077,7 +5668,7 @@ function WorkspaceApp({
                 type="button"
                 className="icon-button titlebar-tool-button"
                 data-titlebar-action="terminal"
-                aria-pressed={terminalPanelVisible}
+                aria-pressed={terminalPanelVisible || dockTerminal}
                 aria-label={t("Toggle terminal")}
                 aria-keyshortcuts={workspaceShortcutAriaKeyShortcuts(
                   "toggle-terminal",
@@ -5093,93 +5684,21 @@ function WorkspaceApp({
                 <SquareTerminal />
               </button>
             ) : null}
-            <button
-              type="button"
-              className="icon-button titlebar-tool-button"
-              data-titlebar-action="version"
-              data-version-change-count={versionChangeCount}
-              aria-pressed={versionPanelOpen}
-              aria-keyshortcuts={workspaceShortcutAriaKeyShortcuts(
-                "toggle-version",
-                macos,
-                keyboardShortcuts
-              )}
-              aria-label={
-                space.graft.checking
-                  ? t("Checking version history")
-                  : !space.graft.available
-                    ? t("Version history unavailable")
-                    : versionChangeCount > 0
-                      ? `${t("Version history")}, ${versionChangeCount === 1 ? t("1 changed file") : t("{count} changed files", { count: versionChangeCount })}`
-                      : space.graft.initialized
-                        ? t("Version history")
-                        : t("Set up version history")
-              }
-              onClick={toggleVersionPanel}
-              title={shortcutTitle(
-                space.graft.checking
-                  ? t("Checking version history")
-                  : !space.graft.available
-                    ? (space.graft.error ?? t("Version history unavailable"))
-                    : versionChangeCount > 0
-                      ? versionChangeCount === 1
-                        ? t("1 changed file")
-                        : t("{count} changed files", {
-                            count: versionChangeCount,
-                          })
-                      : space.graft.initialized
-                        ? t("Version history")
-                        : t("Set up version history"),
-                versionShortcutLabel
-              )}
-            >
-              <History />
-              {versionChangeCount > 0 ? (
-                <span className="version-change-badge" aria-hidden="true">
-                  {versionChangeLabel}
-                </span>
-              ) : null}
-            </button>
-            <button
-              type="button"
-              className="icon-button titlebar-tool-button"
-              data-titlebar-action="sync"
-              data-sync-queue-state={hostedSyncQueueStatus?.state ?? "idle"}
-              data-sync-drafts-pending={automaticDraftsWaiting || undefined}
-              aria-pressed={syncPanelMode === "enable"}
-              aria-label={
-                mergeConflictCount > 0
-                  ? `Sync, ${mergeConflictCount} unresolved conflicts`
-                  : syncBadgeCount > 0
-                    ? t("{count} versions to upload", { count: syncBadgeCount })
-                    : hostedSyncLabel
-              }
-              aria-keyshortcuts={workspaceShortcutAriaKeyShortcuts(
-                "toggle-sync",
-                macos,
-                keyboardShortcuts
-              )}
-              onClick={toggleSyncPanel}
-              title={shortcutTitle(
-                syncBadgeCount > 0 && mergeConflictCount === 0
-                  ? t("{count} versions to upload", { count: syncBadgeCount })
-                  : hostedSyncLabel,
-                syncShortcutLabel
-              )}
-            >
-              {mergeConflictCount > 0 ? (
-                <GitMerge />
-              ) : hostedSyncQueueStatus?.state === "running" ? (
-                <LoaderCircle className="spin" />
-              ) : (
-                <Cloud />
-              )}
-              {syncBadgeCount > 0 ? (
-                <span className="version-change-badge" aria-hidden="true">
-                  {syncBadgeCount > 99 ? "99+" : syncBadgeCount}
-                </span>
-              ) : null}
-            </button>
+            {!sessionMode && versionAction}
+            {!dockVisible && (
+              <button
+                type="button"
+                className="icon-button titlebar-tool-button"
+                data-titlebar-action="workspace"
+                title={shortcutTitle(t("Workspace tabs"), dockShortcutLabel)}
+                aria-keyshortcuts={dockShortcutAria}
+                aria-label={t("Workspace tabs")}
+                disabled={mergeWorkbenchOpen}
+                onClick={toggleDock}
+              >
+                <PanelRight />
+              </button>
+            )}
           </div>
         </header>
 
@@ -5207,7 +5726,7 @@ function WorkspaceApp({
                     )
                   }
                 >
-                  {t("Activate Spark in Account & Services")}
+                  {t("Activate Spark in Account")}
                 </button>
               )}
             </span>
@@ -5237,7 +5756,7 @@ function WorkspaceApp({
             }}
             onReviewHistory={() => {
               setVersionInspection(null)
-              setVersionPanelOpen(true)
+              openHistory()
             }}
             onDismiss={() => setFileIssue(null)}
           />
@@ -5247,6 +5766,8 @@ function WorkspaceApp({
           <div className="editor-primary-area">
             <PluginWorkspace
               key={space.id}
+              onPages={dock.setPages}
+              onPageInSidebar={openPluginInSidebar}
               navigationVisible={!!sidebarPagesTarget}
               navigationTarget={sidebarPagesTarget}
               spaceId={space.id}
@@ -5270,11 +5791,13 @@ function WorkspaceApp({
                 {
                   key: "host/new-file",
                   title: t("New File"),
-                  shortcut: workspaceShortcutLabel(
-                    "new-file",
-                    macos,
-                    keyboardShortcuts
-                  ),
+                  shortcut: sessionMode
+                    ? undefined
+                    : workspaceShortcutLabel(
+                        "new-file",
+                        macos,
+                        keyboardShortcuts
+                      ),
                   run: () =>
                     setPathDialog({
                       action: "create-file",
@@ -5306,6 +5829,25 @@ function WorkspaceApp({
                   ),
                   run: toggleSidebar,
                 },
+                {
+                  key: "host/files-chats",
+                  title: agentPluginEnabled
+                    ? t("Switch between Files and Chats")
+                    : t("Folders"),
+                  shortcut: workspaceShortcutLabel(
+                    "toggle-files-chats",
+                    macos,
+                    keyboardShortcuts
+                  ),
+                  run: toggleFilesChats,
+                },
+                {
+                  key: "host/right-sidebar",
+                  title: t("Workspace tabs"),
+                  shortcut: dockShortcutLabel,
+                  run: toggleDock,
+                },
+                ...agent.commands,
                 ...(terminalPluginEnabled
                   ? [
                       {
@@ -5344,7 +5886,10 @@ function WorkspaceApp({
                 updateTextFileDraft(
                   path,
                   draft
-                    ? { content: draft.text, revision: draft.expectedRevision }
+                    ? {
+                        content: draft.text,
+                        revision: draft.expectedRevision,
+                      }
                     : null
                 )
               }
@@ -5974,144 +6519,374 @@ function WorkspaceApp({
                 ? collapsedTitlebarNavigation
                 : null
             }
-            onClose={() => recordNavigationLocation(activeDocumentPath)}
+            onClose={() =>
+              recordNavigationLocation(
+                agentPluginEnabled && reviewOrigin.current
+                  ? reviewOrigin.current
+                  : activeDocumentPath
+              )
+            }
             onStatusChange={(merge) => {
               setSyncMergeStatus(merge)
               if (merge.state === "none") {
                 setVersionRefreshKey((current) => current + 1)
                 reloadVersionDiffRoute()
-                setVersionPanelOpen(false)
-                recordNavigationLocation(activeDocumentPath)
-                setSyncPanelMode("enable")
+                if (reviewOrigin.current && agentPluginEnabled)
+                  recordNavigationLocation(reviewOrigin.current)
+                else recordNavigationLocation(activeDocumentPath)
+                openSync()
               }
             }}
             onFilesMaterialized={refreshMaterializedFiles}
           />
         </Suspense>
-      ) : workbenchSurfaces.right === "history" && !space.graft.available ? (
-        <aside className="version-panel" aria-label="Space version management">
-          <header>
-            <strong>{t("Version history")}</strong>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => setVersionPanelOpen(false)}
-              aria-label={t("Close")}
-            >
-              <X />
-            </button>
-          </header>
-          <div className="version-error" role="alert">
-            {space.graft.error ?? t("Version history unavailable")}
-          </div>
-        </aside>
-      ) : workbenchSurfaces.right === "history" ? (
-        <Suspense fallback={null}>
-          <VersionPanel
-            space={space}
-            currentDocumentPath={activeDocumentPath}
-            refreshKey={versionRefreshKey}
-            onClose={() => setVersionPanelOpen(false)}
-            onSpaceChange={acceptSpaceSnapshot}
-            onFilesMaterialized={refreshMaterializedFiles}
-            onRefresh={() => setVersionRefreshKey((current) => current + 1)}
-            onInspectionChange={handleVersionInspectionChange}
-          />
-        </Suspense>
       ) : null}
-      {workbenchSurfaces.right === "file-preview" && sidebarFilePath ? (
-        <Suspense fallback={null}>
-          <FileSidebar
-            key={space.id}
-            relativePath={sidebarFilePath}
-            theme={theme}
-            platform={platform}
-            disabled={localInteractionBlocked || pathMutationBusy}
-            drafts={textFileDrafts}
-            markdownFileEditingMode={markdownFileEditingMode}
-            markdownCompatibilityProfile={markdownCompatibilityProfile}
-            htmlFileOpenMode={htmlFileOpenMode}
-            keyboardShortcuts={keyboardShortcuts}
-            onDraftChange={updateTextFileDraft}
-            menuOrders={menuOrders}
-            onMenuOrderChange={saveMenuOrder}
-            onOpenFile={openFileInSidebar}
-            onTitleContextMenu={(path, x, y) =>
-              void openSidebarTitleContextMenu(path, x, y)
-            }
-            onNavigatePlugin={navigatePluginPage}
-            onReleaseEidosFile={releaseSidebarEidosFile}
-            onChanged={() => setExternalFileRefreshToken((token) => token + 1)}
-            onClose={() => {
-              setSidebarFilePath(null)
-              setFileSurfaceFocusRequestToken((token) => token + 1)
-            }}
-          />
-        </Suspense>
-      ) : null}
-      {workbenchSurfaces.right === "sync" && syncPanelMode ? (
-        <Suspense fallback={null}>
-          {space.graft.initialized || syncPanelMode === "clone" ? (
-            <SyncPanel
-              key={space.id}
-              mode={syncPanelMode}
-              variant="inspector"
-              platform={platform}
-              cacheKey={space.id}
-              onClone={() => {
-                setSyncPanelMode(null)
-                onSpaceReplaced()
-              }}
-              hasUncheckpointedChanges={
-                syncMergeStatus.state !== "merging" &&
-                space.graft.initialized &&
-                space.graft.clean === false
-              }
-              syncHistory={space.graft.sync}
-              hasCloudConnection={space.cloudSyncConnection}
-              onClose={() => setSyncPanelMode(null)}
-              onRequestClone={() => setSyncPanelMode("clone")}
-              onReviewLocal={() => {
-                setSyncPanelMode(null)
-                setVersionPanelOpen(true)
-              }}
-              onMergeStatusChange={(merge) => {
-                setSyncMergeStatus(merge)
-                if (merge.state === "none" && mergeInitialPath !== undefined) {
-                  setVersionRefreshKey((current) => current + 1)
-                  reloadVersionDiffRoute()
-                  setVersionPanelOpen(false)
-                  recordNavigationLocation(activeDocumentPath)
-                  setSyncPanelMode("enable")
+      {addToChat && <SelectionAction key={space.id} add={addToChat} />}
+      {agentPluginEnabled && (agentPanel || agentRoute) && (
+        <AgentPanel
+          key={"agent-panel:" + space.id}
+          onOpenPluginPage={navigatePluginPage}
+          onOpenPluginInSidebar={openPluginInSidebar}
+          onViewTurn={
+            space.graft.available
+              ? (ids, path) => {
+                  openChanges()
+                  setReviewTurn({ ids, path })
                 }
-              }}
-              mergeStatus={syncMergeStatus}
-              onReviewMerge={(path, table) => {
-                recordNavigationLocation({
-                  type: "merge",
-                  path: path ?? "",
-                  tableName: table,
-                })
-                setSyncPanelMode("enable")
-                setVersionPanelOpen(false)
-              }}
-              onSpaceChange={acceptSpaceSnapshot}
-              onFilesMaterialized={refreshMaterializedFiles}
-            />
-          ) : (
-            <SyncLocalVersionGate
-              variant="inspector"
-              platform={platform}
-              onSpaceChange={acceptSpaceSnapshot}
-              onClose={() => setSyncPanelMode(null)}
-              onOpenVersions={() => {
-                setSyncPanelMode(null)
-                setVersionPanelOpen(true)
-              }}
-            />
+              : undefined
+          }
+          spaceId={space.id}
+          route={agentRoute}
+          historyRef={chatHistory}
+          newSessionButton={newSessionButton}
+          onNewSkill={newSkill}
+          startingSkill={startingSkill}
+          onSkillStarted={() => setStartingSkill(undefined)}
+          entries={space.entries}
+          tables={cachedFiles.flatMap((file) =>
+            file.snapshot.tables.map((t) => ({
+              path: file.relativePath,
+              table: t.table.name,
+              tableId: t.table.id,
+            }))
           )}
-        </Suspense>
-      ) : null}
+          {...delivery}
+          openReference={(ref) =>
+            selectTab(
+              ref.folder
+                ? { kind: "files", entry: ref.path }
+                : {
+                    kind: "file",
+                    resource: ref.path,
+                    title: ref.path.split("/").at(-1),
+                    target: ref.tableId
+                      ? {
+                          tableId: ref.tableId,
+                          rowId: ref.rowIds?.[0] ?? null,
+                        }
+                      : ref.quote
+                        ? { quote: ref.quote, requestId: crypto.randomUUID() }
+                        : undefined,
+                  }
+            )
+          }
+          onNavigate={navigateAgent}
+          onSkills={() =>
+            recordNavigationLocation({ type: "agent", page: "skills" }, false)
+          }
+          onReveal={() => setSidebarCollapsed(false)}
+          visible={sessionMode}
+          sessionHost={sessionMode ? sessionList : null}
+          readOnly={space.readOnly}
+          dirtyPaths={[
+            ...Object.keys(textFileDrafts),
+            ...(activeFile && eidosPendingEdits
+              ? [activeFile.relativePath]
+              : []),
+          ]}
+          spaceSwitcher={spaceSwitcher}
+          navigation={
+            sidebarCollapsed && !terminalOwnsTitlebarNavigation
+              ? collapsedTitlebarNavigation
+              : null
+          }
+          workspace={{
+            onLatestTurn: setLatestTurn,
+            onSessionFiles: setSessionFiles,
+            open: selectTab,
+            toggle: toggleDock,
+            toggleTitle: shortcutTitle(t("Workspace tabs"), dockShortcutLabel),
+            toggleShortcut: dockShortcutAria,
+            host: inspectorHost,
+            active: dockVisible ? dock.active : undefined,
+          }}
+          onClose={returnToDocument}
+          source={null}
+        />
+      )}
+      {mergeWorkbenchOpen && syncInspector}
+      {(dockVisible ||
+        dock.browserPages.length > 0 ||
+        dock.pluginPages.length > 0) && (
+        <WorkspaceTabs
+          newTabShortcut={
+            workspaceShortcutLabel(
+              "new-workspace-tab",
+              macos,
+              keyboardShortcuts
+            ) ?? undefined
+          }
+          hidden={!dockVisible}
+          dock={dock}
+          fileToolbarRef={setFileToolbar}
+          onFileContextMenu={openSidebarTitleContextMenu}
+          definitions={tabTypes}
+          select={selectTab}
+          navigation={maximizedDock ? navigationControls : null}
+        >
+          {dock.pluginPages.map((page) => (
+            <div
+              key={space.id + "/" + page.key}
+              className="workspace-plugin-page"
+              hidden={
+                !dockVisible ||
+                dock.active?.kind !== "plugin" ||
+                dock.active.resource !== page.key
+              }
+            >
+              <PluginPage
+                pageKey={page.key}
+                resultBinding={dock.pluginResult(page.key)}
+                onOpenFile={openFileInSidebar}
+                onClose={() =>
+                  dock.close({ kind: "plugin", resource: page.key })
+                }
+                onNavigate={(key, reuse) => {
+                  const next = dock.pages?.find((p) => p.key === key)
+                  if (next) openPluginInSidebar(key, next.title)
+                  else navigatePluginPage(key, reuse)
+                }}
+              />
+            </div>
+          ))}
+          {dock.browserPages.map((page) => (
+            <SidebarBrowser
+              key={page.resource}
+              request={page.entry}
+              active={dockVisible && page === dock.active}
+              id={page.resource!}
+              space={space.id}
+              url={page.url}
+              update={dock.updateBrowser}
+              open={(url) => selectTab({ kind: "browser", url })}
+              share={share}
+            />
+          ))}
+          {dockVisible && (
+            <>
+              {dock.active?.kind === "files" && (
+                <WorkspaceFiles
+                  key={dock.active.entry}
+                  folder={dock.active.entry}
+                  spaceId={space.id}
+                  entries={space.entries}
+                  open={openFileInSidebar}
+                  load={async (path) => {
+                    const resolved = await resolveSpaceEntry(
+                      space,
+                      path,
+                      (directory) =>
+                        window.eidosLite.loadSpaceDirectory(directory)
+                    )
+                    if (!resolved.entry)
+                      throw Error(t("Folder is no longer available."))
+                    const next = await window.eidosLite.loadSpaceDirectory(path)
+                    if (launchSpace.current?.id === next.id)
+                      acceptSpaceSnapshot(next)
+                  }}
+                />
+              )}
+              {dock.active?.kind === "session" &&
+                dock.active.resource &&
+                agentPluginEnabled && (
+                  <SessionPreview
+                    key={dock.active.resource}
+                    id={dock.active.resource}
+                    spaceId={space.id}
+                    navigate={openSessions}
+                    entry={dock.active.entry}
+                  />
+                )}
+              {agentPluginEnabled && dock.active?.kind === "side-chat" && (
+                <div className="pi-side-host" ref={setSideHost} />
+              )}
+              {sessionMode && dock.active?.kind === "tasks" && (
+                <div className="workspace-list" ref={setInspectorHost} />
+              )}
+              {workbenchSurfaces.right === "file-preview" && sidebarFilePath ? (
+                <Suspense fallback={null}>
+                  <FileSidebar
+                    key={sidebarFilePath}
+                    toolbarTarget={fileToolbar}
+                    target={dock.active?.target}
+                    relativePath={sidebarFilePath}
+                    theme={theme}
+                    platform={platform}
+                    disabled={localInteractionBlocked || pathMutationBusy}
+                    drafts={textFileDrafts}
+                    pluginEditor={
+                      typeof sidebarEditor === "object"
+                        ? sidebarEditor.plugin
+                        : sidebarEditor
+                          ? "builtin"
+                          : undefined
+                    }
+                    onSelectEditor={selectSidebarEditor}
+                    markdownFileEditingMode={
+                      sidebarEditor === "source" || sidebarEditor === "wysiwyg"
+                        ? sidebarEditor
+                        : markdownFileEditingMode
+                    }
+                    markdownCompatibilityProfile={markdownCompatibilityProfile}
+                    htmlFileOpenMode={
+                      sidebarEditor === "source" || sidebarEditor === "preview"
+                        ? sidebarEditor
+                        : htmlFileOpenMode
+                    }
+                    keyboardShortcuts={keyboardShortcuts}
+                    onDraftChange={updateTextFileDraft}
+                    menuOrders={menuOrders}
+                    onMenuOrderChange={saveMenuOrder}
+                    onOpenFile={openFileInSidebar}
+                    onNavigatePlugin={navigatePluginPage}
+                    onReleaseEidosFile={releaseSidebarEidosFile}
+                    onChanged={() =>
+                      setExternalFileRefreshToken((token) => token + 1)
+                    }
+                    onClose={() => {
+                      if (dock.active) dock.close(dock.active)
+                      setFileSurfaceFocusRequestToken((token) => token + 1)
+                    }}
+                  />
+                </Suspense>
+              ) : null}
+              {changesTab && (
+                <SpaceChanges
+                  key={space.id}
+                  visible={changesOpen}
+                  view={changesView}
+                  sync={syncInspector}
+                >
+                  {reviewTurn && changesView === "changes" && (
+                    <TurnReview
+                      key={reviewTurn.ids.join(",")}
+                      spaceId={space.id}
+                      ids={reviewTurn.ids}
+                      target={reviewTurn}
+                      theme={theme}
+                      latest={
+                        sessionMode && !agentRoute?.page
+                          ? reviewTurn.ids.join(",") === latestTurn.join(",")
+                          : undefined
+                      }
+                      onExit={(session) => {
+                        changeScope[1](session)
+                        setReviewTurn(undefined)
+                      }}
+                    />
+                  )}
+                  {changesView !== "sync" &&
+                  changesView !== "clone" &&
+                  !space.graft.available ? (
+                    <aside
+                      className="version-panel"
+                      aria-label="Space version management"
+                    >
+                      <header>
+                        <strong>{t("Version history")}</strong>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          onClick={closeChanges}
+                          aria-label={t("Close")}
+                        >
+                          <X />
+                        </button>
+                      </header>
+                      <div className="version-error" role="alert">
+                        {space.graft.error ?? t("Version history unavailable")}
+                      </div>
+                    </aside>
+                  ) : (
+                    (["changes", "history"] as const).map((mode) => {
+                      if (
+                        !space.graft.available ||
+                        !dock.tabs.some((tab) => tab.kind === mode)
+                      )
+                        return null
+                      const reviewing = mode === "changes" && !!reviewTurn
+                      const active =
+                        versionPanelOpen && changesView === mode && !reviewing
+                      return (
+                        <div
+                          key={mode}
+                          className="workspace-space-pane"
+                          data-version-view={mode}
+                          hidden={changesView !== mode || reviewing}
+                        >
+                          <Suspense fallback={null}>
+                            <VersionPanel
+                              space={space}
+                              active={active}
+                              reviewTheme={
+                                maximizedDock && mode === "changes"
+                                  ? theme
+                                  : undefined
+                              }
+                              workspaceMode={mode}
+                              scope={changeScope}
+                              onLatestTurn={
+                                latestTurn.length
+                                  ? () => setReviewTurn({ ids: latestTurn })
+                                  : undefined
+                              }
+                              sessionFiles={
+                                sessionMode && !agentRoute?.page
+                                  ? sessionFiles
+                                  : undefined
+                              }
+                              onSaved={openHistory}
+                              onOpenSync={() => openSync()}
+                              currentDocumentPath={
+                                agentRoute ||
+                                (versionDiffRouteOpen && reviewOrigin.current)
+                                  ? null
+                                  : activeDocumentPath
+                              }
+                              refreshKey={versionRefreshKey}
+                              onClose={closeChanges}
+                              onSpaceChange={acceptSpaceSnapshot}
+                              onFilesMaterialized={refreshMaterializedFiles}
+                              onRefresh={() =>
+                                setVersionRefreshKey((current) => current + 1)
+                              }
+                              onInspectionChange={(inspection) => {
+                                if (!active || !historyVisible) return
+                                if (inspection) dock.setMax(false)
+                                handleVersionInspectionChange(inspection)
+                              }}
+                            />
+                          </Suspense>
+                        </div>
+                      )
+                    })
+                  )}
+                </SpaceChanges>
+              )}
+            </>
+          )}
+        </WorkspaceTabs>
+      )}
       <div
         className="right-sidebar-resizer"
         data-right-sidebar-resizer
@@ -6231,7 +7006,7 @@ function WorkspaceApp({
               key={space.id}
               layout={terminalLayout}
               layoutShortcutLabel={terminalLayoutShortcutLabel}
-              open={terminalSurfaceVisible}
+              open={terminalSurfaceVisible || dockTerminal}
               spaceName={space.name}
               theme={theme}
               titlebarNavigation={
@@ -6240,6 +7015,7 @@ function WorkspaceApp({
                   : null
               }
               onClose={() => {
+                if (dockTerminal && dock.active) return dock.close(dock.active)
                 terminalToggleRef.current?.focus()
                 setTerminalPanelOpen(false)
               }}
@@ -6269,7 +7045,7 @@ function WorkspaceApp({
               ? (treeExpansionActions ?? undefined)
               : undefined
           }
-          terminalOpen={terminalPanelVisible}
+          terminalOpen={terminalPanelVisible || dockTerminal}
           onCreate={(action) => setPathDialog({ action, entry: null })}
           onImport={() => void importFiles(null)}
           onManageFiles={() => void openFileMetadata(null)}
@@ -6304,6 +7080,28 @@ function WorkspaceApp({
           onPointerDown={(event) => event.stopPropagation()}
         >
           <ExplorerEntryContextMenuItems
+            chatAction={
+              addToChat &&
+              contextMenu.entries.every((e) => e.kind !== "symlink") && (
+                <button
+                  role="menuitem"
+                  type="button"
+                  disabled={localInteractionBlocked || pathMutationBusy}
+                  onClick={() => {
+                    setContextMenu(null)
+                    addToChat(
+                      contextMenu.entries.map((e) => ({
+                        path: e.relativePath,
+                        folder: e.kind === "directory" || undefined,
+                      }))
+                    )
+                  }}
+                >
+                  <MessageSquarePlus />
+                  {t("Add to chat")}
+                </button>
+              )
+            }
             entry={contextMenu.entry}
             entries={contextMenu.entries}
             platform={platform}
@@ -6315,9 +7113,13 @@ function WorkspaceApp({
             clipboard={explorerClipboard}
             expansionActions={contextMenu.expansionActions}
             selectedEditor={
-              pluginEditor?.relativePath === contextMenu.entry.relativePath
-                ? pluginEditor.editor.key
-                : "builtin"
+              contextMenu.sidebarTab
+                ? typeof sidebarEditor === "object"
+                  ? sidebarEditor.plugin
+                  : "builtin"
+                : pluginEditor?.relativePath === contextMenu.entry.relativePath
+                  ? pluginEditor.editor.key
+                  : "builtin"
             }
             editingModeShortcut={workspaceShortcutLabel(
               "toggle-markdown-editing-mode",
@@ -6366,9 +7168,19 @@ function WorkspaceApp({
             }
             actions={{
               open: (fileOpenMode) => {
+                if (contextMenu.sidebarTab) {
+                  if (contextMenu.sidebarTab === dock.active)
+                    selectSidebarEditor(fileOpenMode)
+                  return
+                }
                 void openEntry(contextMenu.entry, { fileOpenMode })
               },
               selectPluginEditor: (editor) => {
+                if (contextMenu.sidebarTab) {
+                  if (contextMenu.sidebarTab === dock.active)
+                    selectSidebarEditor({ plugin: editor })
+                  return
+                }
                 void openEntry(contextMenu.entry, { pluginEditor: editor })
               },
               create: (action) =>
@@ -6416,6 +7228,16 @@ function WorkspaceApp({
             }}
             onClose={() => setContextMenu(null)}
           />
+          {contextMenu.sidebarTab && (
+            <>
+              <div className="space-context-menu-separator" role="separator" />
+              <TabActions
+                dock={dock}
+                tab={contextMenu.sidebarTab}
+                dismiss={() => setContextMenu(null)}
+              />
+            </>
+          )}
         </div>
       ) : null}
       {publishPanel ? (
@@ -6486,8 +7308,23 @@ function WorkspaceApp({
       ) : null}
       {quickOpen && space ? (
         <QuickOpen
-          key={space.id}
+          key={"quick-open:" + space.id}
           mode={quickOpen.mode}
+          chats={
+            agentPluginEnabled &&
+            !mergeWorkbenchOpen &&
+            !versionDiffRouteOpen &&
+            !mobileGuideOpen
+              ? {
+                  spaceId: space.id,
+                  history: chatHistory.current,
+                  open: (id, entryId) => {
+                    setQuickOpen(null)
+                    openSessions(id, entryId)
+                  },
+                }
+              : undefined
+          }
           initialQuery={quickOpen.initialQuery}
           onModeChange={(mode) => setQuickOpen({ mode })}
           recentFiles={recentFiles}
@@ -6545,6 +7382,11 @@ function WorkspaceApp({
       ) : null}
     </div>
   )
+  return (
+    <WebLinkProvider key={space.id} open={dock.open}>
+      <AddToChat.Provider value={addToChat}>{workbench}</AddToChat.Provider>
+    </WebLinkProvider>
+  )
 }
 
 function StartupComplete() {
@@ -6580,10 +7422,8 @@ export function App() {
   ) : /^#\/settings(?:\/|$)/.test(window.location.hash) ? (
     <SettingsPage />
   ) : (
-    <WorkspaceApp
-      key={workspaceGeneration}
-      theme={theme}
-      onSpaceReplaced={replaceSpace}
-    />
+    <AgentProvider key={workspaceGeneration}>
+      <WorkspaceApp theme={theme} onSpaceReplaced={replaceSpace} />
+    </AgentProvider>
   )
 }

@@ -41,6 +41,14 @@ export function focusSetting(
       container.scrollTop + bounds.top - viewport.top - 8
     )
   }
+  // Keep passive search destinations out of normal pointer focus. Leave
+  // native controls and explicitly tabbable actions alone.
+  if (focus === row && row.tabIndex < 0 && !row.hasAttribute("tabindex")) {
+    row.tabIndex = -1
+    row.addEventListener("blur", () => row.removeAttribute("tabindex"), {
+      once: true,
+    })
+  }
   focus.focus({ preventScroll: true })
   return true
 }

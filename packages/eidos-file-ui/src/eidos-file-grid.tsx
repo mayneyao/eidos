@@ -569,6 +569,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
 }: EidosFileGridProps) {
   const {
     activateUrl,
+    urlActions,
     assetPresenter,
     assetSession,
     keyboardShortcuts,
@@ -2158,7 +2159,9 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             hoverEffect: true,
             onClickUri: (event) => {
               event.preventDefault()
-              openUrl(uri)
+              if (urlActions && (event.metaKey || event.ctrlKey))
+                urlActions.openNewTab(uri)
+              else openUrl(uri)
             },
           },
           row,
@@ -2170,6 +2173,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     [
       attachmentThumbnails,
       activateUrl,
+      urlActions,
       canAlterSchema,
       cacheRevision,
       interactionMode,

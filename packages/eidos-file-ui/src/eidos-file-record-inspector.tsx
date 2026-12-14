@@ -306,6 +306,7 @@ function FieldValue({
 }) {
   const {
     activateUrl,
+    urlActions,
     locale,
     timeZone,
     translate: t,
@@ -368,9 +369,12 @@ function FieldValue({
       <button
         type="button"
         className="flex max-w-full items-center gap-1.5 rounded-[3px] px-1 py-0.5 text-left text-xs text-primary hover:bg-editor-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-        onClick={() => {
+        data-web-url={urlActions ? value : undefined}
+        onClick={(event) => {
           try {
-            void Promise.resolve(activateUrl(value)).catch(onError)
+            if (urlActions && (event.ctrlKey || event.metaKey))
+              urlActions.openNewTab(value)
+            else void Promise.resolve(activateUrl(value)).catch(onError)
           } catch (error) {
             onError?.(error)
           }

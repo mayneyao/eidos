@@ -148,9 +148,10 @@ it("integrates an opt-in, persistent, multi-tab xterm panel into the workbench g
     /\.terminal-panel-actions\s*\{[\s\S]*?-webkit-app-region:\s*no-drag;/
   )
   expect(appSource).toContain("<TerminalPanel")
-  expect(appSource).toContain(
-    "const terminalPanelVisible = terminalPluginEnabled && terminalPanelOpen"
+  expect(appSource).toMatch(
+    /const terminalPanelVisible =\s*terminalPluginEnabled &&\s*terminalPanelOpen/
   )
+  expect(appSource).toContain("open={terminalSurfaceVisible || dockTerminal}")
   expect(appSource).toMatch(
     /\{terminalPluginEnabled \? \([\s\S]*?data-titlebar-action="terminal"/
   )
@@ -158,10 +159,11 @@ it("integrates an opt-in, persistent, multi-tab xterm panel into the workbench g
     'data-titlebar-action="terminal"'
   )
   const historyActionIndex = appSource.indexOf('data-titlebar-action="version"')
-  const syncActionIndex = appSource.indexOf('data-titlebar-action="sync"')
   expect(terminalActionIndex).toBeGreaterThan(-1)
-  expect(terminalActionIndex).toBeLessThan(historyActionIndex)
-  expect(historyActionIndex).toBeLessThan(syncActionIndex)
+  const versionButton = appSource.indexOf("{!sessionMode && versionAction}")
+  expect(terminalActionIndex).toBeLessThan(versionButton)
+  expect(appSource).not.toContain('data-titlebar-action="sync"')
+  expect(historyActionIndex).toBeGreaterThan(-1)
   expect(terminalSettingsSource).toContain('data-built-in-plugin="terminal"')
   expect(terminalSettingsSource).toContain('t("Terminal layout")')
   expect(terminalSettingsSource).toContain("preferences.terminalLayout")
