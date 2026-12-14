@@ -1,6 +1,6 @@
 ## Improvements
 
-- **Built-in Eidos skill** — The Agent now recognizes the title field and which fields you can edit. Ask it to change an existing field’s type or adjust colors for Select and Multi-select options.
+- Improved the built-in Eidos skill so the Agent can handle table tasks more reliably.
 - **Open file** — When the Agent edits just one file in a turn, choose **Open file** below the reply to see the result in the sidebar.
 - **Plugin Marketplace** — With the `lite:plugin` skill enabled, choose **Create with Agent** to start a new chat. Add your requirements before sending the message.
 
