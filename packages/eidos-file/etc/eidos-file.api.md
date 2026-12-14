@@ -4006,6 +4006,9 @@ export function isEidosFileCalendarPeriodValue(value: unknown): value is EidosFi
 export function isEidosFileCalendarWindowValue(value: unknown): value is EidosFileCalendarWindowValue;
 
 // @public
+export function isEidosFileFieldWritable(field: EidosFileFieldInfo): boolean;
+
+// @public
 export function isEidosFileFilterOperator(value: unknown): value is EidosFileFilterRule["operator"];
 
 // @public (undocumented)

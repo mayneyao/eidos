@@ -81,24 +81,32 @@ export function FileSidebar(props: {
   const [builtinPath, setBuiltinPath] = useState<string | null>(null)
   const latest = useRef(props)
   latest.current = props
-  const lease = useRef<FileModel | null>(null)
+  const sessions = useRef<{
+    sessionId?: string
+    opening: number
+    unused: Set<string>
+  }>({ opening: 0, unused: new Set() })
   const body = useRef<HTMLDivElement>(null)
 
-  const releaseRuntime = (sessionId: string) => {
-    const current = lease.current
-    if (current?.type === "eidos" && current.opened.sessionId === sessionId)
-      return
-    void latest.current.onReleaseEidosFile(sessionId).catch(() => {})
+  // The host reuses a session for concurrent opens of the same file. Wait for
+  // all loaders to finish before releasing any result that lost the race.
+  const releaseUnused = () => {
+    const held = sessions.current
+    if (held.opening) return
+    for (const id of held.unused) {
+      if (id !== held.sessionId)
+        void latest.current.onReleaseEidosFile(id).catch(() => {})
+    }
+    held.unused.clear()
   }
   useEffect(() => {
-    lease.current = model
+    const held = sessions.current
     return () => {
-      lease.current = null
-      // StrictMode and snapshot updates can retain the same live Runtime.
-      if (model?.type === "eidos")
-        queueMicrotask(() => releaseRuntime(model.opened.sessionId))
+      if (held.sessionId) held.unused.add(held.sessionId)
+      held.sessionId = undefined
+      releaseUnused()
     }
-  }, [model])
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -109,9 +117,12 @@ export function FileSidebar(props: {
     setLoading(true)
     setError(null)
     const path = props.relativePath
+    const eidos = path.toLowerCase().endsWith(".eidos")
+    const held = sessions.current
     const load = async () => {
+      if (!active) return
+      if (eidos) held.opening++
       try {
-        const eidos = path.toLowerCase().endsWith(".eidos")
         const preview = eidos
           ? undefined
           : await window.eidosLite.previewTextFile(path)
@@ -181,12 +192,19 @@ export function FileSidebar(props: {
             void window.eidosLite
               .closePluginEditor(plugin.instance.ticket)
               .catch(() => {})
-          if (opened) releaseRuntime(opened.sessionId)
+          if (opened) held.unused.add(opened.sessionId)
+        } else {
+          if (held.sessionId) held.unused.add(held.sessionId)
+          held.sessionId = opened?.sessionId
         }
+        if (eidos) held.opening--
+        releaseUnused()
         if (active) setLoading(false)
       }
     }
-    void load()
+    // Skip the discarded first mount in StrictMode before dispatching IPC.
+    if (eidos) queueMicrotask(() => void load())
+    else void load()
     return () => {
       active = false
       preparedImage?.removeAttribute("src")

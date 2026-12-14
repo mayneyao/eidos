@@ -904,10 +904,14 @@ export type EidosFileIssueReason =
   | "unreadable"
   | "locked"
   | "corrupt"
+  | "empty"
+  | "not-eidos-file"
+  | "unsupported-version"
   | "open-failed"
 
 export interface EidosFileIssue {
   relativePath: string
+  diagnosticCode?: string
   sessionId?: string
   reason: EidosFileIssueReason
   title: string
@@ -1779,6 +1783,11 @@ export interface EidosLiteUrlImageResolution {
 }
 
 interface RuntimeCustomCalls {
+  editableFieldIds: { args: [tableId: string]; result: string[] }
+  previewFieldUpdate: {
+    args: Parameters<EidosFileDataSource["updateField"]>
+    result: EidosLiteSchemaImpact
+  }
   updateRows: {
     args: Parameters<NonNullable<EidosFileEditorDataSource["updateRows"]>>
     result: Awaited<
@@ -1889,6 +1898,8 @@ export const RUNTIME_READ_METHODS = [
   "calculateColumnStats",
   "aggregateTable",
   "previewFormula",
+  "editableFieldIds",
+  "previewFieldUpdate",
   "previewCsv",
   "previewCsvFile",
   "getCsvOperationProgress",

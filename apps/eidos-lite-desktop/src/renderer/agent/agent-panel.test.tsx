@@ -2076,6 +2076,42 @@ it("captures bounded editor context using the active table's runtime", async () 
     ).content
   ).toHaveLength(24000)
 })
+it("starts the marketplace plugin skill in a focused draft without sending", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const commands: PiCommand[] = []
+  vi.stubGlobal("eidosLite", {
+    onPiEvent: () => () => {},
+    piCommand: async (_: string, command: PiCommand) => {
+      commands.push(command)
+    },
+  })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  try {
+    await act(async () =>
+      root.render(
+        <AgentPanel
+          visible
+          spaceId="s"
+          route={{ type: "agent", sessionId: null }}
+          startingSkill="lite:plugin"
+          source={null}
+          onClose={() => {}}
+        />
+      )
+    )
+    const input = host.querySelector("textarea")!
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe("/lite:plugin ")
+    expect(commands.map((c) => c.type)).toEqual(["open"])
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
 it("retains drafts across panel switches and ignores updates from another Space", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   let push!: (id: string, event: PiEvent) => void

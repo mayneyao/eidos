@@ -12,6 +12,7 @@ import type { ResolvedAppearance } from "../../app-appearance"
 import type { VersionTextDiffComputationResponse } from "../../version-text-diff-computation"
 import { mergeTurnChanges } from "./agent-turn-changes"
 import { useEidosLiteI18n } from "../../i18n"
+import { FieldDiff } from "./field-diff"
 
 const DiffControls = lazy(async () => ({
   default: (await import("../../version-text-diff")).VersionDiffControls,
@@ -170,7 +171,13 @@ export function TurnCard({
       ? [{ path: r.path, table: r.table, tableId: r.tableId, rowIds: r.rowIds }]
       : []
   )
-  const first = refs[0] ?? { path }
+  const table = files
+    .get(path)
+    ?.filter((item) => item.tableId && item.status !== "undone")
+    .at(-1)
+  const first =
+    refs[0] ??
+    (table ? { path, table: table.table, tableId: table.tableId } : { path })
   const entries = Array.from(files)
   const rows = entries.reduce((n, [, items]) => n + recordCount(items), 0)
   const remaining = files.size - previewLimit
@@ -193,17 +200,7 @@ export function TurnCard({
   return (
     <>
       <section className="pi-turn-card">
-        {open && files.size === 1 ? (
-          <button
-            title={t("Open")}
-            aria-label={t("Open")}
-            onClick={() => open(first)}
-          >
-            <FileDiff />
-          </button>
-        ) : (
-          <FileDiff size={18} />
-        )}
+        <FileDiff size={16} aria-hidden="true" />
 
         <div title={files.size === 1 ? path : undefined}>
           <strong>
@@ -247,14 +244,27 @@ export function TurnCard({
             </button>
           )
         )}
-        <button
-          className="pi-turn-view"
-          onClick={() =>
-            view ? view(ids) : setReview(review ? undefined : {})
-          }
-        >
-          {t("View changes")}
-        </button>
+        <span className="pi-turn-actions">
+          {open && files.size === 1 && (
+            <button
+              type="button"
+              className="pi-turn-open"
+              title={path}
+              onClick={() => open(first)}
+            >
+              {t("Open file")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="pi-turn-view"
+            onClick={() =>
+              view ? view(ids) : setReview(review ? undefined : {})
+            }
+          >
+            {t("View changes")}
+          </button>
+        </span>
         {failed && (
           <small role="alert">
             {t("Could not undo. Check for newer changes or unsaved edits.")}
@@ -444,6 +454,8 @@ export function TurnReview({
                           }
                         />
                       </Suspense>
+                    ) : diff?.kind === "field" ? (
+                      <FieldDiff diff={diff} theme={theme} />
                     ) : diff?.kind === "rows" ? (
                       diff.rows.map((row) => (
                         <div key={row.id}>

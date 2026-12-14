@@ -6,6 +6,7 @@ import {
 } from "./pi-space-tools"
 import { resultCard, readCard } from "./plugin-card"
 import { contextUsage } from "./pi-usage"
+import { FieldHistory } from "./field-history"
 import { RequestUsageLog } from "./request-usage"
 import { webResponse } from "./pi-web-activity"
 import { saveCapabilities, trustedExtensions } from "./pi-extensions"
@@ -218,11 +219,12 @@ export class PiAgent {
     const receipt = result.startsWith("{") ? JSON.parse(result) : null
     if (receipt?.saved !== true && receipt?.preview !== true)
       throw Error(result)
-    const { changeId, ...publicReceipt } = receipt
+    const { changeId, fieldDiff, ...publicReceipt } = receipt
     return {
       content: [{ type: "text" as const, text: JSON.stringify(publicReceipt) }],
       details: {
         changeId,
+        ...(fieldDiff && { fieldDiff }),
         preview: receipt.preview,
         path: change.path,
         ...rowResult({
@@ -322,7 +324,7 @@ export class PiAgent {
         label: "Query Eidos file",
         executionMode: "sequential",
         description:
-          "Inspect .eidos tables, fields, formulas, select options, views and matching rows. Use exact relative path and table name (default active table for the attached file, otherwise first). Use selection:true with path and table for one attached record selection, omitting rowIds. Pass rowIds to read referenced records directly (up to 100, without view, filters, search or sorts). Use view name to run its saved query. filters and sorts replace the respective view rules. Reference fields by name or ID. columns selects output fields. limit 1-100, default 20. Continue at nextOffset until null. total counts all matches. Read the target table before every edit. Use previewFormula with formula and displayType to validate a dynamic formula without writing and inspect up to five matching results.",
+          "Inspect .eidos tables, fields, formulas, select options (name and color), views and matching rows. isRecordLabel marks the title field. writable indicates cell editing in this turn. Use exact relative path and table name (default active table for the attached file, otherwise first). Use selection:true with path and table for one attached record selection, omitting rowIds. Pass rowIds to read referenced records directly (up to 100, without view, filters, search or sorts). Use view name to run its saved query. filters and sorts replace the respective view rules. Reference fields by name or ID. columns selects output fields. limit 1-100, default 20. Continue at nextOffset until null. total counts all matches. Read the target table before every edit. Use previewFormula with formula and displayType to validate a dynamic formula without writing and inspect up to five matching results.",
         parameters: queryParameters,
         execute: async (_id, options, signal) => {
           const { path, table } = options
@@ -559,7 +561,7 @@ export class PiAgent {
           label: "Edit Eidos table",
           executionMode: "sequential",
           description:
-            "Modify .eidos data, views or schema. create_file requires only path. For other actions first read the target with eidos_query. content is JSON text. Use booleans for checkboxes and string arrays for multi-select. For one row use a field object, plus rowId for update_row. Batch 1-100 rows: insert_rows takes an array of field objects. update_rows takes an array of {rowId, fields} for distinct edits, or rowIds plus a single shared field object. Use selection:true with update_rows and one shared field object to edit a fully queried selection. For row actions preview:true returns proposed scope without saving. Use IDs from the latest query page and re-query after each write. create, update and duplicate apply to views. create_table accepts fields, first is the label. add_field takes one fields entry. Use previewFormula to check formulas. update_formula takes field, formula and optional displayType. No deletes or type conversions.",
+            "Modify .eidos data, views or schema. create_file requires only path. For other actions first read the target with eidos_query. content is JSON text. Use booleans for checkboxes and string arrays for multi-select. For one row use a field object, plus rowId for update_row. Batch 1-100 rows: insert_rows takes an array of field objects. update_rows takes an array of {rowId, fields} for distinct edits, or rowIds plus a single shared field object. Use selection:true with update_rows and one shared field object to edit a fully queried selection. For row actions preview:true returns proposed scope without saving. Use IDs from the latest query page and re-query after each write. create, update and duplicate apply to views. create_table accepts fields, first is the label. add_field takes one fields entry. Use previewFormula to check formulas. update_formula takes field, formula and optional displayType. convert_field takes field and targetType, including text titles to select. preview:true checks impact without saving. Lossy changes need desktop approval. Re-query for inferred options, then use set_option_colors with field and options [{name,color}] to recolor existing select or multi-select options by exact name. No deletes. Never bypass unavailable operations via shell or SQLite.",
           parameters: mutationParameters,
           execute: async (callId, args, signal) =>
             this.changeEidos(callId, args as AgentChange, signal),
@@ -1153,6 +1155,8 @@ export class PiAgent {
     const calls = new Map<string, PiActivity>()
     const patches = new Map<string, string>()
     const creations = new Map<PiActivity, string>()
+    const fieldHistory = new FieldHistory()
+    const fieldCalls = new Map<PiActivity, Record<string, unknown>>()
     for (const entry of session.sessionManager.getBranch()) {
       if (
         entry.type === "custom" &&
@@ -1187,6 +1191,7 @@ export class PiAgent {
       }
       if (entry.type !== "message") continue
       const m = entry.message
+      if (m.role === "user") fieldHistory.reset()
       requests.record(m)
       if (m.role === "toolResult") {
         const activity = calls.get(m.toolCallId)
@@ -1208,6 +1213,19 @@ export class PiAgent {
               typeof m.details.patch === "string"
             )
               patches.set(activity.changeId, m.details.patch)
+          }
+          if (
+            activity.name === "eidos_mutate" ||
+            activity.name === "eidos_query"
+          ) {
+            const content = m.content[0]
+            if (content?.type === "text")
+              fieldHistory.observe(
+                activity,
+                fieldCalls.get(activity),
+                content.text,
+                m.details
+              )
           }
           if (!m.isError && activity.name === "organize")
             Object.assign(activity, organizedPaths(m.details))
@@ -1244,6 +1262,11 @@ export class PiAgent {
             user?.attachment
           )
           activity.status = "interrupted"
+          if (part.name === "eidos_mutate")
+            fieldCalls.set(activity, {
+              field: part.arguments.field,
+              targetType: part.arguments.targetType,
+            })
           if (
             part.name === "write" &&
             typeof part.arguments.content === "string"
@@ -1296,7 +1319,7 @@ export class PiAgent {
         id: session.sessionId,
         messages,
       },
-      replayChanges(messages, patches, creations)
+      replayChanges(messages, patches, creations, fieldHistory.changes)
     )
   }
   private steerText(command: Extract<PiCommand, { type: "steer" }>) {

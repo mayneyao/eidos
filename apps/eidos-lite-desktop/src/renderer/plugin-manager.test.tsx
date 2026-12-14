@@ -927,6 +927,34 @@ it("calls onSelectPlugin with both id and displayName when a plugin is selected"
   expect(onSelectPlugin).toHaveBeenCalledWith("example.csv", "CSV")
 })
 
+it("offers a new plugin chat beside the guide only when the skill is enabled", async () => {
+  const onNewSkill = vi.fn()
+  const openExternalUrl = vi.fn()
+  let enabled = true
+  Object.assign(window.eidosLite, {
+    openExternalUrl,
+    piSkills: async () => [{ name: "lite:plugin", enabled, description: "" }],
+  })
+  await act(async () =>
+    root.render(<PluginManager spaceAvailable onNewSkill={onNewSkill} />)
+  )
+  await click("Marketplace")
+  await click("Create with Agent")
+  expect(onNewSkill).toHaveBeenCalledExactlyOnceWith("lite:plugin")
+  expect(openExternalUrl).not.toHaveBeenCalled()
+  enabled = false
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"))
+  })
+  expect(container.textContent).not.toContain("Create with Agent")
+  container
+    .querySelector<HTMLAnchorElement>(".plugin-marketplace-create a")!
+    .click()
+  expect(openExternalUrl).toHaveBeenCalledWith(
+    "https://docs.eidos.space/plugins/guide/"
+  )
+})
+
 it("opens details and installs for a marketplace plugin that is not installed", async () => {
   await act(async () => root.render(<PluginManager />))
   await click("Marketplace")

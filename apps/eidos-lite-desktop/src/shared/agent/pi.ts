@@ -146,9 +146,23 @@ export type PiChangeHistory = {
   type: "change-history"
   entries: [string, PiChangeSet][]
 }
+export interface PiFieldState {
+  type: string
+  options: { name: string; color: string }[]
+}
+export interface PiFieldDiff {
+  kind: "field"
+  id: string
+  name: string
+  before: PiFieldState
+  after: PiFieldState
+  baseRevision: string
+  revision: string
+}
 export interface PiChangeSet {
   previousChangeId?: string
   diff?:
+    | PiFieldDiff
     | { kind: "text"; before: string; after: string }
     | { kind: "rows"; rows: PiRowEdit[] }
     | { kind: "patch"; patch: string }

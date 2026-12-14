@@ -123,7 +123,7 @@
       "packages/eidos-file/src/runtime-search-fragments.test.ts": "3fa1932d23af80ca1c151ab9bc9efa05877181f228a42e056f004a8268698053",
       "packages/eidos-file/src/runtime-service-list-filter.regression.test.ts": "baf42a901a8b7d619ba0b59ddea2b586eb40af92c1af1bd8189944dd2e76e294",
       "packages/eidos-file/src/runtime-service-wasm.test.ts": "45f0eb66ef443a22de91d67515cc1207ab2c0e8405fad42b2a5e6dc1bbb7f3f8",
-      "packages/eidos-file/src/runtime-service.ts": "b7a44855bc24fd622af73444ffbe928c080bbb7e5234122490f4813bfae9e00f",
+      "packages/eidos-file/src/runtime-service.ts": "e86821eedc9e3aa79563e581182244be6883a582cf02f3e9a4c15911860b8e63",
       "packages/eidos-file/src/runtime.ts": "56b9e87ee4f050b12f1e08c09647478a5a63a6fc96dc9197137bb85e204a4bf4",
       "packages/eidos-file/src/schema-merge.node-sqlite.test.ts": "27b9afc557a09d7f53f2d56b376ef8ec546dbf0bb5e562ddd58d17e684acd27d",
       "packages/eidos-file/src/schema.ts": "13f40952f3ef317211d21ac7ed804a61158260d3709d44751142722e61e79b21",
@@ -418,7 +418,7 @@
       "packages/eidos-file-ui/src/runtime-editor-data-source-filter.regression.test.ts": "2981454e6add3489165121efdc36d9f66227f4d890f37ef6a2a484991a6c2a8c",
       "packages/eidos-file-ui/src/runtime-editor-data-source-list-values.regression.test.ts": "33b309a1e486b03245209507cf64e52dd23bfe7ff94f5ba5059d22ac7e5d5ba4",
       "packages/eidos-file-ui/src/runtime-editor-data-source.test.ts": "d5dd36587561024ab104d63fa432e576e8bc74e94086ef045d4535bc988a7dce",
-      "packages/eidos-file-ui/src/runtime-editor-data-source.ts": "347652a39507f284d7f20e07412c04f292fbb5603b41a156a93b8cb93786ceae",
+      "packages/eidos-file-ui/src/runtime-editor-data-source.ts": "738532f1ca09486000d2528b655c9bc1e1aa74013eb7b05e1e09455429685cde",
       "packages/eidos-file-ui/src/runtime-editor-int64-editing.integration.test.ts": "962624249d7acb40048a4c885c03ace1227bc24799b0a2f2145463ef953a04fa",
       "packages/eidos-file-ui/src/runtime-editor-row-index.integration.test.ts": "855638619b4f3538f5401961e7420143f2f74d23b6d8a4ef9cf5631e7666e063",
       "packages/eidos-file-ui/src/runtime-editor-temporal-defaults.integration.test.ts": "74c07af85355c8966aae0b1df3677e9be6fffa4a826fd57c101000a05d7c9175",
@@ -780,7 +780,7 @@
       "packages/eidos-file-serve/generated/ui/assets/eidos-file-feed-view-D3s2dz2A.js": "5c6816c0ce2616ea58d51f5d3701898f32e146cb96d9decd4c16fda2d9202f1e",
       "packages/eidos-file-serve/generated/ui/assets/eidos-file-markdown-source-editor-CErLR5AA.js": "fd57f4815aeb1e55d7820fcf9a91be791fda40aac59509d0a5a4dea357cd03e5",
       "packages/eidos-file-serve/generated/ui/assets/index-8wg3YIQA.css": "91253a67e07ba247a3e343988a118d55f54e0d678438f3991b3789c9d78c3350",
-      "packages/eidos-file-serve/generated/ui/assets/index-CgAvZBG7.js": "b17822e79be2fb77f56897405e2f55accbd9488a28e61f0f7176f51bce735e35",
+      "packages/eidos-file-serve/generated/ui/assets/index-CSfqeeUY.js": "fec71e5e407919ea6b87cf57f1af188318fb74e9043b1578cbb0d6c74033dd42",
       "packages/eidos-file-serve/generated/ui/assets/number-overlay-editor-CE2QdgpT.js": "190860de8b3dc1b39f65d78a28b83f833e3546c84fe1ed30f6a81e57b5ad7189",
       "packages/eidos-file-serve/generated/ui/assets/primitives-C-2KTgTe.js": "5e990d150dce6e4714b9637cc405740e4ecf43503e1a5921cf32eb5fbe26d243",
       "packages/eidos-file-serve/generated/ui/assets/react-BXwhMTuc.js": "27a394464f0eb9dabaa8eb27532a21fb31fd6f44c4eedcc7dc8a6f4fb15378ee",
@@ -789,7 +789,7 @@
       "packages/eidos-file-serve/generated/ui/assets/record-view-CIfDWZV8.js": "993b97f7d4da6a7b93e8ecfd9e1dec39579079728a590af3d66443c6cf7de741",
       "packages/eidos-file-serve/generated/ui/assets/record-view-nthEL3fk.css": "99fe454b571701fc87db33e1dd7c3643fa66352e4ebae04dde475f2a0dc2a299",
       "packages/eidos-file-serve/generated/ui/assets/styles-BVSV4vA6.js": "2f87587dede17b8b08d5970f72e8d544da2454b9da2b3fcd51196efca943d6a4",
-      "packages/eidos-file-serve/generated/ui/index.html": "46bdd5d17bb88e1ce9d5770d28f5fb41327175f8d3a0f298f7bc18546a9dbe19"
+      "packages/eidos-file-serve/generated/ui/index.html": "97e60d8cfbb662295274264df93f0949357a8c880e68f13d88f6f716b11f9bd6"
     }
   }
 }

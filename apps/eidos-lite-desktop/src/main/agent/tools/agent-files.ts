@@ -19,8 +19,8 @@ import {
   type PiSpaceRequest,
   type PiWriteRequest,
 } from "../../../shared/agent/pi"
-import { open } from "node:fs/promises"
-import { posix } from "node:path"
+import { access, constants, open } from "node:fs/promises"
+import { join, posix } from "node:path"
 import { explorerGitignoreFilter } from "../../space/explorer-gitignore"
 import type { PiOrganizeRequest } from "../../../shared/agent/pi"
 import {
@@ -31,7 +31,7 @@ import { resolveMediaFile } from "../../space/media-file-preview"
 import { detectRasterMediaType } from "../../space/eidos-file-attachments"
 import type { recordSelections } from "../../../shared/agent/agent-references"
 import { recordChange } from "./agent-change-set"
-import { commitAgentMutation } from "./agent-mutations"
+import { commitAgentMutation, type ConfirmConversion } from "./agent-mutations"
 import { tableAttachment } from "../../../shared/agent/agent-context"
 import { RuntimePool } from "../../runtime/runtime-pool"
 import {
@@ -57,6 +57,8 @@ export async function readAgentSpace(
   spaceId: string,
   data: PiSpaceRequest,
   turn: {
+    write?: boolean
+    dirty?: ReadonlySet<string>
     reads: AgentReads
     listed: Map<string, string>
     selections?: ReturnType<typeof recordSelections>
@@ -93,7 +95,10 @@ export async function readAgentSpace(
     data.images === true,
     data.offset,
     listed,
-    selectionId
+    selectionId,
+    turn.write === true &&
+      !data.inspectionOnly &&
+      !turn.dirty?.has(data.path ?? "")
   )
 }
 
@@ -128,7 +133,8 @@ export async function agentFiles(
   images = false,
   offset = 0,
   listed?: Map<string, string>,
-  selectionId?: string
+  selectionId?: string,
+  canEdit = false
 ): Promise<PiFileResult> {
   if (path) reads?.delete(path)
   if (
@@ -273,10 +279,26 @@ export async function agentFiles(
         : {}),
       rows,
     })
+    // The inspection pool is deliberately read-only. Do not open an editor
+    // connection (which may optimize the file) to discover cell capabilities.
+    const writable =
+      canEdit &&
+      !session.readOnly &&
+      (await access(join(session.canonical.root, path), constants.W_OK).then(
+        () => true,
+        () => false
+      ))
     return {
       attachment,
       tables: file.snapshot.tables.map((t) => t.table.name),
-      schema: describeTable(table),
+      schema: describeTable(
+        table,
+        new Set(
+          writable
+            ? await pool.call(file.sessionId, "editableFieldIds", [tableId])
+            : []
+        )
+      ),
       preview: preview && {
         dependencies: preview.dependencies.map((d) => d.name),
         samples: preview.samples.map(({ rowId, value }) => ({
@@ -515,7 +537,8 @@ export async function writeAgentFile(
   request: PiWriteRequest | EidosChangeRequest,
   reads: AgentReads,
   allowed: () => boolean,
-  dirty: () => boolean = () => false
+  dirty: () => boolean = () => false,
+  confirm?: ConfirmConversion
 ) {
   const { path } = request
   const check = () => {
@@ -559,7 +582,7 @@ export async function writeAgentFile(
   if ((await ignored([path], new Set())).size)
     throw new AgentInputError("PERMISSION_DENIED: Ignored path. Do not retry.")
   if (request.type === "eidos-write")
-    return commitAgentMutation(session, request, reads, check)
+    return commitAgentMutation(session, request, reads, check, confirm)
   const { operation, content, before } = request
   if (!TEXT_EXTENSIONS.has(posix.extname(path).toLowerCase()))
     throw new AgentInputError(

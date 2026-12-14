@@ -1,4 +1,5 @@
 import path from "node:path"
+import { isEidosFileFieldWritable } from "@eidos.space/eidos-file"
 import { warmRustRuntime } from "./rust-runtime-adapter"
 import { DatabaseSync } from "node:sqlite"
 import { runtimeReadTrace } from "./read-trace"
@@ -360,6 +361,26 @@ async function runtimeCall(
     case "revertRowMutation":
       return dataSource.revertRowMutation(
         ...methodArgs<"revertRowMutation">(args)
+      )
+    case "editableFieldIds": {
+      const [tableId] = methodArgs<"editableFieldIds">(args)
+      const { tables } = await dataSource.getSnapshot()
+      if (
+        tables.some((t) =>
+          t.fields.some((f) => f.valueStatus === "unsupported-formula")
+        )
+      )
+        return []
+      return (
+        tables
+          .find((t) => t.table.id === tableId)
+          ?.fields.filter(isEidosFileFieldWritable)
+          .map((f) => f.id) ?? []
+      )
+    }
+    case "previewFieldUpdate":
+      return dataSource.previewFieldUpdate(
+        ...methodArgs<"previewFieldUpdate">(args)
       )
     case "updateField":
       try {

@@ -272,9 +272,20 @@ export function spaceTools(
     defineTool({
       ...bash,
       description:
-        "Run a shell command from the Space root with full system access. Prefer dedicated tools for operations they support.",
+        "Run a shell command from the Space root with full system access. Never inspect app internals or access .eidos databases via shell.",
       execute(...args: Parameters<typeof bash.execute>) {
         if (!host.full()) throw Error("PERMISSION_DENIED: Full access required")
+        const command = args[1].command
+        if (
+          /app\.asar\b|\basar\s+(?:extract|list)\b|Eidos Lite\.app\/Contents/i.test(
+            command
+          ) ||
+          (/\.eidos\b/i.test(command) &&
+            /sqlite|duckdb|better-sqlite|sql\.js/i.test(command))
+        )
+          throw Error(
+            "PERMISSION_DENIED: Use dedicated Eidos tools. Do not retry or bypass tool limits."
+          )
         return bash.execute(...args)
       },
     }),

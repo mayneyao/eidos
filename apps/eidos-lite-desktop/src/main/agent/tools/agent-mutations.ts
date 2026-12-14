@@ -1,4 +1,5 @@
 import { recordChange } from "./agent-change-set"
+import type { PiFieldDiff } from "../../../shared/agent/pi"
 import { createHash } from "node:crypto"
 import type {
   RuntimeCalls,
@@ -8,7 +9,17 @@ import {
   isRowChange,
   type EidosChangeRequest,
 } from "../../../shared/agent/pi-eidos"
-import { AgentInputError, applyAgentChange, planAgentRows } from "./agent-eidos"
+import {
+  isEidosLiteSchemaImpactRequiredResult,
+  type EidosLiteSchemaImpact,
+} from "../../../shared/contracts"
+import {
+  AgentInputError,
+  applyAgentChange,
+  describeTable,
+  editableField,
+  planAgentRows,
+} from "./agent-eidos"
 import type { AgentReads } from "./agent-files"
 import type { SpaceSession } from "../../space/space-session"
 
@@ -16,14 +27,23 @@ import type { SpaceSession } from "../../space/space-session"
 type Ledger = Map<string, { digest: string; result: Promise<string> }>
 const receipts = new WeakMap<AgentReads, Ledger>()
 
+export type ConfirmConversion = (details: {
+  path: string
+  table: string
+  field: string
+  from: string
+  to: string
+  impact: EidosLiteSchemaImpact
+}) => Promise<boolean>
 export async function commitAgentMutation(
   session: SpaceSession,
   request: EidosChangeRequest,
   reads: AgentReads,
-  check: () => void
+  check: () => void,
+  confirm?: ConfirmConversion
 ) {
   const { callId, path, change } = request
-  if (!callId) return execute(session, request, reads, check)
+  if (!callId) return execute(session, request, reads, check, confirm)
   let ledger = receipts.get(reads)
   if (!ledger) {
     ledger = new Map()
@@ -38,7 +58,7 @@ export async function commitAgentMutation(
       throw new AgentInputError("Tool call ID reused with different input")
     return previous.result
   }
-  const result = execute(session, request, reads, check)
+  const result = execute(session, request, reads, check, confirm)
   ledger.set(callId, { digest, result })
   try {
     return await result
@@ -52,13 +72,18 @@ async function execute(
   session: SpaceSession,
   request: EidosChangeRequest,
   reads: AgentReads,
-  check: () => void
+  check: () => void,
+  confirm?: ConfirmConversion
 ) {
   const { path, change } = request
   const receipt = { saved: true, path, action: change.action }
-  if (!isRowChange(change) && ("preview" in change || "selection" in change))
+  if (
+    !isRowChange(change) &&
+    (("preview" in change && change.action !== "convert_field") ||
+      "selection" in change)
+  )
     throw new AgentInputError(
-      "Preview and selection are only available for rows"
+      "Preview is for rows and conversions. Selection is for rows only."
     )
   if (path !== change.path || !path.toLowerCase().endsWith(".eidos"))
     throw new AgentInputError("Provide a relative .eidos path")
@@ -124,6 +149,10 @@ async function execute(
         }
       )
       .then((result) => {
+        if (isEidosLiteSchemaImpactRequiredResult(result))
+          throw new AgentInputError(
+            "Schema impact changed. Query again before editing."
+          )
         if (reads.get(path) === read) reads.delete(path)
         return result
       })
@@ -271,19 +300,55 @@ async function execute(
       changeId,
     })
   }
-  const snapshot = await applyAgentChange(
-    {
-      createView: (...args) => mutate("createView", args),
-      updateView: (...args) => mutate("updateView", args),
-      duplicateView: (...args) => mutate("duplicateView", args),
-      createTable: (...args) => mutate("createTable", args),
-      updateTable: (...args) => mutate("updateTable", args),
-      addField: (...args) => mutate("addField", args),
-      updateField: (...args) => mutate("updateField", args),
-    },
-    table,
-    change
-  )
+  let snapshot
+  if (change.action === "convert_field") {
+    const field = editableField(table, change)
+    const type = change.targetType
+    if (!type || type === field.type || change.options)
+      throw new AgentInputError(
+        "Supply a different targetType. Use set_option_colors separately after conversion."
+      )
+    const tableId = table.table.id
+    const impact = await session.callRuntime(
+      file.sessionId,
+      "previewFieldUpdate",
+      [tableId, field.id, { type }]
+    )
+    const details = {
+      path,
+      table: table.table.name,
+      field: field.name,
+      from: field.type,
+      to: type,
+      impact,
+    }
+    if (change.preview || impact.classification === "forbidden")
+      return JSON.stringify({ ...details, saved: false, preview: true })
+    const confirmLossy = impact.classification === "explicit-lossy"
+    if (confirmLossy && !(await confirm?.(details)))
+      throw new AgentInputError(
+        "Lossy conversion not approved. Stop and do not retry."
+      )
+    check()
+    snapshot = await mutate("updateField", [
+      tableId,
+      field.id,
+      { type, confirmLossy },
+    ])
+  } else
+    snapshot = await applyAgentChange(
+      {
+        createView: (...args) => mutate("createView", args),
+        updateView: (...args) => mutate("updateView", args),
+        duplicateView: (...args) => mutate("duplicateView", args),
+        createTable: (...args) => mutate("createTable", args),
+        updateTable: (...args) => mutate("updateTable", args),
+        addField: (...args) => mutate("addField", args),
+        updateField: (...args) => mutate("updateField", args),
+      },
+      table,
+      change
+    )
 
   const updated =
     change.action === "create_table"
@@ -294,11 +359,40 @@ async function execute(
             )
         )
       : snapshot.tables.find((t) => t.table.id === read.tableId)
+  let fieldDiff: PiFieldDiff | undefined
+  if (
+    updated &&
+    (change.action === "convert_field" || change.action === "set_option_colors")
+  ) {
+    const id = editableField(table, change).id
+    const before = describeTable(table).fields.find((f) => f.id === id)
+    const after = describeTable(updated).fields.find((f) => f.id === id)
+    if (before && after) {
+      fieldDiff = {
+        kind: "field",
+        id,
+        name: after.name,
+        before: { type: before.type, options: before.options ?? [] },
+        after: { type: after.type, options: after.options ?? [] },
+        baseRevision: read.revision,
+        revision: String(snapshot.metadata.revision),
+      }
+    }
+  }
   return JSON.stringify({
     ...receipt,
+    fieldDiff:
+      fieldDiff && JSON.stringify(fieldDiff).length <= 256000
+        ? fieldDiff
+        : undefined,
     changeId: recordChange(
       session,
-      { path, table: updated?.table.name, tableId: updated?.table.id },
+      {
+        path,
+        table: updated?.table.name,
+        tableId: updated?.table.id,
+        ...(fieldDiff ? { diff: fieldDiff, fields: [fieldDiff.name] } : {}),
+      },
       change.action === "rename_table"
         ? {
             kind: "rename",

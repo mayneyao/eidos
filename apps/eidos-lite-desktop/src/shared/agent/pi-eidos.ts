@@ -102,22 +102,39 @@ export const viewParameters = Type.Object({
   groupField: Type.Optional(name),
   dateField: Type.Optional(name),
 })
+const storedType = Type.Union([
+  Type.Literal("text"),
+  Type.Literal("number"),
+  Type.Literal("integer"),
+  Type.Literal("date"),
+  Type.Literal("datetime"),
+  Type.Literal("checkbox"),
+  Type.Literal("url"),
+  Type.Literal("select"),
+  Type.Literal("multi-select"),
+  Type.Literal("rating"),
+])
+export const optionColors = [
+  "default",
+  "gray",
+  "brown",
+  "pink",
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "cyan",
+  "blue",
+  "purple",
+] as const
+const coloredOption = Type.Object({ name, color: Type.Enum(optionColors) })
 const field = Type.Union([
   Type.Object({
     name,
-    type: Type.Union([
-      Type.Literal("text"),
-      Type.Literal("number"),
-      Type.Literal("integer"),
-      Type.Literal("date"),
-      Type.Literal("datetime"),
-      Type.Literal("checkbox"),
-      Type.Literal("url"),
-      Type.Literal("select"),
-      Type.Literal("multi-select"),
-      Type.Literal("rating"),
-    ]),
-    options: Type.Optional(Type.Array(name, { maxItems: 100 })),
+    type: storedType,
+    options: Type.Optional(
+      Type.Array(Type.Union([name, coloredOption]), { maxItems: 100 })
+    ),
   }),
   Type.Object({
     name,
@@ -135,9 +152,14 @@ export const schemaParameters = Type.Object({
     Type.Literal("add_field"),
     Type.Literal("rename_field"),
     Type.Literal("update_formula"),
+    Type.Literal("convert_field"),
+    Type.Literal("set_option_colors"),
   ]),
   name: Type.Optional(name),
   field: Type.Optional(name),
+  targetType: Type.Optional(storedType),
+  options: Type.Optional(Type.Array(coloredOption, { minItems: 1 })),
+  preview: Type.Optional(Type.Boolean()),
   formula: Type.Optional(formula),
   displayType: Type.Optional(displayType),
   fields: Type.Optional(Type.Array(field, { minItems: 1, maxItems: 64 })),

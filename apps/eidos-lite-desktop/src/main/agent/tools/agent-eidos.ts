@@ -9,6 +9,7 @@ import type {
   UpdateEidosFileViewInput,
   EidosFileLogicalValue,
 } from "@eidos.space/eidos-file"
+import { optionColors } from "../../../shared/agent/pi-eidos"
 import type {
   AgentRowChange,
   AgentSchema,
@@ -232,19 +233,31 @@ export function planQuery(table: EidosFileTableSnapshot, input: AgentQuery) {
   return { fields, query: queryFor(table, input, view) }
 }
 
-export function describeTable(table: EidosFileTableSnapshot) {
+export function describeTable(
+  table: EidosFileTableSnapshot,
+  editable?: ReadonlySet<string>
+) {
   return {
+    recordLabelFieldId: table.fields.find((f) => f.isRecordLabel)?.id,
     fields: table.fields.map((f) => ({
       id: f.id,
       name: f.name,
       type: f.type,
-      writable: f.writable,
+      isRecordLabel: f.isRecordLabel === true,
+      writable: editable?.has(f.id) ?? f.writable,
       ...(f.type === "formula"
         ? { formula: f.property?.formula, displayType: f.property?.displayType }
         : {}),
-      options: Array.isArray(f.property?.options)
-        ? f.property.options.map((o) => o.name)
-        : undefined,
+      ...(f.type === "select" || f.type === "multi-select"
+        ? {
+            options: Array.isArray(f.property?.options)
+              ? f.property.options.map(({ name, color }) => ({
+                  name,
+                  color: color ?? "default",
+                }))
+              : [],
+          }
+        : {}),
     })),
     views: table.views.map((v) => ({
       id: v.id,
@@ -304,6 +317,15 @@ type Editor = Pick<
   | "updateView"
   | "duplicateView"
 >
+export function editableField(
+  table: EidosFileTableSnapshot,
+  change: AgentSchema
+) {
+  const field = resolve(table.fields, required(change.field), "field")
+  if (!field.writable)
+    throw new AgentInputError("Field is read-only: " + field.name)
+  return field
+}
 export function applyAgentChange(
   editor: Editor,
   table: EidosFileTableSnapshot,
@@ -342,6 +364,41 @@ export function applyAgentChange(
       return editor.updateField(id, fieldId(table, required(change.field)), {
         name: required(change.name),
       })
+    case "convert_field":
+      throw new AgentInputError("Conversion requires preflight")
+    case "set_option_colors": {
+      const field = editableField(table, change)
+      const options = field.property?.options
+      if (
+        !["select", "multi-select"].includes(field.type) ||
+        !Array.isArray(options) ||
+        !change.options?.length
+      )
+        throw new AgentInputError(
+          "Supply options with name and color for a select or multi-select field"
+        )
+      const colors = new Map<string, string>()
+      for (const { name, color } of change.options) {
+        if (colors.has(name) || !optionColors.includes(color))
+          throw new AgentInputError(
+            "Duplicate option or invalid color: " + name
+          )
+        colors.set(name, color)
+      }
+      const updated = options.map((option) => {
+        const color = colors.get(option.name)
+        if (!color) return option
+        colors.delete(option.name)
+        return { ...option, color }
+      })
+      if (colors.size)
+        throw new AgentInputError(
+          "Unknown option: " + [...colors.keys()].join(", ")
+        )
+      return editor.updateField(id, field.id, {
+        property: { ...field.property, options: updated },
+      })
+    }
     case "update_formula": {
       const existing = resolve(table.fields, required(change.field), "field")
       if (existing.type !== "formula")
@@ -382,7 +439,13 @@ export function applyAgentChange(
           name: required(name),
           type,
           ...(options
-            ? { property: { options: options.map((name) => ({ name })) } }
+            ? {
+                property: {
+                  options: options.map((option) =>
+                    typeof option === "string" ? { name: option } : option
+                  ),
+                },
+              }
             : {}),
         }
       })

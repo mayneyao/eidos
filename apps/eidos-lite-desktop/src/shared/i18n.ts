@@ -7,6 +7,25 @@ export type EidosLiteLocale = Exclude<EidosLiteLanguage, "system">
 export type EidosLiteMessageValues = Record<string, string | number>
 
 const zh: Record<string, string> = {
+  "This file is empty (0 bytes)": "文件为空（0 字节）",
+  "There is no database to open. Check History for an earlier version or choose another file. To start a new table, create a new Eidos File.":
+    "文件中没有数据库。请查看历史版本或选择其他文件。如果要新建表格，请创建一个新的 Eidos 文件。",
+  "Eidos File metadata is missing or invalid": "Eidos 文件的元数据缺失或无效",
+  "Check that you selected an Eidos File. Renaming a database to .eidos does not add the required metadata.":
+    "请确认选中的是 Eidos 文件。仅将数据库扩展名改为 .eidos 无法添加必需的元数据。",
+  "This version of Eidos Lite cannot read the file format":
+    "当前版本的 Eidos Lite 不支持此文件格式",
+  "Check for a compatible version of Eidos Lite before reopening this file.":
+    "请使用兼容的 Eidos Lite 版本重新打开文件。",
+  "Eidos File could not be opened": "无法打开 Eidos 文件",
+  "Retry opening the file or check History for an earlier version.":
+    "请重试或查看历史版本。",
+  "Dismiss file recovery": "关闭文件恢复提示",
+  "Original local file preserved · No automatic repair":
+    "已保留本地原文件 · 未自动修复",
+  "Retry open": "重新打开",
+  "Reveal file": "显示文件位置",
+  "Review History": "查看历史版本",
   "Pin tab": "固定标签页",
   "Unpin tab": "取消固定标签页",
   Browser: "浏览器",
@@ -317,6 +336,7 @@ const zh: Record<string, string> = {
   "Latest turn": "最新一轮",
   "This turn": "本轮",
   Undo: "撤销",
+  "Open file": "打开文件",
   "View changes": "查看变更",
   "Inserted 1 record": "新增 1 条记录",
   "1 record": "1 条记录",
@@ -1571,6 +1591,8 @@ const zh: Record<string, string> = {
   "No plugins found": "未找到插件",
   Enabled: "已启用",
   "Create a plugin": "创建插件",
+  "Plugin guide": "插件开发指南",
+  "Create with Agent": "用智能助手创建插件",
   Disabled: "已禁用",
   Page: "页面",
   Command: "命令",
@@ -2667,6 +2689,9 @@ const zh: Record<string, string> = {
   "{count} items selected": "已选中 {count} 个项目",
   item: "项目",
   Cancel: "取消",
+  Convert: "转换",
+  "Convert field? Some values may be lost.": "转换字段？部分值可能会丢失。",
+  "Affected rows: {count}": "受影响的记录数：{count}",
   "Working…": "正在处理…",
   "The item will leave this Space and can be recovered from the system Trash.":
     "该项目将离开此空间，但仍可从系统废纸篓中恢复。",

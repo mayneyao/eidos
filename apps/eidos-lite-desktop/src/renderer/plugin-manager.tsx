@@ -59,6 +59,7 @@ export function PluginManager({
   spaceId,
   spaceName,
   onOpenPage,
+  onNewSkill,
   variant = "page",
   builtins: nativeBuiltins = [],
   selectedPluginId,
@@ -71,6 +72,7 @@ export function PluginManager({
   spaceId?: string
   spaceName?: string
   onOpenPage?(key: string): void
+  onNewSkill?(name: string): void
   variant?: "page" | "settings"
   builtins?: {
     id: string
@@ -1072,6 +1074,7 @@ export function PluginManager({
       >
         {tab === "marketplace" ? (
           <PluginMarketplaceView
+            onNewSkill={onNewSkill}
             listing={listing}
             busy={busy}
             catalog={marketplace}

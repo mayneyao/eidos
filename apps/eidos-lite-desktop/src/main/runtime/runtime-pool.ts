@@ -205,6 +205,11 @@ export class RuntimePool {
     ) {
       throw new Error("Eidos File symlink escapes the Space")
     }
+    if (fileStats.isFile() && fileStats.size === 0) {
+      throw new EidosFileRuntimeError(
+        createEidosFileIssue(relativePath, "empty")
+      )
+    }
     const existingSession = this.sessionByCanonicalPath.get(canonicalPath)
     if (existingSession) {
       if (this.entriesBySession.get(existingSession)?.closed) {
@@ -962,6 +967,8 @@ export class RuntimePool {
       ) {
         return createEidosFileIssue(relativePath, "unsafe-link")
       }
+      if (linkStats.size === 0)
+        return createEidosFileIssue(relativePath, "empty")
       await this.validatePaths([relativePath])
       return null
     } catch (error) {

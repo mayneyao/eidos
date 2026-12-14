@@ -4440,6 +4440,7 @@ function WorkspaceApp({
         spaceId={space?.id}
         spaceName={space?.name}
         installRequest={pluginInstallRequest}
+        onNewSkill={newSkill}
         builtins={[
           {
             id: "builtin.agent",

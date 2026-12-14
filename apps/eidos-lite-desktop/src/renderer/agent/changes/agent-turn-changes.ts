@@ -29,6 +29,17 @@ export function mergeTurnChanges(receipts: (PiChangeSet | null)[]) {
       last.status === receipt.status
     ) {
       if (
+        last.diff?.kind === "field" &&
+        diff?.kind === "field" &&
+        last.diff.id === diff.id &&
+        last.diff.revision === diff.baseRevision &&
+        JSON.stringify(last.diff.after) === JSON.stringify(diff.before)
+      ) {
+        last.diff.after = structuredClone(diff.after)
+        last.diff.revision = diff.revision
+        continue
+      }
+      if (
         last.diff?.kind === "text" &&
         diff?.kind === "text" &&
         last.diff.after === diff.before

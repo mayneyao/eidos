@@ -277,7 +277,8 @@ export function describeTool(
 export function replayChanges(
   messages: PiMessage[],
   patches: Map<string, string>,
-  creations: Map<PiActivity, string>
+  creations: Map<PiActivity, string>,
+  fields = new Map<string, PiChangeSet>()
 ): PiChangeHistory {
   const entries: PiChangeHistory["entries"] = []
   let budget = 4 * 1024 * 1024
@@ -287,9 +288,14 @@ export function replayChanges(
       continue
     const patch = patches.get(a.changeId)
     const created = creations.get(a)
-    const summary: PiChangeSet = {
+    const summary: PiChangeSet = fields.get(a.changeId) ?? {
       path: a.filePath,
       status: "recorded",
+    }
+    if (summary.diff) {
+      const size = JSON.stringify(summary.diff).length
+      if (size > Math.min(budget, 256000)) delete summary.diff
+      else budget -= size
     }
     // Space write is create-only. Replay its original content even if the
     // file has since changed or disappeared from the working tree.

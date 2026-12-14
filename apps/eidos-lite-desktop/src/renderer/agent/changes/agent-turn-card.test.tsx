@@ -7,6 +7,7 @@ import {
   computeVersionTextDiff,
   type VersionTextDiffComputationRequest,
 } from "../../version-text-diff-computation"
+import { FieldHistory } from "../../../runtime/agent/field-history"
 import { TurnCard, TurnReview } from "./agent-turn-card"
 import { mergeTurnChanges, turnReceipts } from "./agent-turn-changes"
 
@@ -44,6 +45,109 @@ function stubWorker() {
     }
   )
 }
+it("restores a conversion and recolor from historical queries as one field change", async () => {
+  const history = new FieldHistory()
+  const path = "memes/source.eidos",
+    table = "人物表"
+  const base = {
+    filePath: path,
+    status: "done" as const,
+    target: path,
+    id: "test",
+    action: "",
+  }
+  function query(type: string, color?: string) {
+    history.observe(
+      { ...base, name: "eidos_query" },
+      undefined,
+      JSON.stringify({
+        table,
+        schema: {
+          fields: [
+            {
+              id: "f",
+              name: "Name",
+              type,
+              options: color ? [{ name: "Gemini", color }] : undefined,
+            },
+          ],
+        },
+      }),
+      {}
+    )
+  }
+  function save(action: string, revision: string) {
+    history.observe(
+      { ...base, name: "eidos_mutate", action, changeId: revision },
+      { field: "Name", targetType: "select" },
+      JSON.stringify({
+        saved: true,
+        path,
+        table,
+        tableId: "t",
+        revision,
+      }),
+      {}
+    )
+  }
+  query("text")
+  save("convert_field", "45")
+  query("select", "red")
+  save("set_option_colors", "46")
+  query("select", "purple")
+  const changes = [...history.changes.values()]
+  const second = structuredClone(changes[1])
+  if (second.diff?.kind !== "field") throw Error("Missing color change")
+  second.diff.baseRevision = "50"
+  expect(mergeTurnChanges([changes[0], second]).get(path)).toHaveLength(2)
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.stubGlobal("eidosLite", {
+    piChangeSet: async (_: string, id: string) => history.changes.get(id),
+  })
+  const host = document.createElement("div")
+  const root = createRoot(host)
+  try {
+    const open = vi.fn()
+    const view = vi.fn()
+    await act(async () =>
+      root.render(
+        <TurnCard
+          spaceId="s"
+          ids={["45", "46"]}
+          latest
+          disabled={false}
+          dirtyPaths={[]}
+          open={open}
+          view={view}
+        />
+      )
+    )
+    const button = host.querySelector<HTMLButtonElement>(".pi-turn-open")!
+    expect(button.textContent).toBe("Open file")
+    await act(async () => button.click())
+    expect(open).toHaveBeenCalledExactlyOnceWith({ path, table, tableId: "t" })
+    expect(view).not.toHaveBeenCalled()
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".pi-turn-view")!.click()
+    )
+    expect(view).toHaveBeenCalledExactlyOnceWith(["45", "46"])
+    await act(async () =>
+      root.render(<TurnReview spaceId="s" ids={["45", "46"]} theme="light" />)
+    )
+    expect(host.querySelectorAll("details > section")).toHaveLength(1)
+    expect(host.textContent).toContain("Name")
+    expect(host.textContent).toContain("Text")
+    expect(host.textContent).toContain("Select")
+    expect(
+      host.querySelector('[data-eidos-file-option-color="purple"]')?.textContent
+    ).toBe("Gemini")
+    expect(host.textContent).not.toContain("Unavailable")
+  } finally {
+    await act(async () => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
 it("merges adjacent edits without absorbing manual changes", () => {
   const text = (before: string, after: string): PiChangeSet => ({
     path: "a.md",
@@ -123,7 +227,10 @@ it("previews three unique files, counts merged changes and opens the chosen file
   const toggle = () =>
     host.querySelector<HTMLButtonElement>(".pi-turn-files [aria-expanded]")!
   try {
-    await act(async () => root.render(<TurnCard {...props} view={view} />))
+    await act(async () =>
+      root.render(<TurnCard {...props} view={view} open={vi.fn()} />)
+    )
+    expect(host.querySelector(".pi-turn-open")).toBeNull()
     expect(host.textContent).toContain("4 changed files")
     expect(host.textContent).toContain("+3 −2")
     expect(files()).toHaveLength(3)

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ComponentProps } from "react"
+import { act, StrictMode, type ComponentProps } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { EidosFileSnapshot } from "@eidos.space/eidos-file"
@@ -371,6 +371,68 @@ it("releases a File View that finishes opening after the sidebar closes", async 
   await act(async () => pending.resolve(plugin("closed")))
   expect(closePlugin).toHaveBeenCalledExactlyOnceWith("closed")
 })
+
+it("keeps the gallery session open during StrictMode's mount replay", async () => {
+  const open = vi.fn(async (relativePath: string) => ({
+    sessionId: "gallery",
+    relativePath,
+    snapshot: {
+      tables: [{ table: { id: "people" } }],
+    } as unknown as EidosFileSnapshot,
+    readOnly: false,
+  }))
+  window.eidosLite.openEidosFile = open
+  await act(async () =>
+    root.render(
+      <StrictMode>
+        <FileSidebar {...props} relativePath="memes/source.eidos" />
+      </StrictMode>
+    )
+  )
+  await act(async () => {
+    await vi.dynamicImportSettled()
+  })
+  expect(container.querySelector("[data-eidos-path]")).not.toBeNull()
+  expect(props.onReleaseEidosFile).not.toHaveBeenCalled()
+  expect(open).toHaveBeenCalledOnce()
+  await act(async () => root.unmount())
+  expect(props.onReleaseEidosFile).toHaveBeenCalledExactlyOnceWith("gallery")
+})
+
+it.each(["shared", "replaced"])(
+  "waits for the next open before releasing a %s session",
+  async (kind) => {
+    const first = deferred<Awaited<ReturnType<EidosLiteApi["openEidosFile"]>>>()
+    const second =
+      deferred<Awaited<ReturnType<EidosLiteApi["openEidosFile"]>>>()
+    const snapshot = { tables: [] } as unknown as EidosFileSnapshot
+    const result = {
+      sessionId: "first",
+      relativePath: "data.eidos",
+      snapshot,
+      readOnly: false,
+    }
+    window.eidosLite.openEidosFile = vi
+      .fn<EidosLiteApi["openEidosFile"]>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+    await render({ relativePath: "data.eidos" })
+    await render({ pluginEditor: "builtin" })
+    await act(async () => first.resolve(result))
+    expect(props.onReleaseEidosFile).not.toHaveBeenCalled()
+    const id = kind === "shared" ? "first" : "second"
+    await act(async () => second.resolve({ ...result, sessionId: id }))
+    if (kind === "shared")
+      expect(props.onReleaseEidosFile).not.toHaveBeenCalled()
+    else
+      expect(props.onReleaseEidosFile).toHaveBeenCalledExactlyOnceWith("first")
+    await act(async () => root.unmount())
+    expect(props.onReleaseEidosFile).toHaveBeenLastCalledWith(id)
+    expect(props.onReleaseEidosFile).toHaveBeenCalledTimes(
+      kind === "shared" ? 1 : 2
+    )
+  }
+)
 
 it("keeps a shared Eidos Runtime alive across refresh and releases it on close", async () => {
   const snapshot = {

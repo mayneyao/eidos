@@ -70,6 +70,33 @@ class DelayedExitRuntimeUtilityProcess extends FakeRuntimeUtilityProcess {
   }
 }
 
+it("reports an empty file before opening SQLite and allows retry after replacement", async () => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "lite-empty-")))
+  const pool = new RuntimePool(root, "/worker.js")
+  const fork = vi.mocked(utilityProcess.fork).mockReset()
+  const file = path.join(root, "Library.eidos")
+  try {
+    await writeFile(file, "")
+    await expect(pool.open("Library.eidos")).rejects.toMatchObject({
+      issue: { reason: "empty", title: expect.stringContaining("0 bytes") },
+    })
+    await expect(pool.inspectPath("Library.eidos")).resolves.toMatchObject({
+      reason: "empty",
+    })
+    expect(fork).not.toHaveBeenCalled()
+    await writeFile(file, "fixture")
+    fork.mockReturnValueOnce(
+      new FakeRuntimeUtilityProcess() as unknown as UtilityProcess
+    )
+    await expect(pool.open("Library.eidos")).resolves.toMatchObject({
+      relativePath: "Library.eidos",
+    })
+  } finally {
+    await pool.destroy()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 describe("RuntimePool LRU policy", () => {
   it("reuses the unopened Rust worker and releases unused warm workers", async () => {
     const root = await realpath(

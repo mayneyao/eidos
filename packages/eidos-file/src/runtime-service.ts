@@ -1742,7 +1742,7 @@ export class EidosRuntimeService implements RuntimeClient {
       if (!field) {
         throw runtimeError("not-found", "Mutation Field not found", { fieldId })
       }
-      if (!fieldWritable(field)) {
+      if (!isEidosFileFieldWritable(field)) {
         throw runtimeError("forbidden", "Mutation Field is read-only", {
           fieldId,
         })
@@ -1802,7 +1802,7 @@ export class EidosRuntimeService implements RuntimeClient {
     if (completeCreate) {
       for (const field of tableFields) {
         const fieldId = field.id!
-        if (!fieldWritable(field) || fieldId in normalized) continue
+        if (!isEidosFileFieldWritable(field) || fieldId in normalized) continue
         if (field.type === "date" || field.type === "datetime") {
           const value = eidosFileTemporalDefaultValue(
             field.type,
@@ -1918,7 +1918,7 @@ export class EidosRuntimeService implements RuntimeClient {
                 }
               )
             }
-            if (!fieldWritable(field)) {
+            if (!isEidosFileFieldWritable(field)) {
               throw runtimeError(
                 "forbidden",
                 "CSV destination Field is read-only",
@@ -2824,7 +2824,7 @@ export class EidosRuntimeService implements RuntimeClient {
     const fieldDescriptors = tables.flatMap((table) =>
       this.core.listFields(table.id).map((field) => ({
         ...fieldDescriptor(field),
-        writable: this.writable && fieldWritable(field),
+        writable: this.writable && isEidosFileFieldWritable(field),
       }))
     )
     const views = tables.flatMap((table) =>
@@ -2922,7 +2922,7 @@ export class EidosRuntimeService implements RuntimeClient {
               : field.type === "relation" && relation?.direction === "inverse"
                 ? "inverse-relation"
                 : "stored",
-        writable: this.writable && fieldWritable(field),
+        writable: this.writable && isEidosFileFieldWritable(field),
       }
     })
   }
@@ -3393,7 +3393,8 @@ export class EidosRuntimeService implements RuntimeClient {
           this.core.listFields(request.tableId)
         )
         const backwardManualDir =
-          groupedQuery.manualOrderViewId && (groupedQuery.sort?.length ?? 0) === 0
+          groupedQuery.manualOrderViewId &&
+          (groupedQuery.sort?.length ?? 0) === 0
             ? ("desc" as const)
             : undefined
         const rowCursor = (row: EidosFileLogicalRow) =>
@@ -4164,7 +4165,7 @@ export class EidosRuntimeService implements RuntimeClient {
             assertEidosFileTemporalDefault(
               field.type,
               { ...field.settings, ...leaf.settings },
-              fieldWritable(field)
+              isEidosFileFieldWritable(field)
             )
           if (!fieldsById.has(leaf.fieldId))
             forbid("dependency-blocked", "Field does not exist", {
@@ -4800,7 +4801,7 @@ export class EidosRuntimeService implements RuntimeClient {
             assertEidosFileTemporalDefault(
               field.type,
               settings,
-              fieldWritable(field)
+              isEidosFileFieldWritable(field)
             ) === "now"
           ) {
             enableTemporalDefaultsFeature(this.core.connection)
@@ -5297,7 +5298,7 @@ function fieldDescriptor(
     nullable: field.nullable ?? false,
     position: String(field.position ?? 0),
     settings: objectValue(field.settings ?? {}),
-    writable: fieldWritable(field),
+    writable: isEidosFileFieldWritable(field),
     ...(field.valueStatus ? { valueStatus: field.valueStatus } : {}),
     ...(field.todayDependent ? { todayDependent: true as const } : {}),
     ...(definition ? { definition } : {}),
@@ -5321,9 +5322,8 @@ function csvImportFieldType(
     : null
 }
 
-function fieldWritable(
-  field: ReturnType<EidosFileRuntime["listFields"]>[number]
-): boolean {
+/** Intrinsic cell capability, independent of the current connection's open mode. */
+export function isEidosFileFieldWritable(field: EidosFileFieldInfo): boolean {
   if (
     field.settings?.writable === false ||
     field.settings?.readOnly === true ||

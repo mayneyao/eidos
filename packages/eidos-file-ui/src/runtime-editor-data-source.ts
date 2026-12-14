@@ -91,7 +91,10 @@ import {
 
 import type { EidosFileEditorDataSource } from "./data-source"
 import { eidosFileErrorMessage } from "./eidos-file-error-message"
-import { EidosFileSchemaImpactRequiredError } from "./schema-impact-confirmation"
+import {
+  EidosFileSchemaImpactRequiredError,
+  type EidosFileSchemaImpact,
+} from "./schema-impact-confirmation"
 
 interface RowDeletionUndoRuntimeClient extends RuntimeClient {
   mutateRowsWithUndo?(
@@ -1419,11 +1422,11 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
     } while (cursor)
   }
 
-  async updateField(
+  private async fieldUpdatePlan(
     tableId: string,
     fieldId: string,
     changes: UpdateEidosFileFieldInput
-  ): Promise<EidosFileSnapshot> {
+  ): Promise<SchemaChange | undefined> {
     this.assertTemporalDefaultsSupport(changes.property)
     const field = this.assertField(fieldId, tableId)
     const leaves: SchemaLeafChange[] = []
@@ -1589,10 +1592,59 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
       }
       leaves.push({ kind: "set-record-label", tableId, fieldId })
     }
-    if (leaves.length > 0) {
+    return leaves.length > 1 ? { kind: "batch", changes: leaves } : leaves[0]
+  }
+
+  async previewFieldUpdate(
+    tableId: string,
+    fieldId: string,
+    changes: UpdateEidosFileFieldInput
+  ): Promise<EidosFileSchemaImpact> {
+    const change = await this.fieldUpdatePlan(tableId, fieldId, changes)
+    if (!change) throw new Error("No field changes")
+    const plan = await this.runtime.preflightSchema(
+      { change, expectedRevision: this.revision() },
+      this.context("schema-preflight")
+    )
+    if (
+      plan.classification === "explicit-lossy" &&
+      changes.type === "checkbox"
+    ) {
+      pendingSchemaImpacts.set(this, {
+        changeKey: canonicalizeEidosFileJson(change),
+        plan,
+      })
+    }
+    const {
+      classification,
+      affectedRows,
+      dependencyCount,
+      warnings,
+      warningsTruncated,
+      valueChanges,
+      valueChangesTruncated,
+    } = plan
+    return {
+      classification,
+      affectedRows,
+      dependencyCount,
+      warnings,
+      warningsTruncated,
+      valueChanges,
+      valueChangesTruncated,
+    }
+  }
+
+  async updateField(
+    tableId: string,
+    fieldId: string,
+    changes: UpdateEidosFileFieldInput
+  ): Promise<EidosFileSnapshot> {
+    const change = await this.fieldUpdatePlan(tableId, fieldId, changes)
+    if (change) {
       try {
         await this.commitSchema(
-          leaves.length === 1 ? leaves[0]! : { kind: "batch", changes: leaves },
+          change,
           changes.confirmLossy === true,
           (changes.optionValueChanges?.length ?? 0) > 0
             ? true

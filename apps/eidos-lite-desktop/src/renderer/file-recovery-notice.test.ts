@@ -29,7 +29,7 @@ it("offers only explicit non-destructive file recovery actions", async () => {
   await act(async () => {
     root.render(
       createElement(FileRecoveryNotice, {
-        issue,
+        issue: { ...issue, diagnosticCode: "FILE_REPLACED" },
         canRetry: true,
         canReviewHistory: true,
         onRetry,
@@ -42,6 +42,7 @@ it("offers only explicit non-destructive file recovery actions", async () => {
 
   expect(host.querySelector("[data-file-issue='replaced']")).not.toBeNull()
   expect(host.textContent).toContain("Original local file preserved")
+  expect(host.textContent).toContain("FILE_REPLACED")
   for (const [selector, callback] of [
     ["[data-file-retry]", onRetry],
     ["[data-file-reveal]", onReveal],

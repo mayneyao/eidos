@@ -1,4 +1,5 @@
-import { RotateCw } from "lucide-react"
+import { MessagesSquare, RotateCw } from "lucide-react"
+import { useAgentSkills } from "./agent/settings/use-agent-skills"
 import {
   type PluginListing,
   type PluginMarketplace,
@@ -89,7 +90,29 @@ export function PluginMarketplaceInstallButton({
   )
 }
 
+function CreateWithAgent({ onNewSkill }: { onNewSkill(name: string): void }) {
+  const { t } = useEidosLiteI18n()
+  const { skills, loading, failure } = useAgentSkills()
+  if (
+    loading ||
+    failure ||
+    !skills.some((s) => s.enabled && s.name === "lite:plugin")
+  )
+    return null
+  return (
+    <button
+      type="button"
+      className="settings-button settings-button-quiet"
+      onClick={() => onNewSkill("lite:plugin")}
+    >
+      <MessagesSquare size={14} aria-hidden="true" />
+      {t("Create with Agent")}
+    </button>
+  )
+}
+
 export function PluginMarketplaceView({
+  onNewSkill,
   listing,
   busy,
   catalog,
@@ -115,6 +138,7 @@ export function PluginMarketplaceView({
   layout?: "card" | "list"
   search?: string
   onSelectPlugin?(id: string, name?: string): void
+  onNewSkill?(name: string): void
 }) {
   const { t, locale } = useEidosLiteI18n()
   const query = (search ?? "").trim().toLowerCase()
@@ -138,7 +162,9 @@ export function PluginMarketplaceView({
             ? t("Showing a saved catalog. Connect to install plugins.")
             : t(
                 "Plugins available to install on this device. Enablement is managed separately in each Space."
-              )}{" "}
+              )}
+        </p>
+        <div className="plugin-marketplace-create">
           <a
             className="underline underline-offset-2"
             href={`https://docs.eidos.space${locale === "zh" ? "/zh-cn" : ""}/plugins/guide/`}
@@ -149,9 +175,10 @@ export function PluginMarketplaceView({
               )
             }}
           >
-            {t("Create a plugin")}
+            {t("Plugin guide")}
           </a>
-        </p>
+          {onNewSkill && <CreateWithAgent onNewSkill={onNewSkill} />}
+        </div>
         <button
           className="settings-button settings-button-quiet"
           type="button"

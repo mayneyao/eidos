@@ -70,10 +70,36 @@ const definitions: Record<
     canReviewHistory: true,
     localSafe: true,
   },
+  empty: {
+    title: "This file is empty (0 bytes)",
+    message:
+      "There is no database to open. Check History for an earlier version or choose another file. To start a new table, create a new Eidos File.",
+    retryable: true,
+    canReveal: true,
+    canReviewHistory: true,
+    localSafe: true,
+  },
+  "not-eidos-file": {
+    title: "Eidos File metadata is missing or invalid",
+    message:
+      "Check that you selected an Eidos File. Renaming a database to .eidos does not add the required metadata.",
+    retryable: true,
+    canReveal: true,
+    canReviewHistory: true,
+    localSafe: true,
+  },
+  "unsupported-version": {
+    title: "This version of Eidos Lite cannot read the file format",
+    message:
+      "Check for a compatible version of Eidos Lite before reopening this file.",
+    retryable: true,
+    canReveal: true,
+    canReviewHistory: true,
+    localSafe: true,
+  },
   "open-failed": {
     title: "Eidos File could not be opened",
-    message:
-      "The runtime could not open this file. The original remains unchanged; retry or inspect it in its folder.",
+    message: "Retry opening the file or check History for an earlier version.",
     retryable: true,
     canReveal: true,
     canReviewHistory: true,
@@ -104,8 +130,8 @@ export function classifyEidosFileIssue(
       ? String(error.code).toUpperCase()
       : ""
   const message = (error instanceof Error ? error.message : String(error))
-    .toLowerCase()
     .slice(0, 2_000)
+    .toLowerCase()
   let reason: EidosFileIssueReason = "open-failed"
   if (code === "ENOENT") reason = "missing"
   else if (["EACCES", "EPERM", "SQLITE_PERM"].includes(code)) {
@@ -124,8 +150,25 @@ export function classifyEidosFileIssue(
     message.includes("database corruption")
   ) {
     reason = "corrupt"
+  } else if (
+    code === "NOT-EIDOS-FILE" ||
+    message.includes("no such table: eidos__meta") ||
+    message.includes("missing required metadata table:") ||
+    message.includes("not an eidos file") ||
+    message.includes("sqlite application_id is not eids")
+  ) {
+    reason = "not-eidos-file"
+  } else if (
+    code === "UNSUPPORTED-VERSION" ||
+    message.includes("unsupported eidos file format:") ||
+    message.includes("unsupported eidos file schema revision:")
+  ) {
+    reason = "unsupported-version"
   }
-  return createEidosFileIssue(relativePath, reason, sessionId)
+  const issue = createEidosFileIssue(relativePath, reason, sessionId)
+  // Worker messages and stacks may contain local paths or record contents.
+  if (/^[A-Z][A-Z0-9_-]{1,63}$/.test(code)) issue.diagnosticCode = code
+  return issue
 }
 
 export class EidosFileRuntimeError extends Error {

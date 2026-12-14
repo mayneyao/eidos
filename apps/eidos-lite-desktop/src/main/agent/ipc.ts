@@ -700,7 +700,47 @@ export function registerAgentIpc(
                       data,
                       turn.reads,
                       allowed,
-                      () => turn.dirty.has(data.path)
+                      () => turn.dirty.has(data.path),
+                      async ({ path, table, field, from, to, impact }) => {
+                        const parent = BrowserWindow.fromWebContents(sender)
+                        if (!parent || !allowed()) return false
+                        const { response } = await dialog.showMessageBox(
+                          parent,
+                          {
+                            type: "warning",
+                            message: mainText(
+                              "Convert field? Some values may be lost."
+                            ),
+                            detail: [
+                              path,
+                              table +
+                                " · " +
+                                field +
+                                " (" +
+                                from +
+                                " → " +
+                                to +
+                                ")",
+                              mainText("Affected rows: {count}", {
+                                count: impact.affectedRows,
+                              }),
+                              ...impact.valueChanges.map(
+                                (v) => v.code + " · " + v.rows
+                              ),
+                              ...impact.warnings.map(
+                                (w) => w.message || w.code
+                              ),
+                            ]
+                              .join("\n")
+                              .slice(0, 1600),
+                            buttons: [mainText("Cancel"), mainText("Convert")],
+                            defaultId: 0,
+                            cancelId: 0,
+                            noLink: true,
+                          }
+                        )
+                        return response === 1
+                      }
                     )
                       .then(
                         async (receipt) => {

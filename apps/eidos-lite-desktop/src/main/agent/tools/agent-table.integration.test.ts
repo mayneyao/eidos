@@ -7,6 +7,7 @@ import { existsSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { expect, it, vi } from "vitest"
+import type { describeTable } from "./agent-eidos"
 import { agentChangeSet } from "./agent-change-set"
 import {
   recordSelections,
@@ -63,6 +64,173 @@ async function withTable(run: (session: SpaceSession) => Promise<void>) {
     await fs.rm(temp, { recursive: true, force: true })
   }
 }
+
+it.skipIf(!existsSync(worker))(
+  "converts and colors a title through isolated queries and checks lossy approval",
+  () =>
+    withTable(async (session) => {
+      const id = session.canonical.id,
+        path = "people.eidos"
+      await session.createEidosFile(null, path)
+      const { snapshot, sessionId } = await session.openEidosFile(path)
+      const table = snapshot.tables[0]
+      const label = table.fields.find((f) => f.isRecordLabel)!
+      await session.callRuntime(sessionId, "addField", [
+        table.table.id,
+        { name: "File", type: "file" },
+      ])
+      await session.callRuntime(sessionId, "addField", [
+        table.table.id,
+        {
+          name: "Derived",
+          type: "formula",
+          property: {
+            formula: JSON.stringify(label.name),
+            displayType: "text",
+          },
+        },
+      ])
+      const names = ["DeepSeek", "Gemini", "Claude", "GPT"]
+      await session.callRuntime(sessionId, "pasteRows", [
+        table.table.id,
+        names.map((name) => ({ fields: { [label.id]: name } })),
+      ])
+      const turn = {
+        write: true,
+        reads: new Map() as AgentReads,
+        listed: new Map<string, string>(),
+      }
+      const read = async (write = true) => {
+        const result = await readAgentSpace(
+          session,
+          id,
+          { type: "space-read", id: 1, path, options: { path, limit: 1 } },
+          { ...turn, write }
+        )
+        if (!("attachment" in result)) throw Error("Expected table")
+        return result.schema as ReturnType<typeof describeTable>
+      }
+      const write = async (change: AgentChange, confirm = async () => false) =>
+        JSON.parse(
+          (await writeAgentFile(
+            session,
+            id,
+            { type: "eidos-write", id: 2, path, change },
+            turn.reads,
+            () => true,
+            () => false,
+            confirm
+          ))!
+        )
+      const title = async (allowed = true) =>
+        (await read(allowed)).fields.find((f) => f.id === label.id)!
+      const schema = await read()
+      expect(schema.recordLabelFieldId).toBe(label.id)
+      expect(schema.fields.find((f) => f.name === "File")?.writable).toBe(true)
+      expect(schema.fields.find((f) => f.name === "Derived")?.writable).toBe(
+        false
+      )
+      for (const field of table.fields.filter((f) => f.systemRole)) {
+        expect(schema.fields.find((f) => f.id === field.id)?.writable).toBe(
+          false
+        )
+      }
+      expect(await title(false)).toMatchObject({ writable: false })
+      expect(await title()).toMatchObject({
+        writable: true,
+        isRecordLabel: true,
+        type: "text",
+      })
+      const convert = {
+        action: "convert_field",
+        field: label.name,
+        targetType: "select",
+        path,
+      } as const
+      expect(await write({ ...convert, preview: true })).toMatchObject({
+        saved: false,
+        preview: true,
+      })
+      expect((await title()).type).toBe("text")
+      const converted = await write(convert)
+      expect(converted).toMatchObject({ saved: true })
+      expect(
+        (await agentChangeSet(session, converted.changeId))?.diff
+      ).toMatchObject({
+        kind: "field",
+        name: label.name,
+        before: { type: "text" },
+        after: { type: "select" },
+      })
+      const selected = await title()
+      expect(selected).toMatchObject({ type: "select", isRecordLabel: true })
+      expect(selected.options?.map((o) => o.name).sort()).toEqual(
+        [...names].sort()
+      )
+      const patch = {
+        action: "set_option_colors",
+        field: label.id,
+        path,
+      } as const
+      await expect(
+        write({ ...patch, options: [{ name: "missing", color: "blue" }] })
+      ).rejects.toThrow("Unknown option")
+      const colored = await write({
+        ...patch,
+        options: [{ name: names[0], color: "blue" }],
+      })
+      expect(
+        (await agentChangeSet(session, colored.changeId))?.diff
+      ).toMatchObject({
+        kind: "field",
+        before: converted.fieldDiff.after,
+        after: {
+          options: expect.arrayContaining([{ name: names[0], color: "blue" }]),
+        },
+      })
+      expect((await title()).options).toEqual(
+        selected.options?.map((o) =>
+          o.name === names[0] ? { ...o, color: "blue" } : o
+        )
+      )
+      const rows = await session.callRuntime(sessionId, "getPage", [
+        table.table.id,
+        0,
+        100,
+        {},
+      ])
+      expect(rows.rows.map((r) => r[label.id]).sort()).toEqual(
+        [...names].sort()
+      )
+      expect(await write({ ...convert, targetType: "checkbox" })).toMatchObject(
+        { saved: false, impact: { classification: "forbidden" } }
+      )
+      await write({
+        action: "add_field",
+        path,
+        fields: [{ name: "Flag", type: "text" }],
+      })
+      await read()
+      const lossy = {
+        ...convert,
+        field: "Flag",
+        targetType: "checkbox",
+      } as const
+      const preview = await write({ ...lossy, preview: true })
+      expect(preview.impact.classification).toBe("explicit-lossy")
+      await expect(write(lossy)).rejects.toThrow("not approved")
+      expect((await read()).fields.find((f) => f.name === "Flag")?.type).toBe(
+        "text"
+      )
+      expect(await write(lossy, async () => true)).toMatchObject({
+        saved: true,
+      })
+      expect((await read()).fields.find((f) => f.name === "Flag")?.type).toBe(
+        "checkbox"
+      )
+    }),
+  30000
+)
 
 it.runIf(!!process.env.EIDOS_TEST_MEMORY_PACKAGE)(
   "checks the experimental Memory plugin in an isolated Space",

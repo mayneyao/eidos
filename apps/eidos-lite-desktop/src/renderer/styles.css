@@ -8546,6 +8546,9 @@ body {
 }
 
 .file-recovery-notice {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.65rem;
@@ -16731,6 +16734,18 @@ body:has(.file-properties-window)
    */
   height: 43.2px;
   padding: 16px 0 8px;
+}
+.plugin-marketplace-create {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  margin-inline-end: auto;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+.plugin-marketplace-create a:hover {
+  color: var(--ink);
 }
 .plugin-manager-tab-header .plugin-manager-caption {
   margin: 0;

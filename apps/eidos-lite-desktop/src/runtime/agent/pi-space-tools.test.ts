@@ -91,8 +91,17 @@ it("routes Pi filesystem tools through the host and only runs shell at the eleva
       content: "first\nchanged",
     })
     await expect(run("bash", { command: "pwd" })).rejects.toThrow("Full access")
+    full = true
+    for (const command of [
+      "asar extract app.asar out",
+      "sqlite3 people.eidos .schema",
+      "python -c 'import sqlite3; sqlite3.connect(\"people.eidos\")'",
+    ]) {
+      await expect(run("bash", { command })).rejects.toThrow(
+        "dedicated Eidos tools"
+      )
+    }
     if (process.platform !== "win32") {
-      full = true
       expect(await run("bash", { command: "pwd" })).toMatchObject([
         { text: expect.stringContaining(cwd) },
       ])

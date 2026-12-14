@@ -176,7 +176,10 @@ it("saves a filtered high-risk view with ordered columns and runs it after reope
     const fields = Object.fromEntries(table.fields.map((f) => [f.name, f.id]))
     expect(
       describeTable(table).fields.find((f) => f.name === "风险")?.options
-    ).toEqual(["高", "低"])
+    ).toEqual([
+      { name: "高", color: expect.any(String) },
+      { name: "低", color: expect.any(String) },
+    ])
     for (let i = 12; i > 0; i--)
       await editor.insertRow(table.table.id, {
         [fields.任务]: "W" + i,
