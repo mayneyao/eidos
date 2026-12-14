@@ -1,12 +1,13 @@
 ## Improvements
 
-- **Agent edits** — Ask the Agent to convert a text field to Select and set colors for its options. If a conversion could discard values, Lite asks for confirmation before saving.
-- **Review changes** — Open the edited file directly from the chat or choose **View changes** to compare field types and option colors.
-- **Plugin Marketplace** — Choose **Create with Agent** to start a draft in a new chat. Describe the plugin you want and send the message when you're ready.
+- **Built-in Eidos skill** — The Agent now recognizes the title field and which fields you can edit. Ask it to change an existing field’s type or adjust colors for Select and Multi-select options.
+- **Open file** — When the Agent edits just one file in a turn, choose **Open file** below the reply to see the result in the sidebar.
+- **Plugin Marketplace** — With the `lite:plugin` skill enabled, choose **Create with Agent** to start a new chat. Add your requirements before sending the message.
 
 ## Bug fixes
 
-- **File opening** — Lite now identifies empty files, missing or invalid Eidos metadata, and unsupported file versions when a file cannot open.
+- **View changes** — Fixed a problem where field changes appeared as “Unavailable”. You can now see changes to field types and option colors.
+- **File opening** — Lite explains when a `.eidos` file is empty, has missing or invalid metadata, or uses an unsupported file version.
 - **Sidebar** — Fixed a problem where opening an edited file from chat could leave Gallery unable to load records.
-- **Chat references** — Reopen a quoted passage at its source or return to the selected records in Grid and Gallery.
-- **Windows** — Fixed Files and Chats shortcuts, extra space around window controls, and plugin builds that failed because of Windows file paths.
+- **Chat references** — Click a quote to find the original passage. Opening a reference to multiple records in Grid or Gallery now restores the selection.
+- **Windows** — Fixed intermittent failures of the shortcut for switching between Files and Chats, and plugin builds that failed because of Windows file paths.
