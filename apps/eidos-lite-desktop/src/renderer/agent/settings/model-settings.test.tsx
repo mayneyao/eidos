@@ -254,6 +254,51 @@ it("shows both setup options on first use and preserves the form on refresh", as
     host.remove()
   }
 })
+it("checks reachability without a paid call or picking the first model", async () => {
+  const { root, host, click } = mount()
+  const piProviders = vi.fn(async (action: { type: string }) =>
+    action.type === "list"
+      ? {
+          providers: [
+            {
+              name: "Google Gemini",
+              id: "google",
+              models: ["deep-research", "flash"],
+              count: 2,
+              source: "lite",
+              local: true,
+            },
+          ],
+        }
+      : { providers: [], probe: "reachable" }
+  )
+  vi.stubGlobal("eidosLite", { piProviders })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    await click(".model-provider-toggle")
+    expect(
+      host.querySelector<HTMLSelectElement>(".model-probe select")?.value
+    ).toBe("")
+    expect(
+      host.querySelector<HTMLButtonElement>(".model-probe button")?.disabled
+    ).toBe(true)
+    await click(
+      ".model-provider-details .settings-row-actions .settings-button:not(.settings-button-quiet)"
+    )
+    expect(piProviders.mock.calls.map(([action]) => action)).toEqual([
+      { type: "list" },
+      { type: "verify", provider: "google" },
+    ])
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(
+      "Model list available"
+    )
+    expect(host.querySelector(".model-provider-toggle")).not.toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
 it("clears saved keys and asks before testing an inherited provider", async () => {
   const { root, host, click } = mount()
   const piProviders = vi.fn(async () => ({
@@ -263,6 +308,8 @@ it("clears saved keys and asks before testing an inherited provider", async () =
         name: "ChatGPT",
         id: "openai-codex",
         source: "pi",
+        models: ["first", "recent"],
+        lastChat: { model: "recent", at: Date.now() },
         count: 2,
         local: false,
       },
@@ -294,11 +341,25 @@ it("clears saved keys and asks before testing an inherited provider", async () =
     await click(".model-provider-toggle")
     expect(host.textContent).toContain("Sign in again")
     expect(host.textContent).not.toContain("Remove")
-    await click(".model-provider-details button:last-child")
+    const select = host.querySelector<HTMLSelectElement>(".model-probe select")!
+    expect(select.value).toBe("recent")
+    await act(async () => {
+      select.value = "first"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    await click(".model-probe button")
     expect(piProviders).toHaveBeenCalledTimes(2)
     await click(".model-provider-details .settings-button-quiet + button")
     expect(piProviders).toHaveBeenLastCalledWith({
       type: "test",
+      provider: "openai-codex",
+      model: "first",
+    })
+    await click(
+      ".model-provider-details .settings-row-actions button:last-child"
+    )
+    expect(piProviders).toHaveBeenLastCalledWith({
+      type: "verify",
       provider: "openai-codex",
     })
   } finally {

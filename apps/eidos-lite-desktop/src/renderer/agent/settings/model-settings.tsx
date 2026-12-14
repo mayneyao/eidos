@@ -95,19 +95,19 @@ function ContextPicker({
 }
 
 function ContextSetting({
+  selected,
   item,
   busy,
   run,
 }: {
+  selected: string
   item: ProviderSummary
   busy: boolean
   run: (action: ProviderAction) => Promise<void>
 }) {
   const { t } = useEidosLiteI18n()
-  const [selected, select] = useState("")
-  const models = item.contexts
-  const model = models?.find((entry) => entry.id === selected) ?? models?.[0]
-  if (!models || !model) return null
+  const model = item.contexts?.find((entry) => entry.id === selected)
+  if (!model) return null
   return (
     <form
       className="model-key-form model-context-form"
@@ -126,22 +126,6 @@ function ContextSetting({
         })
       }}
     >
-      {!item.model && (
-        <label>
-          {t("Model")}
-          <select
-            value={model.id}
-            disabled={busy}
-            onChange={(e) => select(e.target.value)}
-          >
-            {models.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.id}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       <ContextPicker
         key={JSON.stringify([model.id, model.override])}
         automatic={model.automatic}
@@ -185,6 +169,20 @@ export default function ModelSettings() {
   const [busy, setBusy] = useState<ProviderAction["type"] | undefined>("list")
   const [adding, setAdding] = useState(false)
   const [expanded, setExpanded] = useState<string>()
+  const [selected, setSelected] = useState<Record<string, string>>({})
+  const [hint, setHint] = useState("")
+  const probes: Record<NonNullable<ProviderResult["probe"]>, string> = {
+    reachable: t("Model list available. Test a model to confirm access."),
+    unsupported: t("Cannot verify the model list. Test a model instead."),
+    auth: t("Authentication failed. Check your API key or sign in again."),
+    denied: t("Access denied. Check permissions for this request."),
+    missing: t("Model or endpoint not found."),
+    limited: t("Rate limit or quota reached."),
+    server: t("Provider temporarily unavailable."),
+    timeout: t("Request timed out. Check your connection."),
+    network: t("Cannot reach the provider. Check your network and endpoint."),
+    rejected: t("Request failed. Check model compatibility and settings."),
+  }
   const [status, setStatus] = useState("")
   const [error, setError] = useState("")
   const [confirm, setConfirm] = useState<ProviderAction>()
@@ -196,7 +194,7 @@ export default function ModelSettings() {
         : t("Could not refresh models. The saved list is unchanged."),
     invalid: t("Check the provider, model and API key."),
     login: t("Sign-in failed. Try again in your browser."),
-    test: t("Connection failed. Check your credentials and endpoint."),
+    test: probes.rejected,
     storage: t("Could not access model settings."),
     busy: t("Another setup is in progress."),
     cancelled: t("Sign-in cancelled."),
@@ -207,13 +205,26 @@ export default function ModelSettings() {
     setBusy(action.type)
     setCopied(false)
     if (action.type === "login") setSigning(action.provider)
-    setError("")
-    setStatus("")
-    setConfirm(undefined)
+    resetFeedback()
     try {
       const result = await window.eidosLite.piProviders(action)
       if (result.error) {
         setError(errors[result.error])
+        return
+      }
+      if (action.type === "verify" || action.type === "test") {
+        const { probe, latencyMs } = result
+        if (probe === "unsupported") setHint(probes.unsupported)
+        else if (probe === "reachable") setStatus(probes.reachable)
+        else if (probe) setError(probes[probe])
+        else if (action.type === "test" && latencyMs !== undefined)
+          setStatus(
+            t("{model} responded in {ms} ms", {
+              model: action.model,
+              ms: latencyMs,
+            })
+          )
+        else setError(probes.rejected)
         return
       }
       if (result.catalog) setCatalog(result.catalog)
@@ -226,8 +237,7 @@ export default function ModelSettings() {
       if (action.type === "save" || action.type === "custom") {
         setAdding(false)
         setStatus(t("Saved. Choose a model in chat."))
-      } else if (action.type === "test") setStatus(t("Connection successful"))
-      else if (action.type === "context") setStatus(t("Saved"))
+      } else if (action.type === "context") setStatus(t("Saved"))
       else if (action.type === "login") {
         setAdding(false)
         setStatus(t("Saved. Choose a model in chat."))
@@ -256,11 +266,8 @@ export default function ModelSettings() {
   const ignored = items.filter((item) => item.ignored)
 
   const setup = adding || (!visible.length && busy !== "list")
-  function requestConfirmation(type: "test" | "remove", provider: string) {
-    resetFeedback()
-    setConfirm({ type, provider })
-  }
   function resetFeedback() {
+    setHint("")
     setError("")
     setStatus("")
     setConfirm(undefined)
@@ -377,6 +384,11 @@ export default function ModelSettings() {
                 ? confirm
                 : undefined
             const open = expanded === item.id
+            const models =
+              item.models ?? item.contexts?.map((entry) => entry.id) ?? []
+            const model = models.includes(selected[item.id])
+              ? selected[item.id]
+              : (item.lastChat?.model ?? (models.length === 1 ? models[0] : ""))
             return (
               <div className="model-provider" key={item.id}>
                 <button
@@ -414,15 +426,72 @@ export default function ModelSettings() {
                 </button>
                 {open && (
                   <div className="model-provider-details">
-                    {item.contexts && (
-                      <ContextSetting item={item} busy={!!busy} run={run} />
+                    {item.lastChat && (
+                      <small className="model-last-chat">
+                        {t("Last successful chat · {model} · {time}", {
+                          model: item.lastChat.model,
+                          time: new Date(item.lastChat.at).toLocaleString(),
+                        })}
+                      </small>
                     )}
+                    {models.length > 0 && (
+                      <div className="model-probe">
+                        <select
+                          aria-label={t("Test model")}
+                          disabled={!!busy || !!action}
+                          value={model}
+                          onChange={(event) => {
+                            resetFeedback()
+                            setSelected({
+                              ...selected,
+                              [item.id]: event.target.value,
+                            })
+                          }}
+                        >
+                          {!model && (
+                            <option value="" disabled>
+                              {t("Choose a model")}
+                            </option>
+                          )}
+                          {models.map((id) => (
+                            <option key={id} value={id}>
+                              {id}
+                            </option>
+                          ))}
+                        </select>
+                        {!action && (
+                          <button
+                            className="settings-button"
+                            disabled={!!busy || !model}
+                            onClick={() => {
+                              resetFeedback()
+                              setConfirm({
+                                type: "test",
+                                provider: item.id,
+                                model,
+                              })
+                            }}
+                          >
+                            {busy === "test" ? t("Testing…") : t("Test model")}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {hint && <small role="status">{hint}</small>}
                     {error && <p role="alert">{error}</p>}
                     {status && (
                       <p role="status">
                         <CircleCheck size={14} aria-hidden="true" />
                         {status}
                       </p>
+                    )}
+                    {item.contexts && (
+                      <ContextSetting
+                        selected={model}
+                        item={item}
+                        busy={!!busy || !!action}
+                        run={run}
+                      />
                     )}
                     {action && (
                       <small>
@@ -447,7 +516,7 @@ export default function ModelSettings() {
                             onClick={() => void run(action)}
                           >
                             {action.type === "test"
-                              ? t("Test connection")
+                              ? t("Test model")
                               : t("Remove")}
                           </button>
                         </>
@@ -501,9 +570,11 @@ export default function ModelSettings() {
                           <button
                             className="settings-button"
                             disabled={!!busy || !item.count}
-                            onClick={() => requestConfirmation("test", item.id)}
+                            onClick={() =>
+                              void run({ type: "verify", provider: item.id })
+                            }
                           >
-                            {busy === "test"
+                            {busy === "verify"
                               ? t("Testing…")
                               : t("Test connection")}
                           </button>
@@ -511,9 +582,13 @@ export default function ModelSettings() {
                             <button
                               className="settings-button settings-button-quiet"
                               disabled={!!busy}
-                              onClick={() =>
-                                requestConfirmation("remove", item.id)
-                              }
+                              onClick={() => {
+                                resetFeedback()
+                                setConfirm({
+                                  type: "remove",
+                                  provider: item.id,
+                                })
+                              }}
                             >
                               {t("Remove")}
                             </button>

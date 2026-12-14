@@ -31,6 +31,21 @@
   gap: 0.65rem;
   font-size: 0.75rem;
 }
+.model-probe {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 0.5rem;
+  min-width: 0;
+  align-items: center;
+  font-size: 0.75rem;
+}
+.model-probe button {
+  flex: none;
+}
+.model-provider-details > .model-last-chat {
+  flex-basis: 100%;
+}
+.model-probe select,
 .model-key-form :is(input, select) {
   width: 100%;
   min-width: 0;
@@ -42,6 +57,7 @@
   color: var(--ink);
   font: inherit;
 }
+.model-probe select:focus-visible,
 .model-key-form :is(input, select):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;

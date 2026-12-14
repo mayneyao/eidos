@@ -10,6 +10,7 @@ import { FieldHistory } from "./field-history"
 import { RequestUsageLog } from "./request-usage"
 import { webResponse } from "./pi-web-activity"
 import { saveCapabilities, trustedExtensions } from "./pi-extensions"
+import { recordChatSuccess } from "./provider-checks"
 import { providerRuntime, configureProvider } from "./providers"
 import type { ProviderRequest } from "../../shared/agent/providers"
 import { skillCommand, pluginActive, sessionTitle } from "../../shared/agent/pi"
@@ -781,6 +782,15 @@ export class PiAgent {
       }
       if (event.type === "message_end") requests.record(event.message)
       if (event.type === "message_end" && event.message.role === "assistant") {
+        if (
+          this.agentDir &&
+          ["stop", "toolUse", "length"].includes(event.message.stopReason)
+        )
+          void recordChatSuccess(
+            this.agentDir,
+            event.message.provider,
+            event.message.model
+          )
         baseline = undefined
         this.emit({
           type: "usage",

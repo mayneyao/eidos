@@ -18,14 +18,18 @@ export type ProviderAction =
   | { type: "login"; provider: string }
   | { type: "save"; provider: string; key: string }
   | { type: "custom"; baseUrl: string; model?: string; key: string }
+  | { type: "verify"; provider: string }
+  | { type: "test"; provider: string; model: string }
   | {
-      type: "discover" | "remove" | "test" | "ignore" | "restore"
+      type: "discover" | "remove" | "ignore" | "restore"
       provider: string
     }
 export type ProviderSummary = {
   id: string
   name: string
   count: number
+  models: string[]
+  lastChat?: { model: string; at: number }
   local: boolean
   ignored?: boolean
   environment?: string
@@ -44,6 +48,18 @@ export type ProviderSummary = {
 export type ProviderResult = {
   providers: ProviderSummary[]
   catalog?: ProviderOption[]
+  latencyMs?: number
+  probe?:
+    | "reachable"
+    | "unsupported"
+    | "auth"
+    | "denied"
+    | "missing"
+    | "limited"
+    | "server"
+    | "timeout"
+    | "network"
+    | "rejected"
   error?:
     | "discovery"
     | "invalid"

@@ -1,3 +1,10 @@
+import {
+  checkCatalog,
+  clearChatSuccess,
+  lastChat,
+  readCatalog,
+  testModel,
+} from "./provider-checks"
 import { registerLazyOAuthFlows } from "@earendil-works/pi-ai/lazy-oauth"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
@@ -115,14 +122,7 @@ async function discoverModels(
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
     if (!response.ok || !response.body) return
-    const chunks: Buffer[] = []
-    let bytes = 0
-    for await (const chunk of response.body) {
-      bytes += chunk.byteLength
-      if (bytes > 8 * 1024 * 1024) return
-      chunks.push(Buffer.from(chunk))
-    }
-    const list: unknown = JSON.parse(Buffer.concat(chunks).toString())?.data
+    const list = (await readCatalog(response))?.data
     if (!Array.isArray(list)) return
     const models = new Set<string>()
     const reported = new Map<string, number>()
@@ -420,6 +420,7 @@ export async function configureProvider(
         },
         opts
       )
+      await clearChatSuccess(agentDir, id)
     } else if (action.type === "remove") {
       if (
         typeof action.provider !== "string" ||
@@ -427,12 +428,14 @@ export async function configureProvider(
       )
         return invalid
       await local.delete(action.provider, opts)
+      await clearChatSuccess(agentDir, action.provider)
     } else if (action.type === "login") {
       if (!catalog.some((p) => p.id === action.provider && p.login))
         return invalid
       await builtins.login(action.provider, "oauth", interaction, {
         agentName: "Eidos Lite",
       })
+      await clearChatSuccess(agentDir, action.provider)
     } else if (
       action.type !== "context" &&
       action.type !== "discover" &&
@@ -440,6 +443,7 @@ export async function configureProvider(
       action.type !== "refresh" &&
       action.type !== "ignore" &&
       action.type !== "restore" &&
+      action.type !== "verify" &&
       action.type !== "test"
     )
       return invalid
@@ -464,21 +468,22 @@ export async function configureProvider(
       else ignored.delete(id)
       await writeIgnored(agentDir, ignored)
     }
-    if (action.type === "test") {
-      if (isIgnored(action.provider)) return invalid
-      const model = models.find((m) => m.provider === action.provider)
+    if (action.type === "verify" || action.type === "test") {
+      const available = models.filter((m) => m.provider === action.provider)
+      if (isIgnored(action.provider) || !available.length) return invalid
+      if (action.type === "verify")
+        return {
+          providers: [],
+          probe: await checkCatalog(
+            runtime,
+            action.provider,
+            available,
+            custom.get(action.provider)?.baseUrl
+          ),
+        }
+      const model = available.find((m) => m.id === action.model)
       if (!model) return invalid
-      const result = await runtime.completeSimple(
-        model,
-        {
-          messages: [
-            { role: "user", content: "Reply OK", timestamp: Date.now() },
-          ],
-        },
-        { maxTokens: 16, signal: AbortSignal.timeout(25000) }
-      )
-      if (result.stopReason === "error" || result.stopReason === "aborted")
-        return { error: "test", providers: [] }
+      return { providers: [], ...(await testModel(runtime, model)) }
     }
     const providers: ProviderSummary[] = []
     for (const id of new Set([
@@ -499,12 +504,15 @@ export async function configureProvider(
               Object.hasOwn(process.env, origin)
             ? origin
             : undefined
+      const ids = models.filter((m) => m.provider === id).map((m) => m.id)
       providers.push({
         ignored: isIgnored(id),
         environment,
         id,
         name: labels.get(id) ?? runtime.getProvider(id)?.name ?? id,
-        count: models.filter((m) => m.provider === id).length,
+        count: ids.length,
+        models: ids,
+        lastChat: await lastChat(agentDir, id, ids),
         local: source === store,
         source: source === store ? "lite" : source ? "pi" : "config",
         contexts: info
@@ -524,7 +532,7 @@ export async function configureProvider(
         ? "cancelled"
         : action.type === "login"
           ? "login"
-          : action.type === "test"
+          : action.type === "test" || action.type === "verify"
             ? "test"
             : "storage",
     }

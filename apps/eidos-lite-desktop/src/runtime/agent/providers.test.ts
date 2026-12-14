@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { createServer } from "node:http"
 import { expect, it, vi } from "vitest"
+import { recordChatSuccess } from "./provider-checks"
 import { configureProvider, providerRuntime } from "./providers"
 import type { ProviderAction } from "../../shared/agent/providers"
 
@@ -84,9 +85,9 @@ it("discovers later Pi logins alongside local keys and only removes local creden
     expect((await providerRuntime(dir, [dir, pi])).isIgnored("openai")).toBe(
       true
     )
-    expect((await run({ type: "test", provider: "openai" })).error).toBe(
-      "invalid"
-    )
+    expect(
+      (await run({ type: "test", provider: "openai", model: "ignored" })).error
+    ).toBe("invalid")
     await run({ type: "save", provider: "openai", key: "fake" })
     expect((await run(ignore)).error).toBe("invalid")
     expect((await providerRuntime(dir, [dir, pi])).isIgnored("openai")).toBe(
@@ -108,11 +109,85 @@ it("discovers later Pi logins alongside local keys and only removes local creden
     await rm(root, { recursive: true, force: true })
   }
 })
+it("checks Gemini and OpenCode Go catalogs without generating, and separates provider failures", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "provider-verify-"))
+  const run = (provider: string) =>
+    configureProvider(
+      {
+        type: "provider-settings",
+        agentDir: dir,
+        providerDirs: [dir],
+        action: { type: "verify", provider },
+      },
+      { notify: vi.fn(), prompt: vi.fn() }
+    )
+  const fetchMock = vi.fn(async (url: string) =>
+    Response.json(url.includes("googleapis") ? { models: [] } : { data: [] })
+  )
+  vi.stubGlobal("fetch", fetchMock)
+  try {
+    await writeFile(
+      join(dir, "auth.json"),
+      JSON.stringify({
+        google: { type: "api_key", key: "fake-google" },
+        "opencode-go": { type: "api_key", key: "private-go" },
+      })
+    )
+    expect((await run("google")).probe).toBe("reachable")
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://generativelanguage.googleapis.com/v1beta/models",
+      expect.objectContaining({
+        headers: { "x-goog-api-key": "fake-google" },
+        redirect: "manual",
+      })
+    )
+    expect((await run("opencode-go")).probe).toBe("reachable")
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://opencode.ai/inference/go/v1/models",
+      expect.objectContaining({ headers: {} })
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (const [status, probe] of [
+      [401, "auth"],
+      [403, "denied"],
+      [404, "unsupported"],
+      [429, "limited"],
+      [500, "server"],
+      [504, "timeout"],
+    ] as const) {
+      fetchMock.mockResolvedValueOnce(new Response("secret", { status }))
+      expect(await run("google")).toEqual({ providers: [], probe })
+    }
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: { details: [{ reason: "API_KEY_INVALID" }] } },
+        { status: 400 }
+      )
+    )
+    expect((await run("google")).probe).toBe("auth")
+    fetchMock.mockRejectedValueOnce(new Error("secret"))
+    expect(await run("google")).toEqual({ providers: [], probe: "network" })
+  } finally {
+    vi.unstubAllGlobals()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 it("persists and tests a custom chat endpoint with no real API key", async () => {
   const dir = await mkdtemp(join(tmpdir(), "provider-custom-"))
   const requests: string[] = []
+  let chatStatus = 200
   const server = createServer((req, res) => {
     requests.push(req.url + " " + req.headers.authorization)
+    if (req.url === "/v1/models") {
+      res.writeHead(404)
+      res.end("sk-secret")
+      return
+    }
+    if (chatStatus !== 200) {
+      res.writeHead(chatStatus, { "Content-Type": "application/json" })
+      res.end(JSON.stringify({ error: { message: "sk-secret" } }))
+      return
+    }
     res.writeHead(200, { "Content-Type": "text/event-stream" })
     res.end(
       'data: {"id":"test","choices":[{"index":0,"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
@@ -146,10 +221,39 @@ it("persists and tests a custom chat endpoint with no real API key", async () =>
       true
     )
     expect(requests).toEqual([])
+    expect(await run({ type: "verify", provider: summary.id })).toEqual({
+      providers: [],
+      probe: "unsupported",
+    })
     expect(
-      (await run({ type: "test", provider: summary.id })).error
-    ).toBeUndefined()
-    expect(requests).toEqual(["/v1/chat/completions Bearer sk-secret"])
+      (await run({ type: "test", provider: summary.id, model: "wrong" })).error
+    ).toBe("invalid")
+    expect(requests).toEqual(["/v1/models Bearer sk-secret"])
+    expect(
+      await run({ type: "test", provider: summary.id, model: "fixture" })
+    ).toMatchObject({ latencyMs: expect.any(Number) })
+    expect(requests).toEqual([
+      "/v1/models Bearer sk-secret",
+      "/v1/chat/completions Bearer sk-secret",
+    ])
+    for (const [status, probe] of [
+      [401, "auth"],
+      [403, "denied"],
+      [404, "missing"],
+      [429, "limited"],
+      [503, "server"],
+    ] as const) {
+      chatStatus = status
+      expect(
+        await run({ type: "test", provider: summary.id, model: "fixture" })
+      ).toEqual({ providers: [], probe })
+    }
+    expect(requests).toHaveLength(7)
+    await recordChatSuccess(dir, summary.id, "fixture")
+    expect(
+      (await run({ type: "list" })).providers.find((p) => p.id === summary.id)
+        ?.lastChat?.model
+    ).toBe("fixture")
     await run({ type: "remove", provider: summary.id })
     expect(
       (await run({ type: "list" })).providers.some((p) => p.id === summary.id)

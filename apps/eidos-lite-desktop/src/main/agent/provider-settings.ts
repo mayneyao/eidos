@@ -67,6 +67,7 @@ export function registerProviderSettings(
           if (
             !result.error &&
             action.type !== "test" &&
+            action.type !== "verify" &&
             action.type !== "list"
           ) {
             for (const win of BrowserWindow.getAllWindows())

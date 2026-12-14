@@ -381,13 +381,30 @@ const zh: Record<string, string> = {
   "Sign in with ChatGPT": "使用 ChatGPT 登录",
   "Check the provider, model and API key.": "请检查服务商、模型和 API 密钥。",
   "Sign-in failed. Try again in your browser.": "登录失败，请在浏览器中重试。",
-  "Connection failed. Check your credentials and endpoint.":
-    "连接失败，请检查凭据和服务地址。",
+  "Model list available. Test a model to confirm access.":
+    "已获取模型列表。测试具体模型可确认调用权限。",
+  "Cannot verify the model list. Test a model instead.":
+    "无法验证模型列表，请直接测试模型。",
+  "Authentication failed. Check your API key or sign in again.":
+    "身份验证失败，请检查 API 密钥或重新登录。",
+  "Access denied. Check permissions for this request.":
+    "访问被拒绝，请检查当前请求所需的权限。",
+  "Model or endpoint not found.": "找不到模型或服务地址。",
+  "Rate limit or quota reached.": "请求过于频繁或额度已用完。",
+  "Provider temporarily unavailable.": "服务商暂时不可用。",
+  "Request timed out. Check your connection.": "请求超时，请检查网络连接。",
+  "Cannot reach the provider. Check your network and endpoint.":
+    "无法连接服务商，请检查网络和服务地址。",
+  "Request failed. Check model compatibility and settings.":
+    "请求失败，请检查模型兼容性和配置。",
+  "Test model": "测试模型",
+  "Choose a model": "选择模型",
+  "Last successful chat · {model} · {time}": "最近对话成功 · {model} · {time}",
+  "{model} responded in {ms} ms": "{model} 响应耗时 {ms} 毫秒",
   "Could not access model settings.": "无法访问模型设置。",
   "Another setup is in progress.": "另一项配置正在进行中。",
   "Sign-in cancelled.": "已取消登录。",
   "Saved. Choose a model in chat.": "已保存，可在对话中选择模型。",
-  "Connection successful": "连接成功",
   "Signed in to ChatGPT": "已登录 ChatGPT",
   "Complete sign-in in your browser.": "请在浏览器中完成登录。",
   "Use your ChatGPT subscription.": "使用你的 ChatGPT 订阅。",
