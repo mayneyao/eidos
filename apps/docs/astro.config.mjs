@@ -93,6 +93,15 @@ export default defineConfig({
                   ],
                 },
                 {
+                  label: "Agent and sidebar",
+                  translations: { "zh-CN": "智能助手与侧边栏" },
+                  items: [
+                    "user-guide/agent",
+                    "user-guide/sessions",
+                    "user-guide/sidebar",
+                  ],
+                },
+                {
                   label: "Basics",
                   translations: { "zh-CN": "基础使用" },
                   items: [
@@ -209,6 +218,7 @@ export default defineConfig({
                   translations: { "zh-CN": "命令与后台实例" },
                   items: [
                     "plugins/actions",
+                    "plugins/agent",
                     {
                       slug: "plugins/background",
                       badge: { text: "Lite", variant: "note" },

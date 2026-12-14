@@ -15,7 +15,7 @@ import { Badge } from "@astrojs/starlight/components"
 
 ## Lifetime
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L217)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L236)
 
 ### Lifetime.signal
 
@@ -39,7 +39,7 @@ readonly subscriptions: {
 
 ## CommonCapabilities
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L221)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L240)
 
 ### CommonCapabilities.sidecar
 
@@ -123,7 +123,7 @@ readonly ui: HostUI;
 
 ## CommonContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L314)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L333)
 
 
 ```ts
@@ -151,7 +151,7 @@ readonly capabilities: CommonCapabilities;
 
 ## PluginI18n
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L318)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L337)
 
 ### PluginI18n.locale
 
@@ -194,11 +194,31 @@ onDidChangeLocale(listener: (event: {
 
 ## ViewCapabilities
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L460)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L576)
 
 
 ```ts
 interface ViewCapabilities extends CommonCapabilities { /* members below */ }
+```
+
+
+### ViewCapabilities.agentDatabase
+
+
+```ts
+readonly agentDatabase?: AgentDatabase;
+```
+
+
+### ViewCapabilities.agent
+
+每次回调替换完整快照。独立页面可查看当前窗口和 Space 中打开的会话，结果页只可查看来源会话。将返回的订阅对象注册到 ctx.subscriptions。
+
+
+```ts
+readonly agent?: {
+    onActivity(listener: (sessions: AgentSessionActivity[]) => void): Promise<Disposable>;
+};
 ```
 
 
@@ -226,11 +246,11 @@ readonly eidos?: EidosCapabilities;
 ```
 
 
-关联类型: [ExplorerContext](/zh-cn/plugins/api/explorer/#explorercontext), [TextDocument](/zh-cn/plugins/api/document/#textdocument), [EidosCapabilities](/zh-cn/plugins/api/eidos/#eidoscapabilities), [CommonCapabilities](/zh-cn/plugins/api/context/#commoncapabilities).
+关联类型: [AgentDatabase](/zh-cn/plugins/api/types/#agentdatabase), [AgentSessionActivity](/zh-cn/plugins/api/types/#agentsessionactivity), [Disposable](/zh-cn/plugins/api/types/#disposable), [ExplorerContext](/zh-cn/plugins/api/explorer/#explorercontext), [TextDocument](/zh-cn/plugins/api/document/#textdocument), [EidosCapabilities](/zh-cn/plugins/api/eidos/#eidoscapabilities), [CommonCapabilities](/zh-cn/plugins/api/context/#commoncapabilities).
 
 ## ViewContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L467)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L590)
 
 
 ```ts
@@ -268,7 +288,7 @@ readonly capabilities: ViewCapabilities;
 
 ## TextFileViewContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L472)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L595)
 
 
 ```ts
@@ -287,7 +307,7 @@ export type TextFileViewContext = ViewContext & {
 
 ## TableFileViewContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L476)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L599)
 
 
 ```ts
@@ -308,7 +328,7 @@ export type TableFileViewContext = ViewContext & {
 
 ## ActionContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L485)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L608)
 
 
 ```ts
@@ -339,7 +359,7 @@ readonly capabilities: CommonCapabilities & {
 
 ## ExtensionContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L492)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L615)
 
 
 ```ts
@@ -378,7 +398,7 @@ readonly capabilities: {
 
 ## TableActionContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L525)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L648)
 
 ### TableActionContext.i18n
 
@@ -408,7 +428,7 @@ readonly capabilities: TableActionCapabilities;
 
 ## Mount
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L569)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L692)
 
 
 ```ts
@@ -420,7 +440,7 @@ export type Mount = (ctx: ViewContext, root: HTMLElement) => void | Disposable |
 
 ## Activate
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L573)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L696)
 
 
 ```ts

@@ -1,0 +1,129 @@
+---
+title: 扩展 Eidos Lite 智能助手
+description: 制作并发会话计数器，添加沙箱工具，并用页面 View 展示交互式结果。
+---
+
+实时面板可以用[页面 View](/zh-cn/plugins/views/)实现。模型可以请求执行工具，用户可以主动调用技能来提供操作说明。插件需要在当前 Space 启用，授权绑定到 Space 和插件包哈希。更换包后需要重新核对权限。
+
+## 统计运行中的会话
+
+从[插件项目](/zh-cn/plugins/guide/)开始，使用包含 `ViewCapabilities.agent` 的 SDK。下面的 `plugin.json` 和页面入口不需要文件或网络权限。
+
+```json
+{
+  "apiVersion": 1,
+  "id": "example.session-count",
+  "name": "Session count",
+  "version": "0.1.0",
+  "requires": { "pluginApi": "3.15.0" },
+  "views": [
+    { "id": "main", "kind": "page", "title": "Session count", "entry": "./src/main.ts" }
+  ],
+  "placements": [{ "location": "navigation", "view": "main" }],
+  "agent": { "observe": true }
+}
+```
+
+`src/main.ts`
+
+```ts
+import type { Mount } from "@eidos.space/plugin-sdk"
+
+const mount: Mount = async (ctx, root) => {
+  const output = document.createElement("output")
+  output.style.color = "var(--eidos-foreground, CanvasText)"
+  output.style.background = "var(--eidos-background, Canvas)"
+  root.append(output)
+  const agent = ctx.capabilities.agent
+  if (!agent) {
+    output.textContent = "Activity unavailable"
+    return
+  }
+  const subscription = await agent.onActivity((sessions) => {
+    const running = sessions.filter((session) => session.running)
+    output.textContent = "Running: " + running.length
+  })
+  if (ctx.signal.aborted) subscription.dispose()
+  else ctx.subscriptions.add(subscription)
+}
+export default mount
+```
+
+在测试 Space 构建并安装插件，允许观察会话活动，打开 **Session count**。在同一窗口启动两个时间重叠的任务。两者运行时应显示 2，一个结束后显示 1，全部结束后显示 0。测试时切换当前会话。每次回调都会替换当前窗口和 Space 的完整快照，累加回调次数会重复计数。
+
+## 按需选择数据
+
+将 `requires.pluginApi` 设为所用功能中要求的最高版本或更高。参阅[清单声明](/zh-cn/plugins/api/manifest/#pluginmanifestagent)和[会话字段](/zh-cn/plugins/api/types/#agentsessionactivity)。
+
+| 最低 API | 声明或字段 | 可用数据 |
+| --- | --- | --- |
+| 3.15 | `agent.observe` | 每个打开的会话最近最多 128 个步骤，不提供消息、工具参数、结果或文件路径。 |
+| 3.16 | 增加 `agent.metrics` | 可选的工具名称、耗时、模型、上下文和用量合计。 |
+| 3.19 | 指标中的 `requests` | 当前分支最近最多 128 次有测量数据的请求。 |
+| 3.21 | 指标中的 `pending` 和 `selected` | 运行中的请求估算输出量、当前选中的主会话。 |
+| 3.21 | 在指标基础上增加 `agent.sessionTitles` | 标题可能包含用户原文，仅在确有需要时申请。 |
+
+按会话 ID 和通道分组。每条时间线用 `seq` 排序，用 `call` 配对开始与结束。非零的 `worker` 指向上级子任务调用。历史回放缺少原始计时，缺失的耗时应显示为不可用。只有实测耗时大于零时，才用 `1000 × output / durationMs` 计算每秒有效输出的 token 数。首个 token 可能来自推理或工具参数。不要在每次回调时重复累加会话总用量。
+
+## 增加工具和结果页面
+
+工具和技能要求 API 3.14，摘要卡片要求 3.16，结果页面要求 3.17，草稿建议要求 3.18。这个示例中，将 `requires.pluginApi` 设为 `3.18.0`，用下面的对象替换上面清单中 `agent` 的值。
+
+```json
+{
+  "tools": [
+    {
+      "id": "count",
+      "description": "Count words separated by whitespace",
+      "entry": "./src/count.js",
+      "ui": {
+        "title": "Word count",
+        "fields": [{ "key": "words", "label": "Words" }],
+        "view": "main",
+        "draft": true
+      }
+    }
+  ],
+  "skills": [
+    { "id": "measure", "description": "Count words", "body": "Use count on the supplied text." }
+  ]
+}
+```
+
+`src/count.js`
+
+```js
+globalThis.onmessage = ({ data }) => {
+  const words = data.input.trim().split(/\s+/).filter(Boolean)
+  postMessage({ words: words.length })
+}
+```
+
+在页面的 `root.append(output)` 后插入下面的分支。从导航单独打开时，页面会显示活动不可用。如需保留计数器，在 `tools` 和 `skills` 旁加上 `observe: true`。
+
+```ts
+const result = ctx.binding.kind === "page" ? ctx.binding.result : undefined
+if (result) {
+  const value = result.value
+  if (
+    typeof value === "object" && value !== null && "words" in value &&
+    typeof value.words === "number" && Number.isSafeInteger(value.words) &&
+    value.words >= 0
+  ) {
+    output.textContent = "Words: " + value.words
+  } else {
+    output.textContent = "Invalid result"
+  }
+  return
+}
+```
+
+重新构建、安装和授权后，试用 `/plugin:example.session-count:measure one two three`。检查摘要是否为 3，并在侧边栏打开结果。每次调用都会创建独立的 QuickJS 沙箱，无法访问设备或网络。输入为最长 8192 个字符的字符串，首个 JSON 结果上限为 64 KiB。摘要只显示声明过的顶层标量字段。委派给子任务的轮次不能使用这些工具和技能。
+
+将 `result.value` 当作不可信输入进行校验。获准观察后，结果页也只能接收来源会话的活动。固定标签页只保存入口，不保存结果数据。用户操作时，可以调用 `await result.proposeDraft?.("总结这段文字")` 请求预览。是否追加到输入框以及是否发送均由用户决定。调用成功只表示提出了请求。
+
+## 可选数据库和主题适配
+
+从 API 3.20 起，`agent.database.handler` 指向已声明的工具。独立页面可以通过 [agentDatabase](/zh-cn/plugins/api/context/#viewcapabilitiesagentdatabase) 申请连接 Space 根目录中的一个专用 Eidos File。连接前向用户说明数据用途。上下文和完成回调需要分别开启。工具结果可能发送到模型。多次行操作不保证原子性，部分失败后应检查最新快照。
+
+背景、文字、边框和图表使用 `--eidos-background`、`--eidos-foreground`、`--eidos-muted`、`--eidos-border` 和 `--eidos-accent`。在窄侧栏检查浅色、深色和自定义主题，也要测试空结果与插件停用状态。原生 Pi 扩展单独配置，可在不同 Space 的完全访问会话中运行。

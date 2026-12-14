@@ -1,0 +1,129 @@
+---
+title: Extend Agent in Eidos Lite
+description: Build a live session counter, expose a sandboxed tool and render an interactive result in a page View.
+---
+
+Use a [page View](/plugins/views/) for a live dashboard. Use a tool for work the model can request, or a skill for instructions the user invokes. Agent contributions need an enabled plugin and approval for the current Space and package hash. Review access again when the package changes.
+
+## Count active sessions
+
+Start with the [plugin project](/plugins/guide/) and an SDK that includes `ViewCapabilities.agent`. Use this `plugin.json` and page entry. No file or network permission is needed.
+
+```json
+{
+  "apiVersion": 1,
+  "id": "example.session-count",
+  "name": "Session count",
+  "version": "0.1.0",
+  "requires": { "pluginApi": "3.15.0" },
+  "views": [
+    { "id": "main", "kind": "page", "title": "Session count", "entry": "./src/main.ts" }
+  ],
+  "placements": [{ "location": "navigation", "view": "main" }],
+  "agent": { "observe": true }
+}
+```
+
+`src/main.ts`
+
+```ts
+import type { Mount } from "@eidos.space/plugin-sdk"
+
+const mount: Mount = async (ctx, root) => {
+  const output = document.createElement("output")
+  output.style.color = "var(--eidos-foreground, CanvasText)"
+  output.style.background = "var(--eidos-background, Canvas)"
+  root.append(output)
+  const agent = ctx.capabilities.agent
+  if (!agent) {
+    output.textContent = "Activity unavailable"
+    return
+  }
+  const subscription = await agent.onActivity((sessions) => {
+    const running = sessions.filter((session) => session.running)
+    output.textContent = "Running: " + running.length
+  })
+  if (ctx.signal.aborted) subscription.dispose()
+  else ctx.subscriptions.add(subscription)
+}
+export default mount
+```
+
+Build and install the package in a test Space. Approve activity access, open **Session count** and start two overlapping tasks in the same window. Expect 2 while both run, 1 when one ends and 0 when both finish. Switch the active chat during the test. Each callback replaces the entire snapshot for this window and Space. Counting callbacks would overcount.
+
+## Choose the data you need
+
+Set `requires.pluginApi` to at least the highest version used. See [manifest declarations](/plugins/api/manifest/#pluginmanifestagent) and [session fields](/plugins/api/types/#agentsessionactivity).
+
+| Minimum API | Declaration or field | Scope |
+| --- | --- | --- |
+| 3.15 | `agent.observe` | Up to 128 recent steps per open session. No messages, tool arguments, results or file paths. |
+| 3.16 | Add `agent.metrics` | Optional tool names, timing, model, context and token totals. |
+| 3.19 | `requests` with metrics | Up to 128 measured requests on the current branch. |
+| 3.21 | `pending` and `selected` with metrics | Estimated output in flight and the selected main chat. |
+| 3.21 | Add `agent.sessionTitles` with metrics | Titles can contain user text. Request this only if needed. |
+
+Group by session ID and channel. Within a timeline, use `seq` for order and `call` to match start and finish. A nonzero `worker` refers to the parent subagent call. Replayed steps lack original timing. Show missing durations as unavailable. Compute effective tokens per second as `1000 × output / durationMs` only for a positive measured duration. First-token latency can include reasoning or tool arguments. Avoid adding session totals on every callback.
+
+## Add a tool and a result page
+
+Tools and skills require API 3.14. Summary cards require 3.16, result pages 3.17 and draft proposals 3.18. For this example, set `requires.pluginApi` to `3.18.0` and replace the value of `agent` in the manifest above with the object below.
+
+```json
+{
+  "tools": [
+    {
+      "id": "count",
+      "description": "Count words separated by whitespace",
+      "entry": "./src/count.js",
+      "ui": {
+        "title": "Word count",
+        "fields": [{ "key": "words", "label": "Words" }],
+        "view": "main",
+        "draft": true
+      }
+    }
+  ],
+  "skills": [
+    { "id": "measure", "description": "Count words", "body": "Use count on the supplied text." }
+  ]
+}
+```
+
+`src/count.js`
+
+```js
+globalThis.onmessage = ({ data }) => {
+  const words = data.input.trim().split(/\s+/).filter(Boolean)
+  postMessage({ words: words.length })
+}
+```
+
+Insert this branch immediately after `root.append(output)` in the page. Keep the unavailable state for standalone navigation or keep `observe: true` alongside `tools` and `skills` to retain the counter.
+
+```ts
+const result = ctx.binding.kind === "page" ? ctx.binding.result : undefined
+if (result) {
+  const value = result.value
+  if (
+    typeof value === "object" && value !== null && "words" in value &&
+    typeof value.words === "number" && Number.isSafeInteger(value.words) &&
+    value.words >= 0
+  ) {
+    output.textContent = "Words: " + value.words
+  } else {
+    output.textContent = "Invalid result"
+  }
+  return
+}
+```
+
+Rebuild, install and approve the new package. Try `/plugin:example.session-count:measure one two three`. Check for a summary of 3 and open it in the sidebar. The tool runs in a fresh QuickJS sandbox without device or network access. Its input is a string of up to 8192 characters. The first JSON result is limited to 64 KiB. Only declared top-level scalar fields appear in the summary. Delegated turns do not receive these tools or skills.
+
+Treat `result.value` as untrusted. A result page gets activity only for its originating session when observation is approved. A pin saves a shortcut, not the payload. From a user action, call `await result.proposeDraft?.("Summarize this text")` to request a preview. The user decides whether to append the text and send it. Resolution does not indicate acceptance.
+
+## Optional database and theme support
+
+With API 3.20, `agent.database.handler` names a declared tool. A standalone page can request a dedicated root-level Eidos File through [agentDatabase](/plugins/api/context/#viewcapabilitiesagentdatabase). Explain the data before the user connects. Context and completion hooks require separate opt-ins. Tool results can reach the model. Multiple row operations are not atomic. Check the current snapshot after a partial failure.
+
+Use `--eidos-background`, `--eidos-foreground`, `--eidos-muted`, `--eidos-border` and `--eidos-accent` for surfaces, text and charts. Check light, dark and custom themes in a narrow sidebar. Test an empty result and a disabled plugin. Native Pi extensions are configured separately and can run in Full access chats across Spaces.

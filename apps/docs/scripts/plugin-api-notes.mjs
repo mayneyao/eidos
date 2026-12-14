@@ -1,5 +1,17 @@
 // Human-written behavior, shared by the English and Chinese reference renderer.
 export const notes = {
+  "PluginManifest.agent": [
+    "Eidos Lite requires approval for the Space and package hash. Tools and skills require API 3.14, observation 3.15, metrics and summary cards 3.16, result pages 3.17, draft proposals 3.18, database access 3.20 and session titles 3.21. Titles may contain user text.",
+    "Eidos Lite 按 Space 和插件包哈希授权。工具与技能要求 API 3.14，活动观察要求 3.15，指标与摘要卡片要求 3.16，结果页面要求 3.17，草稿建议要求 3.18，数据库访问要求 3.20，会话标题要求 3.21。标题可能包含用户原文。",
+  ],
+  "ViewCapabilities.agent": [
+    "Each callback replaces the snapshot. Standalone pages see open sessions in this window and Space. Result pages are limited to their originating session. Register the returned disposable with ctx.subscriptions.",
+    "每次回调替换完整快照。独立页面可查看当前窗口和 Space 中打开的会话，结果页只可查看来源会话。将返回的订阅对象注册到 ctx.subscriptions。",
+  ],
+  "AgentViewResult.proposeDraft": [
+    "Requires ui.draft and ui.view. Pass plain text up to 8192 UTF-16 code units. Leading slash commands are rejected. Resolution acknowledges a preview request only. The user controls insertion and sending.",
+    "需声明 ui.draft 和 ui.view。传入不超过 8192 个 UTF-16 码元的纯文本，不接受以斜杠命令开头的内容。调用成功只表示已请求预览，由用户决定是否插入和发送。",
+  ],
   "PluginManifest.sidecar": [
     "Requires Lite API 3.8 for fixed launches or 3.9 for configurable. Default command is an executable basename; args contains at most 64 strings. configurable: true allows `start({ command, args })` with a reviewed executable basename or absolute path. The Space cannot supply executables. No shell, installation, environment or cwd override is granted.",
     "固定启动要求 Lite API 3.8，configurable 要求 3.9。默认 command 为可执行文件名，args 最多 64 个字符串。configurable: true 允许 `start({ command, args })` 使用经审阅的文件名或绝对路径。Space 内不能提供程序；不授予 shell、安装、环境变量或工作目录覆盖能力。",

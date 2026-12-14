@@ -1,0 +1,50 @@
+---
+title: Set up Agent
+description: Connect a model in Eidos Lite, choose file permissions and try a first read-only task.
+---
+
+Agent is optional. Open a [Space](/getting-started/eidos-lite/) and use a model to work with its files. You can keep editing local files without connecting a model. You do not need to install Pi separately.
+
+## Connect a model
+
+Open **Settings → Models → Add provider**. Pick the method your provider supports.
+
+- **Sign in with an account**. Select a listed provider such as ChatGPT or GitHub Copilot, choose **Sign in**, then finish in your browser. If a device code appears, enter it on the displayed site and return to Eidos Lite.
+- **API key**. Select the provider, enter its key and choose **Save**. Keep keys out of chat messages and notes.
+- **OpenAI-compatible**. Enter the server's API base URL, such as `http://127.0.0.1:11434/v1`, and the key accepted by the server. Use HTTPS for remote servers. Leave **Model ID** blank to discover models. If discovery fails, enter the exact ID reported by the server.
+
+Expand the provider and choose **Test connection**. A model count shows available entries, not a successful request. Choose a model in the chat composer to try it.
+
+## Try a read-only task
+
+1. Save a note named `meeting.md` with a few tasks and dates.
+2. Open **Agent → New session**. If Agent is missing, enable it in **Plugins → Agent**.
+3. Select **Read-only**, then type `@` and choose the note.
+4. Ask “List the tasks and deadlines in this note. Mark missing dates as unknown.” Compare the answer with the note.
+
+[Continue the conversation](/user-guide/sessions/) to add sources, steer a task or review edits.
+
+## Choose access before sending
+
+| Mode | What the Agent can do |
+| --- | --- |
+| Read-only | Search and read files in this Space. |
+| Workspace | Also manage files and edit tables in this Space. |
+| Full access | Also run commands, use the network and access files outside this Space. |
+
+:::caution[Full access carries over]
+Confirming **Full access** sets it for this chat and new chats in this Space on this device, even after restarting. Choose **Workspace** or **Read-only** to change the default for new chats. Check the mode when returning to an existing chat.
+:::
+
+Read-only limits edits. The selected model service can still receive your prompt, attachments, retrieved file content and tool results. Review sensitive material before sending. A local endpoint may itself forward requests.
+
+## Manage providers on this device
+
+Eidos Lite stores credentials in its local `agent/auth.json` and uses them across Spaces on this device. Keep this file private. When both Eidos Lite and Pi have a credential for the same provider, Eidos Lite uses its own first. The default profile can also find Pi configuration in `~/.pi/agent` (or `PI_CODING_AGENT_DIR`) and providers from the environment. An existing entry may have expired credentials.
+
+- Expand an inherited provider and choose **Ignore in Eidos Lite** to hide it without editing Pi or your environment. Use **Ignored providers → Restore** to bring it back.
+- For a credential saved here, use **Remove**. This does not revoke a key at the provider. If another source supplies the same provider, check its source label.
+
+## Troubleshoot a custom model
+
+If a model is missing, check the API base URL and key, refresh the list, then try a manual ID. If a reply stops early, expand the custom provider and select the model. **Context window** covers the request history and response. **Max output** limits an individual response. Pick **Auto**, a preset or **Custom**, then save. These values cannot raise the server's limits. Check for partial edits before asking the model to continue.
