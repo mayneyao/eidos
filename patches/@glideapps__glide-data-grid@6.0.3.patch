@@ -78,7 +78,8 @@ diff --git a/src/internal/data-grid-overlay-editor/data-grid-overlay-editor.tsx 
 diff --git a/dist/cjs/internal/data-grid-overlay-editor/data-grid-overlay-editor.js b/dist/cjs/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
 --- a/dist/cjs/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
 +++ b/dist/cjs/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
-@@ -92,2 +92,4 @@
+@@ -91,3 +91,5 @@
+             customMotion.current = [event.shiftKey ? -1 : 1, 0];
              save = true;
 +        } else {
 +            return;
@@ -86,7 +87,8 @@ diff --git a/dist/cjs/internal/data-grid-overlay-editor/data-grid-overlay-editor
 diff --git a/dist/esm/internal/data-grid-overlay-editor/data-grid-overlay-editor.js b/dist/esm/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
 --- a/dist/esm/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
 +++ b/dist/esm/internal/data-grid-overlay-editor/data-grid-overlay-editor.js
-@@ -64,2 +64,4 @@
+@@ -63,3 +63,5 @@
+             customMotion.current = [event.shiftKey ? -1 : 1, 0];
              save = true;
 +        } else {
 +            return;

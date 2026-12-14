@@ -1,22 +1,13 @@
-## What's new
-
-Eidos Lite now includes an optional Agent for working with files in your Space. You can keep editing while a task runs and review its changes alongside the conversation.
-
-### Work with an Agent in your Space
-
-Choose a provider in **Settings → Models**, then start a session. Mention a file with `@`, paste a screenshot, or use `/` to choose a skill. Each session remembers its model and access mode. Use Read-only to explore a Space without letting the Agent edit files.
-
-While a task runs, you can steer it or queue another request. Open the session’s changes to inspect edits before deciding what to keep.
-
-### Keep a web page beside your work
-
-Open a web link from a URL field, a Markdown note, or an Agent reply in the right sidebar. Clicking another link reuses the preview tab. Pin a page to keep it open, or hold Command or Ctrl while clicking to open a separate tab.
-
-### Try a plugin from a conversation
-
-Use `/lite:plugin` to describe a tool or theme. When the build finishes, review the plugin and install it from the conversation. You can open a plugin page in the sidebar and pin it while you work.
-
 ## Improvements
 
-- **Settings** — Check for updates and find version information together in About.
-- **Startup** — Eidos Lite defers background indexing so you can start browsing files sooner.
+- Improved the built-in Eidos skill so the Agent can handle table tasks more reliably.
+- **Open file** — When the Agent edits just one file in a turn, choose **Open file** below the reply to see the result in the sidebar.
+- **Plugin Marketplace** — With the `lite:plugin` skill enabled, choose **Create with Agent** to start a new chat. Add your requirements before sending the message.
+
+## Bug fixes
+
+- **View changes** — Fixed a problem where field changes appeared as “Unavailable”. You can now see changes to field types and option colors.
+- **File opening** — Lite explains when a `.eidos` file is empty, has missing or invalid metadata, or uses an unsupported file version.
+- **Sidebar** — Fixed a problem where opening an edited file from chat could leave Gallery unable to load records.
+- **Chat references** — Click a quote to find the original passage. Opening a reference to multiple records in Grid or Gallery now restores the selection.
+- **Windows** — Fixed misaligned chat title bar buttons when the sidebar was open, `Ctrl+Shift+E` failing to switch between Files and Chats, and a “file not found” error when the Agent built plugins.
