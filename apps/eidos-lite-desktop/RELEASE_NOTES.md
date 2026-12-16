@@ -6,7 +6,7 @@ Eidos Lite's built-in assistant is now named **Pite**. Built-in skills use the `
 
 ### Generate and refine images in chat
 
-Choose a **Default image model** and **Default classification model** under **Settings → Models → Default models**. Ask Pite to generate images in chat, supply reference images, or refine the previous generated image. Right-click a generated image to copy it, save it to your Space, or attach it to a table record.
+Choose a **Default image model** and **Default classification model** under **Settings → Models → Default models**. Ask Pite to generate images in chat, supply reference images, or refine the previous generated image. Right-click a generated image to copy it, or ask Pite to save it to your Space.
 
 ### Inline reference notes and editable sent messages
 
