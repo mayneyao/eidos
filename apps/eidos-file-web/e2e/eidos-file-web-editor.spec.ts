@@ -468,10 +468,10 @@ test("drags the fill handle down across existing records", async ({ page }) => {
   const canvas = page.getByTestId("data-grid-canvas")
   const box = (await canvas.boundingBox())!
   const cell = (row: number) => page.getByTestId(`glide-cell-1-${row}`)
-  await expect(cell(0)).not.toHaveText("")
-  await expect(cell(3)).not.toHaveText("")
-  const source = await cell(0).innerText()
-  const untouched = await cell(3).innerText()
+  const source = "Ship Eidos File Web Editor"
+  const untouched = "Project 4"
+  await expect(cell(0)).toHaveText(source)
+  await expect(cell(3)).toHaveText(untouched)
   await expect(cell(1)).not.toHaveText(source)
   await page.mouse.click(box.x + 100, box.y + 54)
   await expect(cell(0)).toHaveAttribute("aria-selected", "true")
