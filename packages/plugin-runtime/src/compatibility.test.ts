@@ -95,7 +95,7 @@ it("checks every composed Eidos capability for each host", () => {
   })
 })
 it("checks minimum API independently of SDK and plugin versions", () => {
-  expect(pluginHostInfo("eidos-lite").pluginApiVersion).toBe("3.21.0")
+  expect(pluginHostInfo("eidos-lite").pluginApiVersion).toBe("3.22.0")
   expect(pluginHostInfo("eidos-lite").features).toContain("ui.openFile.sidebar")
   expect(pluginHostInfo("eidos-cli").features).not.toContain(
     "ui.openFile.sidebar"
@@ -125,7 +125,8 @@ it("checks minimum API independently of SDK and plugin versions", () => {
     ["3.19.0", true],
     ["3.20.0", true],
     ["3.21.0", true],
-    ["3.22.0", false],
+    ["3.22.0", true],
+    ["3.23.0", false],
   ] as const) {
     expect(
       checkPluginCompatibility(

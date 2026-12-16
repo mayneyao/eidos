@@ -5,6 +5,10 @@ Use this workflow to deliver working plugin source and a checked, installable
 deliverable within the requested scope. This is the Eidos host plugin system,
 not Codex plugins or retired Eidos extension packages.
 
+This workflow covers standalone source projects built with
+`@eidos.space/plugin-tools`. Drafts created directly inside Eidos Lite follow
+that host's in-app authoring flow. Both target the same Plugin API contract.
+
 ## 1. Choose the host and extension point
 
 Hosts expose separate API profiles with page/file views, metadata-only `ctx.binding`,
@@ -173,6 +177,17 @@ are under `ctx.capabilities`; getItems receives eidos.table, read-only eidos.con
 - Update using each returned `readToken`, honor cancellation between writes,
   and report progress. Let Lite own task undo/redo. On conflicts, surface the
   failure instead of rereading and silently overwriting newer data.
+
+### Eidos files, attachments and model capabilities
+
+Lite API `3.22.0` adds `eidosFiles` and `ai` declarations for standalone Page
+and File Views. The installed `@eidos.space/plugin-sdk` types define
+`EidosFiles`, `PluginAI` and their manifest fields. The public
+[API reference](https://docs.eidos.space/plugins/api/) documents grants, limits
+and method behavior. Read the matching SDK types and host contract before
+implementing these capabilities instead of copying limits into plugin source.
+Plugin source calls host capabilities directly; CLI commands and Lite chat
+tools are unavailable inside a View.
 
 ### Shared plugin storage
 

@@ -191,7 +191,7 @@ export function InlineFieldOverlay({
   "field" | "row" | "disabled" | "readOnly"
 > & {
   label: string
-  point: { x: number; y: number }
+  point: { x: number; y: number; width?: number }
   restoreFocus?: () => void
   onFinish: (value?: EidosFileSqlPrimitive, movement?: Movement) => void
   grid?: {
@@ -249,6 +249,15 @@ export function InlineFieldOverlay({
     focusEditor()
     queueMicrotask(focusEditor)
   }, [field.id, field.type])
+  const compactOverlay = field.type === "rating" || field.type === "checkbox"
+  const anchorWidth =
+    typeof point.width === "number" &&
+    Number.isFinite(point.width) &&
+    point.width > 0
+      ? point.width
+      : 0
+  const columnWidth =
+    !compactOverlay && anchorWidth > 0 ? Math.ceil(anchorWidth) : undefined
   return (
     <Popover
       open
@@ -259,7 +268,8 @@ export function InlineFieldOverlay({
       <PopoverAnchor
         virtualRef={{
           current: {
-            getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0),
+            getBoundingClientRect: () =>
+              new DOMRect(point.x, point.y, anchorWidth, 0),
           },
         }}
       />
@@ -323,9 +333,12 @@ export function InlineFieldOverlay({
       >
         <EidosFileGridEditorSurface
           className={
-            field.type === "rating" || field.type === "checkbox"
+            compactOverlay
               ? "w-fit"
               : "max-h-[var(--radix-popover-content-available-height)] overflow-y-auto"
+          }
+          style={
+            columnWidth ? { width: `max(20rem, ${columnWidth}px)` } : undefined
           }
         >
           <EidosFileInlineRecordFieldEditor

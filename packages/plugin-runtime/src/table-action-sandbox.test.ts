@@ -42,13 +42,14 @@ it("activates and transports dynamic table menu and scoped run requests", async 
     `export default function(ctx) {
     ctx.capabilities.actions.registerTableProvider('smart', {
       async getItems({capabilities}) {
-        if ('target' in capabilities || 'task' in capabilities || 'connections' in capabilities) throw Error('Run capabilities exposed during listing');
+        if ('ai' in capabilities || 'target' in capabilities || 'task' in capabilities || 'connections' in capabilities) throw Error('Run capabilities exposed during listing');
         const config = await capabilities.eidos.config.read(capabilities.eidos.table.tableId);
         return [{id:'one',title:config.value.title,targets:['view']}];
       },
       async run({capabilities}) {
         if ('preview' in capabilities.task || 'read' in capabilities.target || 'read' in capabilities.eidos.table) throw Error('Obsolete API exposed');
         await capabilities.eidos.table.readContext();
+        await capabilities.ai.generateImage({prompt:'Cover'});
         await capabilities.target.readRows({offset:0,limit:1,fields:['title']});
         const result = await capabilities.task.declareOutputs([{readToken:'token',values:{title:'Done'}}]);
         if (result !== undefined) throw Error('Output declaration must return void');
@@ -56,7 +57,13 @@ it("activates and transports dynamic table menu and scoped run requests", async 
       }
     });
   }`,
-    ["smart"]
+    ["smart"],
+    [],
+    [],
+    false,
+    undefined,
+    "en",
+    true
   )
   document.body.innerHTML = '<div id="app"></div>'
   window.eval(
@@ -105,6 +112,10 @@ it("activates and transports dynamic table menu and scoped run requests", async 
   )
   expect(requests).toEqual(
     expect.arrayContaining([
+      {
+        method: "ai.generateImage",
+        params: { runId: "run", args: { prompt: "Cover" } },
+      },
       { method: "table.readContext", params: { runId: "run", args: null } },
       {
         method: "table.target.readRows",

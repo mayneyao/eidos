@@ -25,9 +25,11 @@ const cleanOutput = [
   "site-link-preload.cjs",
   "runtime-worker.js",
   "pi-worker.js",
-  "plugin.md",
-  "eidos.md",
-  "skill-creator.md",
+  "skills/plugin/SKILL.md",
+  "skills/plugin/references/eidos-files.md",
+  "skills/plugin/references/models.md",
+  "skills/eidos/SKILL.md",
+  "skills/skill-creator/SKILL.md",
   "application-Ab-cD_e1.js",
   "automatic-sync-CtpZ3yCv.js",
   "automatic-sync-electron-smoke-DDe-8k5k.js",
@@ -69,7 +71,10 @@ async function fixture(t) {
   )
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   await Promise.all(
-    cleanOutput.map((name) => fs.writeFile(path.join(root, name), ""))
+    cleanOutput.map(async (name) => {
+      await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true })
+      await fs.writeFile(path.join(root, name), "")
+    })
   )
   return root
 }
@@ -143,5 +148,17 @@ test("still requires the fixed worker entries and rejects non-file outputs", asy
   await rejectsOutput(root, [
     /unexpected non-file outputs: fixtures/,
     /missing fixed output: graft-worker\.js/,
+  ])
+})
+
+test("requires every bundled skill reference and rejects extra skill content", async (t) => {
+  const root = await fixture(t)
+  await fs.unlink(path.join(root, "skills/plugin/references/eidos-files.md"))
+  await fs.writeFile(path.join(root, "skills/plugin/references/extra.md"), "")
+  await fs.mkdir(path.join(root, "skills/plugin/scripts"))
+  await rejectsOutput(root, [
+    /missing fixed output: skills\/plugin\/references\/eidos-files\.md/,
+    /unexpected non-file outputs: skills\/plugin\/scripts/,
+    /unexpected outputs: skills\/plugin\/references\/extra\.md/,
   ])
 })

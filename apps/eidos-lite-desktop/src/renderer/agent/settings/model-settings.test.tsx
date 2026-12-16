@@ -18,6 +18,73 @@ function mount() {
 afterEach(() => {
   vi.unstubAllGlobals()
 })
+it("selects and clears a classifier without moving the image default", async () => {
+  const { root, host } = mount()
+  const id = "typesafe/jev-latest",
+    image = "openrouter/example"
+  const piProviders = vi.fn(async (action: { model?: string | null }) => ({
+    providers: [],
+    classifierModels: [id],
+    imageModels: [image],
+    defaultImageModel: image,
+    defaultClassifierModel: action.model ?? undefined,
+  }))
+  vi.stubGlobal("eidosLite", { piProviders })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    const select = host.querySelector<HTMLSelectElement>(
+      'select[aria-label="Default classification model"]'
+    )!
+    for (const value of [id, ""]) {
+      await act(async () => {
+        select.value = value
+        select.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+      expect(piProviders).toHaveBeenLastCalledWith({
+        type: "classifier-model",
+        model: value || null,
+      })
+      expect(select.value).toBe(value)
+      expect(
+        host.querySelector<HTMLSelectElement>(
+          'select[aria-label="Default image model"]'
+        )!.value
+      ).toBe(image)
+    }
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+it("sets and clears the default image model independently of chat", async () => {
+  const { root, host } = mount()
+  const model = "openrouter/google/image"
+  const piProviders = vi.fn(async (action: { model?: string | null }) => ({
+    providers: [],
+    imageModels: [model],
+    defaultImageModel: action.model ?? undefined,
+  }))
+  vi.stubGlobal("eidosLite", { piProviders })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    const select = host.querySelector<HTMLSelectElement>(
+      'select[aria-label="Default image model"]'
+    )!
+    for (const id of [model, ""]) {
+      await act(async () => {
+        select.value = id
+        select.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+      expect(piProviders).toHaveBeenLastCalledWith({
+        type: "image-model",
+        model: id || null,
+      })
+      expect(select.value).toBe(id)
+    }
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
 it("opens setup without models and refreshes the picker without losing the draft", async () => {
   const { root, host, click } = mount()
   let push!: (id: string, event: PiEvent) => void
@@ -71,6 +138,30 @@ it("opens setup without models and refreshes the picker without losing the draft
     await click(".pi-model")
     await click(".pi-manage-models")
     expect(openSettings).toHaveBeenCalledTimes(2)
+    const configured = {
+      ...ready,
+      models: ["test/pro"],
+      model: "test/pro",
+      imageConfigured: true,
+    }
+    await act(async () => push("x", configured))
+    await click('button[aria-label="Add to chat"]')
+    expect(host.querySelector(".pi-add")?.textContent).not.toContain(
+      "Generate image"
+    )
+    await click('button[aria-label="Add to chat"]')
+    expect(host.querySelector(".pi-model")?.textContent).toContain("pro")
+    await click(".pi-send")
+    expect(piCommand).toHaveBeenLastCalledWith(
+      "x",
+      expect.objectContaining({
+        type: "send",
+        model: "test/pro",
+        text: "Draft",
+      })
+    )
+    await act(async () => push("x", configured))
+    expect(host.querySelector(".pi-model")?.textContent).toContain("pro")
   } finally {
     await act(async () => root.unmount())
     host.remove()

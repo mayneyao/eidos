@@ -17,759 +17,648 @@ import { Badge } from "@astrojs/starlight/components"
 
 [源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1)
 
-
 ```ts
-export type PluginIconDefinition = string | {
-    paths: string[];
-} | {
-    src: string;
-} | {
-    file: string;
-};
+export type PluginIconDefinition =
+  | string
+  | {
+      paths: string[]
+    }
+  | {
+      src: string
+    }
+  | {
+      file: string
+    }
 ```
-
 
 ## ResourceSource
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L110)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L298)
 
 ```ts
-export type ResourceSource = {
-    kind: "file";
-    path: string;
-    editor?: string;
-} | {
-    kind: "eidos-view";
-    path: string;
-    tableId: string;
-    viewId: string;
-};
+export type ResourceSource =
+  | {
+      kind: "file"
+      path: string
+      editor?: string
+    }
+  | {
+      kind: "eidos-view"
+      path: string
+      tableId: string
+      viewId: string
+    }
 ```
-
 
 ## ResourceViewInfo
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L113)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L301)
 
 ```ts
-export type ResourceViewInfo = {
-    kind: "file";
-    editor: string;
-    name: string;
-    type: string;
-} | {
-    kind?: "eidos-view";
-    tableId: string;
-    tableName: string;
-    viewId: string;
-    name: string;
-    type: string;
-};
+export type ResourceViewInfo =
+  | {
+      kind: "file"
+      editor: string
+      name: string
+      type: string
+    }
+  | {
+      kind?: "eidos-view"
+      tableId: string
+      tableName: string
+      viewId: string
+      name: string
+      type: string
+    }
 ```
-
 
 ## ViewCapability
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L137)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L325)
 
 ```ts
-export type ViewCapability = "document" | "eidos/schema" | "eidos/table" | "eidos/config";
+export type ViewCapability =
+  | "document"
+  | "eidos/schema"
+  | "eidos/table"
+  | "eidos/config"
 ```
-
 
 ## FileHookEventType
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L175)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L363)
 
 ```ts
-export type FileHookEventType = "document.saved" | "file.renamed";
+export type FileHookEventType = "document.saved" | "file.renamed"
 ```
-
 
 ## FileHookEvent
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L183)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L371)
 
 ### FileHookEvent.type
 
-
 ```ts
-type: FileHookEventType;
+type: FileHookEventType
 ```
-
 
 ### FileHookEvent.operationId
 
-
 ```ts
-operationId: string;
+operationId: string
 ```
-
 
 ### FileHookEvent.source
 
-
 ```ts
-source: "local" | "plugin" | "sync";
+source: "local" | "plugin" | "sync"
 ```
-
 
 ### FileHookEvent.path
 
-
 ```ts
-path: string;
+path: string
 ```
 
-
 ### FileHookEvent.previousPath
-
 
 ```ts
 previousPath?: string;
 ```
 
-
 ### FileHookEvent.previousText
-
 
 ```ts
 previousText?: string;
 ```
 
-
 ### FileHookEvent.document
-
 
 ```ts
 document: {
-    text: string;
-    version: string;
-};
+  text: string
+  version: string
+}
 ```
-
 
 关联类型: [FileHookEventType](/zh-cn/plugins/api/types/#filehookeventtype).
 
 ## FileHookPlan
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L192)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L380)
 
 ### FileHookPlan.text
-
 
 ```ts
 text?: string;
 ```
 
-
 ### FileHookPlan.name
-
 
 ```ts
 name?: string;
 ```
 
-
 ## FormatterInput
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L206)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L394)
 
 ### FormatterInput.text
 
-
 ```ts
-text: string;
+text: string
 ```
-
 
 ### FormatterInput.path
 
-
 ```ts
-path: string;
+path: string
 ```
-
 
 ### FormatterInput.signal
 
-
 ```ts
-signal: AbortSignal;
+signal: AbortSignal
 ```
-
 
 ## Disposable
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L233)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L421)
 
 ### Disposable.dispose
-
 
 ```ts
 dispose(): void;
 ```
 
-
 返回值: `void`.
 
 ## BackgroundMessage
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L253)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L442)
 
 ```ts
-export type BackgroundMessage = null | boolean | number | string | BackgroundMessage[] | {
-    [key: string]: BackgroundMessage;
-};
+export type BackgroundMessage =
+  | null
+  | boolean
+  | number
+  | string
+  | BackgroundMessage[]
+  | {
+      [key: string]: BackgroundMessage
+    }
 ```
-
 
 ## FileStat
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L342)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L531)
 
 ### FileStat.path
-
 
 ```ts
 readonly path: string;
 ```
 
-
 ### FileStat.name
-
 
 ```ts
 readonly name: string;
 ```
 
-
 ### FileStat.extension
-
 
 ```ts
 readonly extension: string;
 ```
 
-
 ### FileStat.size
-
 
 ```ts
 readonly size: number;
 ```
 
-
 ### FileStat.isDirectory
-
 
 ```ts
 readonly isDirectory: boolean;
 ```
 
-
 ### FileStat.modifiedAtMs
-
 
 ```ts
 readonly modifiedAtMs?: number;
 ```
 
-
 ## FileListOptions
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L351)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L540)
 
 ### FileListOptions.extensions
-
 
 ```ts
 extensions?: string[];
 ```
 
-
 ### FileListOptions.recursive
-
 
 ```ts
 recursive?: boolean;
 ```
 
-
 ### FileListOptions.includeDirectories
-
 
 ```ts
 includeDirectories?: boolean;
 ```
 
-
 ## FileMetaValue
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L399)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L588)
 
 ```ts
-export type FileMetaValue = null | string | number | boolean | FileMetaValue[] | {
-    [key: string]: FileMetaValue;
-};
+export type FileMetaValue =
+  | null
+  | string
+  | number
+  | boolean
+  | FileMetaValue[]
+  | {
+      [key: string]: FileMetaValue
+    }
 ```
-
 
 ## FileMetaValues
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L406)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L595)
 
 ```ts
-export type FileMetaValues = Record<string, FileMetaValue>;
+export type FileMetaValues = Record<string, FileMetaValue>
 ```
-
 
 关联类型: [FileMetaValue](/zh-cn/plugins/api/types/#filemetavalue).
 
 ## FileMetaPatch
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L407)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L596)
 
 ### FileMetaPatch.set
-
 
 ```ts
 set?: FileMetaValues;
 ```
 
-
 ### FileMetaPatch.remove
-
 
 ```ts
 remove?: string[];
 ```
 
-
 关联类型: [FileMetaValues](/zh-cn/plugins/api/types/#filemetavalues).
 
 ## ExplorerState
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L411)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L600)
 
 ### ExplorerState.rootDirectory
 
-
 ```ts
-rootDirectory: string | null;
+rootDirectory: string | null
 ```
-
 
 ### ExplorerState.activePath
 
-
 ```ts
-activePath: string | null;
+activePath: string | null
 ```
-
 
 ### ExplorerState.sort
 
-
 ```ts
 sort: {
-    by: "name" | "modified" | "type";
-    direction: "ascending" | "descending";
-};
+  by: "name" | "modified" | "type"
+  direction: "ascending" | "descending"
+}
 ```
-
 
 ## FileMetadata
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L425)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L614)
 
 ### FileMetadata.path
-
 
 ```ts
 readonly path: string;
 ```
 
-
 ### FileMetadata.name
-
 
 ```ts
 readonly name: string;
 ```
 
-
 ### FileMetadata.baseName
-
 
 ```ts
 readonly baseName: string;
 ```
 
-
 ### FileMetadata.extension
-
 
 ```ts
 readonly extension: string;
 ```
 
-
 ### FileMetadata.mimeType
-
 
 ```ts
 readonly mimeType?: string;
 ```
 
-
 ### FileMetadata.size
-
 
 ```ts
 readonly size: number;
 ```
 
-
 ## FileRef
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L468)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L657)
 
 ```ts
-interface FileRef extends Partial<FileMetadata> { /* members below */ }
+interface FileRef extends Partial<FileMetadata> {
+  /* members below */
+}
 ```
 
-
 ### FileRef.id
-
 
 ```ts
 readonly id: string;
 ```
 
-
 关联类型: [FileMetadata](/zh-cn/plugins/api/types/#filemetadata).
 
 ## ViewBinding
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L471)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L660)
 
 ```ts
-export type ViewBinding = {
-    kind: "page";
-    route: string;
-    result?: AgentViewResult;
-} | {
-    kind: "file";
-    file: FileRef;
-    location?: {
-        kind: "eidos-table";
-        tableId: string;
-        viewId: string;
-    };
-};
+export type ViewBinding =
+  | {
+      kind: "page"
+      route: string
+      result?: AgentViewResult
+    }
+  | {
+      kind: "file"
+      file: FileRef
+      location?: {
+        kind: "eidos-table"
+        tableId: string
+        viewId: string
+      }
+    }
 ```
-
 
 关联类型: [AgentViewResult](/zh-cn/plugins/api/types/#agentviewresult), [FileRef](/zh-cn/plugins/api/types/#fileref).
 
 ## AgentViewResult
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L480)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L669)
 
 ### AgentViewResult.proposeDraft
 
 需声明 ui.draft 和 ui.view。传入不超过 8192 个 UTF-16 码元的纯文本，不接受以斜杠命令开头的内容。调用成功只表示已请求预览，由用户决定是否插入和发送。
 
-
 ```ts
 proposeDraft?(text: string): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `text` | `string` | 是 |
+| 参数   | 类型     | 必填 |
+| ------ | -------- | ---- |
+| `text` | `string` | 是   |
 
 返回值: `Promise<void>`.
 
 ### AgentViewResult.tool
 
-
 ```ts
-tool: string;
+tool: string
 ```
-
 
 ### AgentViewResult.value
 
-
 ```ts
-value: unknown;
+value: unknown
 ```
 
-
 ### AgentViewResult.sessionId
-
 
 ```ts
 sessionId?: string;
 ```
 
-
 ## AgentToolUI
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L488)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L677)
 
 ### AgentToolUI.draft
-
 
 ```ts
 draft?: true;
 ```
 
-
 ### AgentToolUI.view
-
 
 ```ts
 view?: string;
 ```
 
-
 ### AgentToolUI.title
 
-
 ```ts
-title: string;
+title: string
 ```
 
-
 ### AgentToolUI.status
-
 
 ```ts
 status?: string;
 ```
 
-
 ### AgentToolUI.fields
-
 
 ```ts
 fields: {
-    key: string;
-    label: string;
-}[];
+  key: string
+  label: string
+}
+;[]
 ```
-
 
 ## AgentStep
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L497)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L686)
 
 ### AgentStep.timestamp
-
 
 ```ts
 timestamp?: number;
 ```
 
-
 ### AgentStep.duration
-
 
 ```ts
 duration?: number;
 ```
 
-
 ### AgentStep.toolName
-
 
 ```ts
 toolName?: string;
 ```
 
-
 ### AgentStep.model
-
 
 ```ts
 model?: string;
 ```
 
-
 ### AgentStep.seq
 
-
 ```ts
-seq: number;
+seq: number
 ```
-
 
 ### AgentStep.call
 
-
 ```ts
-call: number;
+call: number
 ```
-
 
 ### AgentStep.worker
 
-
 ```ts
-worker: number;
+worker: number
 ```
-
 
 ### AgentStep.kind
 
-
 ```ts
-kind: "turn" | "subagent" | "read" | "search" | "write" | "run" | "tool";
+kind: "turn" | "subagent" | "read" | "search" | "write" | "run" | "tool"
 ```
 
-
 ### AgentStep.web
-
 
 ```ts
 web?: true;
 ```
 
-
 ### AgentStep.status
 
-
 ```ts
-status: "running" | "done" | "failed" | "interrupted";
+status: "running" | "done" | "failed" | "interrupted"
 ```
-
 
 ## AgentRequestUsage
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L516)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L705)
+
+### AgentRequestUsage.costUsd
+
+```ts
+costUsd?: number;
+```
+
+### AgentRequestUsage.costSource
+
+```ts
+costSource?: "provider" | "catalog";
+```
 
 ### AgentRequestUsage.truncated
-
 
 ```ts
 truncated?: boolean;
 ```
 
-
 ### AgentRequestUsage.index
 
-
 ```ts
-index: number;
+index: number
 ```
-
 
 ### AgentRequestUsage.trigger
 
-
 ```ts
-trigger: "first" | "follow" | "tool" | "other";
+trigger: "first" | "follow" | "tool" | "other"
 ```
 
-
 ### AgentRequestUsage.model
-
 
 ```ts
 model?: string;
 ```
 
-
 ### AgentRequestUsage.input
 
-
 ```ts
-input: number;
+input: number
 ```
-
 
 ### AgentRequestUsage.cacheRead
 
-
 ```ts
-cacheRead: number;
+cacheRead: number
 ```
-
 
 ### AgentRequestUsage.cacheWrite
 
-
 ```ts
-cacheWrite: number;
+cacheWrite: number
 ```
-
 
 ### AgentRequestUsage.output
 
-
 ```ts
-output: number;
+output: number
 ```
 
-
 ### AgentRequestUsage.durationMs
-
 
 ```ts
 durationMs?: number;
 ```
 
-
 ### AgentRequestUsage.ttftMs
-
 
 ```ts
 ttftMs?: number;
 ```
 
-
 ### AgentRequestUsage.startedAt
-
 
 ```ts
 startedAt?: number;
 ```
 
-
 ## AgentSessionActivity
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L531)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L723)
 
 ### AgentSessionActivity.title
-
 
 ```ts
 title?: string;
 ```
 
-
 ### AgentSessionActivity.selected
-
 
 ```ts
 selected?: boolean;
 ```
 
-
 ### AgentSessionActivity.pending
-
 
 ```ts
 pending?: {
@@ -779,49 +668,48 @@ pending?: {
 };
 ```
 
-
 ### AgentSessionActivity.requests
-
 
 ```ts
 requests?: AgentRequestUsage[];
 ```
 
+### AgentSessionActivity.cost
+
+```ts
+cost?: {
+    usd: number;
+    measured: number;
+    priced: number;
+    reported: number;
+};
+```
 
 ### AgentSessionActivity.id
 
-
 ```ts
-id: string;
+id: string
 ```
-
 
 ### AgentSessionActivity.channel
 
-
 ```ts
-channel: number;
+channel: number
 ```
-
 
 ### AgentSessionActivity.running
 
-
 ```ts
-running: boolean;
+running: boolean
 ```
 
-
 ### AgentSessionActivity.steps
-
 
 ```ts
 steps: AgentStep[];
 ```
 
-
 ### AgentSessionActivity.context
-
 
 ```ts
 context?: {
@@ -831,9 +719,7 @@ context?: {
 };
 ```
 
-
 ### AgentSessionActivity.usage
-
 
 ```ts
 usage?: {
@@ -845,69 +731,55 @@ usage?: {
 };
 ```
 
-
 关联类型: [AgentRequestUsage](/zh-cn/plugins/api/types/#agentrequestusage), [AgentStep](/zh-cn/plugins/api/types/#agentstep).
 
 ## AgentDatabaseGrant
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L558)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L752)
 
 ### AgentDatabaseGrant.path
 
-
 ```ts
-path: string;
+path: string
 ```
-
 
 ### AgentDatabaseGrant.fileId
 
-
 ```ts
-fileId: string;
+fileId: string
 ```
-
 
 ### AgentDatabaseGrant.hash
 
-
 ```ts
-hash: string;
+hash: string
 ```
-
 
 ### AgentDatabaseGrant.context
 
-
 ```ts
-context: boolean;
+context: boolean
 ```
-
 
 ### AgentDatabaseGrant.completed
 
-
 ```ts
-completed: boolean;
+completed: boolean
 ```
-
 
 ## AgentDatabase
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L565)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L759)
 
 ### AgentDatabase.status
-
 
 ```ts
 status(): Promise<AgentDatabaseGrant | null>;
 ```
 
-
 返回值: `Promise<AgentDatabaseGrant &#124; null>`.
 
 ### AgentDatabase.connect
-
 
 ```ts
 connect(options: {
@@ -918,32 +790,29 @@ connect(options: {
 }): Promise<AgentDatabaseGrant | null>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `options` | `{     path: string;     create: boolean;     context: boolean;     completed: boolean; }` | 是 |
+| 参数      | 类型                                                                                       | 必填 |
+| --------- | ------------------------------------------------------------------------------------------ | ---- |
+| `options` | `{     path: string;     create: boolean;     context: boolean;     completed: boolean; }` | 是   |
 
 返回值: `Promise<AgentDatabaseGrant &#124; null>`.
 
 ### AgentDatabase.disconnect
 
-
 ```ts
 disconnect(): Promise<void>;
 ```
-
 
 返回值: `Promise<void>`.
 
 ### AgentDatabase.request
 
-
 ```ts
 request(input: string): Promise<unknown>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `input` | `string` | 是 |
+| 参数    | 类型     | 必填 |
+| ------- | -------- | ---- |
+| `input` | `string` | 是   |
 
 返回值: `Promise<unknown>`.
 
@@ -951,43 +820,38 @@ request(input: string): Promise<unknown>;
 
 ## ActionBinding
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L605)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L802)
 
 ```ts
-export type ActionBinding = {
-    kind: "workspace";
-} | {
-    kind: "file";
-    file: FileRef;
-};
+export type ActionBinding =
+  | {
+      kind: "workspace"
+    }
+  | {
+      kind: "file"
+      file: FileRef
+    }
 ```
-
 
 关联类型: [FileRef](/zh-cn/plugins/api/types/#fileref).
 
 ## TableActionItem
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L636)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L833)
 
 ### TableActionItem.id
 
-
 ```ts
-id: string;
+id: string
 ```
-
 
 ### TableActionItem.title
 
-
 ```ts
-title: string;
+title: string
 ```
 
-
 ### TableActionItem.icon
-
 
 ```ts
 icon?: {
@@ -995,199 +859,157 @@ icon?: {
 };
 ```
 
-
 ### TableActionItem.targets
 
-
 ```ts
-targets: Array<"row" | "selection" | "view">;
+targets: Array<"row" | "selection" | "view">
 ```
-
 
 ## TableActionRecord
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L643)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L840)
 
 ### TableActionRecord.id
 
-
 ```ts
-id: string;
+id: string
 ```
-
 
 ### TableActionRecord.values
 
-
 ```ts
-values: Record<string, LogicalValue>;
+values: Record<string, LogicalValue>
 ```
-
 
 ### TableActionRecord.readToken
 
-
 ```ts
-readToken: string;
+readToken: string
 ```
-
 
 ## PluginPackage
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L700)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L898)
 
 ### PluginPackage.format
 
-
 ```ts
-format: 1 | 2 | 3;
+format: 1 | 2 | 3
 ```
-
 
 ### PluginPackage.manifest
 
-
 ```ts
-manifest: PluginManifest;
+manifest: PluginManifest
 ```
-
 
 ### PluginPackage.modules
 
-
 ```ts
-modules: Record<string, string>;
+modules: Record<string, string>
 ```
 
-
 ### PluginPackage.resources
-
 
 ```ts
 resources?: Record<string, string>;
 ```
 
-
 关联类型: [PluginManifest](/zh-cn/plugins/api/manifest/#pluginmanifest).
 
 ## TextSnapshot
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L707)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L905)
 
 ### TextSnapshot.text
 
-
 ```ts
-text: string;
+text: string
 ```
-
 
 ### TextSnapshot.version
 
-
 ```ts
-version: string;
+version: string
 ```
-
 
 ### TextSnapshot.encoding
 
-
 ```ts
-encoding: "utf-8" | "utf-16le" | "utf-16be";
+encoding: "utf-8" | "utf-16le" | "utf-16be"
 ```
-
 
 ### TextSnapshot.bom
 
-
 ```ts
-bom: boolean;
+bom: boolean
 ```
-
 
 ### TextSnapshot.dirty
 
-
 ```ts
-dirty: boolean;
+dirty: boolean
 ```
-
 
 ### TextSnapshot.conflicted
 
-
 ```ts
-conflicted: boolean;
+conflicted: boolean
 ```
-
 
 ## EidosConfigSnapshot
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L757)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L955)
 
 ### EidosConfigSnapshot.value
 
-
 ```ts
-value: JsonObject | null;
+value: JsonObject | null
 ```
-
 
 ### EidosConfigSnapshot.version
 
-
 ```ts
-version: string;
+version: string
 ```
-
 
 ## EidosTableSnapshot
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L761)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L959)
 
 ### EidosTableSnapshot.fields
-
 
 ```ts
 fields: EidosFileFieldInfo[];
 ```
 
-
 ### EidosTableSnapshot.view
 
-
 ```ts
-view: EidosFileViewInfo;
+view: EidosFileViewInfo
 ```
-
 
 ## TableAggregateMetric
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L791)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L989)
 
 ```ts
-export type TableAggregateMetric = "count" | "sum" | "average" | "min" | "max";
+export type TableAggregateMetric = "count" | "sum" | "average" | "min" | "max"
 ```
-
 
 ## TableAggregateDateInterval
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L793)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L991)
 
 ```ts
-export type TableAggregateDateInterval = "exact" | "day" | "month" | "year";
+export type TableAggregateDateInterval = "exact" | "day" | "month" | "year"
 ```
-
 
 ## TableAggregateOptions
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L795)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L993)
 
 ### TableAggregateOptions.groupBy
-
 
 ```ts
 groupBy?: {
@@ -1196,9 +1018,7 @@ groupBy?: {
 };
 ```
 
-
 ### TableAggregateOptions.metric
-
 
 ```ts
 metric: {
@@ -1207,135 +1027,124 @@ metric: {
 };
 ```
 
-
 ### TableAggregateOptions.sort
-
 
 ```ts
 sort?: "label" | "value-desc" | "value-asc";
 ```
 
-
 关联类型: [TableAggregateDateInterval](/zh-cn/plugins/api/types/#tableaggregatedateinterval), [TableAggregateMetric](/zh-cn/plugins/api/types/#tableaggregatemetric).
 
 ## TableAggregateItem
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L807)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1005)
 
 ### TableAggregateItem.key
 
-
 ```ts
-key: unknown;
+key: unknown
 ```
-
 
 ### TableAggregateItem.label
 
-
 ```ts
-label: string;
+label: string
 ```
-
 
 ### TableAggregateItem.value
 
-
 ```ts
-value: number;
+value: number
 ```
-
 
 ## TableAggregateResult
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L813)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1011)
 
 ### TableAggregateResult.items
-
 
 ```ts
 items: TableAggregateItem[];
 ```
 
-
 ### TableAggregateResult.totalRecords
 
-
 ```ts
-totalRecords: number;
+totalRecords: number
 ```
-
 
 关联类型: [TableAggregateItem](/zh-cn/plugins/api/types/#tableaggregateitem).
 
 ## SettingValue
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L818)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1016)
 
 ```ts
-export type SettingValue = boolean | string | number;
+export type SettingValue = boolean | string | number
 ```
-
 
 ## FileExportRequest
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L829)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1027)
 
 ### FileExportRequest.name
 
-
 ```ts
-name: string;
+name: string
 ```
-
 
 ### FileExportRequest.mimeType
 
-
 ```ts
-mimeType: string;
+mimeType: string
 ```
-
 
 ### FileExportRequest.data
 
-
 ```ts
-data: Uint8Array;
+data: Uint8Array
 ```
-
 
 ## FileExportResult
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L836)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1034)
 
 ```ts
 export type FileExportResult = {
-    status: "saved" | "download-started" | "cancelled";
-};
+  status: "saved" | "download-started" | "cancelled"
+}
 ```
-
 
 ## ObserverErrorHandler
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L858)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1056)
 
 ```ts
 export type ObserverErrorHandler = (error: {
-    code: string;
-    message: string;
-}) => void;
+  code: string
+  message: string
+}) => void
 ```
-
 
 ## PluginErrorCode
 
 [源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-runtime/src/errors.ts#L1)
 
-
 ```ts
-export type PluginErrorCode = "INVALID_REQUEST" | "UNSUPPORTED_API" | "PERMISSION_DENIED" | "DOCUMENT_UNAVAILABLE" | "INSTANCE_CLOSED" | "STALE_REVISION" | "ALREADY_EXISTS" | "BUSY" | "TOO_LARGE" | "IO_ERROR" | "TIMEOUT" | "CANCELLED" | "REGISTRATION_CONFLICT" | "DEPENDENCY_MISSING" | "SOURCE_INVALID";
+export type PluginErrorCode =
+  | "INVALID_REQUEST"
+  | "UNSUPPORTED_API"
+  | "PERMISSION_DENIED"
+  | "DOCUMENT_UNAVAILABLE"
+  | "INSTANCE_CLOSED"
+  | "STALE_REVISION"
+  | "ALREADY_EXISTS"
+  | "BUSY"
+  | "TOO_LARGE"
+  | "IO_ERROR"
+  | "TIMEOUT"
+  | "CANCELLED"
+  | "REGISTRATION_CONFLICT"
+  | "DEPENDENCY_MISSING"
+  | "SOURCE_INVALID"
 ```

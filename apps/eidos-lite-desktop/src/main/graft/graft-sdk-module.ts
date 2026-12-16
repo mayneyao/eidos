@@ -13,14 +13,13 @@ import type {
 
 import type { GraftMergeRepositorySession } from "../../shared/graft-merge-contracts"
 import type { GraftTransferProgress } from "../../shared/graft-sdk-contracts"
+import type { GraftSyncProgress } from "./graft-sync-progress"
 
 type PublishedGraftSdk = typeof publishedGraftSdk
 
 interface TransferProgressOptions {
   onProgress?: (progress: GraftTransferProgress) => void
-  onSyncProgress?: (
-    progress: import("./graft-sync-progress").GraftSyncProgress
-  ) => void
+  onSyncProgress?: (progress: GraftSyncProgress) => void
 }
 
 export type EidosGraftRepositorySession = Omit<

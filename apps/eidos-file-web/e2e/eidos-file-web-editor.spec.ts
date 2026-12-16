@@ -461,6 +461,29 @@ test("inserts above and below the focused Grid cell", async ({ page }) => {
   await expect(page.getByTestId("glide-cell-1-2")).toHaveText("Inserted below")
 })
 
+test("drags the fill handle down across existing records", async ({ page }) => {
+  await installFallbackMode(page)
+  await page.goto("/")
+  await openFixture(page, "project-tracker")
+  const canvas = page.getByTestId("data-grid-canvas")
+  const box = (await canvas.boundingBox())!
+  const cell = (row: number) => page.getByTestId(`glide-cell-1-${row}`)
+  const source = await cell(0).innerText()
+  const untouched = await cell(3).innerText()
+  await expect(cell(1)).not.toHaveText(source)
+  await page.mouse.click(box.x + 100, box.y + 54)
+  await expect(cell(0)).toHaveAttribute("aria-selected", "true")
+  // Project tracker has a 60px row marker and a 280px title column.
+  const x = box.x + 60 + 280 - 2
+  await page.mouse.move(x, box.y + gridHeaderHeight + gridRowHeight - 2)
+  await page.mouse.down()
+  await page.mouse.move(x - 10, box.y + 126, { steps: 8 })
+  await page.mouse.up()
+  await expect(cell(1)).toHaveText(source)
+  await expect(cell(2)).toHaveText(source)
+  await expect(cell(3)).toHaveText(untouched)
+})
+
 test("drops checked rows together at the displayed insertion line", async ({
   page,
 }) => {

@@ -14,7 +14,7 @@ it("keeps page metadata separate from common connection services", async () => {
   const html = viewHtml(
     `export default function(ctx) {
     if (Object.keys(ctx.binding).sort().join() !== 'kind,route') throw Error('Internal binding metadata leaked');
-    if (ctx.capabilities.eidos || !ctx.capabilities.connections || ctx.binding.route !== '/settings') throw Error('Invalid page capabilities');
+    if (ctx.capabilities.ai || ctx.capabilities.eidos || !ctx.capabilities.connections || ctx.binding.route !== '/settings') throw Error('Invalid page capabilities');
     document.body.dataset.ready = 'yes';
   }`,
     { kind: "page", route: "/settings", connections: true, capabilities: [] }

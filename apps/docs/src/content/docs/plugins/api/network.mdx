@@ -17,7 +17,7 @@ Signatures, parameters and return types are generated from the SDK. Optional mem
 
 <Badge text="Deprecated" variant="caution" />
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L435)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L624)
 
 ### PluginNetwork.read
 
@@ -26,7 +26,6 @@ Signatures, parameters and return types are generated from the SDK. Optional mem
 Supported hosts: <Badge text="Lite" variant="note" />
 
 Deprecated. Use global fetch; for byte ranges, send a Range header and verify a 206 response before consuming it. Retained for compatibility with existing plugins.
-
 
 ```ts
 read(request: {
@@ -42,15 +41,15 @@ read(request: {
 }>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `request` | `{     url: string;     range?: {         offset: number;         length: number;     }; }` | Yes |
+| Parameter | Type                                                                                        | Required |
+| --------- | ------------------------------------------------------------------------------------------- | -------- |
+| `request` | `{     url: string;     range?: {         offset: number;         length: number;     }; }` | Yes      |
 
 Returns: `Promise<{     data: Uint8Array;     status: number;     etag?: string; }>`.
 
 ## PluginConnections
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L786)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L984)
 
 ### PluginConnections.isConfigured
 
@@ -58,14 +57,13 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Check whether the user configured the declared connection.
 
-
 ```ts
 isConfigured(connection: string): Promise<boolean>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `connection` | `string` | Yes |
+| Parameter    | Type     | Required |
+| ------------ | -------- | -------- |
+| `connection` | `string` | Yes      |
 
 Returns: `Promise<boolean>`.
 
@@ -75,7 +73,6 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Send a JSON request using host-managed connection credentials.
 
-
 ```ts
 request(input: {
     connection: string;
@@ -83,8 +80,8 @@ request(input: {
 }): Promise<JsonObject>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `input` | `{     connection: string;     body: JsonObject; }` | Yes |
+| Parameter | Type                                                | Required |
+| --------- | --------------------------------------------------- | -------- |
+| `input`   | `{     connection: string;     body: JsonObject; }` | Yes      |
 
 Returns: `Promise<JsonObject>`.

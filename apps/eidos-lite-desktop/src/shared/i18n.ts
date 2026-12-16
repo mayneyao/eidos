@@ -87,6 +87,13 @@ const zh: Record<string, string> = {
   "{count} more queued": "另有 {count} 条排队消息",
   "Could not undo. Check for newer changes or unsaved edits.":
     "无法撤销，请检查是否有更新的修改或未保存的内容。",
+  "Skill context": "技能上下文",
+  "1 annotation": "1 条批注",
+  "{count} annotations": "{count} 条批注",
+  "Selected text": "选中文字",
+  "Edit annotation": "编辑批注",
+  "Remove all annotations": "移除全部批注",
+  "Add a comment": "添加批注",
   "Add to chat": "添加到对话",
   "Ask in side chat": "在侧边对话中提问",
   "Message and references exceed 16,000 characters.":
@@ -96,6 +103,40 @@ const zh: Record<string, string> = {
   "Ask a question, / for skills, @ for chats":
     "输入问题，/ 调用技能，@ 引用会话",
   "Use skill": "使用技能",
+  "Default image model": "默认生图模型",
+  "Default models": "默认模型",
+  "Default classification model": "默认分类模型",
+  "Connect a classifier provider such as TypeSafe or OpenRouter.":
+    "请连接 TypeSafe 或 OpenRouter 等支持分类的服务商。",
+  "Approved plugins can use these models. Provider charges may apply.":
+    "授权的插件可以使用这些模型，服务商可能收取费用。",
+  "Not configured": "未设置",
+  "Connect an image provider such as Google Gemini or OpenRouter.":
+    "请连接 Google Gemini 或 OpenRouter 等支持生图的服务商。",
+  "Ask Pite to generate or edit an image in chat.":
+    "在聊天中直接让 Pite 生成或编辑图片。",
+  "Generate image": "生成图片",
+  "Generating image": "正在生成图片",
+  "Reading reference image {index}/{count}": "正在读取参考图 {index}/{count}",
+  "Reference images: {count}": "{count} 张参考图",
+  "Generated image": "已生成图片",
+  "Copy image": "复制图片",
+  "Save to Space": "保存到空间",
+  "Saved to Space": "已保存到空间",
+  "Add to record": "添加到记录",
+  "Added to record": "已添加到记录",
+  "Could not save image": "无法保存图片",
+  "Choose an Eidos file": "选择 Eidos 文件",
+  "No Eidos files": "没有 Eidos 文件",
+  Table: "表",
+  "File field": "文件字段",
+  "Search records": "搜索记录",
+  "No matching records": "没有匹配的记录",
+  Previous: "上一页",
+  Next: "下一页",
+  "This table has no writable File field.": "这张表没有可写的文件字段。",
+  "Could not add image. Reopen the record picker and try again.":
+    "无法添加图片。请重新选择记录后再试。",
   "Text and image input": "支持文字和图片输入",
   "Text input only": "仅支持文字输入",
   "Supports reasoning": "支持推理",
@@ -139,9 +180,9 @@ const zh: Record<string, string> = {
   "Read session": "读取会话",
   Subagent: "子任务",
   "Open a Space to create a skill.": "打开 Space 后即可创建技能。",
-  "Enable /lite:skill-creator first.": "请先启用 /lite:skill-creator。",
-  "Start a chat with /lite:skill-creator":
-    "使用 /lite:skill-creator 开启新对话",
+  "Enable /pite:skill-creator first.": "请先启用 /pite:skill-creator。",
+  "Start a chat with /pite:skill-creator":
+    "使用 /pite:skill-creator 开启新对话",
   "Create a reusable skill": "创建可复用的技能",
   "Review skill": "预览技能",
   "Global skills": "全局技能",
@@ -150,8 +191,8 @@ const zh: Record<string, string> = {
   "Move this Space’s SKILL.md to Trash?": "将当前空间的 SKILL.md 移到废纸篓？",
   "Add a <name>/SKILL.md here to use /space:<name> in this Space.":
     "在此目录添加 <名称>/SKILL.md，即可在当前空间使用 /space:<名称>。",
-  "Switches apply only to Lite. File changes affect all apps that use these skills.":
-    "开关只影响 Lite。修改文件会影响所有使用这些技能的应用。",
+  "Switches apply only to Pite. File changes affect all apps that use these skills.":
+    "开关只影响 Pite。修改文件会影响所有使用这些技能的应用。",
   "Move the global SKILL.md to Trash?": "将全局 SKILL.md 移到废纸篓？",
   "Saving publishes this local skill to the global folder.":
     "保存后，此本地技能将移入全局目录。",
@@ -165,20 +206,20 @@ const zh: Record<string, string> = {
   "Remove /{name}?": "移除 /{name}？",
   "Use a lowercase name, a short description and Markdown instructions.":
     "使用小写英文命名，填写简介和 Markdown 指令。",
-  "Agent first": "Agent 优先",
+  "Pite first": "Pite 优先",
   "Run in background": "后台运行",
-  "Keep this Space open after closing its window so Agent tasks can continue.":
-    "关闭窗口后保留工作空间，让 Agent 继续执行任务。",
+  "Keep this Space open after closing its window so Pite tasks can continue.":
+    "关闭窗口后保留工作空间，让 Pite 继续执行任务。",
   Never: "从不",
   "While tasks are active": "有任务时",
   Always: "始终",
   Running: "运行中",
   Paused: "已暂停",
-  "Agent task completed": "Agent 任务已完成",
-  "Agent task failed": "Agent 任务失败",
-  "Agent queue paused": "Agent 队列已暂停",
+  "Pite task completed": "Pite 任务已完成",
+  "Pite task failed": "Pite 任务失败",
+  "Pite queue paused": "Pite 队列已暂停",
   "Quit Eidos Lite": "退出 Eidos Lite",
-  "Stop running and queued Agent tasks?": "停止正在运行和排队的 Agent 任务？",
+  "Stop running and queued Pite tasks?": "停止正在运行和排队的 Pite 任务？",
   "Stop tasks and continue": "停止任务并继续",
   "Put Sessions first in the sidebar and open it by default in every Space.":
     "将会话列表排在侧栏首位，打开 Space 时默认进入会话。",
@@ -221,6 +262,14 @@ const zh: Record<string, string> = {
   "Update rows": "更新记录",
   "Move files": "移动文件",
   "Edit file": "编辑文件",
+  "Edit plugin": "修改插件",
+  "Writing code": "正在编写",
+  "Editing code": "正在修改",
+  "Checking plugin": "正在检查插件",
+  "Build failed": "构建失败",
+  "Plugin ready": "插件已就绪",
+  "{count} characters": "{count} 个字符",
+  "Live source preview": "实时源码预览",
   "Build plugin": "构建插件",
   Completed: "已完成",
   Failed: "失败",
@@ -237,6 +286,11 @@ const zh: Record<string, string> = {
   "Send now": "立即发送",
   "Guide the current task at the next step": "在下一步开始前补充指令",
   "Edit queued message": "编辑排队消息",
+  "Edit message": "编辑消息",
+  Resend: "重新发送",
+  "Resending won’t undo file changes.": "重新发送不会撤销已执行的文件修改。",
+  "Editing keeps the original images. You can’t paste new images here.":
+    "编辑时保留原有图片，无法粘贴新图片。",
   "Queue actions": "队列操作",
   "Move to front": "移到队首",
   "Wait for this task to finish before running the command.":
@@ -312,20 +366,20 @@ const zh: Record<string, string> = {
   "Space read & write": "Space 读写",
   "Reading current file…": "正在读取当前文件…",
   "Saved {path}": "已保存 {path}",
-  "Ask about your Space. The agent can find relevant files automatically.":
-    "直接提问，助手会在当前空间查找相关文件。",
-  "The agent can read your current work and find related files in this Space.":
-    "助手可以读取当前工作内容，并在空间内查找相关文件。",
+  "Ask about your Space. Pite can find relevant files automatically.":
+    "直接提问，Pite 会在当前空间查找相关文件。",
+  "Pite can read your current work and find related files in this Space.":
+    "Pite 可以读取当前工作内容，并在空间内查找相关文件。",
   "File unavailable": "文件不可用",
   "Reading {path}": "正在读取 {path}",
   "Searching Space…": "正在搜索空间…",
-  Agent: "智能助手",
+  Pite: "Pite",
   You: "你",
   "Chat about the current file or work across your Space in sessions.":
     "围绕当前文件对话，或在会话中处理整个 Space 的工作。",
-  "Enabled by default. Turning off Agent stops running tasks and keeps saved conversations.":
-    "默认开启。关闭智能助手会停止正在运行的任务，已保存的会话会保留。",
-  "Toggle agent": "切换智能助手",
+  "Enabled by default. Turning off Pite stops running tasks and keeps saved conversations.":
+    "默认开启。关闭 Pite 会停止正在运行的任务，已保存的会话会保留。",
+  "Toggle Pite": "切换 Pite",
   "Use @ to reference files or conversations.": "输入 @ 引用文件或会话。",
   "Side chat": "侧聊",
   "Sent by Eidos from": "由 Eidos 转发自",
@@ -372,7 +426,10 @@ const zh: Record<string, string> = {
   "Refresh models": "刷新模型",
   "No matching models": "没有匹配的模型",
   Models: "模型",
-  "Enable Agent to manage models.": "启用 Agent 后即可管理模型。",
+  "Enable Pite to manage models.": "启用 Pite 后即可管理模型。",
+  "Enable Pite to use skills.": "启用 Pite 后即可使用技能。",
+  "Eidos files": "Eidos 文件",
+  Attachments: "附件",
   "Manage models": "管理模型",
   "Connect a model": "连接模型",
   "Sign in with an account or add an API key.":
@@ -437,7 +494,7 @@ const zh: Record<string, string> = {
   "Remove this credential from Eidos Lite?": "从 Eidos Lite 移除此凭据？",
   "Test connection": "测试连接",
   "Ask a question…": "输入问题…",
-  "Message agent": "向助手提问",
+  "Message Pite": "向 Pite 提问",
   "Attach current file": "附加当前文件",
   "Open a text file or table to attach it": "先打开文本文件或表格",
   "Choose model": "选择模型",
@@ -1609,7 +1666,7 @@ const zh: Record<string, string> = {
   Enabled: "已启用",
   "Create a plugin": "创建插件",
   "Plugin guide": "插件开发指南",
-  "Create with Agent": "用智能助手创建插件",
+  "Create with Pite": "用 Pite 创建插件",
   Disabled: "已禁用",
   Page: "页面",
   Command: "命令",
@@ -2071,6 +2128,7 @@ const zh: Record<string, string> = {
   Help: "帮助",
   "Install mobile app": "安装手机版",
   "Open current Space": "打开当前 Space",
+  "Getting started": "入门指南",
   "Open on your phone": "在手机上打开",
   "On the same Wi-Fi, scan this code in Eidos to open this Space.":
     "手机和电脑连接同一 Wi-Fi 后，用手机上的 Eidos 扫码打开这个 Space。",

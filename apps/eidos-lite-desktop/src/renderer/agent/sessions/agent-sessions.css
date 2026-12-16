@@ -92,6 +92,12 @@
   border-radius: 6px;
   color: var(--ink-muted);
 }
+.pi-session-scroll
+  .pi-session-group-header:not(:hover)
+  .pi-empty-archive:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
 .pi-session-scroll .pi-empty-archive:hover:not(:disabled) {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 9%, transparent);

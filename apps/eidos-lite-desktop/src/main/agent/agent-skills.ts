@@ -16,6 +16,7 @@ import {
   builtins,
   builtinCommand,
   builtinCommands,
+  canonicalSkill,
   skillLimit,
   type SkillChange,
   type SkillInfo,
@@ -104,7 +105,9 @@ export class AgentSkills {
           : (item.folder ??
             (!item.source && builtins.includes(item.name)
               ? builtinCommand(item.name)
-              : item.name)),
+              : item.source
+                ? item.name
+                : canonicalSkill(item.name))),
       }))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
@@ -245,7 +248,8 @@ export class AgentSkills {
         throw Error("Space changed")
       if (local && space?.readOnly && change.type !== "toggle")
         throw Error("Space is read-only")
-      const key = change.type === "save" ? change.original : change.name
+      const key =
+        change.type === "save" ? change.original : canonicalSkill(change.name)
       const item = items.find((s) => s.name === key)
       if (item && item.spaceId !== change.spaceId)
         throw Error("Skill scope changed")
@@ -358,9 +362,9 @@ export class AgentSkills {
   ): Promise<TurnSkills> {
     // A running skill can be disabled between turns. Resolve just that skill
     // and the explicit command, keeping ordinary prompts off the library scan.
-    const name = skillCommand.exec(text)?.[1]
+    const name = canonicalSkill(skillCommand.exec(text)?.[1] ?? "")
     const needed = new Set<string>()
-    if (active) needed.add(active)
+    if (active) needed.add(canonicalSkill(active))
     if (name) needed.add(name)
     await this.pending
     // Do not silently re-enable disabled skills when preferences are corrupt.

@@ -1,6 +1,7 @@
 import { useRef, type CSSProperties, type KeyboardEvent } from "react"
 import { FolderTree, LayoutList, MessagesSquare } from "lucide-react"
 import type { ExplorerLayout } from "./explorer-layout"
+import { ShortcutButton } from "./shortcut-hints"
 import { useEidosLiteI18n } from "./i18n"
 import { PluginIcon, type PluginIconDefinition } from "./plugin-icon"
 
@@ -43,6 +44,7 @@ export function ExplorerLayoutSwitch({
   const choices = [...builtIns, ...plugins].map((item) => item.key)
   const selected = sessions ? "sessions" : (selectedPlugin ?? value)
   const index = Math.max(0, choices.indexOf(selected))
+  const toggleTarget = onSessions ? (sessions ? value : "sessions") : "tree"
   const choose = (key: string) => {
     if (key === "tree" || key === "modified") onChange(key)
     else if (key === "sessions") onSessions?.()
@@ -88,18 +90,21 @@ export function ExplorerLayoutSwitch({
     >
       <span className="explorer-layout-indicator" aria-hidden="true" />
       {builtIns.map(({ key, label, Icon }) => (
-        <button
+        <ShortcutButton
           key={key}
-          type="button"
+          command={
+            key === toggleTarget && key !== selected
+              ? "toggle-files-chats"
+              : undefined
+          }
           data-layout={key}
           disabled={disabled}
           aria-label={label}
-          title={label}
           aria-pressed={selected === key}
           onClick={() => choose(key)}
         >
           <Icon aria-hidden="true" />
-        </button>
+        </ShortcutButton>
       ))}
       {plugins.map((plugin) => (
         <button

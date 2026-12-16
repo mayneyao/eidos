@@ -1,3 +1,6 @@
+import type { ImageRecordTarget } from "../../shared/agent/contracts"
+import type { PiImage } from "../../shared/agent/pi"
+import { saveGeneratedImage } from "./generated-image"
 import { activityStream } from "./activity-stream"
 import { SessionAccess } from "./session-access"
 import { registerProviderSettings } from "./provider-settings"
@@ -11,6 +14,7 @@ import {
   type PiEvent,
   type PiSpaceRequest,
   type PiChangeHistory,
+  type PiSaveImageRequest,
   type PiOrganizeRequest,
   type PiWriteRequest,
   type PiBuildRequest,
@@ -172,7 +176,7 @@ export function registerAgentIpc(
     async ({ sender }, action?: ExtensionAction) => {
       const parent = BrowserWindow.fromWebContents(sender)
       if (!parent || !(await controller.getPreferences()).builtInPlugins.agent)
-        throw Error("Agent plugin is disabled")
+        throw Error("Pite is disabled")
       return extensions.list(action, async (name) => {
         if (sender.isDestroyed() || parent.isDestroyed()) return false
         const result = await dialog.showMessageBox(parent, {
@@ -206,7 +210,7 @@ export function registerAgentIpc(
     IPC_CHANNELS.piSkills,
     async ({ sender }, change?: SkillChange, includeSource = false) => {
       if (!(await controller.getPreferences()).builtInPlugins.agent)
-        throw Error("Agent plugin is disabled")
+        throw Error("Pite is disabled")
       const session = controller.sessionFor(sender)
       const items = await skills.list(
         change,
@@ -268,6 +272,40 @@ export function registerAgentIpc(
     }
   )
   ipcMain.handle(
+    IPC_CHANNELS.saveGeneratedImage,
+    async (
+      event,
+      spaceId: string,
+      image: PiImage,
+      target?: ImageRecordTarget
+    ) => {
+      if (!(await controller.getPreferences()).builtInPlugins.agent)
+        throw Error("Pite is disabled")
+      const session = controller.requireSession(event.sender)
+      const name = await saveGeneratedImage(session, spaceId, image, target)
+      const savedPath = target
+        ? session.relativePathForRuntime(target.sessionId)
+        : name
+      if (savedPath) {
+        // A failed UI refresh must not make the user repeat a completed save.
+        void session
+          .snapshot()
+          .then((snapshot) => {
+            if (
+              !event.sender.isDestroyed() &&
+              controller.sessionFor(event.sender) === session
+            )
+              event.sender.send(IPC_CHANNELS.spaceChanged, {
+                ...snapshot,
+                materializedPaths: [savedPath],
+              })
+          })
+          .catch(() => {})
+      }
+      return name
+    }
+  )
+  ipcMain.handle(
     IPC_CHANNELS.piCommand,
     async (event, spaceId: string, command: PiCommand) => {
       const sender = event.sender
@@ -304,14 +342,17 @@ export function registerAgentIpc(
           owner.pending.dirtyPaths = command.paths
           return
         }
-        if (command.type !== "history") throw Error("Agent busy")
+        if (command.type !== "history") throw Error("Pite is busy")
       }
       let turnSkills
       if (command.type === "send") {
         if (!owner || owner.spaceId !== spaceId)
           throw Error("Session changed. Reopen the conversation.")
-        if (owner.turn) throw Error("Agent busy")
+        if (owner.turn) throw Error("Pite is busy")
         const { text } = command
+        const activeSkill = command.editEntryId
+          ? owner.editSkills?.get(command.editEntryId)
+          : owner.skill
         const prepared = await prepareAgentSend(
           owner,
           command,
@@ -323,7 +364,7 @@ export function registerAgentIpc(
               await skills.forTurn(
                 text,
                 { ...canonical, readOnly: activeSpace.readOnly },
-                owner.skill
+                activeSkill
               )
             )
             const tools = preparedSkills.pluginTools ?? []
@@ -357,7 +398,7 @@ export function registerAgentIpc(
         turnSkills = prepared.skills
       } else {
         if (!(await controller.getPreferences()).builtInPlugins.agent)
-          throw Error("Agent plugin is disabled")
+          throw Error("Pite is disabled")
         if (delegated) turnSkills = { enabled: [] as string[], delegated: true }
       }
       const accessStore = accessFor(spaceId)
@@ -460,7 +501,7 @@ export function registerAgentIpc(
         command.type !== "stop" &&
         command.type !== "history"
       )
-        throw Error("Agent busy")
+        throw Error("Pite is busy")
       if (agent && agent.spaceId !== spaceId) {
         agent.dispose()
         agent = undefined
@@ -505,6 +546,7 @@ export function registerAgentIpc(
                   | SessionRequest
                   | PiSpaceRequest
                   | PiChangeHistory
+                  | PiSaveImageRequest
                   | PiOrganizeRequest
                   | PiBuildRequest
                   | PiPluginRequest
@@ -617,6 +659,7 @@ export function registerAgentIpc(
                 }
                 if (
                   data.type === "space-read" ||
+                  data.type === "save-image" ||
                   data.type === "space-organize" ||
                   data.type === "space-write" ||
                   data.type === "eidos-write"
@@ -634,6 +677,39 @@ export function registerAgentIpc(
                       })
                   }
                   if (!turn) return reply("Access disabled")
+                  if (data.type === "save-image") {
+                    if (
+                      !turn.write ||
+                      turn.delegated ||
+                      controller.sessionFor(sender) !== activeSpace
+                    )
+                      return reply("Access disabled")
+                    void saveGeneratedImage(activeSpace, spaceId, data.image)
+                      .then(
+                        async (savedPath) => {
+                          reply(savedPath)
+                          if (
+                            agents.get(id) !== owner ||
+                            sender.isDestroyed() ||
+                            controller.sessionFor(sender) !== activeSpace
+                          )
+                            return
+                          const snapshot = await activeSpace.snapshot()
+                          if (
+                            agents.get(id) === owner &&
+                            !sender.isDestroyed() &&
+                            controller.sessionFor(sender) === activeSpace
+                          )
+                            sender.send(IPC_CHANNELS.spaceChanged, {
+                              ...snapshot,
+                              materializedPaths: [savedPath],
+                            })
+                        },
+                        () => reply("Could not save image")
+                      )
+                      .catch(() => {})
+                    return
+                  }
                   if (data.type === "space-organize") {
                     void organizeAgentFiles(
                       activeSpace,
@@ -830,6 +906,13 @@ export function registerAgentIpc(
                   }
                   owner.empty = !data.messages.length
                   owner.skill = data.skill
+                  owner.editSkills = new Map(
+                    data.messages.flatMap((m) =>
+                      m.role === "user" && m.entryId && !m.fromSession
+                        ? [[m.entryId, m.skillBefore] as const]
+                        : []
+                    )
+                  )
                   if (
                     data.id &&
                     (owner.sessionId !== data.id || owner.restoringAccess)
@@ -916,8 +999,13 @@ export function registerAgentIpc(
           : undefined
       agent.allowPlugin =
         command.type === "send" &&
-        !!turnSkills?.enabled.includes("lite:plugin") &&
-        pluginActive(command.text, agent.skill)
+        !!turnSkills?.enabled.includes("pite:plugin") &&
+        pluginActive(
+          command.text,
+          command.editEntryId
+            ? agent.editSkills?.get(command.editEntryId)
+            : agent.skill
+        )
       agent.worker.postMessage(
         turnSkills
           ? {

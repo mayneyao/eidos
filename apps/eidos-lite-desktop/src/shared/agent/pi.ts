@@ -1,8 +1,9 @@
 import type { AgentSessionActivity } from "@eidos.space/plugin-sdk"
 import type { AgentQuery } from "./pi-eidos"
 import type { PluginDraft } from "./agent-plugin"
+import { canonicalSkill } from "./agent-skills"
 export const skillCommand =
-  /^\/(?:skill:)?((?:(?:lite|space|plugin:[a-z0-9.-]+):)?[a-z0-9]+(?:-[a-z0-9]+)*)(?:\s+|$)/
+  /^\/(?:skill:)?((?:(?:pite|lite|space|plugin:[a-z0-9.-]+):)?[a-z0-9]+(?:-[a-z0-9]+)*)(?:\s+|$)/
 export interface PiPluginRequest {
   type: "plugin-tool"
   id: number
@@ -13,7 +14,8 @@ export interface PiPluginRequest {
 export function pluginActive(text: string, current?: string) {
   return (
     !/^\/chat(?:\s|$)/.test(text) &&
-    (skillCommand.exec(text)?.[1] ?? current) === "lite:plugin"
+    canonicalSkill(skillCommand.exec(text)?.[1] ?? current ?? "") ===
+      "pite:plugin"
   )
 }
 export interface PiBuildRequest {
@@ -51,6 +53,12 @@ export const chatImageTypes = [
   "image/gif",
 ]
 export function validChatImages(images: unknown): images is PiImage[] {
+  return validImages(images, agentImageLimit)
+}
+export function validGeneratedImages(images: unknown): images is PiImage[] {
+  return validImages(images, 16 * 1024 * 1024) && images.length > 0
+}
+function validImages(images: unknown, limit: number): images is PiImage[] {
   if (!Array.isArray(images) || images.length > maxChatImages) return false
   let size = 0
   return images.every((image) => {
@@ -66,7 +74,7 @@ export function validChatImages(images: unknown): images is PiImage[] {
     size +=
       (data.length / 4) * 3 -
       (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0)
-    return size <= agentImageLimit && /^[a-zA-Z0-9+/]+={0,2}$/.test(data)
+    return size <= limit && /^[a-zA-Z0-9+/]+={0,2}$/.test(data)
   })
 }
 export interface PiWriteRequest {
@@ -181,7 +189,15 @@ export const webTools = new Set([
   "get_search_content",
   "web_enable",
 ])
+export interface PiSaveImageRequest {
+  type: "save-image"
+  id: number
+  image: PiImage
+}
 export interface PiActivity {
+  referencePaths?: string[]
+  referencesLoaded?: number
+  generated?: { entryId: string; count: number; paths: string[] }
   pluginStatus?: string
   card?: {
     result?: { hash: string; view: string; tool: string; json: string }
@@ -265,6 +281,7 @@ export type PiCommand = Routed &
     | { type: "open"; id: string | null }
     | {
         type: "send"
+        editEntryId?: string
         parentSessionId?: string
         sessionId?: string
         thinking?: PiThinking
@@ -278,6 +295,7 @@ export type PiCommand = Routed &
       }
   )
 export interface PiMessage {
+  skillBefore?: string
   /** Model serving this user turn, including its provider. */
   turnModel?: string
   fromSession?: string
@@ -294,6 +312,7 @@ export interface PiMessage {
 export interface PiUsage {
   pending?: AgentSessionActivity["pending"] | null
   requests?: AgentSessionActivity["requests"]
+  cost?: AgentSessionActivity["cost"]
   totals?: AgentSessionActivity["usage"]
   tokens: number | null
   contextWindow: number
@@ -315,6 +334,14 @@ export interface PiChatMatch {
 }
 // Keep disk searches off the channels that execute turns.
 export const chatSearchChannel = Number.MAX_SAFE_INTEGER
+export interface ToolProgress {
+  phase: "writing" | "editing" | "compiling" | "failed" | "built"
+  file: string
+  name?: string
+  chars?: number
+  preview?: string
+  diagnostic?: string
+}
 export type PiEvent = Routed &
   (
     | {
@@ -342,6 +369,7 @@ export type PiEvent = Routed &
         artifact?: PluginDraft
         models: string[]
         capabilities?: Record<string, PiModelCapabilities>
+        imageConfigured?: boolean
         model?: string
         history: PiHistory
         id: string | null
@@ -359,6 +387,7 @@ export type PiEvent = Routed &
         attachment?: string
       }
     | { type: "steer-deferred"; id: string }
+    | { type: "tool-progress"; progress?: ToolProgress }
     | { type: "tool"; activity: PiActivity }
     | { type: "reading"; path?: string; space?: boolean }
     | { type: "error"; message: string; exited?: boolean }
@@ -439,6 +468,11 @@ export function validPiCommand(value: PiCommand): boolean {
     case "send": {
       const a = value.attachment
       return (
+        (value.editEntryId === undefined ||
+          (typeof value.editEntryId === "string" &&
+            /^[\w-]{1,128}$/.test(value.editEntryId) &&
+            !!value.sessionId &&
+            !value.images)) &&
         (value.parentSessionId === undefined ||
           (typeof value.parentSessionId === "string" &&
             /^[\w-]{1,128}$/.test(value.parentSessionId))) &&
@@ -448,6 +482,7 @@ export function validPiCommand(value: PiCommand): boolean {
         (value.images === undefined || validChatImages(value.images)) &&
         (!!value.text.trim() || !!value.images?.length) &&
         value.text.length <= 16000 &&
+        !("generateImage" in value) &&
         typeof value.model === "string" &&
         (value.thinking === undefined ||
           thinkingLevels.includes(value.thinking)) &&

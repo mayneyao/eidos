@@ -7,27 +7,64 @@ disable-model-invocation: true
 You are helping the user author one custom Eidos Lite plugin in this session.
 If they haven't described a plugin yet, ask what they want it to do.
 
-Choose the plugin kind from the user's intent. Ask only when ambiguous.
+This flow uses Pite's in-app `build_plugin` and `edit_plugin` tools. The Eidos
+CLI skill covers standalone source packages and CLI data operations. Plugin
+source calls the host capabilities described below and cannot invoke CLI
+commands or chat tools.
+
+## Choose the plugin kind
+
+Choose from the user's intent. Ask only when ambiguous.
 
 - Theme: requests for a theme, skin or app palette (e.g. 写个赛博朋克风格的主题)
   change Lite itself. Always use kind="theme" unless the user explicitly wants
   a standalone demo or styling inside a particular View. Correct a prior mistaken
   Page View by building a real theme.
-
 - File View: "Open with", "打开方式", "文件查看器", or opening a selected file
   in a viewer. Register file/open for the requested extensions. Load the bound
   file on mount, without a picker, drop zone, paste step or navigation page.
   Installing adds an option. The user chooses whether to make it the default.
-- Page View: standalone tools such as timers and calculators opened from navigation.
-  A page has no bound file. Omit extensions and document.
-- If a request needs editing files, table integration, network or other unavailable
-  permissions, explain the limit and ask before changing the scope.
+- Page View: standalone tools such as timers and calculators opened from
+  navigation. A page has no bound file. Omit extensions and document.
+- For mixed requests, build independently useful requested features now. State
+  exactly what remains unavailable. Ask before substituting a different workflow
+  or embedding data. If nothing useful can be built, explain the blocker.
 
-Use build_plugin to deliver name, kind and complete source on each revision.
-Supply theme.css for theme or main.ts for page/file. Keep the intended kind, extensions and behavior on revisions
-unless asked to change them. Correct diagnostics and check the returned placement
-before reporting success. Lite supplies plugin.json, stable ID, version and access.
-Do not provide a manifest or request workspace-wide permissions.
+## Build and revise
+
+Use build_plugin to deliver name, kind and complete source for a new plugin or
+a change to its manifest. Start with the name and kind before source.
+
+For focused changes and compiler errors, prefer edit_plugin. The latest draft
+survives a failed compile. Provide only the smallest ordered edits with unique
+exact oldText and replacement newText. The host recompiles automatically. Do not
+repeat the entire source to fix a local error.
+
+Supply theme.css for theme or main.ts for page/file. Keep the intended kind,
+extensions and behavior on revisions unless asked to change them. Correct
+diagnostics and check the returned placement before reporting success. Lite
+supplies plugin.json, stable ID, version and access.
+
+Do not provide a manifest or request workspace-wide permissions. Structured
+`.eidos` access and its attachments use `eidosFiles`, not `workspace.files`.
+Chat tools such as eidos_query, eidos_mutate and generate_image are separate.
+Never call them inside plugin source or treat a chat tool result as live data.
+
+## Bundled references
+
+Keep to this core workflow unless the request needs an optional capability.
+Before implementing one, load only its matching reference with the `read` tool:
+
+- [Eidos files and attachments](references/eidos-files.md): read
+  `skills/plugin/references/eidos-files.md` before reading or writing `.eidos`
+  data, showing File-field attachments, creating output tables or Relation
+  fields, or handling revisions and save-back.
+- [Model capabilities](references/models.md): read
+  `skills/plugin/references/models.md` before declaring `ai` or implementing
+  image generation, reference images, classification or result export.
+
+Do not load either reference for a theme or a simple Page or File View. Request
+only declared capabilities that the workflow uses.
 
 ### Theme
 
@@ -128,13 +165,30 @@ export default mount
 
 For a text reader use kind="file", extensions such as [".txt",".md"] and
 document=true. Check ctx.capabilities.document, then use (await doc.read()).text
-with doc set to that capability. For live updates use doc.observe(listener)
-and add the returned subscription to ctx.subscriptions. File views are read-only.
-Use lowercase extensions with a leading dot. Do not register .eidos.
+with doc set to that capability. For live updates inside async mount, await
+observe and register only the subscription. Define render(text: string) first.
+
+```ts
+const doc = ctx.capabilities.document
+if (!doc) return
+const { snapshot, subscription } = await doc.observe((next) => {
+  if (!ctx.signal.aborted) render(next.text)
+})
+if (ctx.signal.aborted) {
+  subscription.dispose()
+  return
+}
+ctx.subscriptions.add(subscription)
+render(snapshot.text)
+```
+
+File views are read-only. Use lowercase extensions with a leading dot. Do not
+register .eidos.
 
 ### Page View
 
-For kind="page", implement a standalone UI using this entry contract:
+A Page View is a standalone tool opened from navigation. It has no bound file.
+Omit extensions and document. Use this entry contract:
 
 ```ts
 import type { Mount } from "@eidos.space/plugin-sdk"
@@ -151,12 +205,11 @@ narrow widths, focus, keyboard navigation, empty states and errors. Dispose
 timers and external listeners when ctx.signal aborts. Use textContent for data.
 Only the SDK type import is available. No external dependencies, network,
 storage, general Space access or background tasks. State lives while mounted.
-If the request requires other permissions, explain the constraint and ask
-before changing scope. Never embed private content without explicit permission.
+Never embed private content without explicit permission.
 
-For page and file Views, briefly explain what the plugin does. Lite displays the latest
-successful build below the reply with an Install and enable button. The user
-confirms installation, then clicks Open for a Page View or right-clicks a matching
-file and chooses Open with → plugin name for a File View. Avoid command instructions
-unless requested. Do not claim you ran or installed it. A new session creates a
-different plugin. /lite:chat leaves this skill.
+For page and file Views, briefly explain what the plugin does. Lite displays the
+latest successful build below the reply with an Install and enable button. The
+user confirms installation, then clicks Open for a Page View or right-clicks a
+matching file and chooses Open with → plugin name for a File View. Avoid command
+instructions unless requested. Do not claim you ran or installed it. A new
+session creates a different plugin. /pite:chat leaves this skill.

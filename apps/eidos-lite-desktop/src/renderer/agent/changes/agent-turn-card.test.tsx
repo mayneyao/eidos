@@ -223,12 +223,13 @@ it("previews three unique files, counts merged changes and opens the chosen file
     disabled: false,
     dirtyPaths: [],
   }
+  const open = vi.fn()
   const files = () => host.querySelectorAll<HTMLButtonElement>(".pi-turn-file")
   const toggle = () =>
     host.querySelector<HTMLButtonElement>(".pi-turn-files [aria-expanded]")!
   try {
     await act(async () =>
-      root.render(<TurnCard {...props} view={view} open={vi.fn()} />)
+      root.render(<TurnCard {...props} view={view} open={open} />)
     )
     expect(host.querySelector(".pi-turn-open")).toBeNull()
     expect(host.textContent).toContain("4 changed files")
@@ -240,7 +241,12 @@ it("previews three unique files, counts merged changes and opens the chosen file
     await act(async () => toggle().click())
     expect(files()[3].textContent).toContain("1 record")
     await act(async () => files()[3].click())
-    expect(view).toHaveBeenCalledWith(ids, "blog.eidos")
+    expect(open).toHaveBeenCalledWith({ path: "blog.eidos" })
+    expect(view).not.toHaveBeenCalled()
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".pi-turn-view")!.click()
+    )
+    expect(view).toHaveBeenCalledWith(ids)
     await act(async () => toggle().click())
     expect(files()).toHaveLength(3)
     await act(async () => root.render(<TurnCard {...props} />))

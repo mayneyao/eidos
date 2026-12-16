@@ -304,7 +304,7 @@ it("prefills the creator in a separate chat and waits for manual submission", as
   installHost({
     piCommand,
     piSkills: async () => [
-      { name: "lite:skill-creator", enabled: true, description: "" },
+      { name: "pite:skill-creator", enabled: true, description: "" },
       { name: "space:review", enabled: true, description: "Review" },
     ],
     onPiEvent: (listener: Parameters<EidosLiteApi["onPiEvent"]>[0]) => {
@@ -325,7 +325,7 @@ it("prefills the creator in a separate chat and waits for manual submission", as
   expect(commands.some((c) => c.type === "send")).toBe(false)
   const input = document.activeElement as HTMLTextAreaElement
   expect(input).toBeInstanceOf(HTMLTextAreaElement)
-  expect(input.value).toBe("/lite:skill-creator ")
+  expect(input.value).toBe("/pite:skill-creator ")
   expect(input.selectionStart).toBe(input.value.length)
   await act(async () => {
     Object.getOwnPropertyDescriptor(
@@ -342,7 +342,7 @@ it("prefills the creator in a separate chat and waits for manual submission", as
   expect(commands.filter((c) => c.type === "send")).toEqual([
     expect.objectContaining({
       channel: 1,
-      text: "/lite:skill-creator recap",
+      text: "/pite:skill-creator recap",
       model: "test/model",
       attachment: undefined,
     }),
@@ -1264,6 +1264,100 @@ it("uses one batch move request and refuses a late pre-move snapshot", async () 
   expect(treeSurface.mock.lastCall![0].entries).toEqual(moved.entries)
 })
 
+it("opens references opposite the live chat and promotes it without reopening the worker", async () => {
+  type Listener = Parameters<EidosLiteApi["onPiEvent"]>[0]
+  const listeners = new Set<Listener>()
+  let shortcut!: Parameters<EidosLiteApi["onWorkspaceShortcutCommand"]>[0]
+  const commands: Parameters<EidosLiteApi["piCommand"]>[1][] = []
+  installHost({
+    reportFileOpened: async () => {},
+    previewTextFile: async (relativePath: string) => ({
+      ...initial,
+      relativePath,
+    }),
+    onWorkspaceShortcutCommand: (fn: typeof shortcut) => {
+      shortcut = fn
+      return () => {}
+    },
+    onPiEvent: (fn: Listener) => {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+    piCommand: async (_: string, cmd: (typeof commands)[number]) => {
+      commands.push(cmd)
+      if (cmd.type !== "open" && cmd.type !== "start") return
+      listeners.forEach((fn) =>
+        fn("s", {
+          type: "ready",
+          channel: cmd.channel,
+          id: "live",
+          model: "test",
+          models: ["test"],
+          history: [],
+          messages: [
+            { role: "user", text: "Find notes" },
+            { role: "assistant", text: "[Other](other.md) [Old](old.md)" },
+          ],
+        })
+      )
+    },
+  })
+  await act(async () => root!.render(<App />))
+  await act(async () => {
+    shortcut("toggle-side-chat")
+    await import("./agent/agent-panel")
+  })
+  const link = (selector: string, path: string) =>
+    host.querySelector<HTMLButtonElement>(
+      selector + ' [data-space-file="' + path + '"]'
+    )
+  expect(link(".pi-side-host", "other.md")).toBeTruthy()
+  await act(async () => link(".pi-side-host", "other.md")!.click())
+  expect(location.hash).toBe(navigationHash("s", "other.md"))
+  const input = host.querySelector<HTMLTextAreaElement>(
+    ".pi-side-host textarea"
+  )!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )!.set!.call(input, "Keep my draft")
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  const stream = (text: string) =>
+    act(async () => {
+      listeners.forEach((fn) => fn("s", { type: "delta", channel: 1, text }))
+      await new Promise(requestAnimationFrame)
+    })
+  await stream("Before switching")
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>(
+        '.workspace-file-actions [aria-label="Open in Sessions"]'
+      )!
+      .click()
+  )
+  const route = navigationHash("s", { type: "agent", sessionId: "live" })
+  expect(location.hash).toBe(route)
+  expect(
+    host.querySelector<HTMLTextAreaElement>(".pi-main textarea")?.value
+  ).toBe("Keep my draft")
+  expect(host.querySelector(".workspace-tab")?.textContent).toContain(
+    "other.md"
+  )
+  await stream(" and after")
+  expect(host.querySelector(".pi-main")?.textContent).toContain(
+    "Before switching and after"
+  )
+  await act(async () => link(".pi-main", "old.md")!.click())
+  expect(location.hash).toBe(route)
+  expect(host.querySelector(".workspace-tabs")?.textContent).toContain("old.md")
+  expect(
+    commands.filter((cmd) => cmd.type === "open" || cmd.type === "start")
+  ).toHaveLength(1)
+  expect(commands.some((cmd) => cmd.type === "dispose")).toBe(false)
+})
+
 it("keeps the main task running while a side chat sends a separate question", async () => {
   const route = navigationHash("s", { type: "agent", sessionId: "parent" })
   window.history.replaceState(null, "", route)
@@ -2059,7 +2153,7 @@ it("retains the main plugin iframe for route-free navigation and reopens explici
     instance: {
       ticket: "page-" + ++nextTicket,
       url: "eidos-plugin://chat/index.html",
-      editor: { key, label: "Conversation", pluginName: "Agent" },
+      editor: { key, label: "Conversation", pluginName: "Pite" },
     },
   }))
   const close = vi.fn(async () => {})

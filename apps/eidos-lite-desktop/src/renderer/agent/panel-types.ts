@@ -24,9 +24,13 @@ export type PanelProps = {
   entries?: SpaceTreeEntry[]
   tables?: SpaceReference[]
   mainIncoming?: (SpaceReference | ChatQuote)[]
+  skillDraft?: string
   incoming?: (SpaceReference | ChatQuote)[]
   onConsumed?: () => void
   openReference?: (item: SpaceReference) => void
+  openMainReference?: (item: SpaceReference) => void
+  sideToolbar?: HTMLElement | null
+  promoteSide?: (sessionId: string | null) => void
   newSessionButton?: React.Ref<HTMLButtonElement>
   historyRef?: React.MutableRefObject<Snapshot["history"] | null>
   route?: AgentLocation

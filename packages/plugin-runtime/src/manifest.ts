@@ -215,6 +215,8 @@ export function parseManifest(input: unknown): PluginManifest {
       "browser",
       "storage",
       "workspace",
+      "ai",
+      "eidosFiles",
       "connections",
       "icon",
       "requires",
@@ -273,6 +275,39 @@ export function parseManifest(input: unknown): PluginManifest {
   }
   if (m.icon !== undefined) {
     validateIconDefinition(m.icon)
+  }
+  if (m.ai !== undefined) {
+    const [major, minor] = String(record(m.requires).pluginApi)
+      .split(".")
+      .map(Number)
+    if (!(major! > 3 || (major === 3 && minor! >= 22)))
+      invalid("AI requires plugin API 3.22.0 or newer")
+    if (
+      !Array.isArray(m.ai) ||
+      !m.ai.length ||
+      m.ai.length > 2 ||
+      new Set(m.ai).size !== m.ai.length ||
+      m.ai.some((x) => x !== "classify" && x !== "generateImage")
+    )
+      invalid("Invalid AI operations")
+  }
+  if (m.eidosFiles !== undefined) {
+    const [major, minor] = String(record(m.requires).pluginApi)
+      .split(".")
+      .map(Number)
+    if (!(major! > 3 || (major === 3 && minor! >= 22)))
+      invalid("Eidos file access requires plugin API 3.22.0 or newer")
+    const declaration = record(m.eidosFiles)
+    fields(declaration, [], ["read", "write", "attachments"])
+    for (const key of ["read", "write", "attachments"] as const)
+      if (declaration[key] !== undefined && declaration[key] !== true)
+        invalid("Invalid Eidos file permission")
+    if (!declaration.read && !declaration.write && !declaration.attachments)
+      invalid("Declare at least one Eidos file permission")
+    if (declaration.write && !declaration.read)
+      invalid("Eidos file writes require read access")
+    if (declaration.attachments && !declaration.read)
+      invalid("Eidos file attachments require read access")
   }
   const connections = m.connections === undefined ? {} : record(m.connections)
   if (Object.keys(connections).length > 8) invalid("Too many connections")
@@ -804,6 +839,8 @@ export function parseManifest(input: unknown): PluginManifest {
       m.settings ||
       m.storage ||
       m.workspace ||
+      m.ai ||
+      m.eidosFiles ||
       m.connections ||
       m.browser)
   )

@@ -1,0 +1,229 @@
+.tour-data small {
+  color: #617077;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.tour-data .tour-header small,
+.tour-data-line > :is(span, small):last-child,
+.tour-data-line > button:not(:first-child),
+.tour-data-tabs span {
+  margin-left: auto;
+}
+
+.tour-data-tabs,
+.tour-data-tabs span,
+.tour-data-line,
+.tour-data-line span {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.tour-data-tabs {
+  padding: 0 18px;
+  height: 42px;
+  gap: 18px;
+  font-size: 13px;
+  color: #526067;
+  border-bottom: 1px solid #dde4e7;
+}
+
+.tour-data-tabs b {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  box-shadow: inset 0 -2px #006777;
+  color: #006777;
+}
+
+.tour-data-inset {
+  padding: 10px 20px;
+}
+
+.tour-data-line {
+  min-height: 31px;
+  font-size: 13px;
+}
+
+.tour-data-line > svg,
+.tour-data-line > small > svg,
+.tour-data-line > span > svg,
+.tour-data-tabs svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.tour-data-diff {
+  overflow: hidden;
+  margin: 6px 0 12px;
+  border: 1px solid #dfe4e6;
+  border-radius: 7px;
+  font:
+    13px/28px ui-monospace,
+    monospace;
+}
+
+.tour-data-diff div {
+  padding-left: 34px;
+}
+
+.tour-data-diff div + div {
+  padding-left: 11px;
+  background: #ffebe8;
+  color: #962c28;
+}
+
+.tour-data-line[role="status"] {
+  color: #056b61;
+}
+
+.tour-data-devices {
+  width: 528px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #18282e;
+}
+
+.tour-data-devices .tour-window.tour-data-desktop {
+  width: 342px;
+  height: 249px;
+}
+
+.tour-data-devices p {
+  margin: 0;
+  font-size: 12px;
+  color: #526067;
+  line-height: 1.6;
+}
+
+.tour-data-desktop p {
+  padding: 16px 16px 8px;
+}
+
+.tour-data-desktop .tour-data-line {
+  padding: 0 16px;
+  height: 58px;
+}
+
+.tour-data-desktop .tour-data-line + .tour-data-line {
+  border-top: 1px solid #e3e9eb;
+}
+
+.tour-data-phone {
+  background: white;
+  border: 5px solid #152129;
+  border-radius: 26px;
+  width: 166px;
+  height: 309px;
+  padding: 7px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 14px;
+  box-shadow: 0 14px 28px #1115;
+}
+
+.tour-data-phone::before {
+  content: "";
+  height: 9px;
+  width: 45px;
+  margin: 0 auto;
+  background: #152129;
+  border-radius: 12px;
+}
+
+.tour-data-phone > svg {
+  margin: 23px auto;
+  width: 35px;
+  height: 35px;
+  color: #00747c;
+}
+
+.tour-data-devices .tour-button {
+  font-size: 12px;
+  padding: 0 10px;
+}
+
+.tour-data-phone .tour-button {
+  margin-top: auto;
+  width: 100%;
+}
+
+.tour-data-covers {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.tour-data-publish {
+  padding: 12px 20px;
+}
+
+.tour-data-publish .tour-data-line {
+  height: 58px;
+  font-size: 14px;
+}
+
+.tour-data-publish .tour-data-line:not(:last-child) {
+  border-bottom: 1px solid #e7e9eb;
+}
+
+.tour-data-site,
+.tour-data-detail {
+  height: calc(100% - 46px);
+  padding: 16px;
+  background: #fff9ee;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.tour-data-site h3,
+.tour-data-detail h3 {
+  font: bold 20px serif;
+  color: #123934;
+  margin: 0 0 14px;
+}
+
+.tour-data-site > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.tour-data-site button {
+  display: block;
+  border: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  min-width: 0;
+  color: #16292d;
+  background: white;
+  text-align: left;
+  padding: 0 0 9px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tour-data-site button:hover,
+.tour-data-site button:focus-visible {
+  outline: 1px solid #006777;
+}
+
+.tour-data-site strong,
+.tour-data-site small {
+  display: block;
+  margin: 7px 9px 0;
+}
+
+.tour-data-detail {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  align-items: center;
+  gap: 24px;
+  padding: 24px;
+}

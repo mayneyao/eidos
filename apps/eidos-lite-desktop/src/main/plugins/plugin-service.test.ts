@@ -13,6 +13,10 @@ import type {
 } from "@eidos.space/plugin-sdk"
 import { PluginStore } from "./plugin-store"
 import { compileDraft } from "../agent/plugins/agent-plugin"
+import {
+  executionReview,
+  grantReviewedExecution,
+} from "./plugin-execution-consent"
 import { PluginBackgroundHost } from "./plugin-background"
 import { PluginSidecarHost } from "./plugin-sidecar"
 import { PluginService, type PluginDocumentSession } from "./plugin-service"
@@ -395,6 +399,260 @@ const rpc = (
     method,
     params,
   })
+it("gates a compiled Pite page by operation and reviewed revision", async () => {
+  const run = vi.fn(async () => ({
+    images: [{ mimeType: "image/png", data: "AA==" }],
+  }))
+  service = new PluginService(
+    store,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    run
+  )
+  const id = "local.studio0123456789abcdef"
+  const draft = {
+    id,
+    name: "Poster",
+    kind: "page",
+    revision: 1,
+    ai: ["generateImage"],
+    workspace: { files: true },
+    source: `import type { Mount } from "@eidos.space/plugin-sdk"
+    const mount: Mount = (ctx, root) => {
+      const button = document.createElement("button")
+      button.onclick = async () => {
+        const ai = ctx.capabilities.ai
+        if (!ai) return
+        const {images} = await ai.generateImage({prompt:"Blue moon"})
+        for (const image of images) {
+          const img = document.createElement("img")
+          img.src = "data:" + image.mimeType + ";base64," + image.data
+          root.append(img)
+        }
+      }
+      root.append(button)
+    }
+    export default mount`,
+  }
+  const hash = await store.install(await compileDraft(draft), "space-a")
+  const { manifest: page } = await store.read(hash)
+  expect(page.ai).toEqual(["generateImage"])
+  expect(page.requires?.pluginApi).toBe("3.22.0")
+  expect(page.workspace).toBeUndefined()
+  const openPoster = async () =>
+    (await service.openPage(1, session, id + "/main")).instance!.ticket
+  const ticket = await openPoster()
+  const send = (key: string) =>
+    rpc(key, "ai.generateImage", { prompt: "Blue moon" })
+  const denied = { error: { code: "PERMISSION_DENIED" } }
+  expect((await send(ticket)).response).toMatchObject(denied)
+  const review = await executionReview(page, hash)
+  expect(review.detail).toContain("generateImage")
+  expect(review.detail).toContain("incur charges")
+  await grantReviewedExecution(store, page, hash, "space-a", review)
+  expect((await rpc(ticket, "ai.classify", {})).response).toMatchObject(denied)
+  expect(
+    (
+      await rpc(ticket, "ai.generateImage", {
+        prompt: "Blue moon",
+        images: ["AA=="],
+      })
+    ).response
+  ).toMatchObject({ error: { code: "INVALID_REQUEST" } })
+  expect((await send(ticket)).response).toMatchObject({
+    result: { images: [{ data: "AA==" }] },
+  })
+  await store.install(await compileDraft({ ...draft, revision: 2 }), "space-a")
+  expect((await send(await openPoster())).response).toMatchObject(denied)
+  expect(run).toHaveBeenCalledTimes(1)
+}, 15000)
+it("requires declared AI access and approval for the exact installed package", async () => {
+  const run = vi.fn(async () => ({
+    images: [{ mimeType: "image/png", data: "ok" }],
+  }))
+  service = new PluginService(
+    store,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    run
+  )
+  const pkg = {
+    ...manifest,
+    version: "1.1.0",
+    requires: { pluginApi: "3.22.0" },
+    ai: ["generateImage"],
+  } satisfies PluginManifest
+  await store.install(encodePackage(pkg, modules), "space-a")
+  const ticket = await open()
+  const send = () => rpc(ticket, "ai.generateImage", { prompt: "test" })
+  expect((await send()).response).toMatchObject({
+    error: { code: "PERMISSION_DENIED" },
+  })
+  const hash = (await store.installed(pkg.id))!.hash
+  await store.approveExecution(pkg.id, "space-a", hash, "agentApproval")
+  expect((await rpc(ticket, "ai.classify", {})).response).toMatchObject({
+    error: { code: "PERMISSION_DENIED" },
+  })
+  expect(
+    (await rpc(ticket, "ai.generateImage", { prompt: "" })).response
+  ).toMatchObject({ error: { code: "INVALID_REQUEST" } })
+  expect((await send()).response).toMatchObject({
+    result: { images: [{ data: "ok" }] },
+  })
+  expect(run).toHaveBeenCalledTimes(1)
+})
+it("denies eidosFiles RPCs from non-inline tool result pages even when approved", async () => {
+  const pkg: PluginManifest = {
+    apiVersion: 1,
+    id: "example.result-eidos-files",
+    name: "Result Page",
+    version: "1.0.0",
+    requires: { pluginApi: "3.22.0" },
+    eidosFiles: { read: true },
+    views: [
+      { id: "result", title: "Result", kind: "page", entry: "./main.ts" },
+    ],
+    placements: [{ location: "navigation", view: "result" }],
+    agent: {
+      tools: [
+        {
+          id: "inspect",
+          description: "Inspect",
+          entry: "./tool.ts",
+          ui: {
+            title: "Result",
+            fields: [{ key: "ok", label: "OK" }],
+            view: "result",
+          },
+        },
+      ],
+    },
+  }
+  const hash = await store.install(
+    encodePackage(pkg, {
+      ...modules,
+      "./tool.ts": "export default async function () { return {} }",
+    }),
+    "space-a"
+  )
+  await store.enable(pkg.id, true, "space-a")
+  await store.approveExecution(pkg.id, "space-a", hash, "agentApproval")
+  const opened = await service.openPage(
+    1,
+    session,
+    `${pkg.id}/result`,
+    "",
+    undefined,
+    undefined,
+    false,
+    {
+      tool: "inspect",
+      hash,
+      json: JSON.stringify({ ok: true }),
+      inline: false,
+    }
+  )
+  expect(opened.instance).toBeDefined()
+  expect(
+    (await rpc(opened.instance!.ticket, "eidosFiles.open", { path: "a.eidos" }))
+      .response
+  ).toMatchObject({ error: { code: "PERMISSION_DENIED" } })
+})
+it("propagates table action cancellation to an in-flight modelCall", async () => {
+  let observedSignal: AbortSignal | undefined
+  let markStarted: (() => void) | undefined
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve
+  })
+  const run = vi.fn(
+    async (_call: unknown, signal: AbortSignal) =>
+      await new Promise<{ answers: Record<string, never> }>(
+        (_resolve, reject) => {
+          observedSignal = signal
+          markStarted?.()
+          signal.addEventListener(
+            "abort",
+            () => reject(new Error("Model request cancelled")),
+            { once: true }
+          )
+        }
+      )
+  )
+  service = new PluginService(
+    store,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    run
+  )
+  const pkg: PluginManifest = {
+    apiVersion: 1,
+    id: "example.table-ai-cancel",
+    name: "Table AI",
+    version: "1.0.0",
+    requires: { pluginApi: "3.22.0" },
+    ai: ["classify"],
+    extension: "./ext.ts",
+    actions: [
+      {
+        id: "classify-rows",
+        title: "Classify rows",
+        context: "table",
+        access: "read",
+      },
+    ],
+    placements: [{ location: "table/context", action: "classify-rows" }],
+  }
+  const hash = await store.install(
+    encodePackage(pkg, { "./ext.ts": "export default function () {}" }),
+    "space-a"
+  )
+  await store.enable(pkg.id, true, "space-a")
+  await store.approveExecution(pkg.id, "space-a", hash, "agentApproval")
+  const opened = await service.openExtension(1, session, pkg.id, {
+    tableId: "table-1",
+    viewId: "view-1",
+  })
+  const ticket = opened.instance!.ticket
+  const inFlight = rpc(ticket, "ai.classify", {
+    runId: "run-1",
+    args: {
+      state: { text: "hello" },
+      questions: {
+        ok: {
+          type: "bool",
+          instructions: "Check",
+          criteria: { true: "yes", false: "no" },
+        },
+      },
+    },
+  })
+  await started
+  expect(observedSignal?.aborted).toBe(false)
+  expect(
+    (
+      await rpc(ticket, "table.actions.result", {
+        runId: "run-1",
+        cancelled: true,
+      })
+    ).response
+  ).toMatchObject({ result: null })
+  expect(observedSignal?.aborted).toBe(true)
+  await expect(inFlight).resolves.toMatchObject({
+    response: { error: { code: "IO_ERROR" } },
+  })
+})
 const open = async () =>
   (await service.open(1, session, "data.csv", "example.csv/table")).instance!
     .ticket
@@ -890,6 +1148,61 @@ it("mounts only declared explorer pages and persists selection per Space", async
   ).rejects.toThrow("not declared")
   await store.uninstall(plugin.id)
   expect((await store.list("space-a")).space?.explorer).toBeUndefined()
+})
+
+it("only previews declared, approved skills for the current Eidos file plugin", async () => {
+  const pkg: PluginManifest = {
+    ...manifest,
+    id: "example.ask",
+    requires: { pluginApi: "3.22.0" },
+    views: [
+      {
+        id: "schema",
+        title: "Schema",
+        kind: "file",
+        entry: "./main.ts",
+        capabilities: ["eidos/schema"],
+        access: "write",
+      },
+    ],
+    placements: [
+      { location: "file/open", view: "schema", extensions: [".eidos"] },
+    ],
+    agent: {
+      skills: [
+        { id: "design", description: "Design a rule", body: "Use the fields." },
+      ],
+    },
+  }
+  await store.install(encodePackage(pkg, modules), "space-a")
+  const ticket = (
+    await service.open(1, session, "data.eidos", "example.ask/schema")
+  ).instance!.ticket
+  const ask = (skillId = "design", context = "Fields") =>
+    rpc(ticket, "agent.askSkill", { skillId, context })
+  expect((await ask()).response).toMatchObject({
+    error: { code: "PERMISSION_DENIED" },
+  })
+  await store.approveExecution(
+    pkg.id,
+    "space-a",
+    (await store.installed(pkg.id))!.hash,
+    "agentApproval"
+  )
+  expect((await ask("other")).response).toMatchObject({
+    error: { code: "PERMISSION_DENIED" },
+  })
+  expect((await ask("design", "[Space references]")).response).toMatchObject({
+    error: { code: "INVALID_REQUEST" },
+  })
+  expect(await ask()).toMatchObject({
+    response: { result: null },
+    agentDraft: {
+      sideSkill: true,
+      spaceId: "space-a",
+      text: "/plugin:example.ask:design Fields",
+    },
+  })
 })
 
 it("authorizes composed Eidos capabilities individually, including forged adapter requests", async () => {
@@ -1636,7 +1949,7 @@ describe("Lite document-view integration", () => {
       response: { result: null },
       agentDraft: { spaceId: "space-a", sessionId: "test", text: "Hello" },
     })
-    for (const invalid of [" ", " /lite:plugin install", "x".repeat(8193)])
+    for (const invalid of [" ", " /pite:plugin install", "x".repeat(8193)])
       expect(await propose(embedded.ticket, invalid)).toMatchObject({
         response: { error: { code: "INVALID_REQUEST" } },
       })

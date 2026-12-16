@@ -73,6 +73,56 @@ it("persists background consent only for the approved Space and package revision
   ).rejects.toThrow()
 })
 
+it("binds Eidos file access to the approved Space and package revision", async () => {
+  const imageManifest: PluginManifest = {
+    apiVersion: 1,
+    requires: { pluginApi: "3.22.0" },
+    id: "example.memes",
+    name: "Memes",
+    version: "1.0.0",
+    ai: ["generateImage"],
+    eidosFiles: { read: true, write: true, attachments: true },
+    views: [{ id: "main", title: "Memes", kind: "page", entry: "./main.ts" }],
+    placements: [{ location: "navigation", view: "main" }],
+  }
+  const imageBytes = (version = "1.0.0", body = "one") =>
+    encodePackage(
+      { ...imageManifest, version },
+      { "./main.ts": "export default function mount() { return " + body + " }" }
+    )
+  const hash = await store.install(imageBytes(), "a")
+  expect(
+    (await store.config()).spaces.a.plugins[imageManifest.id].agentApproval
+  ).toBeUndefined()
+  await store.approveExecution(imageManifest.id, "a", hash, "agentApproval")
+
+  const reopened = new PluginStore(directory)
+  let config = await reopened.config()
+  expect(config.spaces.a.plugins[imageManifest.id].agentApproval).toBe(hash)
+  expect(config.spaces.b?.plugins[imageManifest.id]).toBeUndefined()
+
+  await reopened.enable(imageManifest.id, false, "a")
+  expect(
+    (await reopened.config()).spaces.a.plugins[imageManifest.id].agentApproval
+  ).toBeUndefined()
+  await reopened.enable(imageManifest.id, true, "a")
+  expect(
+    (await reopened.config()).spaces.a.plugins[imageManifest.id].agentApproval
+  ).toBeUndefined()
+
+  await reopened.approveExecution(imageManifest.id, "a", hash, "agentApproval")
+  expect(
+    (await reopened.config()).spaces.a.plugins[imageManifest.id].agentApproval
+  ).toBe(hash)
+  const next = await reopened.install(imageBytes("1.0.1", "two"), "a")
+  expect(
+    (await reopened.config()).spaces.a.plugins[imageManifest.id].agentApproval
+  ).not.toBe(next)
+  await reopened.approveExecution(imageManifest.id, "a", next, "agentApproval")
+  config = await reopened.config()
+  expect(config.spaces.a.plugins[imageManifest.id].agentApproval).toBe(next)
+})
+
 it("persists validated plugin settings per Space", async () => {
   await store.install(
     encodePackage(

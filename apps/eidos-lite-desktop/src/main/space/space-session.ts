@@ -94,6 +94,7 @@ import type {
   OpenEidosFileResult,
   RuntimeCalls,
   RuntimeMethod,
+  RuntimeMutationMethod,
   SpaceSyncHistoryStatus,
   SpaceSnapshot,
   SpacePathsMutationResult,
@@ -3003,6 +3004,95 @@ export class SpaceSession {
     return result
   }
 
+  /**
+   * Checks a caller-held revision, imports any attached files and commits the
+   * row mutation under one Space mutation gate. Imported files are removed if
+   * validation or the runtime mutation fails.
+   */
+  async mutateEidosFileWithAssets<M extends RuntimeMutationMethod>(
+    sessionId: string,
+    method: M,
+    beforeMutation: (revision: string, fileId: string) => void,
+    prepare: (
+      importAssets: (
+        sources: readonly EidosFileAttachmentDataSource[]
+      ) => Promise<FileEntry[]>
+    ) => RuntimeCalls[M]["args"] | Promise<RuntimeCalls[M]["args"]>
+  ): Promise<RuntimeCalls[M]["result"]> {
+    this.assertRuntimeAvailable()
+    this.assertWritable()
+    this.prioritizeLocalWork()
+    await this.requireSparkRuntimeAccess(sessionId)
+    let imported: ImportedEidosFileAssets | undefined
+    let result: RuntimeCalls[M]["result"]
+    try {
+      result = await this.gate.withMutation(async () => {
+        try {
+          const snapshot = await this.runtimePool.call(
+            sessionId,
+            "getSnapshot",
+            []
+          )
+          beforeMutation(
+            String(snapshot.metadata.revision),
+            snapshot.metadata.fileId
+          )
+          const importAssets = async (
+            sources: readonly EidosFileAttachmentDataSource[]
+          ) => {
+            if (imported)
+              throw new Error("Attachments may be imported once per mutation")
+            if (!sources.length) return []
+            const relativePath =
+              await this.runtimePool.writableRelativePathForSession(sessionId)
+            imported = await importEidosFileAttachmentData(
+              this.canonical.root,
+              relativePath,
+              sources
+            )
+            return imported.entries
+          }
+          const args = await prepare(importAssets)
+          const mutationResult = await this.runtimePool.call(
+            sessionId,
+            method,
+            args
+          )
+          await this.rememberRuntimeExternalChangeState(
+            sessionId,
+            runtimeResultRevision(mutationResult),
+            true
+          ).catch(() => {
+            this.runtimeExternalChangeState.delete(sessionId)
+          })
+          return mutationResult
+        } catch (error) {
+          if (imported) {
+            await Promise.allSettled(
+              imported.relativePaths.map((relativePath) =>
+                fs.unlink(resolveSpacePath(this.canonical.root, relativePath))
+              )
+            )
+          }
+          throw error
+        }
+      })
+    } catch (error) {
+      if (error instanceof EidosFileRuntimeError) {
+        this.fileIssuesByPath.set(error.issue.relativePath, error.issue)
+      }
+      throw error
+    }
+    if (imported) {
+      this.trackPendingEidosFileAssets(sessionId, imported.entries)
+      this.noteLocalChange(imported.relativePaths)
+    }
+    const file = this.relativePathForRuntime(sessionId)
+    this.noteLocalChange(file ? [file] : undefined)
+    void this.refreshAndEmit()
+    return result
+  }
+
   async importEidosFileAssets(
     sessionId: string,
     sourcePaths: readonly string[]
@@ -3807,9 +3897,12 @@ export class SpaceSession {
     )
   }
 
-  /** Return whether commitId is a reviewed ancestor of the desktop main HEAD. */
-  async isReviewedCommit(commitId: string): Promise<boolean> {
-    if (!this.versioningEnabled) return false
+  /** Return whether commitId is a reviewed ancestor of the exported main HEAD. */
+  async isReviewedCommit(
+    commitId: string,
+    exportedHead?: string | null
+  ): Promise<boolean> {
+    if (!this.versioningEnabled || !exportedHead) return false
     return this.gate.withRepositoryOperation(
       "Checking device base commit",
       async (signal) => {
@@ -3818,14 +3911,24 @@ export class SpaceSession {
             this.canonical.root,
             this.graftStatusOptions(signal)
           )
-          if (state.currentBranch !== "main") return false
-          const plan = await this.graft.planMerge(
+          if (
+            state.currentBranch === "main" &&
+            state.currentHead === exportedHead
+          ) {
+            const plan = await this.graft.planMerge(
+              this.canonical.root,
+              commitId,
+              null,
+              { signal }
+            )
+            return plan.kind === "up_to_date"
+          }
+          return await this.graft.isAncestor(
             this.canonical.root,
             commitId,
-            null,
+            exportedHead,
             { signal }
           )
-          return plan.kind === "up_to_date"
         } catch {
           return false
         }

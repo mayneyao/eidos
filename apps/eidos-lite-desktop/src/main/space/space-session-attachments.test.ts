@@ -203,4 +203,87 @@ describe("SpaceSession attachment drafts", () => {
       ])
     }
   })
+
+  it.each(["prepare", "runtime"] as const)(
+    "unlinks imported attachments inside the mutation gate when %s fails",
+    async (failureStage) => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), "lite-atomic-assets-")
+      )
+      const userData = await fs.mkdtemp(
+        path.join(os.tmpdir(), "lite-atomic-assets-state-")
+      )
+      let session: SpaceSession | undefined
+      try {
+        await fs.writeFile(path.join(root, "data.eidos"), "fixture")
+        session = await SpaceSession.create(root, userData, {
+          graft: graftStub(),
+        })
+        vi.spyOn(
+          session.runtimePool,
+          "writableRelativePathForSession"
+        ).mockResolvedValue("data.eidos")
+        vi.spyOn(session.runtimePool, "call").mockImplementation(
+          async (_sessionId, method) => {
+            if (method === "getSnapshot") {
+              return {
+                metadata: { revision: 1n, fileId: "file-1" },
+              } as never
+            }
+            throw new Error("runtime mutation failed")
+          }
+        )
+        let importedUri = ""
+        let filesAfterGateExit: string[] = []
+        const originalWithMutation = session.gate.withMutation.bind(
+          session.gate
+        )
+        vi.spyOn(session.gate, "withMutation").mockImplementation(
+          async (op) => {
+            try {
+              return await originalWithMutation(op)
+            } finally {
+              filesAfterGateExit = await fs
+                .readdir(path.join(root, "assets"))
+                .catch(() => [])
+            }
+          }
+        )
+
+        await expect(
+          session.mutateEidosFileWithAssets(
+            "runtime-1",
+            "insertRow",
+            () => {},
+            async (importAssets) => {
+              const entries = await importAssets([
+                { name: "rollback.png", data: PNG },
+              ])
+              importedUri = entries[0]!.uri
+              expect(
+                await fs.readdir(path.join(root, "assets"))
+              ).not.toHaveLength(0)
+              if (failureStage === "prepare") {
+                throw new Error("prepare failed")
+              }
+              return ["tb_1", { photo: entries }] as never
+            }
+          )
+        ).rejects.toThrow(
+          failureStage === "prepare"
+            ? "prepare failed"
+            : "runtime mutation failed"
+        )
+
+        expect(importedUri).toContain("assets/")
+        expect(filesAfterGateExit).toEqual([])
+      } finally {
+        await session?.close().catch(() => undefined)
+        await Promise.all([
+          fs.rm(root, { recursive: true, force: true }),
+          fs.rm(userData, { recursive: true, force: true }),
+        ])
+      }
+    }
+  )
 })

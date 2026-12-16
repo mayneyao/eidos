@@ -1,9 +1,9 @@
 ---
-title: 扩展 Eidos Lite 智能助手
+title: 扩展 Eidos Lite 中的 Pite
 description: 制作并发会话计数器，添加沙箱工具，并用页面 View 展示交互式结果。
 ---
 
-实时面板可以用[页面 View](/zh-cn/plugins/views/)实现。模型可以请求执行工具，用户可以主动调用技能来提供操作说明。插件需要在当前 Space 启用，授权绑定到 Space 和插件包哈希。更换包后需要重新核对权限。
+实时面板可以用[页面 View](/zh-cn/plugins/views/)实现。模型可以请求执行工具，用户可以主动调用技能来提供操作说明。Pite 工具与技能需要在当前 Space 启用插件，授权绑定到 Space 和插件包哈希。更换包后需要重新核对权限。
 
 ## 统计运行中的会话
 
@@ -17,7 +17,12 @@ description: 制作并发会话计数器，添加沙箱工具，并用页面 Vie
   "version": "0.1.0",
   "requires": { "pluginApi": "3.15.0" },
   "views": [
-    { "id": "main", "kind": "page", "title": "Session count", "entry": "./src/main.ts" }
+    {
+      "id": "main",
+      "kind": "page",
+      "title": "Session count",
+      "entry": "./src/main.ts"
+    }
   ],
   "placements": [{ "location": "navigation", "view": "main" }],
   "agent": { "observe": true }
@@ -55,13 +60,13 @@ export default mount
 
 将 `requires.pluginApi` 设为所用功能中要求的最高版本或更高。参阅[清单声明](/zh-cn/plugins/api/manifest/#pluginmanifestagent)和[会话字段](/zh-cn/plugins/api/types/#agentsessionactivity)。
 
-| 最低 API | 声明或字段 | 可用数据 |
-| --- | --- | --- |
-| 3.15 | `agent.observe` | 每个打开的会话最近最多 128 个步骤，不提供消息、工具参数、结果或文件路径。 |
-| 3.16 | 增加 `agent.metrics` | 可选的工具名称、耗时、模型、上下文和用量合计。 |
-| 3.19 | 指标中的 `requests` | 当前分支最近最多 128 次有测量数据的请求。 |
-| 3.21 | 指标中的 `pending` 和 `selected` | 运行中的请求估算输出量、当前选中的主会话。 |
-| 3.21 | 在指标基础上增加 `agent.sessionTitles` | 标题可能包含用户原文，仅在确有需要时申请。 |
+| 最低 API | 声明或字段                             | 可用数据                                                                  |
+| -------- | -------------------------------------- | ------------------------------------------------------------------------- |
+| 3.15     | `agent.observe`                        | 每个打开的会话最近最多 128 个步骤，不提供消息、工具参数、结果或文件路径。 |
+| 3.16     | 增加 `agent.metrics`                   | 可选的工具名称、耗时、模型、上下文和用量合计。                            |
+| 3.19     | 指标中的 `requests`                    | 当前分支最近最多 128 次有测量数据的请求。                                 |
+| 3.21     | 指标中的 `pending` 和 `selected`       | 运行中的请求估算输出量、当前选中的主会话。                                |
+| 3.21     | 在指标基础上增加 `agent.sessionTitles` | 标题可能包含用户原文，仅在确有需要时申请。                                |
 
 按会话 ID 和通道分组。每条时间线用 `seq` 排序，用 `call` 配对开始与结束。非零的 `worker` 指向上级子任务调用。历史回放缺少原始计时，缺失的耗时应显示为不可用。只有实测耗时大于零时，才用 `1000 × output / durationMs` 计算每秒有效输出的 token 数。首个 token 可能来自推理或工具参数。不要在每次回调时重复累加会话总用量。
 
@@ -85,7 +90,11 @@ export default mount
     }
   ],
   "skills": [
-    { "id": "measure", "description": "Count words", "body": "Use count on the supplied text." }
+    {
+      "id": "measure",
+      "description": "Count words",
+      "body": "Use count on the supplied text."
+    }
   ]
 }
 ```
@@ -106,8 +115,11 @@ const result = ctx.binding.kind === "page" ? ctx.binding.result : undefined
 if (result) {
   const value = result.value
   if (
-    typeof value === "object" && value !== null && "words" in value &&
-    typeof value.words === "number" && Number.isSafeInteger(value.words) &&
+    typeof value === "object" &&
+    value !== null &&
+    "words" in value &&
+    typeof value.words === "number" &&
+    Number.isSafeInteger(value.words) &&
     value.words >= 0
   ) {
     output.textContent = "Words: " + value.words

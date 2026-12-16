@@ -15,13 +15,13 @@ import { Badge } from "@astrojs/starlight/components"
 
 ## ResourceMount
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L128)
-
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L316)
 
 ```ts
-interface ResourceMount extends Disposable { /* members below */ }
+interface ResourceMount extends Disposable {
+  /* members below */
+}
 ```
-
 
 ### ResourceMount.refresh
 
@@ -29,11 +29,9 @@ interface ResourceMount extends Disposable { /* members below */ }
 
 重新加载引用的资源。
 
-
 ```ts
 refresh(): Promise<void>;
 ```
-
 
 返回值: `Promise<void>`.
 
@@ -41,7 +39,7 @@ refresh(): Promise<void>;
 
 ## HostResources
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L131)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L319)
 
 ### HostResources.listViews
 
@@ -49,14 +47,13 @@ refresh(): Promise<void>;
 
 列出相对路径可用的文件预览或已保存的 Eidos 视图。
 
-
 ```ts
 listViews(path: string): Promise<ResourceViewInfo[]>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `path` | `string` | 是 |
+| 参数   | 类型     | 必填 |
+| ------ | -------- | ---- |
+| `path` | `string` | 是   |
 
 返回值: `Promise<ResourceViewInfo[]>`.
 
@@ -66,15 +63,14 @@ listViews(path: string): Promise<ResourceViewInfo[]>;
 
 在矩形元素中挂载由宿主渲染的只读资源。
 
-
 ```ts
 mount(element: HTMLElement, source: ResourceSource): Promise<ResourceMount>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `element` | `HTMLElement` | 是 |
-| `source` | `ResourceSource` | 是 |
+| 参数      | 类型             | 必填 |
+| --------- | ---------------- | ---- |
+| `element` | `HTMLElement`    | 是   |
+| `source`  | `ResourceSource` | 是   |
 
 返回值: `Promise<ResourceMount>`.
 
@@ -82,45 +78,39 @@ mount(element: HTMLElement, source: ResourceSource): Promise<ResourceMount>;
 
 ## OpenFileTarget
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L840)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1038)
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
-export type OpenFileTarget = "main" | "sidebar";
+export type OpenFileTarget = "main" | "sidebar"
 ```
-
 
 ## OpenFileOptions
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L841)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1039)
 
 ### OpenFileOptions.target
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 target?: OpenFileTarget;
 ```
-
 
 关联类型: [OpenFileTarget](/zh-cn/plugins/api/ui/#openfiletarget).
 
 ## HostUI
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L845)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1043)
 
 ### HostUI.resources
 
 支持宿主: <Badge text="Lite" variant="note" />
 
-
 ```ts
 resources?: HostResources;
 ```
-
 
 ### HostUI.notify
 
@@ -128,14 +118,13 @@ resources?: HostResources;
 
 显示宿主通知。
 
-
 ```ts
 notify(message: string): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `message` | `string` | 是 |
+| 参数      | 类型     | 必填 |
+| --------- | -------- | ---- |
+| `message` | `string` | 是   |
 
 返回值: `Promise<void>`.
 
@@ -145,14 +134,13 @@ notify(message: string): Promise<void>;
 
 请求宿主导出生成的字节，取消是正常返回结果。
 
-
 ```ts
 exportFile?(request: FileExportRequest): Promise<FileExportResult>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `request` | `FileExportRequest` | 是 |
+| 参数      | 类型                | 必填 |
+| --------- | ------------------- | ---- |
+| `request` | `FileExportRequest` | 是   |
 
 返回值: `Promise<FileExportResult>`.
 
@@ -162,11 +150,9 @@ exportFile?(request: FileExportRequest): Promise<FileExportResult>;
 
 当前贡献可用的打开位置。请求右侧栏前请检查 `ui.openFileTargets?.includes("sidebar")`。旧宿主可能省略该列表并忽略第二个参数。需要在这些宿主打开主编辑区时，省略 `options`。
 
-
 ```ts
 readonly openFileTargets?: readonly OpenFileTarget[];
 ```
-
 
 ### HostUI.openFile
 
@@ -174,15 +160,14 @@ readonly openFileTargets?: readonly OpenFileTarget[];
 
 打开已有的 Space 相对路径文件，默认目标是主区域（`main`）。Lite API 3.13 的独立 View 和普通命令支持 `openFile(path, { target: "sidebar" })`，在右侧栏打开文件并保留主区域的 View。在右侧栏打开其他文件需要 `workspace.files` 读取权限。
 
-
 ```ts
 openFile?(relativePath: string, options?: OpenFileOptions): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `relativePath` | `string` | 是 |
-| `options` | `OpenFileOptions` | 否 |
+| 参数           | 类型              | 必填 |
+| -------------- | ----------------- | ---- |
+| `relativePath` | `string`          | 是   |
+| `options`      | `OpenFileOptions` | 否   |
 
 返回值: `Promise<void>`.
 
@@ -192,15 +177,14 @@ openFile?(relativePath: string, options?: OpenFileOptions): Promise<void>;
 
 跳转到本插件声明的页面 View。在 Lite 中，省略 route 会复用主区域已打开的同一贡献页面，不销毁 iframe 或改变绑定。显式传入任意 route（包括空字符串）会创建新绑定并重新挂载；不同页面贡献仍正常挂载。有状态页面可通过已有订阅更新内容。
 
-
 ```ts
 navigate?(viewId: string, route?: string): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `viewId` | `string` | 是 |
-| `route` | `string` | 否 |
+| 参数     | 类型     | 必填 |
+| -------- | -------- | ---- |
+| `viewId` | `string` | 是   |
+| `route`  | `string` | 否   |
 
 返回值: `Promise<void>`.
 

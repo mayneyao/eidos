@@ -1,0 +1,24 @@
+.pi-generated-image {
+  margin: 8px 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.pi-panel .pi-generated-image button.pi-sent-image {
+  display: grid;
+  padding: 0;
+  width: fit-content;
+  max-width: 100%;
+  height: auto;
+  min-height: 96px;
+  background: var(--surface-hover);
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.pi-panel .pi-generated-image .pi-sent-image img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+}

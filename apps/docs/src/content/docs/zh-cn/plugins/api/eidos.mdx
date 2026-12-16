@@ -15,27 +15,23 @@ import { Badge } from "@astrojs/starlight/components"
 
 ## EidosTable
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L742)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L940)
 
 ### EidosTable.tableId
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Serve" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly tableId: string;
 ```
-
 
 ### EidosTable.viewId
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Serve" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly viewId: string;
 ```
-
 
 ### EidosTable.readContext
 
@@ -43,11 +39,9 @@ readonly viewId: string;
 
 读取绑定表格的字段与已保存视图信息。
 
-
 ```ts
 readContext(): Promise<EidosTableSnapshot>;
 ```
-
 
 返回值: `Promise<EidosTableSnapshot>`.
 
@@ -57,7 +51,6 @@ readContext(): Promise<EidosTableSnapshot>;
 
 分页读取绑定表格中的记录。
 
-
 ```ts
 readRows(options: {
     offset: number;
@@ -65,9 +58,9 @@ readRows(options: {
 }): Promise<EidosFileRowPage>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `options` | `{     offset: number;     limit: number; }` | 是 |
+| 参数      | 类型                                         | 必填 |
+| --------- | -------------------------------------------- | ---- |
+| `options` | `{     offset: number;     limit: number; }` | 是   |
 
 返回值: `Promise<EidosFileRowPage>`.
 
@@ -77,14 +70,13 @@ readRows(options: {
 
 按字段 ID 和指定指标聚合记录。
 
-
 ```ts
 aggregate(options: TableAggregateOptions): Promise<TableAggregateResult>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `options` | `TableAggregateOptions` | 是 |
+| 参数      | 类型                    | 必填 |
+| --------- | ----------------------- | ---- |
+| `options` | `TableAggregateOptions` | 是   |
 
 返回值: `Promise<TableAggregateResult>`.
 
@@ -94,14 +86,13 @@ aggregate(options: TableAggregateOptions): Promise<TableAggregateResult>;
 
 替换已保存视图的插件配置，调用前应自行合并需要保留的键。
 
-
 ```ts
 setViewConfig(config: Record<string, unknown>): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `config` | `Record<string, unknown>` | 是 |
+| 参数     | 类型                      | 必填 |
+| -------- | ------------------------- | ---- |
+| `config` | `Record<string, unknown>` | 是   |
 
 返回值: `Promise<void>`.
 
@@ -111,14 +102,13 @@ setViewConfig(config: Record<string, unknown>): Promise<void>;
 
 在宿主中打开记录。
 
-
 ```ts
 openRecord(rowId: string): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `rowId` | `string` | 是 |
+| 参数    | 类型     | 必填 |
+| ------- | -------- | ---- |
+| `rowId` | `string` | 是   |
 
 返回值: `Promise<void>`.
 
@@ -128,14 +118,13 @@ openRecord(rowId: string): Promise<void>;
 
 接收失效通知，收到后重新读取当前数据。
 
-
 ```ts
 watch(listener: () => void): Disposable;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `listener` | `() => void` | 是 |
+| 参数       | 类型         | 必填 |
+| ---------- | ------------ | ---- |
+| `listener` | `() => void` | 是   |
 
 返回值: `Disposable`.
 
@@ -143,43 +132,37 @@ watch(listener: () => void): Disposable;
 
 ## EidosCapabilities
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L767)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L965)
 
 ### EidosCapabilities.schema
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly schema?: EidosSchema;
 ```
-
 
 ### EidosCapabilities.table
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Serve" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly table?: EidosTable;
 ```
-
 
 ### EidosCapabilities.config
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly config?: EidosConfig;
 ```
-
 
 关联类型: [EidosSchema](/zh-cn/plugins/api/eidos/#eidosschema), [EidosTable](/zh-cn/plugins/api/eidos/#eidostable), [EidosConfig](/zh-cn/plugins/api/eidos/#eidosconfig).
 
 ## EidosSchema
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L772)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L970)
 
 ### EidosSchema.listTables
 
@@ -187,14 +170,12 @@ readonly config?: EidosConfig;
 
 列出当前 Eidos 文件中的表格。
 
-
 ```ts
 listTables(): Promise<Array<{
     id: string;
     name: string;
 }>>;
 ```
-
 
 返回值: `Promise<Array<{     id: string;     name: string; }>>`.
 
@@ -204,22 +185,21 @@ listTables(): Promise<Array<{
 
 读取当前文件中指定表格的字段。
 
-
 ```ts
 readTable(tableId: string): Promise<{
     fields: EidosFileFieldInfo[];
 }>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `tableId` | `string` | 是 |
+| 参数      | 类型     | 必填 |
+| --------- | -------- | ---- |
+| `tableId` | `string` | 是   |
 
 返回值: `Promise<{     fields: EidosFileFieldInfo[]; }>`.
 
 ## EidosConfig
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L777)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L975)
 
 ### EidosConfig.read
 
@@ -227,14 +207,13 @@ readTable(tableId: string): Promise<{
 
 读取指定表格中本插件的配置及版本。
 
-
 ```ts
 read(tableId: string): Promise<EidosConfigSnapshot>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `tableId` | `string` | 是 |
+| 参数      | 类型     | 必填 |
+| --------- | -------- | ---- |
+| `tableId` | `string` | 是   |
 
 返回值: `Promise<EidosConfigSnapshot>`.
 
@@ -244,7 +223,6 @@ read(tableId: string): Promise<EidosConfigSnapshot>;
 
 expectedVersion 匹配时替换配置，版本过期会返回 STALE_REVISION。
 
-
 ```ts
 write(tableId: string, input: {
     value: JsonObject | null;
@@ -252,10 +230,10 @@ write(tableId: string, input: {
 }): Promise<EidosConfigSnapshot>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `tableId` | `string` | 是 |
-| `input` | `{     value: JsonObject &#124; null;     expectedVersion: string; }` | 是 |
+| 参数      | 类型                                                                  | 必填 |
+| --------- | --------------------------------------------------------------------- | ---- |
+| `tableId` | `string`                                                              | 是   |
+| `input`   | `{     value: JsonObject &#124; null;     expectedVersion: string; }` | 是   |
 
 返回值: `Promise<EidosConfigSnapshot>`.
 
@@ -265,15 +243,14 @@ write(tableId: string, input: {
 
 订阅失效通知，不包含初始值；通知可能包含无关变更。
 
-
 ```ts
 watch(tableId: string, listener: () => void): Disposable;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `tableId` | `string` | 是 |
-| `listener` | `() => void` | 是 |
+| 参数       | 类型         | 必填 |
+| ---------- | ------------ | ---- |
+| `tableId`  | `string`     | 是   |
+| `listener` | `() => void` | 是   |
 
 返回值: `Disposable`.
 

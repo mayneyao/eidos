@@ -14,6 +14,16 @@ export interface PluginRequest {
   apiVersion: 1
   id: string
   method:
+    | "ai.classify"
+    | "ai.generateImage"
+    | "eidosFiles.open"
+    | "eidosFiles.read"
+    | "eidosFiles.createTable"
+    | "eidosFiles.addField"
+    | "eidosFiles.insert"
+    | "eidosFiles.update"
+    | "eidosFiles.delete"
+    | "eidosFiles.readAttachment"
     | "view.ready"
     | "eidos.tables"
     | "eidos.table"
@@ -37,6 +47,7 @@ export interface PluginRequest {
     | "sidecar.start"
     | "sidecar.stop"
     | "sidecar.send"
+    | "agent.askSkill"
     | "agent.proposeDraft"
     | "agent.database"
     | "agent.observe"
@@ -124,10 +135,21 @@ export function parseRequest(value: unknown): PluginRequest {
     Object.keys(r).sort().join() !== "apiVersion,id,method,params,protocol" ||
     r.protocol !== PLUGIN_PROTOCOL ||
     r.apiVersion !== 1 ||
+    typeof r.method !== "string" ||
     typeof r.id !== "string" ||
     !r.id ||
     r.id.length > 128 ||
     ![
+      "ai.classify",
+      "ai.generateImage",
+      "eidosFiles.open",
+      "eidosFiles.read",
+      "eidosFiles.createTable",
+      "eidosFiles.addField",
+      "eidosFiles.insert",
+      "eidosFiles.update",
+      "eidosFiles.delete",
+      "eidosFiles.readAttachment",
       "view.ready",
       "eidos.tables",
       "eidos.table",
@@ -151,6 +173,7 @@ export function parseRequest(value: unknown): PluginRequest {
       "sidecar.start",
       "sidecar.stop",
       "sidecar.send",
+      "agent.askSkill",
       "agent.proposeDraft",
       "agent.database",
       "agent.observe",

@@ -1865,6 +1865,32 @@ export class GraftClient {
     return { ...history, commits }
   }
 
+  async isAncestor(
+    root: string,
+    ancestor: string,
+    descendant: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<boolean> {
+    const pending = [descendant]
+    const visited = new Set<string>()
+    while (pending.length && visited.size < 10_000) {
+      const id = pending.pop()
+      if (!id) break
+      if (id === ancestor) return true
+      if (visited.has(id)) continue
+      visited.add(id)
+      const details = record(
+        await this.runSdk(root, "commitDetails", [id], options)
+      )
+      const parents = stringArray(details.parents)
+      const parent = stringValue(details.parent)
+      for (const next of parents.length ? parents : parent ? [parent] : []) {
+        if (!visited.has(next)) pending.push(next)
+      }
+    }
+    return false
+  }
+
   async inspectIgnore(
     root: string,
     relativePath: string,

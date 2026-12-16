@@ -5,9 +5,24 @@ import {
   useRef,
   useState,
 } from "react"
+import { createPortal } from "react-dom"
+import {
+  ReferenceList,
+  type Reference,
+  type SpaceReference,
+} from "../agent-references"
+import {
+  ReferenceNode,
+  referenceExport,
+  referenceMark,
+  referenceParts,
+} from "./reference-node"
 import { Bold, Italic, Code, Strikethrough } from "lucide-react"
 import {
   createEditor,
+  $isTextNode,
+  HISTORY_PUSH_TAG,
+  type RangeSelection,
   $isElementNode,
   $getRoot,
   $getSelection,
@@ -56,6 +71,7 @@ export interface ComposerHandle {
   focus(options?: FocusOptions): void
   closest(selector: string): Element | null
   moveCaret(offset?: number): void
+  insertReferences(items: Reference[], query?: string): boolean
 }
 type Props = Pick<
   React.HTMLAttributes<HTMLElement>,
@@ -63,14 +79,27 @@ type Props = Pick<
 > & {
   value: string
   placeholder: string
-  onChange: (value: string, caret: number) => void
+  references?: Reference[]
+  open?: (item: SpaceReference) => void
+  jump?: (id: string, entry?: string) => void
+  onChange: (value: string, caret: number, refs?: Reference[]) => void
   onKeyDown: React.KeyboardEventHandler<HTMLElement>
   onImages: (files: File[]) => void
 }
 
 export const AgentComposer = forwardRef<ComposerHandle, Props>(
   function AgentComposer(
-    { value, placeholder, onChange, onKeyDown, onImages, ...attrs },
+    {
+      value,
+      placeholder,
+      onChange,
+      onKeyDown,
+      onImages,
+      references,
+      open,
+      jump,
+      ...attrs
+    },
     ref
   ) {
     const { t } = useEidosLiteI18n()
@@ -78,6 +107,9 @@ export const AgentComposer = forwardRef<ComposerHandle, Props>(
     const plain = useRef<HTMLTextAreaElement>(null)
     const instance = useRef<LexicalEditor | null>(null)
     const output = useRef<string | undefined>(undefined)
+    const lastRange = useRef<RangeSelection | null>(null)
+    const outputRefs = useRef<Reference[] | undefined>(undefined)
+    const [decorators, setDecorators] = useState<Record<string, Reference>>({})
     const [selected, setSelected] = useState<string[]>([])
     const change = useRef(onChange)
     useLayoutEffect(() => {
@@ -89,6 +121,38 @@ export const AgentComposer = forwardRef<ComposerHandle, Props>(
         focus: (options) => (root.current ?? plain.current)?.focus(options),
         closest: (selector) =>
           (root.current ?? plain.current)?.closest(selector) ?? null,
+        insertReferences(items, query) {
+          const editor = instance.current
+          if (!editor || !items.length) return false
+          editor.update(
+            () => {
+              let range = $getSelection()
+              if (!$isRangeSelection(range)) {
+                range = lastRange.current?.clone() ?? $getRoot().selectEnd()
+                $setSelection(range)
+              }
+              if (!$isRangeSelection(range)) return
+              if (query !== undefined) {
+                const { anchor } = range
+                const node = anchor.getNode()
+                const start = anchor.offset - query.length - 1
+                if (
+                  !$isTextNode(node) ||
+                  start < 0 ||
+                  node.getTextContent().slice(start, anchor.offset) !==
+                    "@" + query
+                )
+                  return
+                range.anchor.set(node.getKey(), start, "text")
+              }
+              const nodes = items.map((item) => new ReferenceNode(item))
+              range.insertNodes(nodes)
+              nodes.at(-1)!.selectNext(0, 0)
+            },
+            { discrete: true, tag: HISTORY_PUSH_TAG }
+          )
+          return true
+        },
         moveCaret(offset) {
           if (plain.current) {
             const at = offset ?? plain.current.value.length
@@ -122,6 +186,7 @@ export const AgentComposer = forwardRef<ComposerHandle, Props>(
       if (!root.current) return
       const editor = createEditor({
         namespace: "chat",
+        nodes: [ReferenceNode],
         theme: { text: { strikethrough: "pi-strike", code: "pi-inline-code" } },
         onError(error) {
           throw error
@@ -131,12 +196,24 @@ export const AgentComposer = forwardRef<ComposerHandle, Props>(
       editor.setRootElement(root.current)
       const dispose = [
         registerRichText(editor),
+        editor.registerDecoratorListener<Reference>(setDecorators),
         registerHistory(editor, createEmptyHistoryState(), 300),
         registerMarkdownShortcuts(editor, formats),
         editor.registerCommand(
           PASTE_COMMAND,
           (event) => {
             if ("clipboardData" in event && event.clipboardData) {
+              // Only use rich paste for references copied from another composer.
+              const data = event.clipboardData.getData(
+                "application/x-lexical-editor"
+              )
+              if (data && data.includes('"space-reference"')) {
+                try {
+                  if (JSON.parse(data).namespace === "chat") return false
+                } catch {
+                  /* use plain text */
+                }
+              }
               event.preventDefault()
               const selection = $getSelection()
               if ($isRangeSelection(selection))
@@ -153,6 +230,8 @@ export const AgentComposer = forwardRef<ComposerHandle, Props>(
           ({ editorState, tags, dirtyElements, dirtyLeaves }) =>
             editorState.read(() => {
               const selection = $getSelection()
+              if ($isRangeSelection(selection))
+                lastRange.current = selection.clone()
               if ($isRangeSelection(selection) && !selection.isCollapsed()) {
                 setSelected([
                   "range",
@@ -166,20 +245,28 @@ export const AgentComposer = forwardRef<ComposerHandle, Props>(
                 (!dirtyElements.size && !dirtyLeaves.size)
               )
                 return
+              const refs: Reference[] = []
+              const serializers = [referenceExport(refs), ...formats]
               const text = promptText(
-                $convertToMarkdownString(formats, undefined, true)
+                $convertToMarkdownString(serializers, undefined, true)
               )
-              if (text === output.current) return
+              const previous = outputRefs.current
+              const sameRefs =
+                refs.length === (previous?.length ?? 0) &&
+                refs.every((item, i) => item === previous?.[i])
+              if (text === output.current && sameRefs) return
+              outputRefs.current = sameRefs ? previous : refs
               output.current = text
               let caret = text.length
               if (text.includes("@") && $isRangeSelection(selection)) {
                 const prefix = selection.clone()
                 prefix.anchor.set($getRoot().getKey(), 0, "element")
                 caret = promptText(
-                  $convertSelectionToMarkdownString(formats, prefix, true)
+                  $convertSelectionToMarkdownString(serializers, prefix, true)
                 ).length
               }
-              change.current(text, caret)
+              if (!sameRefs) change.current(text, caret, refs)
+              else change.current(text, caret)
             })
         ),
       ]
@@ -188,22 +275,56 @@ export const AgentComposer = forwardRef<ComposerHandle, Props>(
         editor.setRootElement(null)
         instance.current = null
         output.current = undefined
+        outputRefs.current = undefined
+        lastRange.current = null
       }
     }, [])
     useLayoutEffect(() => {
       const editor = instance.current
-      if (!editor || value === output.current) return
+      if (
+        !editor ||
+        (value === output.current &&
+          (references === outputRefs.current ||
+            (references?.length === outputRefs.current?.length &&
+              references?.every((r, i) => r === outputRefs.current?.[i]))))
+      )
+        return
       output.current = value
+      outputRefs.current = references
+      lastRange.current = null
       editor.update(
         () => {
-          $convertFromMarkdownString(value, formats, undefined, true)
+          const refs = references ?? []
+          const { legacyIndices } = referenceParts(value, refs)
+          const prefix = legacyIndices
+            .map((i) => referenceMark(refs[i], i))
+            .join("")
+          $convertFromMarkdownString(
+            prefix + value,
+            [
+              {
+                type: "text-match",
+                dependencies: [ReferenceNode],
+                regExp: /$^/,
+                importRegExp: /【(\d+)·[^【】\n]*】/,
+                replace(node, match) {
+                  const i = Number(match[1]) - 1
+                  if (refs[i] && match[0] === referenceMark(refs[i], i))
+                    node.replace(new ReferenceNode(refs[i]))
+                },
+              },
+              ...formats,
+            ],
+            undefined,
+            true
+          )
           if (document.activeElement === root.current) $getRoot().selectEnd()
           else $setSelection(null)
         },
         { tag: "draft", discrete: true }
       )
       editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined)
-    }, [value])
+    }, [value, references])
     const paste: React.ClipboardEventHandler<HTMLElement> = (event) => {
       const files = Array.from(event.clipboardData.files)
       if (!files.length) return
@@ -227,6 +348,16 @@ export const AgentComposer = forwardRef<ComposerHandle, Props>(
       )
     return (
       <>
+        {Object.entries(decorators).map(([key, item]) => {
+          const target = instance.current?.getElementByKey(key)
+          return target
+            ? createPortal(
+                <ReferenceList inline items={[item]} open={open} jump={jump} />,
+                target,
+                key
+              )
+            : null
+        })}
         {selected.length > 0 && (
           <div className="pi-format">
             {actions.map(([format, label, Icon]) => (
@@ -254,7 +385,9 @@ export const AgentComposer = forwardRef<ComposerHandle, Props>(
           role="textbox"
           aria-multiline="true"
           aria-placeholder={placeholder}
-          data-placeholder={value ? undefined : placeholder}
+          data-placeholder={
+            value || references?.length ? undefined : placeholder
+          }
           onPasteCapture={paste}
           onKeyDownCapture={(e) => {
             onKeyDown(e)

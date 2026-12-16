@@ -96,17 +96,17 @@ function CreateWithAgent({ onNewSkill }: { onNewSkill(name: string): void }) {
   if (
     loading ||
     failure ||
-    !skills.some((s) => s.enabled && s.name === "lite:plugin")
+    !skills.some((s) => s.enabled && s.name === "pite:plugin")
   )
     return null
   return (
     <button
       type="button"
       className="settings-button settings-button-quiet"
-      onClick={() => onNewSkill("lite:plugin")}
+      onClick={() => onNewSkill("pite:plugin")}
     >
       <MessagesSquare size={14} aria-hidden="true" />
-      {t("Create with Agent")}
+      {t("Create with Pite")}
     </button>
   )
 }

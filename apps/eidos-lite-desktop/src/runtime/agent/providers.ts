@@ -5,11 +5,13 @@ import {
   readCatalog,
   testModel,
 } from "./provider-checks"
+import { googleWithImages } from "./gemini-images"
+import { imageCatalog } from "./image-generation"
 import { registerLazyOAuthFlows } from "@earendil-works/pi-ai/lazy-oauth"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import {
   ModelRuntime,
   readStoredCredential,
@@ -64,7 +66,9 @@ function providerCatalog(runtime: ModelRuntime): ProviderOption[] {
     const apiKey =
       !!p.auth?.apiKey &&
       !needsConfiguration.has(p.id) &&
-      runtime.getModels(p.id).length > 0
+      (runtime.getModels(p.id).length > 0 ||
+        runtime.getModelsOfType("classifier", p.id).length > 0 ||
+        runtime.getModelsOfType("image", p.id).length > 0)
     return login || apiKey
       ? [{ id: p.id, name: labels.get(p.id) ?? p.name ?? p.id, login, apiKey }]
       : []
@@ -225,12 +229,49 @@ async function readIgnored(agentDir: string) {
   }
 }
 
-async function writeIgnored(agentDir: string, ids: Set<string>) {
+async function writePreference(agentDir: string, name: string, value: unknown) {
   await mkdir(agentDir, { recursive: true, mode: 0o700 })
-  const file = join(agentDir, "ignored-providers.json")
-  const temp = file + "." + process.pid + ".tmp"
-  await writeFile(temp, JSON.stringify([...ids]), { mode: 0o600, flag: "wx" })
-  await rename(temp, file)
+  const file = join(agentDir, name)
+  const temp = file + "." + randomUUID() + ".tmp"
+  try {
+    await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: "wx" })
+    await rename(temp, file)
+  } finally {
+    await rm(temp, { force: true }).catch(() => {})
+  }
+}
+
+export async function classifierCatalog(
+  runtime: ModelRuntime,
+  ignored: (provider: string) => boolean
+) {
+  const models = await runtime.getAvailableOfType("classifier")
+  return new Map(
+    models
+      .filter((m) => !ignored(m.provider))
+      .map((m) => [m.provider + "/" + m.id, m])
+  )
+}
+
+export function defaultImageModel(
+  agentDir: string,
+  images: ReadonlyMap<string, unknown>
+) {
+  return defaultCapabilityModel(agentDir, images, "image")
+}
+export async function defaultCapabilityModel(
+  agentDir: string,
+  images: ReadonlyMap<string, unknown>,
+  kind: "image" | "classifier" = "image"
+): Promise<string | undefined> {
+  try {
+    const id: unknown = JSON.parse(
+      await readFile(join(agentDir, kind + "-model.json"), "utf8")
+    )
+    return typeof id === "string" && images.has(id) ? id : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export async function providerRuntime(agentDir: string, dirs: string[]) {
@@ -265,6 +306,7 @@ export async function providerRuntime(agentDir: string, dirs: string[]) {
         .find((path) => existsSync(path)) ?? join(agentDir, "models.json"),
     modelsStorePath: join(agentDir, "models-store.json"),
   })
+  runtime.registerNativeProvider(googleWithImages())
   const custom = new Map<string, Custom>()
   for (const [id, store] of sources) {
     if (store !== local || !id.startsWith("lite-")) continue
@@ -443,6 +485,8 @@ export async function configureProvider(
       action.type !== "refresh" &&
       action.type !== "ignore" &&
       action.type !== "restore" &&
+      action.type !== "image-model" &&
+      action.type !== "classifier-model" &&
       action.type !== "verify" &&
       action.type !== "test"
     )
@@ -456,17 +500,21 @@ export async function configureProvider(
       isIgnored,
     } = await providerRuntime(agentDir, providerDirs)
     const models = runtime.getAvailableSnapshot()
+    const classifiers = await classifierCatalog(runtime, () => false)
+    const classifierProviders = [...classifiers.values()].map((m) => m.provider)
     if (action.type === "ignore" || action.type === "restore") {
       const id = action.provider
       if (
         typeof id !== "string" ||
         sources.get(id) === store ||
-        (!sources.has(id) && !models.some((m) => m.provider === id))
+        (!sources.has(id) &&
+          !classifierProviders.includes(id) &&
+          !models.some((m) => m.provider === id))
       )
         return invalid
       if (action.type === "ignore") ignored.add(id)
       else ignored.delete(id)
-      await writeIgnored(agentDir, ignored)
+      await writePreference(agentDir, "ignored-providers.json", [...ignored])
     }
     if (action.type === "verify" || action.type === "test") {
       const available = models.filter((m) => m.provider === action.provider)
@@ -485,10 +533,18 @@ export async function configureProvider(
       if (!model) return invalid
       return { providers: [], ...(await testModel(runtime, model)) }
     }
+    for (const [key, m] of classifiers)
+      if (isIgnored(m.provider)) classifiers.delete(key)
+    if (action.type === "classifier-model") {
+      if (action.model !== null && !classifiers.has(action.model))
+        return invalid
+      await writePreference(agentDir, "classifier-model.json", action.model)
+    }
     const providers: ProviderSummary[] = []
     for (const id of new Set([
       ...sources.keys(),
       ...models.map((m) => m.provider),
+      ...classifierProviders,
     ])) {
       const source = sources.get(id)
       const info = custom.get(id)
@@ -524,7 +580,23 @@ export async function configureProvider(
         model: info?.models ? undefined : info?.model,
       })
     }
-    return { providers, catalog }
+    const images = await imageCatalog(runtime, isIgnored).catch(() => new Map())
+    if (action.type === "image-model") {
+      if (action.model !== null && !images.has(action.model)) return invalid
+      await writePreference(agentDir, "image-model.json", action.model)
+    }
+    return {
+      providers,
+      catalog,
+      imageModels: [...images.keys()],
+      classifierModels: [...classifiers.keys()],
+      defaultClassifierModel: await defaultCapabilityModel(
+        agentDir,
+        classifiers,
+        "classifier"
+      ),
+      defaultImageModel: await defaultImageModel(agentDir, images),
+    }
   } catch {
     return {
       providers: [],

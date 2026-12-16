@@ -15,27 +15,23 @@ Signatures, parameters and return types are generated from the SDK. Optional mem
 
 ## EidosTable
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L742)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L940)
 
 ### EidosTable.tableId
 
 Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Serve" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly tableId: string;
 ```
-
 
 ### EidosTable.viewId
 
 Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Serve" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly viewId: string;
 ```
-
 
 ### EidosTable.readContext
 
@@ -43,11 +39,9 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Serve" varian
 
 Read fields and saved-view information for the bound table.
 
-
 ```ts
 readContext(): Promise<EidosTableSnapshot>;
 ```
-
 
 Returns: `Promise<EidosTableSnapshot>`.
 
@@ -57,7 +51,6 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Serve" varian
 
 Read a page of records from the bound table.
 
-
 ```ts
 readRows(options: {
     offset: number;
@@ -65,9 +58,9 @@ readRows(options: {
 }): Promise<EidosFileRowPage>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `options` | `{     offset: number;     limit: number; }` | Yes |
+| Parameter | Type                                         | Required |
+| --------- | -------------------------------------------- | -------- |
+| `options` | `{     offset: number;     limit: number; }` | Yes      |
 
 Returns: `Promise<EidosFileRowPage>`.
 
@@ -77,14 +70,13 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Serve" varian
 
 Aggregate records using field IDs and the selected metric.
 
-
 ```ts
 aggregate(options: TableAggregateOptions): Promise<TableAggregateResult>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `options` | `TableAggregateOptions` | Yes |
+| Parameter | Type                    | Required |
+| --------- | ----------------------- | -------- |
+| `options` | `TableAggregateOptions` | Yes      |
 
 Returns: `Promise<TableAggregateResult>`.
 
@@ -94,14 +86,13 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Serve" varian
 
 Replace the saved view's plugin configuration. Merge retained keys before calling.
 
-
 ```ts
 setViewConfig(config: Record<string, unknown>): Promise<void>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `config` | `Record<string, unknown>` | Yes |
+| Parameter | Type                      | Required |
+| --------- | ------------------------- | -------- |
+| `config`  | `Record<string, unknown>` | Yes      |
 
 Returns: `Promise<void>`.
 
@@ -111,14 +102,13 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Serve" varian
 
 Open a record in the host.
 
-
 ```ts
 openRecord(rowId: string): Promise<void>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `rowId` | `string` | Yes |
+| Parameter | Type     | Required |
+| --------- | -------- | -------- |
+| `rowId`   | `string` | Yes      |
 
 Returns: `Promise<void>`.
 
@@ -128,14 +118,13 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Serve" varian
 
 Receive invalidation hints; reread current data after a notification.
 
-
 ```ts
 watch(listener: () => void): Disposable;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `listener` | `() => void` | Yes |
+| Parameter  | Type         | Required |
+| ---------- | ------------ | -------- |
+| `listener` | `() => void` | Yes      |
 
 Returns: `Disposable`.
 
@@ -143,43 +132,37 @@ Related types: [EidosTableSnapshot](/plugins/api/types/#eidostablesnapshot), [Ta
 
 ## EidosCapabilities
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L767)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L965)
 
 ### EidosCapabilities.schema
 
 Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly schema?: EidosSchema;
 ```
-
 
 ### EidosCapabilities.table
 
 Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Serve" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly table?: EidosTable;
 ```
-
 
 ### EidosCapabilities.config
 
 Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly config?: EidosConfig;
 ```
-
 
 Related types: [EidosSchema](/plugins/api/eidos/#eidosschema), [EidosTable](/plugins/api/eidos/#eidostable), [EidosConfig](/plugins/api/eidos/#eidosconfig).
 
 ## EidosSchema
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L772)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L970)
 
 ### EidosSchema.listTables
 
@@ -187,14 +170,12 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 List tables in the current Eidos file.
 
-
 ```ts
 listTables(): Promise<Array<{
     id: string;
     name: string;
 }>>;
 ```
-
 
 Returns: `Promise<Array<{     id: string;     name: string; }>>`.
 
@@ -204,22 +185,21 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Read the selected table's fields within the current file.
 
-
 ```ts
 readTable(tableId: string): Promise<{
     fields: EidosFileFieldInfo[];
 }>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `tableId` | `string` | Yes |
+| Parameter | Type     | Required |
+| --------- | -------- | -------- |
+| `tableId` | `string` | Yes      |
 
 Returns: `Promise<{     fields: EidosFileFieldInfo[]; }>`.
 
 ## EidosConfig
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L777)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L975)
 
 ### EidosConfig.read
 
@@ -227,14 +207,13 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Read this plugin's configuration and version for a table.
 
-
 ```ts
 read(tableId: string): Promise<EidosConfigSnapshot>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `tableId` | `string` | Yes |
+| Parameter | Type     | Required |
+| --------- | -------- | -------- |
+| `tableId` | `string` | Yes      |
 
 Returns: `Promise<EidosConfigSnapshot>`.
 
@@ -244,7 +223,6 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Replace configuration if expectedVersion matches; a stale version fails with STALE_REVISION.
 
-
 ```ts
 write(tableId: string, input: {
     value: JsonObject | null;
@@ -252,10 +230,10 @@ write(tableId: string, input: {
 }): Promise<EidosConfigSnapshot>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `tableId` | `string` | Yes |
-| `input` | `{     value: JsonObject &#124; null;     expectedVersion: string; }` | Yes |
+| Parameter | Type                                                                  | Required |
+| --------- | --------------------------------------------------------------------- | -------- |
+| `tableId` | `string`                                                              | Yes      |
+| `input`   | `{     value: JsonObject &#124; null;     expectedVersion: string; }` | Yes      |
 
 Returns: `Promise<EidosConfigSnapshot>`.
 
@@ -265,15 +243,14 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Subscribe to invalidation hints without an initial value. Notifications may include unrelated changes.
 
-
 ```ts
 watch(tableId: string, listener: () => void): Disposable;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `tableId` | `string` | Yes |
-| `listener` | `() => void` | Yes |
+| Parameter  | Type         | Required |
+| ---------- | ------------ | -------- |
+| `tableId`  | `string`     | Yes      |
+| `listener` | `() => void` | Yes      |
 
 Returns: `Disposable`.
 

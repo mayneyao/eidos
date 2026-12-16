@@ -56,9 +56,12 @@ it("limits metrics to opted-in listeners and never synthesizes historical timing
     history: [],
     messages: [{ role: "user", text: "secret", turnModel: "test/old" }],
     usage: {
+      cost: { measured: 1, priced: 1, reported: 0, usd: 0.01 },
       requests: [
         {
           index: 1,
+          costUsd: 0.01,
+          costSource: "catalog",
           trigger: "first",
           input: 10,
           output: 2,
@@ -104,11 +107,13 @@ it("limits metrics to opted-in listeners and never synthesizes historical timing
       expect(row.context?.tokens).toBe(3)
       expect(row.usage?.total).toBe(12)
       expect(row.requests?.[0].input).toBe(10)
+      expect(row.requests?.[0].costUsd).toBe(0.01)
+      expect(row.cost?.usd).toBe(0.01)
       expect(JSON.stringify(row)).not.toContain("secret")
     }, true)()
     stream.subscribe(([row]) =>
       expect(JSON.stringify(row)).not.toMatch(
-        /timestamp|duration|toolName|model|usage|context|requests|secret/
+        /timestamp|duration|toolName|model|usage|context|requests|cost|secret/
       )
     )()
   } finally {

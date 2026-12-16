@@ -9,7 +9,68 @@ import { captureAttachment } from "./attachments"
 import { AgentPanel } from "./agent-panel"
 import { AgentModelPicker } from "./composer/agent-model-picker"
 import { AgentWork } from "./conversation/agent-work"
+import { PluginCard } from "./conversation/agent-plugin-card"
 import { ChangeRow } from "./changes/agent-change-set"
+
+it("keeps the file search separate and switches from reading references to generation", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const host = document.createElement("div")
+  const root = createRoot(host)
+  const render = (referencesLoaded: number) =>
+    act(async () =>
+      root.render(
+        <AgentWork
+          live
+          render={() => null}
+          work={[
+            {
+              role: "assistant",
+              text: "",
+              activity: {
+                id: "search",
+                name: "find",
+                target: "deepseek.webp",
+                action: "",
+                status: "done",
+              },
+            },
+            {
+              role: "assistant",
+              text: "",
+              activity: {
+                id: "image",
+                name: "generate_image",
+                target: "",
+                action: "",
+                status: "running",
+                referencesLoaded,
+                referencePaths: [
+                  "deepseek.webp",
+                  "gemini.webp",
+                  "claude.webp",
+                  "gpt.webp",
+                ],
+              },
+            },
+          ]}
+        />
+      )
+    )
+  try {
+    await render(3)
+    expect(host.querySelector(".pi-call")?.textContent).toContain(
+      "deepseek.webp"
+    )
+    expect(host.textContent).toContain("Reading reference image 4/4")
+    await render(4)
+    expect(host.textContent).not.toContain("Reading")
+    expect(host.textContent).toContain("Generating image · Reference images: 4")
+    expect(host.querySelectorAll(".pi-image-references > *")).toHaveLength(4)
+    expect(host.querySelectorAll(".pi-spin")).toHaveLength(1)
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
 
 it("mounts a result on demand and hands its original binding to the sidebar", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
@@ -526,14 +587,135 @@ async function setEffort(host: HTMLElement, index: number) {
   })
 }
 
+it("previews streaming plugin code as inert text and clears progress on stop", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  let push!: (id: string, event: PiEvent) => void
+  vi.stubGlobal("eidosLite", {
+    piCommand: vi.fn(async () => {}),
+    onPiEvent: (fn: typeof push) => {
+      push = fn
+      return () => {}
+    },
+  })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const send = (event: PiEvent) => act(async () => push("x", event))
+  try {
+    await act(async () =>
+      root.render(
+        <AgentPanel visible spaceId="x" source={null} onClose={() => {}} />
+      )
+    )
+    await send({
+      type: "ready",
+      id: "t",
+      models: ["test/pro"],
+      model: "test/pro",
+      history: [],
+      messages: [],
+    })
+    await send({ type: "delta", text: "Building a view." })
+    const progress = {
+      phase: "writing" as const,
+      name: "Map",
+      file: "main.ts",
+      chars: 10,
+      preview: "<button>demo</button>",
+    }
+    await send({ type: "tool-progress", progress })
+    const panel = host.querySelector(".pi-tool-writing")!
+    expect(panel.querySelector("details")?.open).toBe(false)
+    expect(panel.querySelector("pre")?.textContent).toBe(progress.preview)
+    expect(panel.querySelector("pre button")).toBeNull()
+    await act(async () => panel.querySelector("summary")!.click())
+    await send({ type: "tool-progress", progress: { ...progress, chars: 42 } })
+    expect(panel.querySelector("details")?.open).toBe(true)
+    expect(panel.textContent).toContain("42 characters")
+    await send({ type: "stopped" })
+    expect(host.querySelector(".pi-tool-writing")).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+it("offers Update for a different build with the same plugin ID and version", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const draft = {
+    id: "local.studio0123456789abcdef",
+    revision: 1,
+    name: "Poster",
+    source: "export default function mount() {}",
+  }
+  const piPlugin = vi
+    .fn()
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true)
+  vi.stubGlobal("eidosLite", {
+    piPlugin,
+    listPlugins: async () => ({
+      plugins: [
+        {
+          manifest: { id: draft.id, version: "0.1.1" },
+          hash: "installed",
+          enabled: true,
+        },
+      ],
+    }),
+  })
+  const host = document.createElement("div")
+  const root = createRoot(host)
+  const render = (artifact: typeof draft) =>
+    act(async () =>
+      root.render(
+        <PluginCard
+          draft={artifact}
+          spaceId="x"
+          disabled={false}
+          open={vi.fn()}
+        />
+      )
+    )
+  try {
+    await render(draft)
+    const button = () => host.querySelector("button")!
+    expect(button().textContent).toBe("Open")
+    const rebuilt = {
+      ...draft,
+      source: "export default function mount() { return undefined }",
+    }
+    await render(rebuilt)
+    expect(piPlugin).toHaveBeenLastCalledWith("x", rebuilt, "matches")
+    expect(button().textContent).toBe("Update")
+    await act(async () => button().click())
+    expect(button().textContent).toBe("Update")
+    await act(async () => button().click())
+    expect(piPlugin).toHaveBeenLastCalledWith("x", rebuilt, "install")
+    expect(button().textContent).toBe("Open")
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+
 it("installs the latest successful build from its reply and opens the page without a chat command", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   let push!: (id: string, event: PiEvent) => void
   const piPlugin = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true)
+  const setPluginEnabled = vi
+    .fn()
+    .mockRejectedValueOnce(Error("Space changed"))
+    .mockResolvedValue(undefined)
+  const selectPluginTheme = vi.fn(async () => {})
   const open = vi.fn()
   vi.stubGlobal("eidosLite", {
     piCommand: vi.fn(async () => {}),
     piPlugin,
+    setPluginEnabled,
+    selectPluginTheme,
     listPlugins: async () => ({ plugins: [] }),
     onPiEvent: (fn: typeof push) => {
       push = fn
@@ -550,7 +732,7 @@ it("installs the latest successful build from its reply and opens the page witho
     source: "export default function mount(){}",
   }
   const activity = {
-    name: "build_plugin",
+    name: "edit_plugin",
     id: "b",
     target: "",
     action: "",
@@ -565,7 +747,7 @@ it("installs the latest successful build from its reply and opens the page witho
           spaceId="x"
           source={null}
           onClose={() => {}}
-          onOpenPluginPage={open}
+          onOpenPluginInSidebar={open}
         />
       )
     )
@@ -582,7 +764,12 @@ it("installs the latest successful build from its reply and opens the page witho
           {
             role: "assistant",
             text: "",
-            activity: { ...activity, id: "a", pluginRevision: 1 },
+            activity: {
+              ...activity,
+              name: "build_plugin",
+              id: "a",
+              pluginRevision: 1,
+            },
           },
           { role: "assistant", text: "old" },
           { role: "user", text: "revise" },
@@ -602,7 +789,23 @@ it("installs the latest successful build from its reply and opens the page witho
     expect(piPlugin).toHaveBeenCalledWith("x", artifact, "install")
     expect(button().textContent).toBe("Open")
     await act(async () => button().click())
-    expect(open).toHaveBeenCalledWith(artifact.id + "/main")
+    expect(open).toHaveBeenCalledWith(artifact.id + "/main", artifact.name)
+    const disable = () =>
+      host.querySelector<HTMLButtonElement>(
+        '.pi-turn-card [title="Disable in this Space"]'
+      )!
+    expect(disable().textContent).toBe("Disable")
+    await act(async () => disable().click())
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Space changed"
+    )
+    expect(button().textContent).toBe("Open")
+    await act(async () => disable().click())
+    expect(setPluginEnabled).toHaveBeenCalledWith(artifact.id, false)
+    expect(button().textContent).toBe("Enable")
+    expect(disable()).toBeNull()
+    await act(async () => button().click())
+    expect(button().textContent).toBe("Open")
     await act(async () =>
       push("x", {
         type: "ready",
@@ -623,10 +826,143 @@ it("installs the latest successful build from its reply and opens the page witho
     expect(host.querySelector(".pi-turn-card")?.textContent).toContain(
       "Active theme"
     )
-    expect(button()).toBeNull()
+    expect(button().textContent).toBe("Use default theme")
+    await act(async () => button().click())
+    expect(selectPluginTheme).toHaveBeenCalledWith(null)
+    expect(button().textContent).toBe("Apply theme")
+    await act(async () => button().click())
+    expect(button().textContent).toBe("Use default theme")
+    expect(setPluginEnabled).toHaveBeenCalledTimes(2)
+    await act(async () =>
+      push("x", {
+        type: "ready",
+        id: "t",
+        history: [],
+        models: ["test/pro"],
+        model: "test/pro",
+        artifact: {
+          ...artifact,
+          kind: "file",
+          name: "Reader",
+          extensions: ["md"],
+        },
+        messages: [
+          { role: "user", text: "Markdown reader" },
+          { role: "assistant", text: "", activity },
+          { role: "assistant", text: "Reader" },
+        ],
+      })
+    )
+    await act(async () => button().click())
+    expect(host.querySelector(".pi-turn-card")?.textContent).toContain(
+      "Open with"
+    )
+    await act(async () => disable().click())
+    expect(setPluginEnabled).toHaveBeenCalledTimes(3)
+    expect(button().textContent).toBe("Enable")
   } finally {
     await act(async () => root.unmount())
     host.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+it("offers just Open and Disable and opens a page opposite its chat", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const listeners = new Set<(space: string, event: PiEvent) => void>()
+  const artifact = {
+    id: "local.studio0123456789abcdef",
+    revision: 1,
+    name: "Meme Studio",
+    source: "export default function mount(){}",
+  }
+  vi.stubGlobal("eidosLite", {
+    piCommand: vi.fn(async () => {}),
+    piPlugin: vi.fn(async () => true),
+    listPlugins: async () => ({
+      plugins: [
+        {
+          manifest: { id: artifact.id, version: "0.1.1" },
+          hash: "same",
+          enabled: true,
+        },
+      ],
+    }),
+    onPiEvent: (fn: (space: string, event: PiEvent) => void) => {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+  })
+  const host = document.createElement("div")
+  const side = document.createElement("div")
+  const root = createRoot(host)
+  const main = vi.fn()
+  const sidebar = vi.fn()
+  try {
+    await act(async () =>
+      root.render(
+        <AgentPanel
+          visible
+          spaceId="x"
+          source={null}
+          onClose={() => {}}
+          onOpenPluginPage={main}
+          onOpenPluginInSidebar={sidebar}
+          sideChat={{
+            id: "side",
+            ids: new Set(["side"]),
+            host: side,
+            hide: vi.fn(),
+            detach: vi.fn(),
+          }}
+        />
+      )
+    )
+    for (const [channel, container] of [host, side].entries()) {
+      await act(async () =>
+        listeners.forEach((fn) =>
+          fn("x", {
+            type: "ready",
+            id: "session" + channel,
+            channel,
+            history: [],
+            models: ["test"],
+            model: "test",
+            artifact,
+            messages: [
+              { role: "user", text: "Studio" },
+              {
+                role: "assistant",
+                text: "",
+                activity: {
+                  name: "build_plugin",
+                  id: "build",
+                  target: "",
+                  action: "",
+                  status: "done",
+                  pluginRevision: 1,
+                },
+              },
+              { role: "assistant", text: "Ready" },
+            ],
+          })
+        )
+      )
+      const buttons = Array.from(
+        container.querySelectorAll<HTMLButtonElement>(".pi-turn-card button")
+      )
+      expect(buttons.map((button) => button.textContent)).toEqual([
+        "Open",
+        "Disable",
+      ])
+      await act(async () => buttons[0].click())
+      expect(sidebar).toHaveBeenCalledTimes(1)
+      expect(main).toHaveBeenCalledTimes(channel)
+    }
+    expect(sidebar).toHaveBeenCalledWith(artifact.id + "/main", artifact.name)
+    expect(main.mock.calls[0][0]).toBe(artifact.id + "/main")
+  } finally {
+    await act(async () => root.unmount())
     vi.unstubAllGlobals()
   }
 })
@@ -1005,11 +1341,11 @@ it("opens a skill-creator reply for review without writing it", async () => {
         id: "chat",
         history: [],
         messages: [
-          { role: "user", text: "/lite:skill-creator recap" },
+          { role: "user", text: "/pite:skill-creator recap" },
           { role: "assistant", text: "```skill\n" + source + "\n```" },
         ],
         models: [],
-        skill: "lite:skill-creator",
+        skill: "pite:skill-creator",
       })
     )
     await act(async () =>
@@ -1923,6 +2259,21 @@ it("windows long transcripts and flushes the live tail on interruption", async (
     )
     expect(host.querySelectorAll(".pi-log article").length).toBeLessThan(30)
     expect(host.querySelectorAll(".pi-turn-rail button")).toHaveLength(100)
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>(
+          '[data-chat-entry="q99"] [aria-label="Edit message"]'
+        )!
+        .click()
+    )
+    expect(
+      host.querySelector<HTMLTextAreaElement>(".pi-sent-edit textarea")?.value
+    ).toBe("99")
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>(".pi-sent-edit .pi-edit-bar button")!
+        .click()
+    )
     await act(async () => push("a", { type: "delta", text: " one" }))
     await act(async () => {
       push("a", { type: "delta", text: " two" })
@@ -1934,6 +2285,109 @@ it("windows long transcripts and flushes the live tail on interruption", async (
   } finally {
     await act(async () => root.unmount())
     host.remove()
+  }
+})
+
+it("edits a sent prompt in place without replacing the composer draft or removing history before acceptance", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  let push!: (space: string, event: PiEvent) => void
+  const piCommand = vi.fn(async () => {})
+  vi.stubGlobal("eidosLite", {
+    piCommand,
+    onPiEvent: (fn: typeof push) => {
+      push = fn
+      return () => {}
+    },
+  })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const click = (selector: string) =>
+    act(async () => host.querySelector<HTMLButtonElement>(selector)!.click())
+  const type = (input: HTMLTextAreaElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )!.set!.call(input, value)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  const edit = 'button[aria-label="Edit message"]'
+  const refs = '\n\n[Space references]\n[{"path":"notes.md"}]'
+  try {
+    await act(async () =>
+      root.render(
+        <AgentPanel visible spaceId="a" source={null} onClose={() => {}} />
+      )
+    )
+    await act(async () =>
+      push("a", {
+        type: "ready",
+        id: "chat",
+        history: [],
+        models: ["local/test"],
+        model: "local/test",
+        messages: [
+          { role: "user", entryId: "original", text: "First" + refs },
+          {
+            role: "assistant",
+            text: "",
+            activity: {
+              id: "tool",
+              name: "write",
+              status: "done",
+              target: "a.md",
+              action: "",
+            },
+          },
+          { role: "assistant", text: "Old answer" },
+          { role: "user", entryId: "later", text: "Later question" },
+        ],
+      })
+    )
+    const composer = host.querySelector("textarea")!
+    await type(composer, "Unsent draft")
+    await click(edit)
+    expect(document.activeElement).toBe(
+      host.querySelector(".pi-sent-edit textarea")
+    )
+    expect(host.querySelector(".pi-sent-edit")?.textContent).toContain(
+      "won’t undo file changes"
+    )
+    await click(".pi-sent-edit .pi-edit-bar button")
+    expect(host.textContent).toContain("Old answer")
+    await click(edit)
+    await type(host.querySelector(".pi-sent-edit textarea")!, "Revised")
+    await click(".pi-sent-edit .pi-edit-bar button:last-child")
+    expect(piCommand).toHaveBeenLastCalledWith(
+      "a",
+      expect.objectContaining({
+        type: "send",
+        sessionId: "chat",
+        editEntryId: "original",
+        text: "Revised" + refs,
+      })
+    )
+    expect(host.textContent).toContain("Later question")
+    await act(async () =>
+      push("a", { type: "error", message: "Model unavailable" })
+    )
+    expect(
+      host.querySelector<HTMLTextAreaElement>(".pi-sent-edit textarea")?.value
+    ).toBe("Revised")
+    expect(host.textContent).toContain("Later question")
+    await click(".pi-sent-edit .pi-edit-bar button:last-child")
+    await act(async () =>
+      push("a", { type: "turn-model", model: "local/test" })
+    )
+    expect(host.textContent).toContain("Revised")
+    expect(host.textContent).not.toContain("Old answer")
+    expect(host.textContent).not.toContain("Later question")
+    expect(composer.value).toBe("Unsent draft")
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
   }
 })
 
@@ -2095,7 +2549,7 @@ it("starts the marketplace plugin skill in a focused draft without sending", asy
           visible
           spaceId="s"
           route={{ type: "agent", sessionId: null }}
-          startingSkill="lite:plugin"
+          startingSkill="pite:plugin"
           source={null}
           onClose={() => {}}
         />
@@ -2103,7 +2557,7 @@ it("starts the marketplace plugin skill in a focused draft without sending", asy
     )
     const input = host.querySelector("textarea")!
     expect(document.activeElement).toBe(input)
-    expect(input.value).toBe("/lite:plugin ")
+    expect(input.value).toBe("/pite:plugin ")
     expect(commands.map((c) => c.type)).toEqual(["open"])
   } finally {
     await act(async () => root.unmount())
@@ -2224,17 +2678,23 @@ it("retains drafts across panel switches and ignores updates from another Space"
       input.dispatchEvent(new Event("input", { bubbles: true }))
     })
     expect(host.querySelector(".pi-commands")?.textContent).toContain(
-      "/lite:plugin"
+      "/pite:plugin"
     )
     expect(host.querySelector(".pi-commands")?.textContent).toContain(
-      "/lite:eidos"
+      "/pite:eidos"
+    )
+    expect(host.querySelector(".pi-commands")?.textContent).toContain(
+      "/pite:skill-creator"
+    )
+    expect(host.querySelector(".pi-commands")?.textContent).not.toContain(
+      "/lite:"
     )
     await act(async () => {
       input.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
       )
     })
-    expect(input.value).toBe("/lite:plugin ")
+    expect(input.value).toBe("/pite:plugin ")
     expect(piCommand).toHaveBeenCalledTimes(1)
   } finally {
     await act(async () => root.unmount())
@@ -2527,5 +2987,70 @@ it("keeps favorites global and isolates pending model and mode choices by sessio
   } finally {
     await act(async () => root.unmount())
     host.remove()
+  }
+})
+
+it("preserves a space-less skillDraft command without creating a bogus skillContext annotation", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  let emit!: (id: string, event: PiEvent) => void
+  const channels = new Set<number>()
+  vi.stubGlobal("eidosLite", {
+    piActivity: vi.fn(),
+    onPiEvent: (fn: typeof emit) => {
+      emit = fn
+      return () => {}
+    },
+    piCommand: async (_: string, cmd: PiCommand) => {
+      if (cmd.channel !== undefined) channels.add(cmd.channel)
+    },
+  })
+  const host = document.createElement("div")
+  const side = document.createElement("div")
+  document.body.append(host, side)
+  const root = createRoot(host)
+  const onConsumed = vi.fn()
+  try {
+    await act(async () =>
+      root.render(
+        <AgentPanel
+          visible={false}
+          spaceId="a"
+          source={null}
+          incoming={[]}
+          skillDraft="/plugin:demo:run"
+          onConsumed={onConsumed}
+          onClose={() => {}}
+          sideChat={{
+            id: "side",
+            ids: new Set(["side"]),
+            host: side,
+            hide: vi.fn(),
+            detach: vi.fn(),
+          }}
+        />
+      )
+    )
+    for (const channel of channels)
+      await act(async () =>
+        emit("a", {
+          type: "ready",
+          channel,
+          id: "s1",
+          model: "local/model",
+          models: ["local/model"],
+          history: [],
+          messages: [],
+        })
+      )
+    expect(onConsumed).toHaveBeenCalledTimes(1)
+    expect(
+      side.querySelector<HTMLTextAreaElement>(".pi-composer textarea")?.value
+    ).toBe("/plugin:demo:run ")
+    expect(side.querySelector(".pi-notes")).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    side.remove()
+    vi.unstubAllGlobals()
   }
 })

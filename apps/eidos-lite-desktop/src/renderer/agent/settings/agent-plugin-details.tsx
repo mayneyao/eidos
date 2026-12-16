@@ -50,10 +50,10 @@ export function AgentPluginDetails({
     <div className="settings-group">
       <div className="settings-row" data-built-in-plugin="agent">
         <div className="settings-row-copy">
-          <strong>{t("Agent")}</strong>
+          <strong>{t("Pite")}</strong>
           <small>
             {t(
-              "Enabled by default. Turning off Agent stops running tasks and keeps saved conversations."
+              "Enabled by default. Turning off Pite stops running tasks and keeps saved conversations."
             )}
           </small>
         </div>
@@ -61,7 +61,7 @@ export function AgentPluginDetails({
           type="button"
           role="switch"
           className="settings-switch"
-          aria-label={t("Agent")}
+          aria-label={t("Pite")}
           aria-checked={plugins.agent}
           disabled={saving}
           onClick={() =>
@@ -76,7 +76,7 @@ export function AgentPluginDetails({
       {plugins.agent && (
         <div className="settings-row">
           <div className="settings-row-copy">
-            <strong>{t("Agent first")}</strong>
+            <strong>{t("Pite first")}</strong>
             <small>
               {t(
                 "Put Sessions first in the sidebar and open it by default in every Space."
@@ -87,7 +87,7 @@ export function AgentPluginDetails({
             type="button"
             role="switch"
             className="settings-switch"
-            aria-label={t("Agent first")}
+            aria-label={t("Pite first")}
             aria-checked={agentFirst}
             disabled={saving}
             onClick={() => void update({ agentFirst: !agentFirst })}
@@ -102,7 +102,7 @@ export function AgentPluginDetails({
             <strong>{t("Run in background")}</strong>
             <small>
               {t(
-                "Keep this Space open after closing its window so Agent tasks can continue."
+                "Keep this Space open after closing its window so Pite tasks can continue."
               )}
             </small>
           </div>

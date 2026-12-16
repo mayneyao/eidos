@@ -5,6 +5,7 @@ import path from "node:path"
 import { RuntimeReadTrace, runtimeReadTrace } from "../../runtime/read-trace"
 import {
   FileThumbnailCache,
+  generateRasterThumbnailFromBytes,
   generateSystemFileThumbnail,
 } from "./file-thumbnails"
 
@@ -17,6 +18,132 @@ vi.mock("electron", () => ({ nativeImage: native }))
 const identity = { device: 1, inode: 2, size: 1024, modifiedAtMs: 100 }
 
 describe("file thumbnail image decoding", () => {
+  it("resizes bounded inline raster bytes without a filesystem lookup", async () => {
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==",
+      "base64"
+    )
+    const output = new Uint8Array([4, 5, 6])
+    const resize = vi.fn(() => ({ toPNG: () => output }))
+    native.createFromBuffer.mockReturnValue({
+      isEmpty: () => false,
+      getSize: () => ({ width: 1500, height: 1000 }),
+      resize,
+      toPNG: () => png,
+    })
+    native.createThumbnailFromPath.mockClear()
+    expect(await generateRasterThumbnailFromBytes(png, 128)).toEqual(output)
+    expect(native.createFromBuffer).toHaveBeenLastCalledWith(png)
+    expect(resize).toHaveBeenCalledWith({ width: 128 })
+    expect(native.createThumbnailFromPath).not.toHaveBeenCalled()
+  })
+
+  it("rejects inline raster dimensions that could expand past the decode limit", async () => {
+    const oversizedPng = Buffer.from(
+      "89504e470d0a1a0a0000000d494844520000400000004000",
+      "hex"
+    )
+    native.createFromBuffer.mockClear()
+    await expect(
+      generateRasterThumbnailFromBytes(oversizedPng, 128)
+    ).rejects.toThrow("decode limit")
+    expect(native.createFromBuffer).not.toHaveBeenCalled()
+  })
+
+  it("validates GIF, BMP, WebP (VP8X/VP8/tiny VP8L), and JPEG EXIF/fill headers", async () => {
+    const output = new Uint8Array([7, 8, 9])
+    native.createFromBuffer.mockReturnValue({
+      isEmpty: () => false,
+      getSize: () => ({ width: 64, height: 64 }),
+      resize: () => ({ toPNG: () => output }),
+      toPNG: () => output,
+    })
+
+    // GIF89a 16x16 (valid) and 2048x2048 (oversized)
+    const gifSmall = Buffer.from("47494638396110001000", "hex")
+    const gifLarge = Buffer.from("47494638396100080008", "hex")
+    expect(await generateRasterThumbnailFromBytes(gifSmall, 128)).toEqual(
+      output
+    )
+    await expect(
+      generateRasterThumbnailFromBytes(gifLarge, 128)
+    ).rejects.toThrow("decode limit")
+
+    // BMP BITMAPINFOHEADER: valid positive height, valid top-down negative height, invalid negative width
+    const makeBmp = (width: number, height: number) => {
+      const buf = Buffer.alloc(26)
+      buf.write("BM", 0, "ascii")
+      buf.writeUInt32LE(40, 14)
+      buf.writeInt32LE(width, 18)
+      buf.writeInt32LE(height, 22)
+      return buf
+    }
+    expect(
+      await generateRasterThumbnailFromBytes(makeBmp(32, 32), 128)
+    ).toEqual(output)
+    expect(
+      await generateRasterThumbnailFromBytes(makeBmp(32, -32), 128)
+    ).toEqual(output)
+    await expect(
+      generateRasterThumbnailFromBytes(makeBmp(-32, 32), 128)
+    ).rejects.toThrow("decode limit")
+    await expect(
+      generateRasterThumbnailFromBytes(makeBmp(2048, 2048), 128)
+    ).rejects.toThrow("decode limit")
+
+    // WebP VP8X, VP8 , and tiny 25-byte VP8L
+    const vp8x = Buffer.alloc(30)
+    vp8x.write("RIFF", 0, "ascii")
+    vp8x.write("WEBPVP8X", 8, "ascii")
+    vp8x.writeUIntLE(63, 24, 3)
+    vp8x.writeUIntLE(63, 27, 3)
+    expect(await generateRasterThumbnailFromBytes(vp8x, 128)).toEqual(output)
+
+    const vp8 = Buffer.alloc(30)
+    vp8.write("RIFF", 0, "ascii")
+    vp8.write("WEBPVP8 ", 8, "ascii")
+    vp8[23] = 0x9d
+    vp8[24] = 0x01
+    vp8[25] = 0x2a
+    vp8.writeUInt16LE(64, 26)
+    vp8.writeUInt16LE(64, 28)
+    expect(await generateRasterThumbnailFromBytes(vp8, 128)).toEqual(output)
+
+    const vp8lTiny = Buffer.alloc(25)
+    vp8lTiny.write("RIFF", 0, "ascii")
+    vp8lTiny.write("WEBPVP8L", 8, "ascii")
+    vp8lTiny[20] = 0x2f
+    vp8lTiny.writeUInt32LE(15 | (15 << 14), 21)
+    expect(await generateRasterThumbnailFromBytes(vp8lTiny, 128)).toEqual(
+      output
+    )
+
+    const vp8lOversized = Buffer.alloc(25)
+    vp8lOversized.write("RIFF", 0, "ascii")
+    vp8lOversized.write("WEBPVP8L", 8, "ascii")
+    vp8lOversized[20] = 0x2f
+    vp8lOversized.writeUInt32LE(2047 | (2047 << 14), 21)
+    await expect(
+      generateRasterThumbnailFromBytes(vp8lOversized, 128)
+    ).rejects.toThrow("decode limit")
+
+    // JPEG with 0xFF fill bytes, standalone marker (0x01), and >4KB EXIF APP1 segment
+    const exifPayload = Buffer.alloc(5000)
+    const app1Header = Buffer.alloc(4)
+    app1Header[0] = 0xff
+    app1Header[1] = 0xe1
+    app1Header.writeUInt16BE(exifPayload.length + 2, 2)
+    const jpegWithExif = Buffer.concat([
+      Buffer.from("ffd8ffff01", "hex"),
+      app1Header,
+      exifPayload,
+      Buffer.from("ffffc0000b080040004001011100", "hex"),
+    ])
+    expect(await generateRasterThumbnailFromBytes(jpegWithExif, 128)).toEqual(
+      output
+    )
+  })
+
   it("sends large dimensions and unknown frame sizes to the sized system thumbnail API", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-thumb-bounds-"))
     try {

@@ -4,7 +4,191 @@ export type PluginIconDefinition =
   | { src: string }
   | { file: string }
 
-// Public type-only SDK for Eidos Plugin API 3.12.
+// Public type-only SDK for Eidos Plugin API 3.22.
+export type PluginQuestion = { instructions: string } & (
+  | { type: "choice"; criteria: Record<string, string> }
+  | { type: "score"; criteria: string[] }
+  | { type: "bool"; criteria: { true: string; false: string } }
+)
+export type PluginAnswer =
+  | {
+      type: "choice"
+      choice: string
+      probabilities: Record<string, number>
+      confidence: number
+    }
+  | { type: "score"; score: number; confidence: number }
+  | { type: "bool"; probability: number }
+export interface PluginAI {
+  classify(input: {
+    state: JsonObject
+    questions: Record<string, PluginQuestion>
+  }): Promise<{ answers: Record<string, PluginAnswer> }>
+  generateImage(input: {
+    prompt: string
+    /** Up to 4 images, 16 MiB total, sent with separate confirmation each call. */
+    references?: Array<{ mimeType: string; data: string }>
+  }): Promise<{ images: Array<{ mimeType: string; data: string }> }>
+}
+
+export type EidosFileSimpleFieldType =
+  | "text"
+  | "number"
+  | "integer"
+  | "checkbox"
+  | "date"
+  | "datetime"
+  | "url"
+  | "select"
+  | "multi-select"
+  | "rating"
+  | "file"
+  | "relation"
+
+export interface EidosFilesDeclaration {
+  read?: true
+  write?: true
+  /** Read linked attachments and, when write is granted, store attachments in File fields. */
+  attachments?: true
+}
+export interface EidosFileRevision {
+  fileId: string
+  revision: string
+}
+export interface EidosFileAttachmentInput {
+  name: string
+  /** Canonical base64 bytes, up to 16 MiB total per row value. */
+  data: string
+}
+export interface EidosFileAttachmentInfo {
+  id: string
+  name: string
+  mimeType: string
+  size: number
+}
+export type EidosFileInputValue =
+  | string
+  | number
+  | boolean
+  | null
+  | string[]
+  | EidosFileAttachmentInput[]
+export type EidosFileOutputValue =
+  | string
+  | number
+  | boolean
+  | null
+  | string[]
+  | EidosFileAttachmentInfo[]
+export interface EidosFileFieldSchema {
+  id: string
+  name: string
+  type: string
+  writable: boolean
+  property: JsonObject | null
+}
+export interface EidosFileFieldInput {
+  name: string
+  type: EidosFileSimpleFieldType
+  property?: JsonObject | null
+  nullable?: boolean
+}
+export interface EidosFileSchemaSnapshot {
+  path: string
+  fileId: string
+  revision: string
+  tables: Array<{
+    id: string
+    name: string
+    fields: EidosFileFieldSchema[]
+  }>
+}
+export interface EidosFilePage {
+  path: string
+  fileId: string
+  revision: string
+  table: { id: string; name: string }
+  fields: EidosFileFieldSchema[]
+  total: number
+  offset: number
+  limit: number
+  rows: Array<{ id: string; values: Record<string, EidosFileOutputValue> }>
+}
+export interface EidosFileMutation {
+  fileId: string
+  revision: string
+  rowId: string
+}
+export interface EidosFileDeleteResult {
+  fileId: string
+  revision: string
+  deletedCount: number
+}
+export interface EidosFileAttachmentData {
+  name: string
+  mimeType: string
+  size: number
+  /** Base64 local attachment or inline-image bytes; raster thumbnails are at most 128 KiB. */
+  data: string
+  variant: "original" | "thumbnail"
+}
+/**
+ * Lite Views only. The approved manifest declaration covers Space .eidos
+ * files for this plugin revision. Write inputs carry the file identity and
+ * revision they were read from. Attachments stay host-mediated and only local
+ * managed bytes or canonical inline images are returned; remote https links
+ * are not fetched.
+ */
+export interface EidosFiles {
+  open(input: { path: string }): Promise<EidosFileSchemaSnapshot>
+  read(input: {
+    path: string
+    table: string
+    fields?: string[]
+    offset?: number
+    limit?: number
+  }): Promise<EidosFilePage>
+  createTable(input: {
+    path: string
+    expected: EidosFileRevision
+    name: string
+    fields?: EidosFileFieldInput[]
+  }): Promise<EidosFileSchemaSnapshot>
+  addField(input: {
+    path: string
+    expected: EidosFileRevision
+    table: string
+    field: EidosFileFieldInput
+  }): Promise<EidosFileSchemaSnapshot>
+  insert(input: {
+    path: string
+    expected: EidosFileRevision
+    table: string
+    values: Record<string, EidosFileInputValue>
+  }): Promise<EidosFileMutation>
+  update(input: {
+    path: string
+    expected: EidosFileRevision
+    table: string
+    rowId: string
+    values: Record<string, EidosFileInputValue>
+  }): Promise<EidosFileMutation>
+  delete(input: {
+    path: string
+    expected: EidosFileRevision
+    table: string
+    rowIds: string[]
+  }): Promise<EidosFileDeleteResult>
+  /** Reads local managed or canonical inline image bytes. Remote https links are unavailable. */
+  readAttachment(input: {
+    path: string
+    table: string
+    rowId: string
+    field: string
+    index?: number
+    variant?: "original" | "thumbnail"
+  }): Promise<EidosFileAttachmentData>
+}
 export interface PluginManifest {
   apiVersion: 1
   /** Omitted for ordinary executable plugins. */
@@ -60,6 +244,10 @@ export interface PluginManifest {
   formatters?: FormatterDeclaration[]
   /** Post-operation plans over the event's document; no ambient filesystem access. */
   hooks?: FileHookDeclaration[]
+  /** Host default models. Requires approval in each Space. */
+  ai?: Array<keyof PluginAI>
+  /** Structured .eidos file access and linked attachments for the approved plugin version in a Space. */
+  eidosFiles?: EidosFilesDeclaration
   /** Lite exposes these contributions only in Spaces where the plugin is enabled. */
   agent?: {
     /** API 3.15. Standalone pages may observe local session activity after approval. */
@@ -238,6 +426,7 @@ export interface Lifetime {
   readonly subscriptions: { add<T extends Disposable>(value: T): T }
 }
 export interface CommonCapabilities {
+  readonly ai?: PluginAI
   readonly sidecar?: PluginSidecar
   readonly background?: PluginBackground
   readonly fs?: PluginFileSystem
@@ -514,6 +703,9 @@ export interface AgentStep {
 }
 /** API 3.19. Reported usage of one completed main-session model request. */
 export interface AgentRequestUsage {
+  /** USD reported by the provider or estimated from Pi pricing. Absent when unpriced. */
+  costUsd?: number
+  costSource?: "provider" | "catalog"
   truncated?: boolean
   index: number
   trigger: "first" | "follow" | "tool" | "other"
@@ -536,6 +728,8 @@ export interface AgentSessionActivity {
   pending?: { startedAt: number; sampledAt: number; output: number }
   /** Last 128 measured requests on this branch. Only available with agent.metrics. */
   requests?: AgentRequestUsage[]
+  /** Current branch, all measured main-chat requests. USD covers priced requests only. Requires agent.metrics. */
+  cost?: { usd: number; measured: number; priced: number; reported: number }
   id: string
   channel: number
   running: boolean
@@ -574,6 +768,9 @@ export interface AgentDatabase {
   request(input: string): Promise<unknown>
 }
 export interface ViewCapabilities extends CommonCapabilities {
+  readonly eidosFiles?: EidosFiles
+  /** API 3.22. Standalone Eidos file views can propose their own skill in side chat. Never sends. */
+  readonly askAgent?: (skillId: string, context: string) => Promise<void>
   readonly agentDatabase?: AgentDatabase
   /** API 3.15. Initial snapshot and subsequent updates for sessions open in this window. */
   readonly agent?: {
@@ -651,6 +848,7 @@ export interface TableActionContext {
   readonly capabilities: TableActionCapabilities
 }
 export interface TableActionCapabilities {
+  readonly ai?: PluginAI
   readonly eidos: {
     readonly table: Pick<EidosTable, "tableId" | "viewId" | "readContext">
     readonly config: Pick<EidosConfig, "read">

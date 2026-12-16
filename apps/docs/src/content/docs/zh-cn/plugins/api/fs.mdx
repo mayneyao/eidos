@@ -15,7 +15,7 @@ Lite 文件访问由宿主管理。跨 Space 文件读取需 workspace.files，�
 
 ## PluginFileSystem
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L370)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L559)
 
 ### PluginFileSystem.readText
 
@@ -23,14 +23,13 @@ Lite 文件访问由宿主管理。跨 Space 文件读取需 workspace.files，�
 
 读取文件文本，上限 2 MiB。
 
-
 ```ts
 readText(path: string): Promise<string>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `path` | `string` | 是 |
+| 参数   | 类型     | 必填 |
+| ------ | -------- | ---- |
+| `path` | `string` | 是   |
 
 返回值: `Promise<string>`.
 
@@ -40,15 +39,14 @@ readText(path: string): Promise<string>;
 
 写入文本，按需创建父目录。
 
-
 ```ts
 writeText(path: string, content: string): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `path` | `string` | 是 |
-| `content` | `string` | 是 |
+| 参数      | 类型     | 必填 |
+| --------- | -------- | ---- |
+| `path`    | `string` | 是   |
+| `content` | `string` | 是   |
 
 返回值: `Promise<void>`.
 
@@ -58,14 +56,13 @@ writeText(path: string, content: string): Promise<void>;
 
 读取文件字节，上限 16 MiB。
 
-
 ```ts
 readBinary(path: string): Promise<Uint8Array>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `path` | `string` | 是 |
+| 参数   | 类型     | 必填 |
+| ------ | -------- | ---- |
+| `path` | `string` | 是   |
 
 返回值: `Promise<Uint8Array>`.
 
@@ -75,15 +72,14 @@ readBinary(path: string): Promise<Uint8Array>;
 
 写入文件字节，上限 16 MiB。
 
-
 ```ts
 writeBinary(path: string, content: Uint8Array): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `path` | `string` | 是 |
-| `content` | `Uint8Array` | 是 |
+| 参数      | 类型         | 必填 |
+| --------- | ------------ | ---- |
+| `path`    | `string`     | 是   |
+| `content` | `Uint8Array` | 是   |
 
 返回值: `Promise<void>`.
 
@@ -93,14 +89,13 @@ writeBinary(path: string, content: Uint8Array): Promise<void>;
 
 删除有权限的文件，已打开的工作副本受 BUSY 保护。
 
-
 ```ts
 delete(path: string): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `path` | `string` | 是 |
+| 参数   | 类型     | 必填 |
+| ------ | -------- | ---- |
+| `path` | `string` | 是   |
 
 返回值: `Promise<void>`.
 
@@ -110,15 +105,14 @@ delete(path: string): Promise<void>;
 
 在 Space 内移动普通文件，目标已存在时返回 ALREADY_EXISTS。
 
-
 ```ts
 rename(oldPath: string, newPath: string): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `oldPath` | `string` | 是 |
-| `newPath` | `string` | 是 |
+| 参数      | 类型     | 必填 |
+| --------- | -------- | ---- |
+| `oldPath` | `string` | 是   |
+| `newPath` | `string` | 是   |
 
 返回值: `Promise<void>`.
 
@@ -128,15 +122,14 @@ rename(oldPath: string, newPath: string): Promise<void>;
 
 列出有权限的文件，默认递归且仅包含文件；目录树使用 includeDirectories。
 
-
 ```ts
 list(folder?: string, options?: FileListOptions): Promise<FileStat[]>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `folder` | `string` | 否 |
-| `options` | `FileListOptions` | 否 |
+| 参数      | 类型              | 必填 |
+| --------- | ----------------- | ---- |
+| `folder`  | `string`          | 否   |
+| `options` | `FileListOptions` | 否   |
 
 返回值: `Promise<FileStat[]>`.
 
@@ -146,14 +139,13 @@ list(folder?: string, options?: FileListOptions): Promise<FileStat[]>;
 
 读取文件元数据，不存在时返回 null。
 
-
 ```ts
 stat(path: string): Promise<FileStat | null>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `path` | `string` | 是 |
+| 参数   | 类型     | 必填 |
+| ------ | -------- | ---- |
+| `path` | `string` | 是   |
 
 返回值: `Promise<FileStat &#124; null>`.
 
@@ -163,14 +155,13 @@ stat(path: string): Promise<FileStat | null>;
 
 获取流式媒体地址，在支持的绑定文件上下文中可省略 path。
 
-
 ```ts
 getUrl(path?: string): Promise<string>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `path` | `string` | 否 |
+| 参数   | 类型     | 必填 |
+| ------ | -------- | ---- |
+| `path` | `string` | 否   |
 
 返回值: `Promise<string>`.
 
@@ -180,15 +171,14 @@ getUrl(path?: string): Promise<string>;
 
 订阅文件或目录变化，使用结束后释放返回的订阅。
 
-
 ```ts
 watch(pathOrFolder: string, listener: () => void): Promise<Disposable>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `pathOrFolder` | `string` | 是 |
-| `listener` | `() => void` | 是 |
+| 参数           | 类型         | 必填 |
+| -------------- | ------------ | ---- |
+| `pathOrFolder` | `string`     | 是   |
+| `listener`     | `() => void` | 是   |
 
 返回值: `Promise<Disposable>`.
 

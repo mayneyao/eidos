@@ -34,7 +34,8 @@ function activateGuest(
   i18n: PluginI18n,
   languageData: PluginLanguageData,
   createI18n: typeof createPluginI18n,
-  localeCandidates: typeof pluginLocaleCandidates
+  localeCandidates: typeof pluginLocaleCandidates,
+  aiEnabled: boolean
 ) {
   const parent = window.parent
   const lifetime = new AbortController()
@@ -74,6 +75,8 @@ function activateGuest(
           reject(failure("TIMEOUT", "Host request timed out"))
         },
         [
+          "ai.classify",
+          "ai.generateImage",
           "background.requestDevice",
           "background.start",
           "background.request",
@@ -331,6 +334,12 @@ function activateGuest(
           },
         },
         document: value.kind === "document" ? document : undefined,
+        ai: aiEnabled
+          ? {
+              classify: (input) => invoke("ai.classify", input),
+              generateImage: (input) => invoke("ai.generateImage", input),
+            }
+          : undefined,
         connections: {
           isConfigured: (connection) =>
             invoke("eidos.connection.status", { connection }),
@@ -554,6 +563,12 @@ function activateGuest(
               },
             },
           },
+          ai: aiEnabled
+            ? {
+                classify: (input) => invoke("ai.classify", input),
+                generateImage: (input) => invoke("ai.generateImage", input),
+              }
+            : undefined,
           target: {
             count: value.count,
             readRows: (input) => invoke("table.target.readRows", input),
@@ -777,7 +792,8 @@ export function extensionHtml(
   hooks: string[] = [],
   workerFetch = false,
   languageData: PluginLanguageData = { defaultLocale: "en", messages: {} },
-  locale = "en"
+  locale = "en",
+  aiEnabled = false
 ): string {
   // The view bootstrap supplies transport for its own mount only. The extension
   // bootstrap uses a separate channel state and never exposes a DOM root to Activate.
@@ -790,7 +806,7 @@ export function extensionHtml(
       allowJs: true,
     },
   }).outputText
-  const adapter = `const activate = (() => { const exports = {}; ${compiled}; return exports.default; })(); export default function mount(ctx) { (${activateGuest.toString()})(activate, ${JSON.stringify(actions)}, ${JSON.stringify(formatters)}, ${JSON.stringify(hooks)}, ${createWorkerFetch.toString()}, ${workerFetch}, ctx.i18n, ${JSON.stringify(languageData)}, ${createPluginI18n.toString()}, ${pluginLocaleCandidates.toString()}); }`
+  const adapter = `const activate = (() => { const exports = {}; ${compiled}; return exports.default; })(); export default function mount(ctx) { (${activateGuest.toString()})(activate, ${JSON.stringify(actions)}, ${JSON.stringify(formatters)}, ${JSON.stringify(hooks)}, ${createWorkerFetch.toString()}, ${workerFetch}, ctx.i18n, ${JSON.stringify(languageData)}, ${createPluginI18n.toString()}, ${pluginLocaleCandidates.toString()}, ${aiEnabled}); }`
   return viewHtml(adapter, {
     kind: "page",
     route: "",

@@ -258,7 +258,7 @@ it("manages skills from Agent settings and confirms removal", async () => {
   const source = "---\nname: brief\ndescription: Summarize\n---\nBe concise."
   const onNewSkill = vi.fn()
   let skills: SkillInfo[] = [
-    { name: "lite:skill-creator", description: "", enabled: true },
+    { name: "pite:skill-creator", description: "", enabled: true },
   ]
   const piSkills = vi.fn(async (change?: SkillChange) => {
     if (change?.type === "save")
@@ -300,7 +300,7 @@ it("manages skills from Agent settings and confirms removal", async () => {
     await click("New skill")
     expect(onNewSkill).toHaveBeenCalledOnce()
     await click("Use skill")
-    expect(onNewSkill).toHaveBeenLastCalledWith("lite:skill-creator")
+    expect(onNewSkill).toHaveBeenLastCalledWith("pite:skill-creator")
     expect(host.querySelector("textarea")).toBeNull()
     await act(async () =>
       root.render(<AgentSkillsPage initialSource={source} />)
@@ -377,7 +377,7 @@ it("toggles Agent independently of Terminal without a sidebar shortcut", async (
       const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!
       expect(toggle.getAttribute("aria-checked")).toBe(String(agent))
       const first = host.querySelector<HTMLButtonElement>(
-        '[aria-label="Agent first"]'
+        '[aria-label="Pite first"]'
       )
       expect(!!first).toBe(agent)
       const background = host.querySelector<HTMLSelectElement>(

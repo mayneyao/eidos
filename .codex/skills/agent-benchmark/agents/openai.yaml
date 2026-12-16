@@ -1,0 +1,4 @@
+interface:
+  display_name: "Eidos Agent Benchmark"
+  short_description: "运行 Eidos Lite Agent 无界面评测、诊断工具错误并优化回归表现"
+  default_prompt: "使用 $agent-benchmark 跑一轮 Eidos Lite Agent 评测，修复问题并对比基线。"

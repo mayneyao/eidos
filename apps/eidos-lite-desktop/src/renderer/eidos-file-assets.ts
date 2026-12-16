@@ -232,7 +232,7 @@ function loadImageElement(
 
 // Decode through the object URL and re-encode as PNG so any image the renderer
 // can display can also be copied, without a blob: fetch (blocked by CSP).
-async function imageBytesForClipboard(
+export async function imageBytesForClipboard(
   url: string,
   altText: string
 ): Promise<Uint8Array<ArrayBuffer>> {

@@ -15,7 +15,7 @@ Signatures, parameters and return types are generated from the SDK. Optional mem
 
 ## PluginFileSystem
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L370)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L559)
 
 ### PluginFileSystem.readText
 
@@ -23,14 +23,13 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Read file text, up to 2 MiB.
 
-
 ```ts
 readText(path: string): Promise<string>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `path` | `string` | Yes |
+| Parameter | Type     | Required |
+| --------- | -------- | -------- |
+| `path`    | `string` | Yes      |
 
 Returns: `Promise<string>`.
 
@@ -40,15 +39,14 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Write text, creating parent directories when needed.
 
-
 ```ts
 writeText(path: string, content: string): Promise<void>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `path` | `string` | Yes |
-| `content` | `string` | Yes |
+| Parameter | Type     | Required |
+| --------- | -------- | -------- |
+| `path`    | `string` | Yes      |
+| `content` | `string` | Yes      |
 
 Returns: `Promise<void>`.
 
@@ -58,14 +56,13 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Read file bytes, up to 16 MiB.
 
-
 ```ts
 readBinary(path: string): Promise<Uint8Array>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `path` | `string` | Yes |
+| Parameter | Type     | Required |
+| --------- | -------- | -------- |
+| `path`    | `string` | Yes      |
 
 Returns: `Promise<Uint8Array>`.
 
@@ -75,15 +72,14 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Write file bytes, up to 16 MiB.
 
-
 ```ts
 writeBinary(path: string, content: Uint8Array): Promise<void>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `path` | `string` | Yes |
-| `content` | `Uint8Array` | Yes |
+| Parameter | Type         | Required |
+| --------- | ------------ | -------- |
+| `path`    | `string`     | Yes      |
+| `content` | `Uint8Array` | Yes      |
 
 Returns: `Promise<void>`.
 
@@ -93,14 +89,13 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Delete a permitted file. Open working copies are protected with BUSY.
 
-
 ```ts
 delete(path: string): Promise<void>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `path` | `string` | Yes |
+| Parameter | Type     | Required |
+| --------- | -------- | -------- |
+| `path`    | `string` | Yes      |
 
 Returns: `Promise<void>`.
 
@@ -110,15 +105,14 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Move a regular file within the Space. Existing targets fail with ALREADY_EXISTS.
 
-
 ```ts
 rename(oldPath: string, newPath: string): Promise<void>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `oldPath` | `string` | Yes |
-| `newPath` | `string` | Yes |
+| Parameter | Type     | Required |
+| --------- | -------- | -------- |
+| `oldPath` | `string` | Yes      |
+| `newPath` | `string` | Yes      |
 
 Returns: `Promise<void>`.
 
@@ -128,15 +122,14 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 List permitted files; defaults to recursive, file-only listing. Use includeDirectories for directory trees.
 
-
 ```ts
 list(folder?: string, options?: FileListOptions): Promise<FileStat[]>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `folder` | `string` | No |
-| `options` | `FileListOptions` | No |
+| Parameter | Type              | Required |
+| --------- | ----------------- | -------- |
+| `folder`  | `string`          | No       |
+| `options` | `FileListOptions` | No       |
 
 Returns: `Promise<FileStat[]>`.
 
@@ -146,14 +139,13 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Read file metadata; return null if the file is absent.
 
-
 ```ts
 stat(path: string): Promise<FileStat | null>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `path` | `string` | Yes |
+| Parameter | Type     | Required |
+| --------- | -------- | -------- |
+| `path`    | `string` | Yes      |
 
 Returns: `Promise<FileStat &#124; null>`.
 
@@ -163,14 +155,13 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Get a streaming media URL; omitting path uses the bound file where supported.
 
-
 ```ts
 getUrl(path?: string): Promise<string>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `path` | `string` | No |
+| Parameter | Type     | Required |
+| --------- | -------- | -------- |
+| `path`    | `string` | No       |
 
 Returns: `Promise<string>`.
 
@@ -180,15 +171,14 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Subscribe to file or directory changes. Release the returned subscription when finished.
 
-
 ```ts
 watch(pathOrFolder: string, listener: () => void): Promise<Disposable>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `pathOrFolder` | `string` | Yes |
-| `listener` | `() => void` | Yes |
+| Parameter      | Type         | Required |
+| -------------- | ------------ | -------- |
+| `pathOrFolder` | `string`     | Yes      |
+| `listener`     | `() => void` | Yes      |
 
 Returns: `Promise<Disposable>`.
 

@@ -1,4 +1,5 @@
 import { readSessionGroups, type SessionGroups } from "./session-groups"
+import { ShortcutButton } from "../../shortcut-hints"
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import type { SessionMenuTarget } from "./agent-session-menu"
 import {
@@ -185,7 +186,7 @@ export function SessionList({
                       : indicator === "failed"
                         ? t("Failed")
                         : indicator === "waiting"
-                          ? t("Agent queue paused")
+                          ? t("Pite queue paused")
                           : indicator === "unread"
                             ? t("New reply")
                             : undefined
@@ -335,7 +336,9 @@ export function AgentSessions({
           aria-label={t("Search sessions")}
         />
       )}
-      <button
+      <ShortcutButton
+        command="new-file"
+        aria-label={t("New session")}
         ref={newSessionButton}
         className="pi-new"
         disabled={busy}
@@ -347,7 +350,7 @@ export function AgentSessions({
       >
         <SquarePen />
         {t("New session")}
-      </button>
+      </ShortcutButton>
 
       {onSkills && (
         <button

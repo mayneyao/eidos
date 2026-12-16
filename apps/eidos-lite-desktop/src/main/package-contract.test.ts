@@ -263,7 +263,7 @@ describe("Eidos Lite package identity", () => {
       expect(scripts[scriptName]).toContain("prepare:plugin-compiler")
     }
     expect(scripts["prepare:plugin-compiler"]).toBe(
-      "pnpm --filter @eidos.space/eidos-file build && node scripts/prepare-plugin-sandbox.mjs"
+      "pnpm --filter @eidos.space/plugin-runtime build && pnpm --filter @eidos.space/eidos-file build && node scripts/prepare-plugin-sandbox.mjs"
     )
     for (const scriptName of [
       "package:dir",

@@ -17,6 +17,6 @@ description: "Summarize meeting notes when the user asks for decisions and actio
 Read the supplied notes. Separate decisions from proposals. List each action with its owner and deadline when stated. Flag missing assignments.
 ```
 
-Choose a short lowercase name of at most 64 ASCII letters, digits and single internal hyphens. Keep the name unqualified. Lite reserves the lite: namespace for built-ins. Quote the YAML description and explain when the skill applies. Keep the body concise, actionable and self-contained. Check it against a representative request and a nearby unrelated request. Do not invent tools or dependencies.
+Choose a short lowercase name of at most 64 ASCII letters, digits and single internal hyphens. Keep the name unqualified. Pite reserves the pite: namespace for built-ins. Quote the YAML description and explain when the skill applies. Keep the body concise, actionable and self-contained. Check it against a representative request and a nearby unrelated request. Do not invent tools or dependencies.
 
 Show how to invoke the skill with /space:name in this Space or /name globally. The user reviews the draft and chooses its scope in Skills. Do not write or install files yourself or claim the draft is installed.

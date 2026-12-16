@@ -7,7 +7,58 @@ variables `--eidos-background`, `--eidos-foreground`, `--eidos-muted`,
 `--eidos-neutral`, `--eidos-success`, `--eidos-warning`, `--eidos-danger`,
 `--eidos-focus` and `--eidos-control-radius` on older hosts.
 
-Type-only API for the [Plugin API 3.21 contract](../../docs/specs/eidos-lite-plugins-1.0.md).
+Type-only API for the [Plugin API 3.22 contract](../../docs/specs/eidos-lite-plugins-1.0.md).
+
+For Lite 3.22 plugin API access, declare `"requires": {"pluginApi":"3.22.0"}` and
+`"ai": ["classify", "generateImage"]`. Request only the operations you use.
+After approval, call from a View or action in response to a user request.
+Configured defaults live in Settings → Models. Providers can charge for calls.
+Image generation accepts an optional `references` array of 1–4
+`{mimeType, data}` images in PNG, JPEG, WebP or GIF format. Sending references
+to an external model provider requires separate confirmation for each call.
+The result contains images only. Save them through `eidosFiles` when the user
+asked to persist them.
+
+```ts
+const ai = ctx.capabilities.ai
+if (!ai) throw new Error("Model access unavailable")
+const { answers } = await ai.classify({
+  state: { message: "The order never arrived" },
+  questions: {
+    issue: {
+      type: "choice",
+      instructions: "Identify the issue",
+      criteria: { delivery: "Shipment", billing: "Payment" },
+    },
+  },
+})
+const { images } = await ai.generateImage({ prompt: "A watercolor parcel" })
+```
+
+For structured `.eidos` access in standalone Page and File Views, declare
+`eidosFiles` and request only the flags you need:
+
+```json
+{
+  "requires": { "pluginApi": "3.22.0" },
+  "eidosFiles": { "read": true, "write": true, "attachments": true }
+}
+```
+
+`write` and `attachments` require `read`. Approval covers existing `.eidos`
+files and linked File-field attachments in that Space for the approved plugin
+revision. It does not grant ordinary Space files, raw SQLite or private
+directories. Use `ctx.capabilities.eidosFiles.open({path})` to discover tables
+and field IDs, `read({path, table, fields?, offset?, limit?})` to load up to
+100 rows, and `readAttachment({path, table, rowId, field, index?, variant?})`
+for local managed attachment bytes, canonical inline images or thumbnails.
+Remote `https:` links are not fetched and fail with `UNSUPPORTED_API`.
+`createTable`, `addField`, `insert`, `update` and `delete` require `write` and
+carry the latest `{fileId, revision}`.
+A mismatch fails with `STALE_REVISION`, so re-read before retrying. File values
+in rows contain metadata only. Attachment inputs for `insert`/`update` use
+`{name, data}` base64 entries and total at most 16 MiB per row. Embedded Views,
+extensions, actions and backgrounds do not receive `eidosFiles`.
 
 API 3.21 metrics expose the selected main chat, request start times and estimated in-flight output. Declare `agent.sessionTitles: true` with observation and metrics to request titles, which may include user text.
 

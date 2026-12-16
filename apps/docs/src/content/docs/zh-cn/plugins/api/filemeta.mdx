@@ -15,7 +15,7 @@ Lite API 3.1。声明 workspace.filemeta.namespaces；patch 还需 filemeta.writ
 
 ## PluginFileMeta
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L359)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L548)
 
 ### PluginFileMeta.read
 
@@ -23,15 +23,14 @@ Lite API 3.1。声明 workspace.filemeta.namespaces；patch 还需 filemeta.writ
 
 读取完整命名空间对象，缺失时返回空对象。
 
-
 ```ts
 read(path: string, namespace: string): Promise<FileMetaValues>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `path` | `string` | 是 |
-| `namespace` | `string` | 是 |
+| 参数        | 类型     | 必填 |
+| ----------- | -------- | ---- |
+| `path`      | `string` | 是   |
+| `namespace` | `string` | 是   |
 
 返回值: `Promise<FileMetaValues>`.
 
@@ -41,16 +40,15 @@ read(path: string, namespace: string): Promise<FileMetaValues>;
 
 设置或删除指定键，同时保留其他键。
 
-
 ```ts
 patch(path: string, namespace: string, patch: FileMetaPatch): Promise<FileMetaValues>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `path` | `string` | 是 |
-| `namespace` | `string` | 是 |
-| `patch` | `FileMetaPatch` | 是 |
+| 参数        | 类型            | 必填 |
+| ----------- | --------------- | ---- |
+| `path`      | `string`        | 是   |
+| `namespace` | `string`        | 是   |
+| `patch`     | `FileMetaPatch` | 是   |
 
 返回值: `Promise<FileMetaValues>`.
 

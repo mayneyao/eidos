@@ -14,7 +14,7 @@ import {
   useRef,
   useState,
 } from "react"
-import { History } from "lucide-react"
+import { History, PanelLeftOpen } from "lucide-react"
 import type { PiEvent } from "../../shared/agent/pi"
 import { useEidosLiteI18n } from "../i18n"
 import type {
@@ -199,6 +199,32 @@ export function AgentPanel(props: PanelProps) {
       ref.current = null
     }
   }, [props.historyRef, slots, history, current.status])
+  function activateSlot(target: SessionSlot) {
+    if (target.sideId) {
+      props.sideChat?.detach(target.sideId)
+      // A file-first workspace reserves channel zero but has never mounted it.
+      setSlots((items) =>
+        items
+          .filter(
+            (item) =>
+              item.channel !== 0 || item.status || props.visible || props.route
+          )
+          .map((item) =>
+            item.channel === target.channel
+              ? {
+                  ...item,
+                  sideId: undefined,
+                  parentLink: undefined,
+                  parentSessionId: undefined,
+                }
+              : item
+          )
+      )
+    }
+    setOpening(undefined)
+    setActive(target.channel)
+    setRequest(undefined)
+  }
   useLayoutEffect(() => {
     if (!request) {
       if (pending?.status && !pending.status.loading) {
@@ -212,25 +238,7 @@ export function AgentPanel(props: PanelProps) {
       (s) => id !== null && s.status?.snapshot?.id === id && !s.status.loading
     )
     if (target) {
-      // Transfer the live worker when a side conversation is opened in Sessions.
-      if (target.sideId) {
-        props.sideChat?.detach(target.sideId)
-        setSlots((items) =>
-          items.map((item) =>
-            item.channel === target.channel
-              ? {
-                  ...item,
-                  sideId: undefined,
-                  parentLink: undefined,
-                  parentSessionId: undefined,
-                }
-              : item
-          )
-        )
-      }
-      setOpening(undefined)
-      setActive(target.channel)
-      setRequest(undefined)
+      activateSlot(target)
       if (target.channel === active) openers.current.get(active)?.(id)
       return
     }
@@ -347,14 +355,17 @@ export function AgentPanel(props: PanelProps) {
     }
     setSlots(retained)
   }, [result])
-  const snapshot = current.status?.snapshot
-  const sessionId =
-    snapshot?.id &&
-    (snapshot.messages.length ||
-      current.status?.running ||
-      rows.some((row) => row.id === snapshot.id))
+  function sessionForRoute(status?: SessionStatus) {
+    const snapshot = status?.snapshot
+    return snapshot?.id &&
+      (snapshot.messages.length ||
+        status?.running ||
+        rows.some((row) => row.id === snapshot.id))
       ? snapshot.id
       : null
+  }
+  const snapshot = current.status?.snapshot
+  const sessionId = sessionForRoute(current.status)
   useLayoutEffect(() => {
     const route = props.route
     const changed = previousRoute.current !== route
@@ -430,6 +441,25 @@ export function AgentPanel(props: PanelProps) {
   }
   return (
     <>
+      {side &&
+        props.sideToolbar &&
+        props.promoteSide &&
+        createPortal(
+          <button
+            className="icon-button"
+            title={t("Open in Sessions")}
+            aria-label={t("Open in Sessions")}
+            disabled={!side.status?.snapshot || side.status.loading}
+            onClick={() => {
+              if (!side.status?.snapshot) return
+              activateSlot(side)
+              props.promoteSide?.(sessionForRoute(side.status))
+            }}
+          >
+            <PanelLeftOpen />
+          </button>,
+          props.sideToolbar
+        )}
       {context && (
         <SessionContextMenu
           target={context}
@@ -496,9 +526,15 @@ export function AgentPanel(props: PanelProps) {
             key={slot.channel}
             {...props}
             workspace={isSide ? undefined : props.workspace}
+            openReference={
+              isSide
+                ? (props.openMainReference ?? props.openReference)
+                : props.openReference
+            }
             sessionHost={isSide ? null : props.sessionHost}
             route={isSide ? undefined : props.route}
             newSessionButton={isSide ? undefined : props.newSessionButton}
+            skillDraft={inDock ? props.skillDraft : undefined}
             incoming={
               props.sideChat && !inDock
                 ? !isSide && active === slot.channel

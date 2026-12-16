@@ -15,7 +15,7 @@ Lite API 3.1，仅 sidebar/explorer 挂载位置提供。read 同步返回，wat
 
 ## ExplorerContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L419)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L608)
 
 ### ExplorerContext.read
 
@@ -23,11 +23,9 @@ Lite API 3.1，仅 sidebar/explorer 挂载位置提供。read 同步返回，wat
 
 同步读取当前目录树展示状态。
 
-
 ```ts
 read(): ExplorerState;
 ```
-
 
 返回值: `ExplorerState`.
 
@@ -37,14 +35,13 @@ read(): ExplorerState;
 
 订阅状态变化，不触发初始回调。
 
-
 ```ts
 watch(listener: (state: ExplorerState) => void): Disposable;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `listener` | `(state: ExplorerState) => void` | 是 |
+| 参数       | 类型                             | 必填 |
+| ---------- | -------------------------------- | ---- |
+| `listener` | `(state: ExplorerState) => void` | 是   |
 
 返回值: `Disposable`.
 

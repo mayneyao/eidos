@@ -47,6 +47,10 @@ export function spaceTools(
       signal?: AbortSignal,
       forEdit?: boolean
     ) => Promise<PiImage | string>
+    readSkillReference?: (
+      path: string,
+      signal?: AbortSignal
+    ) => Promise<string | undefined>
     window?: () => ReadWindow | undefined
     onSaved?: (path: string) => void
     writable: () => boolean
@@ -105,16 +109,21 @@ export function spaceTools(
     defineTool({
       ...read,
       description:
-        "Read a Space text file or supported image. Use grep and targeted 1-based offset/limit ranges for large files. Reuse ranges already read. Offset 1 refreshes the snapshot. Use eidos_query for tables.",
+        "Read a Space text file, supported image, or an active skill's bundled reference. Use grep and targeted 1-based offset/limit ranges for large files. Reuse ranges already read. Offset 1 refreshes the snapshot. Use eidos_query for tables.",
       async execute(...args: Parameters<typeof read.execute>) {
         const [id, input, signal, update, ctx] = args
         const path = scoped(input.path)
         const page = host.window?.()
-        const cached = page?.last
+        const cached =
+          (input.offset ?? 1) > 1 &&
+          page?.last?.path === path &&
+          !signal?.aborted
+            ? page.last.text
+            : undefined
         const data =
-          (input.offset ?? 1) > 1 && cached?.path === path && !signal?.aborted
-            ? cached.text
-            : await host.read(path, signal)
+          cached ??
+          (await host.readSkillReference?.(path, signal)) ??
+          (await host.read(path, signal))
         if (
           page &&
           typeof data === "string" &&
@@ -137,10 +146,10 @@ export function spaceTools(
     defineTool({
       ...ls,
       description:
-        "List visible files and directories at a Space-relative path. Defaults to the Space root.",
+        "List visible files and directories at a Space-relative path. Omit path or use '.' for the Space root.",
       async execute(...args: Parameters<typeof ls.execute>) {
         const [id, input, signal, update, ctx] = args
-        const path = scoped(input.path)
+        const path = scoped(input.path === "" ? "." : input.path)
         const { files, directories } = await inventory(signal)
         const dirs = new Set([root, ...directories.map((p) => join(root, p))])
         return createLsToolDefinition(root, {
