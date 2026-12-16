@@ -10,6 +10,7 @@ it("routes Pi filesystem tools through the host and only runs shell at the eleva
     let full = false,
       writable = false
     let reads = 0
+    let referenceReads = 0
     const page = {}
     const requests: unknown[] = []
     const tools = spaceTools(cwd, {
@@ -19,6 +20,11 @@ it("routes Pi filesystem tools through the host and only runs shell at the eleva
       read: async () => {
         reads++
         return "first\nsecond"
+      },
+      readSkillReference: async (path) => {
+        if (path !== "skills/plugin/references/eidos-files.md") return
+        referenceReads++
+        return "bundled reference"
       },
       request: async (data) => {
         requests.push(data)
@@ -46,6 +52,13 @@ it("routes Pi filesystem tools through the host and only runs shell at the eleva
       "~/.ssh",
     ])
       await expect(run("read", { path })).rejects.toThrow()
+    expect(
+      await run("read", {
+        path: "skills/plugin/references/eidos-files.md",
+      })
+    ).toMatchObject([{ text: "bundled reference" }])
+    expect(referenceReads).toBe(1)
+    expect(reads).toBe(0)
     expect(await run("read", { path: "note.txt", offset: 2 })).toMatchObject([
       { text: "second" },
     ])
@@ -56,6 +69,10 @@ it("routes Pi filesystem tools through the host and only runs shell at the eleva
     expect(await run("ls", {})).toMatchObject([
       { text: expect.stringContaining("sub/") },
     ])
+    expect(await run("ls", { path: "" })).toEqual(
+      await run("ls", { path: "." })
+    )
+    await expect(run("ls", { path: "/tmp" })).rejects.toThrow()
     expect(await run("find", { pattern: "*.dmg" })).toMatchObject([
       { text: "Total matches: 1" },
       { text: "App.DMG" },

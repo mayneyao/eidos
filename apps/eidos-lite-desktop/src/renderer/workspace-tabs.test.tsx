@@ -3,6 +3,35 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { useWorkspaceTabs, type WorkspaceDock } from "./workspace-tabs"
 
+it("keeps both side conversations alive when a side chat opens a main file", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const root = createRoot(document.createElement("div"))
+  let dock!: WorkspaceDock
+  function View({ scope }: { scope: string }) {
+    dock = useWorkspaceTabs("work", scope)
+    return null
+  }
+  const render = async (scope: string) =>
+    act(async () => root.render(<View scope={scope} />))
+  try {
+    await render("files")
+    await act(async () => dock.open({ kind: "side-chat", entry: "existing" }))
+    await render("chat:parent")
+    await act(async () => dock.open({ kind: "side-chat", entry: "current" }))
+    await act(async () => dock.keepSideChatInFiles())
+    expect(dock.active?.entry).toBe("existing")
+    await render("files")
+    expect(dock.active?.entry).toBe("current")
+    expect(dock.visible).toBe(true)
+    expect(dock.entries.get("side-chat")).toEqual(
+      new Set(["existing", "current"])
+    )
+  } finally {
+    await act(async () => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
 it("keeps a page alive and restores only enabled pins in the owning Space", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   const root = createRoot(document.createElement("div"))

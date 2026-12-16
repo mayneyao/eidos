@@ -250,6 +250,22 @@ it("reviews a session build and enables it only in the requesting Space", async 
   expect(await install()).toBe(true)
   expect((await listing(1)).plugins[0].enabled).toBe(true)
   expect((await listing(2)).plugins[0].enabled).toBe(false)
+  const matches = () =>
+    mock.handlers.get(IPC_CHANNELS.piPlugin)!(
+      events.get(1),
+      "space-1",
+      draft,
+      "matches"
+    )
+  expect(await matches()).toBe(true)
+  const previous = (await listing(1)).plugins[0].hash
+  draft.source =
+    'export default function mount() { document.title = "Rebuilt" }'
+  expect(await matches()).toBe(false)
+  expect((await listing(1)).plugins[0].hash).toBe(previous)
+  expect(await install()).toBe(true)
+  expect(await matches()).toBe(true)
+  expect((await listing(1)).plugins[0].hash).not.toBe(previous)
   await call("enable", 1, draft.id, false)
   draft.revision++
   expect(await install()).toBe(true)

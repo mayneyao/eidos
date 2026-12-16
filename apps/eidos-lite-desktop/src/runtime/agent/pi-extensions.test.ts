@@ -5,6 +5,7 @@ import {
   writeFile,
   readFile,
   copyFile,
+  cp,
   symlink,
 } from "node:fs/promises"
 import { createServer } from "node:http"
@@ -149,10 +150,12 @@ it("runs trusted TypeScript commands, events and tools only on Full turns in the
     )
     const file = join(dir, "worker.mjs")
     await writeFile(file, bundle.outputFiles[0].contents)
+    await mkdir(join(dir, "skills"), { recursive: true })
     for (const name of builtins)
-      await copyFile(
-        resolve("src/runtime/agent/skills", name, "SKILL.md"),
-        join(dir, name + ".md")
+      await cp(
+        resolve("src/runtime/agent/skills", name),
+        join(dir, "skills", name),
+        { recursive: true }
       )
     const { PiAgent }: typeof WorkerModule = await import(
       /* @vite-ignore */ pathToFileURL(file).href

@@ -1,4 +1,6 @@
+import { canonicalPrompt } from "../../shared/agent/agent-skills"
 import { ProviderIcon } from "./provider-icon"
+import { ShortcutButton } from "../shortcut-hints"
 import {
   ReferencedText,
   ForwardedMessage,
@@ -7,6 +9,7 @@ import {
 import { SessionImage, ImagePreview, imageUrl } from "./sessions/session-image"
 import { navigateMenu } from "../menu-navigation"
 import { registerDraftTarget } from "./draft-target"
+import { Annotations, isAnnotation, readDraft } from "./composer/annotations"
 import { AgentComposer, type ComposerHandle } from "./composer/agent-composer"
 import {
   AgentModelPicker,
@@ -14,6 +17,13 @@ import {
   modelLabel,
 } from "./composer/agent-model-picker"
 import { TurnCard } from "./changes/agent-turn-card"
+import { ToolWriting } from "./conversation/tool-writing"
+import {
+  SentMessageEditor,
+  type SentEdit,
+} from "./conversation/sent-message-editor"
+import { findSpaceEntry } from "../space-entry-resolution"
+import { useExplorerThumbnail } from "../use-explorer-thumbnail"
 import { PluginCard } from "./conversation/agent-plugin-card"
 import { turnReceipts } from "./changes/agent-turn-changes"
 import { ChangeRow } from "./changes/agent-change-set"
@@ -31,7 +41,6 @@ import type { SpacePathSearchHit, SpaceTreeEntry } from "../../shared/contracts"
 import {
   ReferenceList,
   ReplySelection,
-  splitReferences,
   validPath,
   withReferences,
   type Reference,
@@ -78,6 +87,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Pencil,
   FileText,
   ImageIcon,
   Table2,
@@ -95,6 +105,7 @@ import type {
   PiCommand,
   PiMessage,
   PiUsage,
+  ToolProgress,
 } from "../../shared/agent/pi"
 import { AgentUsage } from "./agent-usage"
 import {
@@ -145,6 +156,17 @@ function ModelChange({ from, to }: { from: string; to: string }) {
   )
 }
 
+function ReferenceThumbnail({
+  entry,
+  spaceId,
+}: {
+  entry: SpaceTreeEntry
+  spaceId: string
+}) {
+  const url = useExplorerThumbnail(spaceId, entry, true)
+  return url ? <img src={url} alt={entry.name} /> : entry.name
+}
+
 export function SessionPanel({
   revealSide,
   onViewTurn,
@@ -172,6 +194,7 @@ export function SessionPanel({
   entries,
   tables = [],
   incoming,
+  skillDraft,
   onConsumed,
   openReference,
   onClose,
@@ -185,6 +208,19 @@ export function SessionPanel({
   const [state, setState] = useState<Snapshot>()
   const { organization } = list
   const { channel } = slot
+  const openFile =
+    openReference ??
+    (workspace
+      ? (ref: SpaceReference) =>
+          workspace.open({
+            kind: "file",
+            resource: ref.path,
+            title: ref.path.split("/").at(-1),
+            target: ref.tableId
+              ? { tableId: ref.tableId, rowId: null }
+              : undefined,
+          })
+      : undefined)
   const post = (cmd: PiCommand) =>
     window.eidosLite.piCommand(spaceId, {
       ...cmd,
@@ -198,7 +234,9 @@ export function SessionPanel({
   const [stream, setStream] = useState<ReplyStream>()
   const [model, setModel] = useState("")
   const [usage, setUsage] = useState<PiUsage>()
-  const levels = state?.capabilities?.[model]?.levels ?? []
+  const capability = state?.capabilities?.[model]
+  const imageInput = capability?.image
+  const levels = capability?.levels ?? []
   const [preferences, setPreferences] = useState<Record<string, PiThinking>>({})
   const effortKey = "eidos.pi.thinking." + model
   const saved = preferences[model] ?? localStorage.getItem(effortKey)
@@ -209,7 +247,11 @@ export function SessionPanel({
     localStorage.setItem(effortKey, level)
     setPreferences((prev) => ({ ...prev, [model]: level }))
   }
+  const [toolProgress, setToolProgress] = useState<ToolProgress>()
   const [started, setStarted] = useState<number>()
+  const [newRefs, setNewRefs] = useState<Reference[]>(() =>
+    slot.parentLink ? [slot.parentLink] : []
+  )
   const [newText, setNewText] = useState(
     slot.initialSkill ? "/" + slot.initialSkill + " " : ""
   )
@@ -242,13 +284,15 @@ export function SessionPanel({
   const full = !!sessionHost
   const image =
     !full && source?.kind === "metadata" && isAgentImage(source.name)
-  const current = full
-    ? null
-    : image &&
-        source.size <= agentImageLimit &&
-        state?.capabilities?.[model]?.image
-      ? { ...source, kind: "image" as const }
-      : source
+  const hasSkillContext = (editing ? editRefs : newRefs).some(
+    (r) => typeof r !== "string" && "skillContext" in r && r.skillContext
+  )
+  const current =
+    full || hasSkillContext || draft.trimStart().startsWith("/plugin:")
+      ? null
+      : image && source.size <= agentImageLimit && imageInput
+        ? { ...source, kind: "image" as const }
+        : source
   const currentPath =
     current?.kind === "table" ? current.file.relativePath : current?.name
   const tableName =
@@ -279,17 +323,17 @@ export function SessionPanel({
     const timer = setTimeout(() => setExtensionNotice(undefined), 4000)
     return () => clearTimeout(timer)
   }, [extensionNotice])
-  const [newRefs, setNewRefs] = useState<Reference[]>(() =>
-    slot.parentLink ? [slot.parentLink] : []
-  )
   const refs = editing ? editRefs : newRefs
   const setRefs = editing ? setEditRefs : setNewRefs
+  const inlineRefs = useMemo(() => refs.filter((r) => !isAnnotation(r)), [refs])
+  const notes = refs.filter(isAnnotation)
   const [newImages, setNewImages] = useState<PiImage[]>([])
   const [editImages, setEditImages] = useState<PiImage[]>([])
   const images = editing ? editImages : newImages
   const setImages = editing ? setEditImages : setNewImages
   const picker = useRef<HTMLInputElement>(null)
-  const hasContent = !!draft.trim() || images.length > 0
+  const hasContent =
+    !!draft.trim() || images.length > 0 || notes.some((n) => n.comment?.trim())
   const imageWarning = t("Choose a model that supports images.")
   const destination = useRef(0)
   useLayoutEffect(() => {
@@ -325,16 +369,27 @@ export function SessionPanel({
   hasDraft.current = !!editing || !!draft || !!refs.length || !!images.length
   function restore(text: string, pictures: PiImage[] = []) {
     setNewImages(pictures)
-    const saved = splitReferences(text)
+    const saved = readDraft(text)
     setDraft(saved.body)
     setRefs(saved.refs)
   }
   const [refError, setRefError] = useState(false)
   function attach(items: Reference[]) {
+    const excerpts = items.filter(isAnnotation)
+    items = items.filter((r) => !isAnnotation(r))
+    if (input.current?.insertReferences(items) || !items.length) {
+      if (excerpts.length) setRefs((prev) => [...prev, ...excerpts])
+      setMenu(null)
+      input.current?.focus()
+      return
+    }
     setRefs((prev) =>
       Array.from(
         new Map(
-          [...prev, ...items].map((item) => [JSON.stringify(item), item])
+          [...prev, ...items, ...excerpts].map((item) => [
+            JSON.stringify(item),
+            item,
+          ])
         ).values()
       )
     )
@@ -351,10 +406,31 @@ export function SessionPanel({
       incoming === consumed.current
     )
       return
+    if (skillDraft && editing) return
     consumed.current = incoming
-    attach(incoming)
+    if (skillDraft) {
+      const boundary = skillDraft.indexOf(" ")
+      const command = boundary < 0 ? skillDraft : skillDraft.slice(0, boundary)
+      const context = boundary < 0 ? "" : skillDraft.slice(boundary + 1)
+      setNewText(
+        (prev) =>
+          command + " " + prev.replace(/^\/plugin:[\w.-]+:[\w-]+\s*/, "")
+      )
+      setNewRefs((prev) => [
+        ...prev.filter((r) => !(typeof r !== "string" && "skillContext" in r)),
+        ...(context
+          ? [{ chatQuote: context, skillContext: true as const }]
+          : []),
+      ])
+      setMenu(null)
+      requestAnimationFrame(() => {
+        input.current?.focus()
+        input.current?.moveCaret()
+      })
+    }
+    if (incoming.length) attach(incoming)
     onConsumed?.()
-  }, [visible, incoming, state, busy, onConsumed])
+  }, [visible, incoming, state, busy, onConsumed, skillDraft, editing])
   useEffect(() => setRefError(false), [refs, draft])
   const [stopped, setStopped] = useState(false)
   const [menu, setMenu] = useState<
@@ -383,6 +459,7 @@ export function SessionPanel({
   const [reading, setReading] = useState<string | null>(null)
   const [capturing, setCapturing] = useState(false)
   const [copied, setCopied] = useState(-1)
+  const [sentEdit, setSentEdit] = useState<SentEdit>()
   const last = useRef<Extract<PiCommand, { type: "send" }> | null>(null)
   const input = useRef<ComposerHandle>(null)
   const log = useRef<HTMLDivElement>(null)
@@ -583,13 +660,13 @@ export function SessionPanel({
             "/" + skill.name,
             skill.description,
           ]),
-          ...(state?.skill ? [["/lite:chat", t("Exit skill")]] : []),
+          ...(state?.skill ? [["/pite:chat", t("Exit skill")]] : []),
           ...(state?.artifact &&
-          enabledSkills.some((skill) => skill.name === "lite:plugin")
+          enabledSkills.some((skill) => skill.name === "pite:plugin")
             ? [
-                ["/lite:plugin install", t("Review installation")],
-                ["/lite:plugin export", t("Export package")],
-                ["/lite:plugin source", t("Copy source")],
+                ["/pite:plugin install", t("Review installation")],
+                ["/pite:plugin export", t("Export package")],
+                ["/pite:plugin source", t("Copy source")],
               ]
             : []),
         ].filter(
@@ -602,9 +679,15 @@ export function SessionPanel({
         )
   function completeCommand(value: string) {
     if (mention !== undefined) {
-      attach([
-        value.startsWith("{") ? (JSON.parse(value) as SpaceReference) : value,
-      ])
+      const item = value.startsWith("{")
+        ? (JSON.parse(value) as SpaceReference)
+        : value
+      if (input.current?.insertReferences([item], mention)) {
+        setMenu(null)
+        input.current.focus()
+        return
+      }
+      attach([item])
       const start = caret - mention.length - 1
       setDraft(draft.slice(0, start) + draft.slice(caret))
       queueMicrotask(() => input.current?.moveCaret(start))
@@ -661,7 +744,16 @@ export function SessionPanel({
           })
         }
       }
+      if (
+        ["ready", "stopped", "error", "steered", "turn-model"].includes(
+          event.type
+        )
+      )
+        setToolProgress(undefined)
       switch (event.type) {
+        case "tool-progress":
+          setToolProgress(event.progress)
+          break
         case "archive-result":
           onArchiveResult(event)
           break
@@ -703,6 +795,26 @@ export function SessionPanel({
           })
           break
         case "turn-model":
+          const replacement = last.current
+          if (replacement?.editEntryId) {
+            const target = replacement.editEntryId
+            pinned.current = true
+            last.current = { ...replacement, editEntryId: undefined }
+            setSentEdit(undefined)
+            setMessages((prev) => {
+              const index = prev.findIndex((m) => m.entryId === target)
+              if (index < 0) return prev
+              return [
+                ...prev.slice(0, index),
+                {
+                  ...prev[index],
+                  text: replacement.text,
+                  turnModel: event.model,
+                  durationMs: undefined,
+                },
+              ]
+            })
+          }
           if (last.current?.model === event.model) {
             localStorage.setItem(lastModelKey, event.model)
             const id = currentId.current
@@ -736,7 +848,10 @@ export function SessionPanel({
             restore(saved?.text ?? "", saved?.images)
           }
           const sameSession = !!event.id && event.id === currentId.current
-          if (!sameSession) setEditing(undefined)
+          if (!sameSession) {
+            setEditing(undefined)
+            setSentEdit(undefined)
+          }
           if (!sameSession || event.access) {
             const mode =
               event.access ??
@@ -760,7 +875,8 @@ export function SessionPanel({
             : null
           let previous: string | undefined
           for (let i = event.messages.length - 1; i >= 0 && !previous; i--)
-            previous = event.messages[i].turnModel
+            if (event.models.includes(event.messages[i].turnModel ?? ""))
+              previous = event.messages[i].turnModel
           const preferred =
             pendingModel ||
             previous ||
@@ -805,7 +921,7 @@ export function SessionPanel({
             setBusy(null)
             setStarted(undefined)
             const unsent = last.current
-            if (unsent) {
+            if (unsent && !unsent.editEntryId) {
               if (!hasDraft.current) restore(unsent.text, unsent.images)
               setMessages((prev) => prev.slice(0, -1))
             }
@@ -870,7 +986,7 @@ export function SessionPanel({
   useLayoutEffect(() => {
     if (visible && pinned.current && log.current)
       log.current.scrollTop = log.current.scrollHeight
-  }, [visible, messages, busy, total, first, end])
+  }, [visible, messages, busy, total, first, end, toolProgress])
   useLayoutEffect(() => {
     const node = log.current
     if (!visible || !selected || !node || typeof ResizeObserver === "undefined")
@@ -975,7 +1091,7 @@ export function SessionPanel({
   }, [providersChanged, busy, visible, state, capturing, editing])
   const needsModel = state?.models.length === 0 && !problem
   function editQueued(item: QueueItem) {
-    const { body, refs } = splitReferences(item.text)
+    const { body, refs } = readDraft(item.text)
     setEditImages(item.images ?? [])
     setEditText(body)
     setEditRefs(refs)
@@ -1016,10 +1132,11 @@ export function SessionPanel({
     if (editing) return finishEdit(true)
     if (busy === "loading" || busy === "stopping" || !hasContent || capturing)
       return
+    const slashCommand = canonicalPrompt(draft.trim())
     if (
       images.length &&
-      /^\/(?:lite:chat$|lite:plugin (install|export|source)$|pi:|chat$|reload$)/.test(
-        draft.trim()
+      /^\/(?:pite:chat$|pite:plugin (install|export|source)$|pi:|chat$|reload$)/.test(
+        slashCommand
       )
     ) {
       setProblem(t("Remove images before running this command."))
@@ -1031,18 +1148,18 @@ export function SessionPanel({
     }
     if (
       !running &&
-      (draft.trim() === "/lite:chat" ||
+      (slashCommand === "/pite:chat" ||
         (draft.trim() === "/chat" &&
           !enabledSkills.some((s) => s.name === "chat")))
     ) {
       setMenu(null)
       setDraft("")
       setBusy("loading")
-      command({ type: "send", model, text: "/lite:chat" })
+      command({ type: "send", model, text: "/pite:chat" })
       return
     }
-    const action = /^\/lite:plugin (install|export|source)$/.exec(
-      draft.trim()
+    const action = /^\/pite:plugin (install|export|source)$/.exec(
+      slashCommand
     )?.[1]
     if (action) {
       if (running) {
@@ -1083,7 +1200,7 @@ export function SessionPanel({
       setMenu("models")
       return
     }
-    if (images.length && !state?.capabilities?.[model]?.image) {
+    if (images.length && !imageInput) {
       setMenu("models")
       return
     }
@@ -1138,7 +1255,53 @@ export function SessionPanel({
       size: item.imageSize,
     })
   }
-  function dispatchMessage(item: QueueItem, resume = true) {
+  async function resend(message: PiMessage) {
+    if (
+      !sentEdit ||
+      !state?.id ||
+      message.entryId !== sentEdit.id ||
+      busy ||
+      capturing ||
+      clearing ||
+      !model
+    )
+      return
+    const text = withReferences(sentEdit.body.trim(), sentEdit.refs)
+    if (!text.trim() || text.length > 16000) return
+    if (message.imageCount && !imageInput) {
+      setMenu("models")
+      return
+    }
+    let attachment: PiAttachment | undefined
+    if (
+      current &&
+      current.kind !== "image" &&
+      message.attachment &&
+      message.attachment ===
+        (tableName ? currentPath + " / " + tableName : currentPath)
+    ) {
+      setCapturing(true)
+      try {
+        attachment = await captureAttachment(current)
+      } catch {
+        setProblem(t("File unavailable"))
+        return
+      } finally {
+        setCapturing(false)
+      }
+    }
+    if (currentId.current !== state.id) return
+    dispatchMessage(
+      { id: crypto.randomUUID(), session: state.id, text, attachment },
+      false,
+      sentEdit.id
+    )
+  }
+  function dispatchMessage(
+    item: QueueItem,
+    resume = true,
+    editEntryId?: string
+  ) {
     if (item.session && organization.groups.archived.includes(item.session))
       organization.move(item.session, "recent")
     const { text } = item
@@ -1147,6 +1310,7 @@ export function SessionPanel({
     setStarted(Date.now())
     last.current = {
       type: "send",
+      ...(editEntryId ? { editEntryId } : {}),
       ...(slot.parentSessionId
         ? { parentSessionId: slot.parentSessionId }
         : {}),
@@ -1160,10 +1324,16 @@ export function SessionPanel({
       dirtyPaths,
     }
     setStopped(false)
-    pinned.current = true
+    pinned.current = !editEntryId
     setMenu(null)
     setBusy("running")
     setProblem("")
+    // Keep the original timeline until Pi accepts the replacement user turn.
+    if (editEntryId) {
+      command(last.current)
+      return
+    }
+    setSentEdit(undefined)
     setMessages((prev) => [
       ...prev,
       {
@@ -1219,7 +1389,8 @@ export function SessionPanel({
     const target = running ? last.current?.model : model
     if (
       item.images?.length &&
-      (!target || !state?.capabilities?.[target]?.image)
+      (!target ||
+        !(running ? state?.capabilities?.[target]?.image : imageInput))
     ) {
       drain.current = false
       setProblem(imageWarning)
@@ -1418,6 +1589,7 @@ export function SessionPanel({
         <ReplySelection
           key={state?.id}
           log={log}
+          sessionId={state?.id}
           add={attach}
           ask={slot.sideId ? undefined : sideChat?.ask}
         />
@@ -1432,7 +1604,7 @@ export function SessionPanel({
         className={"version-panel pi-panel" + (full ? " pi-main" : "")}
         data-empty={!messages.length}
         hidden={!visible}
-        aria-label={slot.sideId ? t("Side chat") : t("Agent")}
+        aria-label={slot.sideId ? t("Side chat") : t("Pite")}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return
@@ -1442,6 +1614,11 @@ export function SessionPanel({
             } else if (menu) {
               setMenu(null)
               input.current?.focus()
+            } else if (sentEdit) {
+              if (!busy && !capturing) {
+                setSentEdit(undefined)
+                input.current?.focus({ preventScroll: true })
+              }
             } else if (editing) finishEdit(false)
             else if (!full) onClose()
           }
@@ -1468,7 +1645,7 @@ export function SessionPanel({
               <strong>{title}</strong>
             </button>
           ) : (
-            <strong>{full ? title : t("Agent")}</strong>
+            <strong>{full ? title : t("Pite")}</strong>
           )}
           <div className="version-header-actions">
             {!full && (
@@ -1508,15 +1685,14 @@ export function SessionPanel({
                       open={workspace.open}
                     />
                     {!workspace.active && (
-                      <button
+                      <ShortcutButton
                         className="icon-button"
-                        title={workspace.toggleTitle}
-                        aria-keyshortcuts={workspace.toggleShortcut}
+                        command="toggle-right-sidebar"
                         aria-label={t("Workspace tabs")}
                         onClick={workspace.toggle}
                       >
                         <PanelRight />
-                      </button>
+                      </ShortcutButton>
                     )}
                   </>
                 )
@@ -1561,12 +1737,7 @@ export function SessionPanel({
               const path = (e.target as Element).closest<HTMLElement>(
                 "button[data-space-file]"
               )?.dataset.spaceFile
-              if (path)
-                workspace?.open({
-                  kind: "file",
-                  resource: path,
-                  title: path.split("/").at(-1),
-                })
+              if (path) openFile?.({ path })
             }}
             ref={log}
             onScroll={(e) => {
@@ -1593,10 +1764,10 @@ export function SessionPanel({
                     ? t("Use @ to reference files or conversations.")
                     : full
                       ? t(
-                          "Ask about your Space. The agent can find relevant files automatically."
+                          "Ask about your Space. Pite can find relevant files automatically."
                         )
                       : t(
-                          "The agent can read your current work and find related files in this Space."
+                          "Pite can read your current work and find related files in this Space."
                         )}
                 </p>
               </div>
@@ -1633,7 +1804,8 @@ export function SessionPanel({
                   {draft &&
                     work?.some(
                       ({ activity }) =>
-                        activity?.name === "build_plugin" &&
+                        (activity?.name === "build_plugin" ||
+                          activity?.name === "edit_plugin") &&
                         activity.status === "done" &&
                         activity.pluginRevision === draft.revision
                     ) && (
@@ -1642,8 +1814,9 @@ export function SessionPanel({
                         draft={draft}
                         spaceId={spaceId}
                         disabled={!!busy || readOnly}
-                        open={onOpenPluginPage}
-                        openInSidebar={onOpenPluginInSidebar}
+                        open={
+                          slot.sideId ? onOpenPluginPage : onOpenPluginInSidebar
+                        }
                       />
                     )}
                   {ids.length > 0 && (
@@ -1674,6 +1847,28 @@ export function SessionPanel({
                   }}
                 >
                   <AgentWork
+                    renderReference={(path) => {
+                      const entry = findSpaceEntry(entries ?? [], path)
+                      const name = path.split("/").at(-1)
+                      const content =
+                        entry && entry.kind !== "symlink" ? (
+                          <ReferenceThumbnail entry={entry} spaceId={spaceId} />
+                        ) : (
+                          name
+                        )
+                      return openFile ? (
+                        <button
+                          type="button"
+                          title={path}
+                          aria-label={path}
+                          onClick={() => openFile({ path })}
+                        >
+                          {content}
+                        </button>
+                      ) : (
+                        <span title={path}>{content}</span>
+                      )
+                    }}
                     sessionId={state?.id ?? undefined}
                     openResult={onOpenPluginInSidebar}
                     previewsOnly
@@ -1690,22 +1885,19 @@ export function SessionPanel({
                       />
                     )}
                     onInspect={
-                      workspace
-                        ? (call) =>
-                            workspace.open(
-                              call.name === "subagent"
-                                ? { kind: "tasks", entry: call.id }
-                                : {
-                                    kind: "file",
-                                    resource: call.filePath,
-                                    target: call.tableId
-                                      ? { tableId: call.tableId, rowId: null }
-                                      : undefined,
-                                    title: call.filePath?.split("/").at(-1),
-                                  }
-                            )
+                      workspace || openFile
+                        ? (call) => {
+                            if (call.name === "subagent")
+                              workspace?.open({ kind: "tasks", entry: call.id })
+                            else if (call.filePath)
+                              openFile?.({
+                                path: call.filePath,
+                                tableId: call.tableId,
+                              })
+                          }
                         : undefined
                     }
+                    inspectTasks={!!workspace}
                     onJump={(id, entry) =>
                       workspace
                         ? workspace.open({
@@ -1721,9 +1913,43 @@ export function SessionPanel({
                     duration={m.durationMs}
                     live={live}
                     render={(text) => (
-                      <AgentReply links={!!workspace} text={text} />
+                      <AgentReply links={!!openFile} text={text} />
                     )}
                   />
+                  {m.work.flatMap(({ activity: call }) => {
+                    const result = call?.generated
+                    if (!result) return []
+                    return Array.from({ length: result.count }, (_, index) => (
+                      <SessionImage
+                        key={result.entryId + "-" + index}
+                        host={imageHost}
+                        message={{
+                          role: "assistant",
+                          text: "",
+                          entryId: result.entryId,
+                        }}
+                        index={index}
+                        generated
+                      />
+                    ))
+                  })}
+                  {!state?.imageConfigured &&
+                    m.work.some(
+                      ({ activity: call }) =>
+                        call?.name === "generate_image" &&
+                        call.status === "failed"
+                    ) && (
+                      <div>
+                        <button
+                          className="pi-manage-models"
+                          onClick={() =>
+                            void window.eidosLite.openSettings("models")
+                          }
+                        >
+                          {t("Set up models")} · {t("Default image model")}
+                        </button>
+                      </div>
+                    )}
                   {card}
                 </div>
               ) : (
@@ -1732,6 +1958,9 @@ export function SessionPanel({
                   data-index={i}
                   key={i}
                   className={"pi-" + m.role}
+                  data-editing={
+                    sentEdit && sentEdit.id === m.entryId ? true : undefined
+                  }
                   data-chat-entry={m.entryId}
                 >
                   {m.role === "user" ? (
@@ -1748,47 +1977,133 @@ export function SessionPanel({
                           ))}
                         </div>
                       )}
-                      {m.fromSession
-                        ? forwarded(
-                            m.fromSession,
-                            m.text.slice(
-                              sessionLink("Session", m.fromSession).length + 1
-                            )
+                      {sentEdit && sentEdit.id === m.entryId ? (
+                        <SentMessageEditor
+                          sentEdit={sentEdit}
+                          setSentEdit={setSentEdit}
+                          onCancel={() => {
+                            setSentEdit(undefined)
+                            input.current?.focus({ preventScroll: true })
+                          }}
+                          message={m}
+                          openReference={openReference}
+                          blocked={!!busy || capturing || clearing}
+                          canSend={!!model}
+                          resend={resend}
+                          setProblem={setProblem}
+                        />
+                      ) : m.fromSession ? (
+                        forwarded(
+                          m.fromSession,
+                          m.text.slice(
+                            sessionLink("Session", m.fromSession).length + 1
                           )
-                        : (m.text || m.attachment) && (
-                            <div className="pi-user-body">
-                              {m.attachment && (
-                                <small>
-                                  <Paperclip />
-                                  {m.attachment}
-                                </small>
-                              )}
-                              <ReferencedText
-                                open={openReference}
-                                text={m.text}
-                                onJump={(id, entry) =>
-                                  onNavigate?.(id, false, entry)
+                        )
+                      ) : (
+                        (m.text || m.attachment) && (
+                          <div className="pi-user-body">
+                            {m.attachment && (
+                              <small>
+                                <Paperclip />
+                                {m.attachment}
+                              </small>
+                            )}
+                            <ReferencedText
+                              open={openReference}
+                              text={m.text}
+                              onJump={(id, entry) =>
+                                onNavigate?.(id, false, entry)
+                              }
+                            />
+                          </div>
+                        )
+                      )}
+                      {m.entryId &&
+                        !m.fromSession &&
+                        canonicalPrompt(m.text) !== "/pite:chat" &&
+                        sentEdit?.id !== m.entryId && (
+                          <div className="pi-user-actions">
+                            {m.text && (
+                              <button
+                                className="icon-button"
+                                title={t("Copy")}
+                                aria-label={t("Copy")}
+                                onClick={() =>
+                                  void navigator.clipboard
+                                    .writeText(readDraft(m.text).body)
+                                    .then(() => {
+                                      setCopied(i)
+                                      setTimeout(() => setCopied(-1), 1500)
+                                    })
+                                    .catch(() => setProblem(t("Copy failed")))
                                 }
-                              />
-                            </div>
-                          )}
+                              >
+                                {copied === i ? <Check /> : <Copy />}
+                              </button>
+                            )}
+                            <button
+                              className="icon-button"
+                              title={t("Edit message")}
+                              aria-label={t("Edit message")}
+                              disabled={
+                                !!busy ||
+                                capturing ||
+                                !!editing ||
+                                clearing ||
+                                !!queued.length
+                              }
+                              onClick={() => {
+                                pinned.current = false
+                                setMenu(null)
+                                setSentEdit({
+                                  id: m.entryId!,
+                                  ...readDraft(m.text),
+                                  warning: rows
+                                    .slice(i + 1)
+                                    .some((row) =>
+                                      row.work?.some(
+                                        ({ activity: a }) =>
+                                          a?.status === "done" &&
+                                          !a.preview &&
+                                          (changes.has(a.name) ||
+                                            a.name === "bash" ||
+                                            a.generated?.paths.length)
+                                      )
+                                    ),
+                                })
+                              }}
+                            >
+                              <Pencil />
+                            </button>
+                          </div>
+                        )}
                       {m.previousModel && m.turnModel && (
                         <ModelChange from={m.previousModel} to={m.turnModel} />
                       )}
                     </>
                   ) : (
                     <>
+                      {!!m.imageCount &&
+                        Array.from({ length: m.imageCount }, (_, index) => (
+                          <SessionImage
+                            key={m.entryId + "-" + index}
+                            host={imageHost}
+                            message={m}
+                            index={index}
+                            generated
+                          />
+                        ))}
                       {stream && i === rows.length - 1 ? (
                         visible && (
                           <StreamingReply
                             stream={stream}
                             base={m.text}
-                            links={!!workspace}
+                            links={!!openFile}
                             onPaint={followReply}
                           />
                         )
                       ) : (
-                        <AgentReply links={!!workspace} text={m.text} />
+                        <AgentReply links={!!openFile} text={m.text} />
                       )}
                       {card}
                       {!live && (
@@ -1838,24 +2153,32 @@ export function SessionPanel({
                 {t("Response stopped")}
               </div>
             )}
-            {running && (
-              <div className="pi-progress" role="status">
-                {busy === "reading" ? (
-                  reading === null ? (
-                    t("Reading current file…")
-                  ) : reading ? (
-                    t("Reading {path}", { path: reading })
+            {running && toolProgress && busy !== "stopping" ? (
+              <ToolWriting
+                progress={toolProgress}
+                started={started}
+                follow={followReply}
+              />
+            ) : (
+              running && (
+                <div className="pi-progress" role="status">
+                  {busy === "reading" ? (
+                    reading === null ? (
+                      t("Reading current file…")
+                    ) : reading ? (
+                      t("Reading {path}", { path: reading })
+                    ) : (
+                      t("Searching Space…")
+                    )
+                  ) : busy === "stopping" ? (
+                    t("Stopping…")
+                  ) : started ? (
+                    <Elapsed start={started} />
                   ) : (
-                    t("Searching Space…")
-                  )
-                ) : busy === "stopping" ? (
-                  t("Stopping…")
-                ) : started ? (
-                  <Elapsed start={started} />
-                ) : (
-                  t("Working…")
-                )}
-              </div>
+                    t("Working…")
+                  )}
+                </div>
+              )
             )}
           </div>
           <TurnNavigation
@@ -1998,6 +2321,7 @@ export function SessionPanel({
                 <button
                   key={command}
                   aria-current={i === choice}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => completeCommand(command)}
                 >
                   {mention !== undefined &&
@@ -2116,14 +2440,28 @@ export function SessionPanel({
                 </button>
               </div>
             )}
-            <ReferenceList
-              items={refs}
-              open={openReference}
-              jump={(id, entry) => onNavigate?.(id, false, entry)}
-              remove={(index) =>
-                setRefs((prev) => prev.filter((_, i) => i !== index))
-              }
-            />
+            {!!notes.length && (
+              <Annotations
+                key={editing ?? state?.id}
+                items={notes}
+                update={(next) => setRefs([...inlineRefs, ...next])}
+                open={openReference}
+                jump={(id, entry) => onNavigate?.(id, false, entry)}
+              />
+            )}
+            {!("isContentEditable" in HTMLElement.prototype) && (
+              <ReferenceList
+                items={inlineRefs}
+                open={openReference}
+                jump={(id, entry) => onNavigate?.(id, false, entry)}
+                remove={(index) =>
+                  setRefs([
+                    ...inlineRefs.filter((_, i) => i !== index),
+                    ...notes,
+                  ])
+                }
+              />
+            )}
             {refError && (
               <div className="pi-error" role="alert">
                 {t("Message and references exceed 16,000 characters.")}
@@ -2169,9 +2507,7 @@ export function SessionPanel({
                     </button>
                   </div>
                 ))}
-                {!state?.capabilities?.[model]?.image && (
-                  <small role="status">{imageWarning}</small>
-                )}
+                {!imageInput && <small role="status">{imageWarning}</small>}
               </div>
             )}
             {running &&
@@ -2190,19 +2526,24 @@ export function SessionPanel({
               ref={input}
               onImages={addImages}
               value={draft}
+              references={inlineRefs}
+              open={openReference}
+              jump={(id, entry) => onNavigate?.(id, false, entry)}
               placeholder={
                 full && !running
                   ? t("Ask a question, / for skills, @ for files or chats")
                   : t("Ask a question…")
               }
-              aria-label={t(editing ? "Edit queued message" : "Message agent")}
+              aria-label={t(editing ? "Edit queued message" : "Message Pite")}
               aria-keyshortcuts={
                 canSteer
                   ? eidosLiteShortcutAriaKeyShortcuts("Mod+Enter", macos)
                   : undefined
               }
               title={running && !editing ? steerHint : undefined}
-              onChange={(value, offset) => {
+              onChange={(value, offset, nextRefs) => {
+                if (nextRefs)
+                  setRefs((prev) => [...nextRefs, ...prev.filter(isAnnotation)])
                 if (value.startsWith("/") && !draft.startsWith("/"))
                   reloadSkills()
                 setDraft(value)

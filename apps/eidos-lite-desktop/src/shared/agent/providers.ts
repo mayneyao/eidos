@@ -15,6 +15,7 @@ export type ProviderAction =
       output?: number | null
       qwenThinking?: boolean
     }
+  | { type: "image-model" | "classifier-model"; model: string | null }
   | { type: "login"; provider: string }
   | { type: "save"; provider: string; key: string }
   | { type: "custom"; baseUrl: string; model?: string; key: string }
@@ -48,6 +49,10 @@ export type ProviderSummary = {
 export type ProviderResult = {
   providers: ProviderSummary[]
   catalog?: ProviderOption[]
+  imageModels?: string[]
+  defaultImageModel?: string
+  classifierModels?: string[]
+  defaultClassifierModel?: string
   latencyMs?: number
   probe?:
     | "reachable"

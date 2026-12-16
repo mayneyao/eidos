@@ -1,9 +1,9 @@
 ---
-title: Extend Agent in Eidos Lite
+title: Extend Pite in Eidos Lite
 description: Build a live session counter, expose a sandboxed tool and render an interactive result in a page View.
 ---
 
-Use a [page View](/plugins/views/) for a live dashboard. Use a tool for work the model can request, or a skill for instructions the user invokes. Agent contributions need an enabled plugin and approval for the current Space and package hash. Review access again when the package changes.
+Use a [page View](/plugins/views/) for a live dashboard. Use a tool for work the model can request, or a skill for instructions the user invokes. Pite tools and skills need an enabled plugin and approval for the current Space and package hash. Review access again when the package changes.
 
 ## Count active sessions
 
@@ -17,7 +17,12 @@ Start with the [plugin project](/plugins/guide/) and an SDK that includes `ViewC
   "version": "0.1.0",
   "requires": { "pluginApi": "3.15.0" },
   "views": [
-    { "id": "main", "kind": "page", "title": "Session count", "entry": "./src/main.ts" }
+    {
+      "id": "main",
+      "kind": "page",
+      "title": "Session count",
+      "entry": "./src/main.ts"
+    }
   ],
   "placements": [{ "location": "navigation", "view": "main" }],
   "agent": { "observe": true }
@@ -55,13 +60,13 @@ Build and install the package in a test Space. Approve activity access, open **S
 
 Set `requires.pluginApi` to at least the highest version used. See [manifest declarations](/plugins/api/manifest/#pluginmanifestagent) and [session fields](/plugins/api/types/#agentsessionactivity).
 
-| Minimum API | Declaration or field | Scope |
-| --- | --- | --- |
-| 3.15 | `agent.observe` | Up to 128 recent steps per open session. No messages, tool arguments, results or file paths. |
-| 3.16 | Add `agent.metrics` | Optional tool names, timing, model, context and token totals. |
-| 3.19 | `requests` with metrics | Up to 128 measured requests on the current branch. |
-| 3.21 | `pending` and `selected` with metrics | Estimated output in flight and the selected main chat. |
-| 3.21 | Add `agent.sessionTitles` with metrics | Titles can contain user text. Request this only if needed. |
+| Minimum API | Declaration or field                   | Scope                                                                                        |
+| ----------- | -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 3.15        | `agent.observe`                        | Up to 128 recent steps per open session. No messages, tool arguments, results or file paths. |
+| 3.16        | Add `agent.metrics`                    | Optional tool names, timing, model, context and token totals.                                |
+| 3.19        | `requests` with metrics                | Up to 128 measured requests on the current branch.                                           |
+| 3.21        | `pending` and `selected` with metrics  | Estimated output in flight and the selected main chat.                                       |
+| 3.21        | Add `agent.sessionTitles` with metrics | Titles can contain user text. Request this only if needed.                                   |
 
 Group by session ID and channel. Within a timeline, use `seq` for order and `call` to match start and finish. A nonzero `worker` refers to the parent subagent call. Replayed steps lack original timing. Show missing durations as unavailable. Compute effective tokens per second as `1000 × output / durationMs` only for a positive measured duration. First-token latency can include reasoning or tool arguments. Avoid adding session totals on every callback.
 
@@ -85,7 +90,11 @@ Tools and skills require API 3.14. Summary cards require 3.16, result pages 3.17
     }
   ],
   "skills": [
-    { "id": "measure", "description": "Count words", "body": "Use count on the supplied text." }
+    {
+      "id": "measure",
+      "description": "Count words",
+      "body": "Use count on the supplied text."
+    }
   ]
 }
 ```
@@ -106,8 +115,11 @@ const result = ctx.binding.kind === "page" ? ctx.binding.result : undefined
 if (result) {
   const value = result.value
   if (
-    typeof value === "object" && value !== null && "words" in value &&
-    typeof value.words === "number" && Number.isSafeInteger(value.words) &&
+    typeof value === "object" &&
+    value !== null &&
+    "words" in value &&
+    typeof value.words === "number" &&
+    Number.isSafeInteger(value.words) &&
     value.words >= 0
   ) {
     output.textContent = "Words: " + value.words

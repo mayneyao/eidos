@@ -3369,6 +3369,11 @@ data。
 该计划必须在预览中显示转换，并提交显式 Boolean CSV 值或等价 typed row 值，
 不修改源文件，也不改变本 extension 的空白单元格行为。
 
+新建表时，计划接受四位年份在前、月和日各一至两位的有效公历日期，分隔符
+统一使用两个连字符或两个斜杠。仅在至少有一个非空样本且所有非空样本都符合
+要求时推断为 Date。提交时统一为 `YYYY-MM-DD`，不做时区转换。明确选择 Text
+时保留原始写法。
+
 当 `csvExport=true` 和/或 `csvImport=true` 时，Runtime 暴露对应的精确 optional
 operation：
 

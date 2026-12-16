@@ -58,11 +58,11 @@ function SkillRow({
     ? CircleAlert
     : linked
       ? Link2
-      : name === "lite:eidos"
+      : name === "pite:eidos"
         ? Table2
-        : name === "lite:plugin"
+        : name === "pite:plugin"
           ? Blocks
-          : name === "lite:skill-creator"
+          : name === "pite:skill-creator"
             ? PenLine
             : FileText
   const [expanded, setExpanded] = useState(false)
@@ -164,7 +164,7 @@ export function AgentSkillsPage({
   const { t } = useEidosLiteI18n()
   const { skills, loading, failure, setList, reload } = useAgentSkills(true)
   const creatorEnabled = skills.some(
-    (skill) => skill.name === "lite:skill-creator" && skill.enabled
+    (skill) => skill.name === "pite:skill-creator" && skill.enabled
   )
   const [query, setQuery] = useState("")
   const [editor, edit] = useState<
@@ -268,7 +268,7 @@ export function AgentSkillsPage({
             {editor.spaceId ? "./.agents" : "~/.eidos/agent"}/skills/
             {editor.folder ?? "<name>"}/SKILL.md ·{" "}
             {t(
-              "Switches apply only to Lite. File changes affect all apps that use these skills."
+              "Switches apply only to Pite. File changes affect all apps that use these skills."
             )}
           </small>
           <textarea
@@ -394,8 +394,8 @@ export function AgentSkillsPage({
                   !onNewSkill
                     ? t("Open a Space to create a skill.")
                     : !creatorEnabled
-                      ? t("Enable /lite:skill-creator first.")
-                      : t("Start a chat with /lite:skill-creator")
+                      ? t("Enable /pite:skill-creator first.")
+                      : t("Start a chat with /pite:skill-creator")
                 }
                 onClick={() => onNewSkill?.()}
               >
@@ -496,7 +496,7 @@ export function AgentSkillsPage({
           {visible.length > 0 && (
             <small>
               {t(
-                "Switches apply only to Lite. File changes affect all apps that use these skills."
+                "Switches apply only to Pite. File changes affect all apps that use these skills."
               )}
             </small>
           )}

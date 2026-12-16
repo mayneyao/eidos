@@ -18,13 +18,24 @@ export function validPath(path: unknown): path is string {
     path.split("/").every((p) => p && p !== "." && p !== "..")
   )
 }
-function valid(item: unknown): item is Reference {
+export function validReference(item: unknown): item is Reference {
   if (typeof item === "string") return session.test(item)
   if (!item || typeof item !== "object") return false
+  if ("comment" in item && typeof item.comment !== "string") return false
   if ("chatQuote" in item)
     return (
       typeof item.chatQuote === "string" &&
       !!item.chatQuote.trim() &&
+      (!("skillContext" in item) || item.skillContext === true) &&
+      (!("source" in item) ||
+        (!!item.source &&
+          typeof item.source === "object" &&
+          "sessionId" in item.source &&
+          typeof item.source.sessionId === "string" &&
+          /^[\w-]+$/.test(item.source.sessionId) &&
+          "entryId" in item.source &&
+          typeof item.source.entryId === "string" &&
+          /^[\w-]+$/.test(item.source.entryId))) &&
       (!("web" in item) ||
         (!!item.web &&
           typeof item.web === "object" &&
@@ -56,7 +67,7 @@ export function splitReferences(text: string): {
   if (i >= 0)
     try {
       const refs: unknown = JSON.parse(text.slice(i + marker.length))
-      if (Array.isArray(refs) && refs.length && refs.every(valid))
+      if (Array.isArray(refs) && refs.length && refs.every(validReference))
         return { body: text.slice(0, i), refs }
     } catch {
       // A user may have typed the marker as ordinary text.

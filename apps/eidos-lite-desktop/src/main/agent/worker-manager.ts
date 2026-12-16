@@ -16,7 +16,7 @@ export function forkProviderWorker(home: EidosHome) {
     fileURLToPath(new URL("./pi-worker.js", import.meta.url)),
     [],
     {
-      serviceName: "Eidos Agent",
+      serviceName: "Pite",
       env: {
         ...process.env,
         EIDOS_HOME: home.home,
@@ -63,6 +63,7 @@ export function createWorkerManager(home: EidosHome) {
       }
       allowPlugin: boolean
       skill?: string
+      editSkills?: Map<string, string | undefined>
     }
   >()
 
@@ -117,7 +118,7 @@ export function createWorkerManager(home: EidosHome) {
       if (!sender.isDestroyed())
         sender.send(IPC_CHANNELS.piEvent, spaceId, {
           type: "error",
-          message: "Agent process exited",
+          message: "Pite process exited",
           exited: true,
           channel,
         })
@@ -125,6 +126,7 @@ export function createWorkerManager(home: EidosHome) {
     worker.postMessage({
       cwd,
       storage,
+      home: home.home,
       agentDir: paths.agent,
       providerDirs: modelDirectories(home),
     })

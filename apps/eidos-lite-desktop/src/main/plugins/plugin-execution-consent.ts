@@ -67,6 +67,32 @@ export async function executionReview(
   cwd?: string
 ): Promise<ExecutionReview> {
   const details: string[] = []
+  if (manifest.eidosFiles) {
+    const files = manifest.eidosFiles
+    details.push(
+      "Can " +
+        [
+          files.read ? "read tables, fields, and rows in .eidos files" : "",
+          files.write
+            ? "create or modify tables, fields, and rows in .eidos files"
+            : "",
+          files.attachments
+            ? files.write
+              ? "read linked attachments and store new attachments in File fields"
+              : "read linked attachment content and thumbnails"
+            : "",
+        ]
+          .filter(Boolean)
+          .join(", ") +
+        " in this Space while this approved plugin version is enabled. This permission does not grant arbitrary non-Eidos Space files."
+    )
+  }
+  if (manifest.ai)
+    details.push(
+      "Model access: " +
+        manifest.ai.join(", ") +
+        ". This plugin can send data to your selected default model providers and incur charges, including after you change defaults."
+    )
   if (manifest.agent) {
     if (manifest.agent.database)
       details.push(
@@ -86,11 +112,11 @@ export async function executionReview(
       )
     for (const tool of manifest.agent.tools ?? [])
       details.push(
-        `Agent tool: ${tool.id} (sandboxed)${tool.ui?.draft ? " · can suggest chat drafts for review" : ""}${tool.extensions ? " · reads the selected file header for " + tool.extensions.join(", ") : ""}`
+        `Pite tool: ${tool.id} (sandboxed)${tool.ui?.draft ? " · can suggest chat drafts for review" : ""}${tool.extensions ? " · reads the selected file header for " + tool.extensions.join(", ") : ""}`
       )
     for (const skill of manifest.agent.skills ?? [])
       details.push(
-        `Agent skill: /plugin:${manifest.id}:${skill.id} · adds instructions when invoked`
+        `Pite skill: /plugin:${manifest.id}:${skill.id} · adds instructions when invoked`
       )
   }
   if (manifest.background) {
@@ -159,7 +185,7 @@ export async function grantReviewedExecution(
 ) {
   const scope = (await store.config()).spaces[space]?.plugins[manifest.id]
   if (!scope?.enabled) return
-  if (manifest.agent)
+  if (manifest.agent || manifest.ai || manifest.eidosFiles)
     await store.approveExecution(manifest.id, space, hash, "agentApproval")
   if (review.background) await store.approveBackground(manifest.id, space, hash)
   if (

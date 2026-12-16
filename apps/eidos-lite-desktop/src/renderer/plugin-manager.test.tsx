@@ -107,7 +107,7 @@ it("manages native Pi extensions in Plugins only while Agent is enabled", async 
           variant="settings"
           spaceAvailable
           builtins={[
-            { id: "builtin.agent", name: "Agent", enabled, details: null },
+            { id: "builtin.agent", name: "Pite", enabled, details: null },
           ]}
         />
       )
@@ -933,20 +933,20 @@ it("offers a new plugin chat beside the guide only when the skill is enabled", a
   let enabled = true
   Object.assign(window.eidosLite, {
     openExternalUrl,
-    piSkills: async () => [{ name: "lite:plugin", enabled, description: "" }],
+    piSkills: async () => [{ name: "pite:plugin", enabled, description: "" }],
   })
   await act(async () =>
     root.render(<PluginManager spaceAvailable onNewSkill={onNewSkill} />)
   )
   await click("Marketplace")
-  await click("Create with Agent")
-  expect(onNewSkill).toHaveBeenCalledExactlyOnceWith("lite:plugin")
+  await click("Create with Pite")
+  expect(onNewSkill).toHaveBeenCalledExactlyOnceWith("pite:plugin")
   expect(openExternalUrl).not.toHaveBeenCalled()
   enabled = false
   await act(async () => {
     window.dispatchEvent(new Event("focus"))
   })
-  expect(container.textContent).not.toContain("Create with Agent")
+  expect(container.textContent).not.toContain("Create with Pite")
   container
     .querySelector<HTMLAnchorElement>(".plugin-marketplace-create a")!
     .click()

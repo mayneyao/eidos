@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   CircleHelp,
   FileText,
   MessageSquare,
@@ -13,11 +14,13 @@ import { useEidosLiteI18n } from "./i18n"
 import { navigateMenu, trackMenuPointer } from "./menu-navigation"
 
 export function SidebarHelp({
+  onGettingStarted,
   onFeedback,
   onReleaseNotes,
   onCheckForUpdates,
   updateStatus,
 }: {
+  onGettingStarted?(): void
   onFeedback(): void
   onReleaseNotes(): void
   onCheckForUpdates(): Promise<void> | void
@@ -149,6 +152,16 @@ export function SidebarHelp({
           onKeyDown={navigateMenu}
           onPointerMove={trackMenuPointer}
         >
+          {onGettingStarted ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => activate(onGettingStarted)}
+            >
+              <BookOpen aria-hidden="true" />
+              {t("Getting started")}
+            </button>
+          ) : null}
           <button
             type="button"
             role="menuitem"

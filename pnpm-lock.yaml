@@ -352,6 +352,9 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 1.10.0
         version: 1.10.0(@smithy/signature-v4@5.7.6)(bufferutil@4.0.9)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(utf-8-validate@6.0.5)(ws@8.21.0(bufferutil@4.0.9)(utf-8-validate@6.0.5))(zod@4.6.6)
+      '@earendil-works/pi-tui':
+        specifier: 1.10.0
+        version: 1.10.0
       '@eidos.space/eidos-file':
         specifier: workspace:*
         version: link:../../packages/eidos-file

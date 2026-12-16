@@ -399,11 +399,11 @@ export function WorkspaceHeading({
                     key={action.label}
                     disabled={action.disabled}
                     aria-keyshortcuts={action.ariaShortcut}
-                    title={
-                      action.shortcut
-                        ? `${action.label} (${action.shortcut})`
-                        : action.label
+                    aria-label={action.label}
+                    data-shortcut-hint={
+                      action.shortcut === "—" ? "" : action.shortcut
                     }
+                    title={action.shortcut ? undefined : action.label}
                     onClick={() => {
                       setMenuOpen(false)
                       trigger.current?.focus({ preventScroll: true })

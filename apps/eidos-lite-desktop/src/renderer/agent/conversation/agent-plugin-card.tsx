@@ -1,4 +1,4 @@
-import { Puzzle, PanelRightOpen } from "lucide-react"
+import { Puzzle } from "lucide-react"
 import { useEffect, useState } from "react"
 import type { PluginDraft } from "../../../shared/agent/agent-plugin"
 import { useEidosLiteI18n } from "../../i18n"
@@ -8,29 +8,29 @@ export function PluginCard({
   spaceId,
   disabled,
   open,
-  openInSidebar,
 }: {
   draft: PluginDraft
   spaceId: string
   disabled: boolean
-  open?: (key: string) => void
-  openInSidebar?: (key: string, title: string) => void
+  open?: (key: string, title: string) => void
 }) {
   const { t } = useEidosLiteI18n()
   const [installed, setInstalled] = useState<{
-    version: string
+    draft: PluginDraft
+    matches: boolean
     enabled: boolean
   }>()
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState<"install" | "disable" | null>(null)
   const [error, setError] = useState("")
   const version = "0.1." + draft.revision
-  const current = installed?.version === version
+  const current = installed?.draft === draft && installed.matches
   const enabled = current && installed.enabled
   const file = draft.kind === "file"
   const theme = draft.kind === "theme"
 
   useEffect(() => {
     let seq = 0
+    let checked: { hash: string; result: Promise<boolean> } | undefined
     const refresh = async () => {
       const token = ++seq
       try {
@@ -38,10 +38,22 @@ export function PluginCard({
         const match = plugins.find(
           (p) => p.manifest.id === draft.id && !p.unavailable
         )
+        if (token !== seq) return
+        // Branches can produce different packages with the same session ID and revision.
+        let matches = false
+        if (match?.manifest.version === version) {
+          if (!checked || checked.hash !== match.hash)
+            checked = {
+              hash: match.hash,
+              result: window.eidosLite.piPlugin(spaceId, draft, "matches"),
+            }
+          matches = await checked.result
+        }
         if (token === seq)
           setInstalled(
             match && {
-              version: match.manifest.version,
+              draft,
+              matches,
               enabled: theme ? activeThemeId === draft.id : match.enabled,
             }
           )
@@ -57,18 +69,25 @@ export function PluginCard({
       seq++
       unsubscribe?.()
     }
-  }, [draft.id, spaceId, theme])
+  }, [draft, spaceId, theme, version])
 
-  async function install() {
+  async function toggle() {
+    if (pending || disabled) return
     setError("")
-    setPending(true)
+    setPending(enabled ? "disable" : "install")
     try {
-      if (await window.eidosLite.piPlugin(spaceId, draft, "install"))
-        setInstalled({ version, enabled: true })
+      if (enabled) {
+        if (theme) await window.eidosLite.selectPluginTheme(null)
+        else await window.eidosLite.setPluginEnabled(draft.id, false)
+        setInstalled((current) =>
+          current?.draft === draft ? { ...current, enabled: false } : current
+        )
+      } else if (await window.eidosLite.piPlugin(spaceId, draft, "install"))
+        setInstalled({ draft, matches: true, enabled: true })
     } catch (err) {
       setError(String(err))
     } finally {
-      setPending(false)
+      setPending(null)
     }
   }
 
@@ -83,13 +102,13 @@ export function PluginCard({
           {enabled && !theme && " · " + t("Enabled")}
         </small>
       </div>
-      {pending || !enabled ? (
+      {pending === "install" || !enabled ? (
         <button
           className="pi-turn-view"
-          disabled={disabled || pending}
-          onClick={() => void install()}
+          disabled={disabled || !!pending}
+          onClick={() => void toggle()}
         >
-          {pending
+          {pending === "install"
             ? t("Installing…")
             : theme
               ? current
@@ -112,27 +131,26 @@ export function PluginCard({
           {t("Open with")} → {draft.name}
         </small>
       ) : (
-        <>
-          {open && (
-            <button
-              className="pi-turn-view"
-              onClick={() => open(draft.id + "/main")}
-            >
-              {t("Open")}
-            </button>
-          )}
-          {openInSidebar && (
-            <button
-              type="button"
-              className="pi-turn-view"
-              title={t("Open in sidebar")}
-              aria-label={t("Open in sidebar")}
-              onClick={() => openInSidebar(draft.id + "/main", draft.name)}
-            >
-              <PanelRightOpen size={15} />
-            </button>
-          )}
-        </>
+        open && (
+          <button
+            type="button"
+            className="pi-turn-view"
+            onClick={() => open(draft.id + "/main", draft.name)}
+          >
+            {t("Open")}
+          </button>
+        )
+      )}
+      {enabled && pending !== "install" && (
+        <button
+          type="button"
+          className="pi-turn-view"
+          disabled={disabled || !!pending}
+          title={theme ? t("Use default theme") : t("Disable in this Space")}
+          onClick={() => void toggle()}
+        >
+          {theme ? t("Use default theme") : t("Disable")}
+        </button>
       )}
       {error && <span role="alert">{error}</span>}
     </section>

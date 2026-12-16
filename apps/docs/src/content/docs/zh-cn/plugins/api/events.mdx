@@ -11,8 +11,8 @@ Lite 插件 API **3.6.0**。后台模块通过宿主注入的 `BackgroundHost` �
 
 ## 支持的事件
 
-| 事件 | 参数类型 | 权限 |
-| --- | --- | --- |
+| 事件          | 参数类型          | 权限                                      |
+| ------------- | ----------------- | ----------------------------------------- |
 | `file.opened` | `FileOpenedEvent` | `background.fileHistory: true` 及宿主授权 |
 
 `file.opened` 表示后台所属窗口、当前 Space 中的一次成功文件打开。读取内容、预览资源、View 重渲染和打开失败不产生此事件。事件仅提供元数据，不授予文件内容访问权。
@@ -31,7 +31,7 @@ Lite 插件 API **3.6.0**。后台模块通过宿主注入的 `BackgroundHost` �
 
 ## FileOpenedEvent
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L308)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L497)
 
 ### FileOpenedEvent.id
 
@@ -39,11 +39,9 @@ Lite 插件 API **3.6.0**。后台模块通过宿主注入的 `BackgroundHost` �
 
 宿主生成的事件标识，可用于去重。
 
-
 ```ts
 readonly id: string;
 ```
-
 
 ### FileOpenedEvent.path
 
@@ -51,11 +49,9 @@ readonly id: string;
 
 相对当前 Space 的文件路径。
 
-
 ```ts
 readonly path: string;
 ```
-
 
 ### FileOpenedEvent.timestamp
 
@@ -63,15 +59,13 @@ readonly path: string;
 
 成功打开的时间，单位为 Unix 毫秒。
 
-
 ```ts
 readonly timestamp: number;
 ```
 
-
 ## PluginEventMap
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L314)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L503)
 
 ### PluginEventMap."file.opened"
 
@@ -79,17 +73,15 @@ readonly timestamp: number;
 
 成功打开文件的元数据，字段见 FileOpenedEvent。
 
-
 ```ts
 "file.opened": FileOpenedEvent;
 ```
-
 
 关联类型: [FileOpenedEvent](/zh-cn/plugins/api/events/#fileopenedevent).
 
 ## PluginEvents
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L317)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L506)
 
 ### PluginEvents.on
 
@@ -97,15 +89,14 @@ readonly timestamp: number;
 
 事件名决定监听器参数类型。返回 Disposable，dispose() 可重复调用。未知事件名、非函数监听器和未声明的事件权限会同步抛错。
 
-
 ```ts
 on<K extends keyof PluginEventMap>(type: K, listener: (event: PluginEventMap[K]) => void): Disposable;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `type` | `K` | 是 |
-| `listener` | `(event: PluginEventMap[K]) => void` | 是 |
+| 参数       | 类型                                 | 必填 |
+| ---------- | ------------------------------------ | ---- |
+| `type`     | `K`                                  | 是   |
+| `listener` | `(event: PluginEventMap[K]) => void` | 是   |
 
 返回值: `Disposable`.
 

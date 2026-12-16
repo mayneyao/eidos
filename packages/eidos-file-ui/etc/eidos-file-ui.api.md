@@ -44,7 +44,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "./ui/dropdown-menu.mjs";
 import { DragEndEvent, KanbanBoard, KanbanBoardProps, KanbanCard, KanbanCardProps, KanbanCards, KanbanCardsProps, KanbanHeader, KanbanHeaderProps, KanbanProvider, KanbanProviderProps, Status } from "./ui/kanban.mjs";
 import * as _$_eidos_space_eidos_file0 from "@eidos.space/eidos-file";
-import { AtomicType, CreateEidosFileFieldInput, CreateEidosFileTableInput, CreateEidosFileViewInput, EidosFileActionRow, EidosFileCalendarContext, EidosFileColumnStatConfig, EidosFileColumnStatResult, EidosFileColumnStatType, EidosFileCreationContext, EidosFileCsvImportOptions, EidosFileCsvImportPlan, EidosFileCsvImportResult, EidosFileDataSource as EidosFileDataSource$1, EidosFileFieldInfo, EidosFileFieldPlacement, EidosFileFilterGroup, EidosFileFormulaPreview, EidosFileFormulaPreviewInput, EidosFileLogicalValue, EidosFileOptionValueChange, EidosFileRelationValue, EidosFileRow, EidosFileRowGroupCount, EidosFileRowMutationResult, EidosFileRowPage, EidosFileRowPageProjection, EidosFileRowQuery, EidosFileRowRange, EidosFileRowValue, EidosFileRowViewPlacement, EidosFileRowsDeleteResult, EidosFileRowsMutationResult, EidosFileRowsUndoResult, EidosFileSnapshot, EidosFileSort, EidosFileSortDirection, EidosFileSqlPrimitive, EidosFileTableAggregateOptions, EidosFileTableAggregateResult, EidosFileTableSnapshot, EidosFileViewInfo, EidosFileViewRowPlacement, EidosFileViewRowsReorderResult, FileEntry, JsonObject, LogicalValue, RecordNeighbors, RuntimeClient, UpdateEidosFileFieldInput, UpdateEidosFileTableInput, UpdateEidosFileViewInput } from "@eidos.space/eidos-file";
+import { AtomicType, CreateEidosFileFieldInput, CreateEidosFileTableInput, CreateEidosFileViewInput, EidosFileActionRow, EidosFileCalendarContext, EidosFileColumnStatConfig, EidosFileColumnStatResult, EidosFileColumnStatType, EidosFileCreationContext, EidosFileCsvImportOptions, EidosFileCsvImportPlan, EidosFileCsvImportResult, EidosFileDataSource as EidosFileDataSource$1, EidosFileFieldInfo, EidosFileFieldPlacement, EidosFileFilterGroup, EidosFileFormulaPreview, EidosFileFormulaPreviewInput, EidosFileLogicalValue, EidosFileOptionValueChange, EidosFileRelationValue, EidosFileRow, EidosFileRowGroupCount, EidosFileRowMutationResult, EidosFileRowPage, EidosFileRowPageProjection, EidosFileRowQuery, EidosFileRowRange, EidosFileRowValue, EidosFileRowViewPlacement, EidosFileRowsDeleteResult, EidosFileRowsMutationResult, EidosFileRowsUndoResult, EidosFileSnapshot, EidosFileSort, EidosFileSortDirection, EidosFileSqlPrimitive, EidosFileTableAggregateOptions, EidosFileTableAggregateResult, EidosFileTableSnapshot, EidosFileViewInfo, EidosFileViewRowPlacement, EidosFileViewRowsReorderResult, FileEntry, JsonObject, LogicalValue, RecordNeighbors, RuntimeClient, SchemaPreflightResult, UpdateEidosFileFieldInput, UpdateEidosFileTableInput, UpdateEidosFileViewInput } from "@eidos.space/eidos-file";
 import * as React$2 from "react";
 import { ComponentProps, ComponentPropsWithoutRef, Dispatch, ForwardRefExoticComponent, KeyboardEvent, MutableRefObject, ReactNode, SetStateAction } from "react";
 import * as _$react_jsx_runtime0 from "react/jsx-runtime";
@@ -947,6 +947,9 @@ declare function eidosFileViewRowQuery(view: EidosFileViewInfo | undefined, sear
 /** Adds a Kanban group constraint without changing the saved view filter. */
 declare function eidosFileViewGroupFilter(current: EidosFileFilterGroup | null | undefined, groupField: string, value: string | null): EidosFileFilterGroup;
 //#endregion
+//#region src/schema-impact-confirmation.d.ts
+type EidosFileSchemaImpact = Pick<SchemaPreflightResult, "classification" | "affectedRows" | "dependencyCount" | "warnings" | "warningsTruncated" | "valueChanges" | "valueChangesTruncated">;
+//#endregion
 //#region src/runtime-editor-data-source.d.ts
 /**
  * Presents the established rich editor contract over the normative Runtime
@@ -995,9 +998,13 @@ declare class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource 
   pasteRows(tableId: string, rows: {
     rowId?: string;
     fields: Record<string, EidosFileLogicalValue>;
-  }[], creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery): Promise<EidosFileRowMutationResult>;
+  }[], creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery): Promise<EidosFileRowMutationResult & {
+    createdRowIds: string[];
+  }>;
   private writeRows;
-  insertRow(tableId: string, fields: Record<string, EidosFileLogicalValue>, creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery, placement?: EidosFileRowViewPlacement): Promise<EidosFileRowMutationResult>;
+  insertRow(tableId: string, fields: Record<string, EidosFileLogicalValue>, creationContext?: EidosFileCreationContext, creationQuery?: EidosFileRowQuery, placement?: EidosFileRowViewPlacement): Promise<EidosFileRowMutationResult & {
+    createdRowIds: string[];
+  }>;
   updateRows(tableId: string, updates: Parameters<NonNullable<EidosFileEditorDataSource["updateRows"]>>[1], query?: EidosFileRowQuery): Promise<{
     tableId: string;
     rows: EidosFileRow[];
@@ -1021,6 +1028,8 @@ declare class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource 
   private inferredFieldOptions;
   private conversionFieldSettings;
   private assertRatingValues;
+  private fieldUpdatePlan;
+  previewFieldUpdate(tableId: string, fieldId: string, changes: UpdateEidosFileFieldInput): Promise<EidosFileSchemaImpact>;
   updateField(tableId: string, fieldId: string, changes: UpdateEidosFileFieldInput): Promise<EidosFileSnapshot>;
   deleteField(tableId: string, fieldId: string): Promise<EidosFileSnapshot>;
   createTable(input: CreateEidosFileTableInput): Promise<EidosFileSnapshot>;

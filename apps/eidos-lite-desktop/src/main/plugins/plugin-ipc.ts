@@ -1,3 +1,4 @@
+import { pluginModels } from "../agent/plugin-ai"
 import { compileDraft } from "../agent/plugins/agent-plugin"
 import { IPC_CHANNELS as LITE_CHANNELS } from "../../shared/contracts"
 import path from "node:path"
@@ -256,7 +257,40 @@ export function registerPluginIpc(
       )
     },
     sidecars,
-    agentTools
+    agentTools,
+    pluginModels(
+      home,
+      async () => (await controller.getPreferences()).builtInPlugins.agent
+    ),
+    async (owner, plugin, detail) => {
+      const window = BrowserWindow.getAllWindows().find(
+        (w) => w.webContents.id === owner
+      )
+      if (
+        !window ||
+        window.isDestroyed() ||
+        !(await controller.getPreferences()).builtInPlugins.agent
+      )
+        return false
+      let name = plugin
+      try {
+        const installed = await store.installed(plugin)
+        if (installed)
+          name = (await store.read(installed.hash)).manifest.name || plugin
+      } catch {
+        // The package is verified again by the plugin service before access.
+      }
+      const { response } = await dialog.showMessageBox(window, {
+        type: "question",
+        message: "Allow this reference image request from " + name + "?",
+        detail,
+        buttons: ["Cancel", "Allow once"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      })
+      return response === 1
+    }
   )
   const owners = new Set<number>()
   const updatePluginLocale = (preferences: {
@@ -996,7 +1030,8 @@ export function registerPluginIpc(
     )
     const executionApproved =
       !!spaceId &&
-      (!pkg.manifest.agent || scope?.agentApproval === packageHash(bytes)) &&
+      (!(pkg.manifest.agent || pkg.manifest.ai || pkg.manifest.eidosFiles) ||
+        scope?.agentApproval === packageHash(bytes)) &&
       (!execution.background ||
         (await store.backgroundApproved(
           pkg.manifest.id,
@@ -1019,7 +1054,9 @@ export function registerPluginIpc(
         executionApproved ||
         (!pkg.manifest.background &&
           !pkg.manifest.sidecar &&
-          !pkg.manifest.agent))
+          !pkg.manifest.agent &&
+          !pkg.manifest.ai &&
+          !pkg.manifest.eidosFiles))
     ) {
       if (pkg.manifest.theme && activateAfterInstall)
         await store.selectTheme(pkg.manifest.id)
@@ -1477,19 +1514,24 @@ export function registerPluginIpc(
     async (event, spaceId: string, draft: unknown, action: unknown) => {
       caller(event)
       if (!(await controller.getPreferences()).builtInPlugins.agent)
-        throw Error("Agent plugin is disabled")
+        throw Error("Pite is disabled")
       const owner = BrowserWindow.fromWebContents(event.sender)
       const current = () =>
         controller.requireSession(event.sender).canonical.id === spaceId
       if (
         !owner ||
         !current() ||
-        (action !== "review" && action !== "save" && action !== "install")
+        (action !== "review" &&
+          action !== "save" &&
+          action !== "install" &&
+          action !== "matches")
       )
         throw Error("Invalid plugin request")
       const bytes = await compileDraft(draft)
       if (!current()) throw Error("Space changed")
       const id = decodePackage(bytes).manifest.id
+      if (action === "matches")
+        return (await store.installed(id))?.hash === packageHash(bytes)
       if (action === "install")
         return installs.run(
           id,

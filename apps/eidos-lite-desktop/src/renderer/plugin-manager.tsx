@@ -254,12 +254,23 @@ export function PluginManager({
     manifest: PluginListing["plugins"][number]["manifest"]
   ) {
     return [
-      manifest.agent?.observe ? "Agent activity" : "",
+      manifest.agent?.observe ? "Pite activity" : "",
       manifest.agent?.tools?.length
-        ? "Agent Tools · " + manifest.agent.tools.length
+        ? "Pite Tools · " + manifest.agent.tools.length
         : "",
       manifest.agent?.skills?.length
         ? t("Skills") + " · " + manifest.agent.skills.length
+        : "",
+      manifest.ai?.length ? t("Models") + " · " + manifest.ai.join(", ") : "",
+      manifest.eidosFiles
+        ? t("Eidos files") +
+          " · " +
+          [
+            manifest.eidosFiles.write ? t("Read and write") : t("Read only"),
+            manifest.eidosFiles.attachments ? t("Attachments") : "",
+          ]
+            .filter(Boolean)
+            .join(", ")
         : "",
     ]
       .filter(Boolean)

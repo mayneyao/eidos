@@ -566,7 +566,7 @@ export function QuickOpen({
                           <small>
                             {[
                               item.match.role === "assistant"
-                                ? t("Agent")
+                                ? t("Pite")
                                 : t("You"),
                               directory,
                               item.name,

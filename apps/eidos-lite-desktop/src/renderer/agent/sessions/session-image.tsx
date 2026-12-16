@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { GeneratedImage } from "./generated-actions"
 import { ImageIcon, X } from "lucide-react"
 import type { PiMessage, PiImage } from "../../../shared/agent/pi"
 import { useEidosLiteI18n } from "../../i18n"
@@ -20,11 +21,13 @@ export function SessionImage({
   message,
   index,
   source = false,
+  generated,
 }: {
   host: ImageHost
   message: PiMessage
   index: number
   source?: boolean
+  generated?: boolean
 }) {
   const { t } = useEidosLiteI18n()
   const button = useRef<HTMLButtonElement>(null)
@@ -86,7 +89,7 @@ export function SessionImage({
   }, [channel, spaceId, sessionId, entryId, index, immediate])
   const src = image && imageUrl(image)
   const label = t("Image") + " " + (entryId ? entryId + "-" : "") + (index + 1)
-  return (
+  const preview = (
     <button
       type="button"
       className={source ? "pi-source-image" : "pi-sent-image"}
@@ -100,6 +103,11 @@ export function SessionImage({
       {src ? <img alt="" src={src} /> : <ImageIcon />}
       {source && <span>{label}</span>}
     </button>
+  )
+  return generated ? (
+    <GeneratedImage src={src}>{preview}</GeneratedImage>
+  ) : (
+    preview
   )
 }
 

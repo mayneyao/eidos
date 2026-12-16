@@ -50,6 +50,34 @@ it("keeps both view choices visible and moves selection by click or arrow keys",
   }
 })
 
+it("shows the Files/Chats shortcut only on the destination of the next switch", () => {
+  const host = document.createElement("div")
+  const root = createRoot(host)
+  try {
+    for (const sessions of [false, true]) {
+      act(() =>
+        root.render(
+          <ExplorerLayoutSwitch
+            value="modified"
+            onChange={vi.fn()}
+            sessions={sessions}
+            onSessions={vi.fn()}
+          />
+        )
+      )
+      const targets = host.querySelectorAll(
+        '[aria-keyshortcuts="Control+Shift+E"]'
+      )
+      expect(targets).toHaveLength(1)
+      expect(targets[0]?.getAttribute("data-layout")).toBe(
+        sessions ? "modified" : "sessions"
+      )
+    }
+  } finally {
+    act(() => root.unmount())
+  }
+})
+
 it("includes registered Explorer views in click and keyboard navigation", async () => {
   const host = document.createElement("div")
   document.body.append(host)

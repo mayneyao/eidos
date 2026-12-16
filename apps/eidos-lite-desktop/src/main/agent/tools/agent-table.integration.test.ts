@@ -1,3 +1,5 @@
+import { saveGeneratedImage } from "../generated-image"
+import { compileDraft } from "../plugins/agent-plugin"
 import { AgentContributions } from "../plugins/agent-contributions"
 import { PluginService } from "../../plugins/plugin-service"
 import { PluginStore } from "../../plugins/plugin-store"
@@ -21,6 +23,12 @@ import { GraftInProcessTransport } from "../../graft/graft-in-process-transport"
 import { readAgentSpace, writeAgentFile, type AgentReads } from "./agent-files"
 
 const transport = vi.hoisted(() => ({ bootstrap: "" }))
+const thumbnail = vi.hoisted(() => vi.fn())
+const rasterThumbnail = vi.hoisted(() => vi.fn())
+vi.mock("../../space/file-thumbnails", () => ({
+  systemFileThumbnail: thumbnail,
+  generateRasterThumbnailFromBytes: rasterThumbnail,
+}))
 vi.mock("electron", async () => {
   const { fork } = await import("node:child_process")
   return {
@@ -64,6 +72,723 @@ async function withTable(run: (session: SpaceSession) => Promise<void>) {
     await fs.rm(temp, { recursive: true, force: true })
   }
 }
+
+it.skipIf(!existsSync(worker))(
+  "lets an approved plugin read and write Eidos files, read attachments and send reference images",
+  () =>
+    withTable(async (session) => {
+      const space = session.canonical.id
+      const file = "source.eidos"
+      await session.createEidosFile(null, file)
+      const { sessionId, snapshot } = await session.openEidosFile(file)
+      const source = snapshot.tables[0]!
+      const title = source.fields.find((field) => field.isRecordLabel)!
+      const withPhoto = await session.callRuntime(sessionId, "addField", [
+        source.table.id,
+        { type: "file", name: "Photo" },
+      ])
+      const photo = withPhoto.tables[0]!.fields.find(
+        (field) => field.name === "Photo"
+      )!
+      const withSelected = await session.callRuntime(sessionId, "addField", [
+        source.table.id,
+        { type: "checkbox", name: "Selected" },
+      ])
+      const selected = withSelected.tables[0]!.fields.find(
+        (field) => field.name === "Selected"
+      )!
+      const reference =
+        "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA"
+      const png =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+      const assets = await session.importEidosFileAssetData(sessionId, [
+        { name: "moon.webp", data: Buffer.from(reference, "base64") },
+      ])
+      await session.callRuntime(sessionId, "insertRow", [
+        source.table.id,
+        {
+          [title.id]: "Moon",
+          [selected.id]: true,
+          [photo.id]: assets,
+        },
+      ])
+      const current = await session.callRuntime(sessionId, "getSnapshot", [])
+      const fileId = current.metadata.fileId
+      const revision = String(current.metadata.revision)
+      const store = new PluginStore(
+        path.join(session.canonical.root, ".plugins")
+      )
+      const id = "local.studio0123456789abcdef"
+      const bytes = await compileDraft({
+        id,
+        revision: 1,
+        name: "Meme Studio",
+        kind: "page",
+        ai: ["generateImage"],
+        eidosFiles: { read: true, write: true, attachments: true },
+        source: `import type {Mount} from "@eidos.space/plugin-sdk"
+ const mount:Mount=(ctx,root)=>{
+   root.textContent=ctx.capabilities.eidosFiles&&ctx.capabilities.ai?"Meme Studio":"Unavailable"
+ }
+ export default mount`,
+      })
+      const hash = await store.install(bytes, space)
+      const model = vi.fn(async (_call: unknown, _signal: AbortSignal) => ({
+        images: [{ mimeType: "image/png", data: png }],
+      }))
+      const confirm = vi.fn(
+        async (_owner: number, _plugin: string, _detail: string) => true
+      )
+      const service = new PluginService(
+        store,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        model,
+        confirm
+      )
+      const { instance } = await service.openPage(1, session, id + "/main")
+      const rpc = async (method: string, params: unknown) =>
+        (
+          await service.request(1, session, instance!.ticket, {
+            protocol: "eidos-plugin",
+            apiVersion: 1,
+            id: String(Math.random()),
+            method,
+            params,
+          })
+        ).response
+      const ok = async (method: string, params: unknown) => {
+        const response = await rpc(method, params)
+        if ("error" in response) throw Error(response.error.message)
+        return response.result
+      }
+      const read = (fields = [title.name, "Photo", "Selected"]) =>
+        ok("eidosFiles.read", {
+          path: file,
+          table: source.table.name,
+          fields,
+          offset: 0,
+          limit: 10,
+        })
+      const denied = { error: { code: "PERMISSION_DENIED" } }
+      expect(await rpc("eidosFiles.open", { path: file })).toMatchObject(denied)
+      expect(
+        await rpc("ai.generateImage", { prompt: "A moon poster" })
+      ).toMatchObject(denied)
+      expect(confirm).not.toHaveBeenCalled()
+      await store.approveExecution(id, space, hash, "agentApproval")
+      expect(await rpc("eidosFiles.open", { path: "notes.txt" })).toMatchObject(
+        {
+          error: { code: "INVALID_REQUEST" },
+        }
+      )
+      expect(await ok("eidosFiles.open", { path: file })).toMatchObject({
+        path: file,
+        fileId,
+        revision,
+        tables: [
+          {
+            name: source.table.name,
+            fields: expect.arrayContaining([
+              expect.objectContaining({ name: title.name }),
+              expect.objectContaining({ name: "Photo", type: "file" }),
+            ]),
+          },
+        ],
+      })
+      const page = (await read()) as {
+        fileId: string
+        revision: string
+        rows: Array<{
+          id: string
+          values: Record<string, unknown>
+        }>
+      }
+      expect(page.fileId).toBe(fileId)
+      expect(page.revision).toBe(revision)
+      expect(page.rows).toHaveLength(1)
+      expect(page.rows[0]!.values[title.name]).toBe("Moon")
+      expect(page.rows[0]!.values.Selected).toBe(true)
+      expect(page.rows[0]!.values.Photo).toEqual([
+        {
+          id: assets[0]!.id,
+          name: "moon.webp",
+          mimeType: "image/webp",
+          size: Number(assets[0]!.size),
+        },
+      ])
+      expect(JSON.stringify(page)).not.toContain(reference)
+      const sourceRowId = page.rows[0]!.id
+      const attachmentParams = {
+        path: file,
+        table: source.table.name,
+        field: "Photo",
+        rowId: sourceRowId,
+      }
+      expect(
+        await ok("eidosFiles.readAttachment", {
+          ...attachmentParams,
+          variant: "original",
+        })
+      ).toEqual({
+        name: "moon.webp",
+        mimeType: "image/webp",
+        size: Number(assets[0]!.size),
+        data: reference,
+        variant: "original",
+      })
+      thumbnail.mockResolvedValueOnce(Buffer.from(png, "base64"))
+      expect(
+        await ok("eidosFiles.readAttachment", {
+          ...attachmentParams,
+          variant: "thumbnail",
+        })
+      ).toEqual({
+        name: "moon.webp",
+        mimeType: "image/png",
+        size: Buffer.from(png, "base64").length,
+        data: png,
+        variant: "thumbnail",
+      })
+      expect(thumbnail).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.anything(),
+        128
+      )
+      thumbnail.mockResolvedValueOnce(Buffer.from("not an image"))
+      expect(
+        await rpc("eidosFiles.readAttachment", {
+          ...attachmentParams,
+          variant: "thumbnail",
+        })
+      ).toMatchObject({
+        error: { code: "IO_ERROR" },
+      })
+      expect(confirm).not.toHaveBeenCalled()
+      expect(await ok("ai.generateImage", { prompt: "A moon poster" })).toEqual(
+        {
+          images: [{ mimeType: "image/png", data: png }],
+        }
+      )
+      expect(confirm).not.toHaveBeenCalled()
+      const references = [{ mimeType: "image/webp", data: reference }]
+      confirm.mockResolvedValueOnce(false)
+      expect(
+        await rpc("ai.generateImage", {
+          prompt: "Moon meme",
+          references,
+        })
+      ).toMatchObject(denied)
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(confirm.mock.calls[0]?.[2]).toContain("1 reference image")
+      expect(model).toHaveBeenCalledTimes(1)
+      confirm.mockResolvedValueOnce(true)
+      expect(
+        await ok("ai.generateImage", {
+          prompt: "Moon meme",
+          references,
+        })
+      ).toEqual({
+        images: [{ mimeType: "image/png", data: png }],
+      })
+      expect(confirm).toHaveBeenCalledTimes(2)
+      expect(model).toHaveBeenLastCalledWith(
+        {
+          operation: "generateImage",
+          input: { prompt: "Moon meme" },
+          references: [
+            { type: "image", mimeType: "image/webp", data: reference },
+          ],
+        },
+        expect.anything()
+      )
+      expect(
+        await ok("ai.generateImage", {
+          prompt: "Moon meme",
+          references,
+        })
+      ).toEqual({
+        images: [{ mimeType: "image/png", data: png }],
+      })
+      expect(confirm).toHaveBeenCalledTimes(3)
+      const created = (await ok("eidosFiles.createTable", {
+        path: file,
+        expected: { fileId, revision },
+        name: "Meme Outputs",
+        fields: [
+          { name: "Prompt", type: "text" },
+          { name: "Art", type: "file" },
+          { name: "Published", type: "checkbox" },
+        ],
+      })) as {
+        fileId: string
+        revision: string
+        tables: Array<{ name: string }>
+      }
+      expect(created.tables.map((table) => table.name)).toContain(
+        "Meme Outputs"
+      )
+      const added = await ok("eidosFiles.addField", {
+        path: file,
+        expected: { fileId, revision: created.revision },
+        table: "Meme Outputs",
+        field: {
+          name: "Subjects",
+          type: "relation",
+          property: {
+            targetTableId: source.table.id,
+            direction: "forward",
+            cardinality: "many",
+            onDelete: "detach",
+          },
+        },
+      })
+      const assetDirectory = path.join(session.canonical.root, "assets")
+      const assetsBefore = await fs.readdir(assetDirectory)
+      expect(
+        await rpc("eidosFiles.insert", {
+          path: file,
+          expected: { fileId, revision },
+          table: "Meme Outputs",
+          values: {
+            Prompt: "Stale",
+            Art: [{ name: "stale.png", data: png }],
+          },
+        })
+      ).toMatchObject({
+        error: { code: "STALE_REVISION" },
+      })
+      expect(await fs.readdir(assetDirectory)).toEqual(assetsBefore)
+      expect(
+        await rpc("eidosFiles.insert", {
+          path: file,
+          expected: {
+            fileId,
+            revision: (added as { revision: string }).revision,
+          },
+          table: "Meme Outputs",
+          values: {
+            Prompt: "Invalid target",
+            Art: [{ name: "rolled-back.png", data: png }],
+            Subjects: ["missing-row"],
+          },
+        })
+      ).toMatchObject({
+        error: { code: "IO_ERROR" },
+      })
+      expect(await fs.readdir(assetDirectory)).toEqual(assetsBefore)
+      const inserted = (await ok("eidosFiles.insert", {
+        path: file,
+        expected: {
+          fileId,
+          revision: (added as { revision: string }).revision,
+        },
+        table: "Meme Outputs",
+        values: {
+          Prompt: "Moon meme",
+          Art: [{ name: "meme.png", data: png }],
+          Subjects: [sourceRowId],
+          Published: true,
+        },
+      })) as { fileId: string; revision: string; rowId: string }
+      expect(inserted.fileId).toBe(fileId)
+      const output = (await ok("eidosFiles.read", {
+        path: file,
+        table: "Meme Outputs",
+        fields: ["Prompt", "Art", "Subjects", "Published"],
+      })) as {
+        revision: string
+        rows: Array<{
+          id: string
+          values: Record<string, unknown>
+        }>
+      }
+      expect(output.rows).toHaveLength(1)
+      expect(output.rows[0]!.values.Prompt).toBe("Moon meme")
+      expect(output.rows[0]!.values.Subjects).toEqual([sourceRowId])
+      expect(output.rows[0]!.values.Published).toBe(true)
+      expect(output.rows[0]!.values.Art).toEqual([
+        expect.objectContaining({
+          name: "meme.png",
+          mimeType: "image/png",
+        }),
+      ])
+      const savedArt = (output.rows[0]!.values.Art as Array<{ id: string }>)[0]!
+      expect(
+        await ok("eidosFiles.readAttachment", {
+          path: file,
+          table: "Meme Outputs",
+          field: "Art",
+          rowId: output.rows[0]!.id,
+          variant: "original",
+        })
+      ).toMatchObject({
+        name: "meme.png",
+        mimeType: "image/png",
+        data: png,
+      })
+      expect(savedArt.id).toBeTruthy()
+      const updated = (await ok("eidosFiles.update", {
+        path: file,
+        expected: { fileId, revision: output.revision },
+        table: "Meme Outputs",
+        rowId: output.rows[0]!.id,
+        values: { Prompt: "Updated prompt" },
+      })) as { revision: string }
+      expect(
+        await rpc("eidosFiles.delete", {
+          path: file,
+          expected: { fileId, revision: output.revision },
+          table: "Meme Outputs",
+          rowIds: [output.rows[0]!.id],
+        })
+      ).toMatchObject({
+        error: { code: "STALE_REVISION" },
+      })
+      const afterUpdate = (await ok("eidosFiles.read", {
+        path: file,
+        table: "Meme Outputs",
+        fields: ["Prompt"],
+      })) as { revision: string; rows: Array<{ values: { Prompt: string } }> }
+      expect(afterUpdate.rows[0]!.values.Prompt).toBe("Updated prompt")
+      expect(
+        await ok("eidosFiles.delete", {
+          path: file,
+          expected: { fileId, revision: updated.revision },
+          table: "Meme Outputs",
+          rowIds: [output.rows[0]!.id],
+        })
+      ).toMatchObject({ deletedCount: 1 })
+      expect(
+        (
+          (await ok("eidosFiles.read", {
+            path: file,
+            table: "Meme Outputs",
+            fields: ["Prompt"],
+          })) as { total: number }
+        ).total
+      ).toBe(0)
+      service.close(1, instance!.ticket)
+
+      const readOnlyId = "local.studiofedcba9876543210"
+      const readOnlyBytes = await compileDraft({
+        id: readOnlyId,
+        revision: 1,
+        name: "Read Only",
+        kind: "page",
+        eidosFiles: { read: true },
+        source: `import type {Mount} from "@eidos.space/plugin-sdk"
+ const mount:Mount=(ctx,root)=>{root.textContent=ctx.capabilities.eidosFiles?"Read Only":"Unavailable"}
+ export default mount`,
+      })
+      const readOnlyHash = await store.install(readOnlyBytes, space)
+      await store.approveExecution(
+        readOnlyId,
+        space,
+        readOnlyHash,
+        "agentApproval"
+      )
+      const readOnlyPage = await service.openPage(
+        1,
+        session,
+        readOnlyId + "/main"
+      )
+      const readOnlyTicket = readOnlyPage.instance!.ticket
+      const readOnlyRpc = async (method: string, params: unknown) =>
+        (
+          await service.request(1, session, readOnlyTicket, {
+            protocol: "eidos-plugin",
+            apiVersion: 1,
+            id: String(Math.random()),
+            method,
+            params,
+          })
+        ).response
+      expect(
+        await readOnlyRpc("eidosFiles.open", { path: file })
+      ).not.toHaveProperty("error")
+      expect(
+        await readOnlyRpc("eidosFiles.insert", {
+          path: file,
+          expected: { fileId, revision: updated.revision },
+          table: "Meme Outputs",
+          values: { Prompt: "Denied" },
+        })
+      ).toMatchObject(denied)
+      expect(
+        await readOnlyRpc("eidosFiles.readAttachment", {
+          ...attachmentParams,
+          variant: "original",
+        })
+      ).toMatchObject(denied)
+      service.close(1, readOnlyTicket)
+
+      const reopened = new PluginService(
+        store,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        model,
+        confirm
+      )
+      const reopenedPage = await reopened.openPage(1, session, id + "/main")
+      expect(
+        (
+          await reopened.request(1, session, reopenedPage.instance!.ticket, {
+            protocol: "eidos-plugin",
+            apiVersion: 1,
+            id: "reopened",
+            method: "eidosFiles.read",
+            params: {
+              path: file,
+              table: source.table.name,
+              fields: [title.name],
+            },
+          })
+        ).response
+      ).toHaveProperty(["result", "rows", 0, "values", title.name], "Moon")
+      expect(confirm).toHaveBeenCalledTimes(3)
+      await session.callRuntime(sessionId, "insertRow", [
+        source.table.id,
+        {
+          [title.id]: "Mislabeled",
+          [photo.id]: [
+            {
+              id: "01900000-0000-7000-8000-000000000002",
+              name: "mislabeled.jpg",
+              mediaType: "image/jpeg",
+              size: assets[0]!.size,
+              uri: assets[0]!.uri,
+            },
+          ],
+        },
+      ])
+      await session.callRuntime(sessionId, "insertRow", [
+        source.table.id,
+        {
+          [title.id]: "Remote",
+          [photo.id]: [
+            {
+              id: "01900000-0000-7000-8000-000000000001",
+              name: "remote.png",
+              mediaType: "image/png",
+              size: "8",
+              uri: "https://example.invalid/remote.png",
+            },
+          ],
+        },
+      ])
+      const inlineBytes = Buffer.from(png, "base64")
+      await session.callRuntime(sessionId, "insertRow", [
+        source.table.id,
+        {
+          [title.id]: "Inline",
+          [photo.id]: [
+            {
+              id: "01900000-0000-7000-8000-000000000003",
+              name: "inline.png",
+              mediaType: "image/png",
+              size: String(inlineBytes.length),
+              uri: "data:image/png;base64," + png,
+            },
+          ],
+        },
+      ])
+      const remoteRows = await session.callRuntime(sessionId, "getPage", [
+        source.table.id,
+        0,
+        10,
+        {},
+      ])
+      const mislabeledRowId = String(
+        remoteRows.rows.find((row) => row[title.id] === "Mislabeled")?._id
+      )
+      expect(
+        (
+          await reopened.request(1, session, reopenedPage.instance!.ticket, {
+            protocol: "eidos-plugin",
+            apiVersion: 1,
+            id: "local-raster-mime",
+            method: "eidosFiles.readAttachment",
+            params: {
+              path: file,
+              table: source.table.name,
+              rowId: mislabeledRowId,
+              field: "Photo",
+              variant: "original",
+            },
+          })
+        ).response
+      ).toMatchObject({
+        result: {
+          name: "mislabeled.jpg",
+          mimeType: "image/webp",
+          data: reference,
+        },
+      })
+      const inlineRowId = String(
+        remoteRows.rows.find((row) => row[title.id] === "Inline")?._id
+      )
+      expect(
+        (
+          await reopened.request(1, session, reopenedPage.instance!.ticket, {
+            protocol: "eidos-plugin",
+            apiVersion: 1,
+            id: "inline-original",
+            method: "eidosFiles.readAttachment",
+            params: {
+              path: file,
+              table: source.table.name,
+              rowId: inlineRowId,
+              field: "Photo",
+              variant: "original",
+            },
+          })
+        ).response
+      ).toMatchObject({
+        result: {
+          name: "inline.png",
+          mimeType: "image/png",
+          size: inlineBytes.length,
+          data: png,
+          variant: "original",
+        },
+      })
+      rasterThumbnail.mockResolvedValueOnce(inlineBytes)
+      expect(
+        (
+          await reopened.request(1, session, reopenedPage.instance!.ticket, {
+            protocol: "eidos-plugin",
+            apiVersion: 1,
+            id: "inline-thumbnail",
+            method: "eidosFiles.readAttachment",
+            params: {
+              path: file,
+              table: source.table.name,
+              rowId: inlineRowId,
+              field: "Photo",
+              variant: "thumbnail",
+            },
+          })
+        ).response
+      ).toMatchObject({
+        result: {
+          name: "inline.png",
+          mimeType: "image/png",
+          size: inlineBytes.length,
+          data: png,
+          variant: "thumbnail",
+        },
+      })
+      expect(rasterThumbnail).toHaveBeenCalledWith(expect.any(Uint8Array), 128)
+      const remoteRowId = String(
+        remoteRows.rows.find((row) => row[title.id] === "Remote")?._id
+      )
+      const resolveAsset = vi
+        .spyOn(session, "resolveEidosFileAsset")
+        .mockRejectedValue(new Error("Remote attachment must not resolve"))
+      try {
+        expect(
+          (
+            await reopened.request(1, session, reopenedPage.instance!.ticket, {
+              protocol: "eidos-plugin",
+              apiVersion: 1,
+              id: "remote-original",
+              method: "eidosFiles.readAttachment",
+              params: {
+                path: file,
+                table: source.table.name,
+                rowId: remoteRowId,
+                field: "Photo",
+                variant: "original",
+              },
+            })
+          ).response
+        ).toMatchObject({
+          error: { code: "UNSUPPORTED_API" },
+        })
+        expect(resolveAsset).not.toHaveBeenCalled()
+        expect(confirm).toHaveBeenCalledTimes(3)
+      } finally {
+        resolveAsset.mockRestore()
+      }
+      reopened.close(1, reopenedPage.instance!.ticket)
+    }),
+  30000
+)
+
+it.skipIf(!existsSync(worker))(
+  "saves generated images and appends to a File field without overwriting attachments",
+  () =>
+    withTable(async (session) => {
+      const id = session.canonical.id
+      const image = {
+        type: "image",
+        mimeType: "image/webp",
+        data: "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA",
+      } as const
+      await expect(
+        saveGeneratedImage(session, "other", image)
+      ).rejects.toThrow()
+      await expect(
+        saveGeneratedImage(session, id, { ...image, mimeType: "image/png" })
+      ).rejects.toThrow()
+      const path = await saveGeneratedImage(session, id, image)
+      expect((await session.readBinaryFile(path)).toString("base64")).toBe(
+        image.data
+      )
+      await session.createEidosFile(null, "people.eidos")
+      const { sessionId, snapshot } =
+        await session.openEidosFile("people.eidos")
+      const tableId = snapshot.tables[0].table.id
+      const updated = await session.callRuntime(sessionId, "addField", [
+        tableId,
+        { type: "file", name: "Photos" },
+      ])
+      const fieldId = updated.tables[0].fields.find(
+        (f) => f.name === "Photos"
+      )!.id
+      await session.callRuntime(sessionId, "insertRow", [tableId, {}])
+      const rowId = String(
+        (await session.callRuntime(sessionId, "getPage", [tableId, 0, 1, {}]))
+          .rows[0]._id
+      )
+      const target = async () => {
+        const { metadata } = await session.callRuntime(
+          sessionId,
+          "getSnapshot",
+          []
+        )
+        return {
+          sessionId,
+          tableId,
+          fieldId,
+          rowId,
+          revision: String(metadata.revision),
+          fileId: metadata.fileId,
+        }
+      }
+      const stale = await target()
+      await saveGeneratedImage(session, id, image, stale)
+      await expect(
+        saveGeneratedImage(session, id, image, stale)
+      ).rejects.toThrow("Record changed")
+      await saveGeneratedImage(session, id, image, await target())
+      const row = await session.callRuntime(sessionId, "getRow", [
+        tableId,
+        rowId,
+      ])
+      expect(JSON.parse(String(row?.[fieldId]))).toHaveLength(2)
+    }),
+  30000
+)
 
 it.skipIf(!existsSync(worker))(
   "converts and colors a title through isolated queries and checks lossy approval",

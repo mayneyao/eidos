@@ -11,7 +11,10 @@ import {
   encodeEidosFileAttachmentPaths,
   type FileEntry,
 } from "@eidos.space/eidos-file"
-import { EidosFileRecordPropertyEditor } from "./eidos-file-record-property-editor"
+import {
+  EidosFileRecordPropertyEditor,
+  InlineFieldOverlay,
+} from "./eidos-file-record-property-editor"
 import { EidosFileUIProvider } from "./context"
 
 const field = (type: EidosFileFieldInfo["type"]): EidosFileFieldInfo => ({
@@ -484,4 +487,73 @@ describe("record property type editing", () => {
       document.querySelector('[role="dialog"]')!.textContent
     ).not.toContain("old-session.txt")
   })
+
+  it.each(["text", "url", "number", "integer"] as const)(
+    "sizes %s Grid overlays to at least the column width while preserving w-80 and viewport cap",
+    async (type) => {
+      const renderOverlay = (point: { x: number; y: number; width?: number }) =>
+        act(async () =>
+          root.render(
+            <EidosFileUIProvider>
+              <InlineFieldOverlay
+                field={field(type)}
+                row={{ _id: "A", value: null }}
+                disabled={false}
+                label="Value"
+                point={point}
+                onFinish={vi.fn()}
+              />
+            </EidosFileUIProvider>
+          )
+        )
+
+      await renderOverlay({ x: 32, y: 48, width: 480.4 })
+      const wideSurface = document.querySelector<HTMLElement>(
+        "[data-eidos-file-grid-editor-surface]"
+      )!
+      expect(wideSurface.style.width).toBe("max(20rem, 481px)")
+      expect(wideSurface.className).toContain("w-80")
+      expect(wideSurface.className).toContain("max-w-[calc(100vw-1rem)]")
+
+      await renderOverlay({ x: 32, y: 48, width: 180 })
+      const narrowSurface = document.querySelector<HTMLElement>(
+        "[data-eidos-file-grid-editor-surface]"
+      )!
+      expect(narrowSurface.style.width).toBe("max(20rem, 180px)")
+      expect(narrowSurface.className).toContain("w-80")
+      expect(narrowSurface.className).toContain("max-w-[calc(100vw-1rem)]")
+
+      await renderOverlay({ x: 32, y: 48 })
+      const defaultSurface = document.querySelector<HTMLElement>(
+        "[data-eidos-file-grid-editor-surface]"
+      )!
+      expect(defaultSurface.style.width).toBe("")
+      expect(defaultSurface.className).toContain("w-80")
+    }
+  )
+
+  it.each(["rating", "checkbox"] as const)(
+    "keeps %s Grid overlays fit to content even on wide columns",
+    async (type) => {
+      await act(async () =>
+        root.render(
+          <EidosFileUIProvider>
+            <InlineFieldOverlay
+              field={field(type)}
+              row={{ _id: "A", value: null }}
+              disabled={false}
+              label="Value"
+              point={{ x: 32, y: 48, width: 480 }}
+              onFinish={vi.fn()}
+            />
+          </EidosFileUIProvider>
+        )
+      )
+      const surface = document.querySelector<HTMLElement>(
+        "[data-eidos-file-grid-editor-surface]"
+      )!
+      expect(surface.className).toContain("w-fit")
+      expect(surface.style.width).toBe("")
+    }
+  )
 })

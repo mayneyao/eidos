@@ -105,6 +105,43 @@ describe("Eidos File CSV import", () => {
     ).toThrow(/not true or false/)
   })
 
+  it("normalizes year-first dates for new tables without loosening existing-table CSV", () => {
+    const file = {
+      name: "dates.csv",
+      content:
+        "Name,Day\na,2027/1/1\nb,2027/01/02\nc,2027-1-3\nd,2028-02-29\ne,\n",
+    }
+    const { plan, rows, csv } = prepareEidosFileCsvImport(file)
+    expect(plan.columns[1]?.type).toBe("date")
+    expect(rows.map((row) => row.Day)).toEqual([
+      "2027-01-01",
+      "2027-01-02",
+      "2027-01-03",
+      "2028-02-29",
+      null,
+    ])
+    expect(parseEidosFileCsvRows({ ...file, content: csv }, plan)).toEqual(rows)
+    expect(() => parseEidosFileCsvRows(file, plan)).toThrow(/YYYY-MM-DD/)
+    expect(
+      prepareEidosFileCsvImport(file, {
+        columns: [{ sourceIndex: 1, type: "text" }],
+      }).rows[0]?.Day
+    ).toBe("2027/1/1")
+  })
+
+  it.each(["2027/2/29", "2027-4-31", "1/2/2027", "2027/1-2"])(
+    "keeps invalid or ambiguous date %s as text and rejects forced Date",
+    (value) => {
+      const file = { name: "dates.csv", content: "Name,Day\na," + value }
+      expect(planEidosFileCsvImport(file).columns[1]?.type).toBe("text")
+      expect(() =>
+        prepareEidosFileCsvImport(file, {
+          columns: [{ sourceIndex: 1, type: "date" }],
+        })
+      ).toThrow(/CSV row 2/)
+    }
+  )
+
   it("keeps dates as text and normalizes datetime offsets to UTC", () => {
     const plan = planEidosFileCsvImport({
       name: "events.csv",

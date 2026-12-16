@@ -15,7 +15,7 @@ import { Badge } from "@astrojs/starlight/components"
 
 ## TextDocument
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L715)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L913)
 
 ### TextDocument.read
 
@@ -23,11 +23,9 @@ import { Badge } from "@astrojs/starlight/components"
 
 读取当前工作副本快照，包含未保存的修改。
 
-
 ```ts
 read(): Promise<TextSnapshot>;
 ```
-
 
 返回值: `Promise<TextSnapshot>`.
 
@@ -37,7 +35,6 @@ read(): Promise<TextSnapshot>;
 
 返回初始快照和后续变化的订阅。
 
-
 ```ts
 observe(listener: (state: TextSnapshot) => void, onError?: ObserverErrorHandler): Promise<{
     snapshot: TextSnapshot;
@@ -45,10 +42,10 @@ observe(listener: (state: TextSnapshot) => void, onError?: ObserverErrorHandler)
 }>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `listener` | `(state: TextSnapshot) => void` | 是 |
-| `onError` | `ObserverErrorHandler` | 否 |
+| 参数       | 类型                            | 必填 |
+| ---------- | ------------------------------- | ---- |
+| `listener` | `(state: TextSnapshot) => void` | 是   |
+| `onError`  | `ObserverErrorHandler`          | 否   |
 
 返回值: `Promise<{     snapshot: TextSnapshot;     subscription: Disposable; }>`.
 
@@ -57,7 +54,6 @@ observe(listener: (state: TextSnapshot) => void, onError?: ObserverErrorHandler)
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
 expectedVersion 匹配时替换工作副本文本，stale 结果不会覆盖较新的内容。
-
 
 ```ts
 edit(change: {
@@ -71,9 +67,9 @@ edit(change: {
 }>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `change` | `{     text: string;     expectedVersion: string;     label?: string;     group?: string; }` | 是 |
+| 参数     | 类型                                                                                         | 必填 |
+| -------- | -------------------------------------------------------------------------------------------- | ---- |
+| `change` | `{     text: string;     expectedVersion: string;     label?: string;     group?: string; }` | 是   |
 
 返回值: `Promise<{     status: "applied" &#124; "stale";     snapshot: TextSnapshot; }>`.
 
@@ -83,14 +79,12 @@ edit(change: {
 
 保存工作副本；磁盘冲突时返回 conflict 并保留草稿。
 
-
 ```ts
 save(): Promise<{
     status: "saved" | "conflict";
     snapshot: TextSnapshot;
 }>;
 ```
-
 
 返回值: `Promise<{     status: "saved" &#124; "conflict";     snapshot: TextSnapshot; }>`.
 
@@ -100,11 +94,9 @@ save(): Promise<{
 
 撤销编辑并返回结果快照。
 
-
 ```ts
 undo(): Promise<TextSnapshot>;
 ```
-
 
 返回值: `Promise<TextSnapshot>`.
 
@@ -114,11 +106,9 @@ undo(): Promise<TextSnapshot>;
 
 重做编辑并返回结果快照。
 
-
 ```ts
 redo(): Promise<TextSnapshot>;
 ```
-
 
 返回值: `Promise<TextSnapshot>`.
 

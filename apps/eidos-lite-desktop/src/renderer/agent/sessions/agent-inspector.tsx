@@ -12,8 +12,6 @@ export type AgentWorkspace = {
   onSessionFiles?: (files: string[]) => void
   open: (tab: WorkspaceTab) => void
   toggle: () => void
-  toggleTitle?: string
-  toggleShortcut?: string
   host: HTMLElement | null
   active?: WorkspaceTab
 }

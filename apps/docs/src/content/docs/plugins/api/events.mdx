@@ -11,8 +11,8 @@ Lite plugin API **3.6.0**. Background modules access host events through `ctx.ev
 
 ## Supported events
 
-| Event | Payload | Permission |
-| --- | --- | --- |
+| Event         | Payload           | Permission                                       |
+| ------------- | ----------------- | ------------------------------------------------ |
 | `file.opened` | `FileOpenedEvent` | `background.fileHistory: true` and host approval |
 
 `file.opened` reports a successful workbench file open in the background's current window and Space. Content reads, resource previews, View rerenders and failed opens do not emit this event. It provides metadata only, without file-content access.
@@ -31,7 +31,7 @@ Signatures, parameters and return types are generated from the SDK. Optional mem
 
 ## FileOpenedEvent
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L308)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L497)
 
 ### FileOpenedEvent.id
 
@@ -39,11 +39,9 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Host-generated event identity, usable for deduplication.
 
-
 ```ts
 readonly id: string;
 ```
-
 
 ### FileOpenedEvent.path
 
@@ -51,11 +49,9 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 File path relative to the current Space.
 
-
 ```ts
 readonly path: string;
 ```
-
 
 ### FileOpenedEvent.timestamp
 
@@ -63,15 +59,13 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Time of the successful open, in Unix milliseconds.
 
-
 ```ts
 readonly timestamp: number;
 ```
 
-
 ## PluginEventMap
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L314)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L503)
 
 ### PluginEventMap."file.opened"
 
@@ -79,17 +73,15 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Successful file-open metadata. See FileOpenedEvent.
 
-
 ```ts
 "file.opened": FileOpenedEvent;
 ```
-
 
 Related types: [FileOpenedEvent](/plugins/api/events/#fileopenedevent).
 
 ## PluginEvents
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L317)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L506)
 
 ### PluginEvents.on
 
@@ -97,15 +89,14 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 The event name determines the listener parameter type. Returns a Disposable; dispose() is idempotent. Unknown event names, non-function listeners and undeclared event permissions throw synchronously.
 
-
 ```ts
 on<K extends keyof PluginEventMap>(type: K, listener: (event: PluginEventMap[K]) => void): Disposable;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `type` | `K` | Yes |
-| `listener` | `(event: PluginEventMap[K]) => void` | Yes |
+| Parameter  | Type                                 | Required |
+| ---------- | ------------------------------------ | -------- |
+| `type`     | `K`                                  | Yes      |
+| `listener` | `(event: PluginEventMap[K]) => void` | Yes      |
 
 Returns: `Disposable`.
 

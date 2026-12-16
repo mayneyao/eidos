@@ -22,7 +22,7 @@ import {
 import { resolveSparkPublicKey } from "./scripts/spark-key-policy.mjs"
 
 import { withStartupShell } from "./src/main/startup-document"
-import { builtins } from "./src/shared/agent/agent-skills"
+import { builtinSkillFiles, builtins } from "./src/shared/agent/agent-skills"
 
 const appRoot = path.dirname(fileURLToPath(import.meta.url))
 
@@ -35,18 +35,20 @@ function piWorker(): Plugin {
       const entry = path.join(appRoot, "src/runtime/agent/pi-worker.ts")
       this.addWatchFile(entry)
       for (const name of builtins) {
-        const skill = path.join(
-          appRoot,
-          "src/runtime/agent/skills",
-          name,
-          "SKILL.md"
-        )
-        this.addWatchFile(skill)
-        this.emitFile({
-          type: "asset",
-          fileName: name + ".md",
-          source: readFileSync(skill),
-        })
+        for (const file of ["SKILL.md", ...builtinSkillFiles[name]]) {
+          const skill = path.join(
+            appRoot,
+            "src/runtime/agent/skills",
+            name,
+            file
+          )
+          this.addWatchFile(skill)
+          this.emitFile({
+            type: "asset",
+            fileName: path.posix.join("skills", name, file),
+            source: readFileSync(skill),
+          })
+        }
       }
       const result = await bundlePiWorker(entry)
       for (const input of Object.keys(result.metafile.inputs))

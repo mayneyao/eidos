@@ -183,7 +183,8 @@ export class FileThumbnailCache {
 function smallRaster(header: Buffer): boolean {
   const fits = (width: number, height: number) =>
     width > 0 && height > 0 && width * height <= 1_048_576
-  switch (detectRasterMediaType(header)) {
+  const mediaType = detectRasterMediaType(header)
+  switch (mediaType) {
     case "image/png":
       return (
         header.length >= 24 &&
@@ -192,19 +193,114 @@ function smallRaster(header: Buffer): boolean {
       )
     case "image/jpeg":
       // Skip length-prefixed metadata segments up to the first frame header.
-      for (let i = 2; i + 9 <= header.length && header[i] === 0xff; ) {
-        const marker = header[i + 1]
-        const length = header.readUInt16BE(i + 2)
-        if (length < 2 || marker === 0xda || marker === 0xd9) break
-        if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2)
+      for (let i = 2; i < header.length; ) {
+        if (header[i] !== 0xff) break
+        while (i < header.length && header[i] === 0xff) i++
+        if (i >= header.length) break
+        const marker = header[i++]
+        if (marker === 0xda || marker === 0xd9) break
+        // Standalone markers (TEM, RST0-RST7, SOI) have no length field.
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue
+        if (i + 2 > header.length) break
+        const length = header.readUInt16BE(i)
+        if (length < 2) break
+        if (
+          (marker >= 0xc0 && marker <= 0xc3) ||
+          (marker >= 0xc5 && marker <= 0xc7) ||
+          (marker >= 0xc9 && marker <= 0xcb) ||
+          (marker >= 0xcd && marker <= 0xcf)
+        )
           return (
             length >= 8 &&
-            fits(header.readUInt16BE(i + 7), header.readUInt16BE(i + 5))
+            i + 7 <= header.length &&
+            fits(header.readUInt16BE(i + 5), header.readUInt16BE(i + 3))
           )
-        i += 2 + length
+        i += length
       }
+      return false
+    case "image/gif":
+      return (
+        header.length >= 10 &&
+        fits(header.readUInt16LE(6), header.readUInt16LE(8))
+      )
+    case "image/bmp":
+      return (
+        header.length >= 26 &&
+        header.readUInt32LE(14) >= 40 &&
+        fits(header.readInt32LE(18), Math.abs(header.readInt32LE(22)))
+      )
+    case "image/webp": {
+      if (header.length < 16) return false
+      const chunk = header.toString("ascii", 12, 16)
+      if (chunk === "VP8X")
+        return (
+          header.length >= 30 &&
+          fits(header.readUIntLE(24, 3) + 1, header.readUIntLE(27, 3) + 1)
+        )
+      if (chunk === "VP8 ") {
+        if (
+          header.length < 30 ||
+          header[23] !== 0x9d ||
+          header[24] !== 0x01 ||
+          header[25] !== 0x2a
+        )
+          return false
+        return fits(
+          header.readUInt16LE(26) & 0x3fff,
+          header.readUInt16LE(28) & 0x3fff
+        )
+      }
+      if (chunk === "VP8L") {
+        if (header.length < 25 || header[20] !== 0x2f) return false
+        const bits = header.readUInt32LE(21)
+        return fits((bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1)
+      }
+      return false
+    }
   }
   return false
+}
+
+interface DecodableNativeImage {
+  isEmpty(): boolean
+  getSize(): { width: number; height: number }
+  resize(options: { width?: number; height?: number }): {
+    toPNG(): Uint8Array
+  }
+  toPNG(): Uint8Array
+}
+
+function resizedRasterPng(
+  raster: DecodableNativeImage,
+  targetSize: EidosLiteThumbnailSize
+): Uint8Array | null {
+  if (raster.isEmpty()) return null
+  const size = raster.getSize()
+  return Math.max(size.width, size.height) <= targetSize
+    ? raster.toPNG()
+    : raster
+        .resize(
+          size.width >= size.height
+            ? { width: targetSize }
+            : { height: targetSize }
+        )
+        .toPNG()
+}
+
+export async function generateRasterThumbnailFromBytes(
+  bytes: Uint8Array,
+  targetSize: EidosLiteThumbnailSize = 128
+): Promise<Uint8Array> {
+  if (!bytes.byteLength || bytes.byteLength > 1024 * 1024)
+    throw new Error("Inline raster must be between 1 byte and 1 MiB")
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (!smallRaster(buffer))
+    throw new Error("Inline raster dimensions exceed the decode limit")
+  const { nativeImage } = await import("electron")
+  const raster = nativeImage.createFromBuffer(buffer)
+  const png = resizedRasterPng(raster, targetSize)
+  if (!png) throw new Error("Inline raster could not be decoded")
+  return png
 }
 
 export async function generateSystemFileThumbnail(
@@ -218,7 +314,7 @@ export async function generateSystemFileThumbnail(
   try {
     const stats = await handle.stat()
     if (stats.isFile() && stats.size <= 1024 * 1024) {
-      const header = Buffer.alloc(Math.min(stats.size, 4096))
+      const header = Buffer.alloc(Math.min(stats.size, 65536))
       const { bytesRead } = await handle.read(header, 0, header.length, 0)
       if (smallRaster(header.subarray(0, bytesRead))) {
         const bytes =
@@ -236,19 +332,11 @@ export async function generateSystemFileThumbnail(
             throw new Error("Image changed while its thumbnail was read")
           offset += result.bytesRead
         }
-        const raster = nativeImage.createFromBuffer(bytes)
-        if (!raster.isEmpty()) {
-          const size = raster.getSize()
-          return Math.max(size.width, size.height) <= targetSize
-            ? raster.toPNG()
-            : raster
-                .resize(
-                  size.width >= size.height
-                    ? { width: targetSize }
-                    : { height: targetSize }
-                )
-                .toPNG()
-        }
+        const png = resizedRasterPng(
+          nativeImage.createFromBuffer(bytes),
+          targetSize
+        )
+        if (png) return png
       }
     }
   } finally {

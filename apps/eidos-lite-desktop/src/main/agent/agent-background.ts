@@ -144,10 +144,10 @@ export class AgentBackground {
     ) {
       const title =
         activity.state === "failed"
-          ? "Agent task failed"
+          ? "Pite task failed"
           : activity.state === "waiting"
-            ? "Agent queue paused"
-            : "Agent task completed"
+            ? "Pite queue paused"
+            : "Pite task completed"
       const note = new Notification({ title: this.t(title), body: owner.name })
       owner.notifications.get(channel)?.close()
       owner.notifications.set(channel, note)
@@ -159,7 +159,7 @@ export class AgentBackground {
             activity.session,
             owner.reopen
           ).catch((error) =>
-            console.warn("Could not reopen Agent session", error)
+            console.warn("Could not reopen Pite session", error)
           )
         }
       })
@@ -209,7 +209,7 @@ export class AgentBackground {
     return (
       dialog.showMessageBoxSync({
         type: "warning",
-        message: this.t("Stop running and queued Agent tasks?"),
+        message: this.t("Stop running and queued Pite tasks?"),
         buttons: [this.t("Cancel"), this.t("Stop tasks and continue")],
         defaultId: 0,
         cancelId: 0,

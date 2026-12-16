@@ -208,17 +208,14 @@ function FieldEditorControl({
   const writeLocked = disabled || readOnly
   const optionInput = useRef<HTMLInputElement>(null)
   const discardNextBlur = useRef(false)
+  let maxTextLines = 12
+  if (mobileTitle) maxTextLines = 6
+  else if (appearance === "record-title") maxTextLines = 1
+  else if (appearance === "compact") maxTextLines = 6
+  else if (!overlay && field.isRecordLabel) maxTextLines = 3
   const measuredText = useEidosFileAutosizedText<HTMLTextAreaElement>({
     text: draft,
-    maxLines: mobileTitle
-      ? 6
-      : appearance === "record-title"
-        ? 1
-        : appearance === "compact"
-          ? 6
-          : field.isRecordLabel
-            ? 3
-            : 12,
+    maxLines: maxTextLines,
     whiteSpace: appearance === "record-title" ? "normal" : undefined,
   })
 

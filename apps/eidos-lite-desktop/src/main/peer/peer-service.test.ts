@@ -1338,6 +1338,32 @@ describe("LAN device sync", () => {
       )
       expect(syncAfterRestart.status).toBe(200)
       expect(syncAfterRestart.value.head).toBe(unexportedMainB)
+      expect(secondPeer["seeded"]).toBe(true)
+      expect(secondPeer["exportedHead"]).toBe(unexportedMainB)
+      expect(secondPeer["readExportedMainHead"]()).toBe(unexportedMainB)
+      expect(await session.isReviewedCommit(mainHead, unexportedMainB)).toBe(
+        true
+      )
+
+      // A lagging phone may still name the previously exported ancestor. Once
+      // the newer head is exported, seed that reviewed ancestor so the phone
+      // uploads only its delta instead of a full history pack.
+      secondPeer["incomingStore"](peer.status().devices[0].id).delete(
+        "refs/heads/main"
+      )
+      const ancestorSeed = await call(
+        "/incoming/seed",
+        token,
+        { baseHead: mainHead },
+        restartedUrl
+      )
+      expect(ancestorSeed.status).toBe(200)
+      expect(ancestorSeed.value.seeded).toBe(true)
+      expect(
+        secondPeer["incomingStore"](peer.status().devices[0].id).readText(
+          "refs/heads/main"
+        )
+      ).toBe(`${mainHead}\n`)
     } finally {
       await mobile?.close()
       await secondPeer?.close()

@@ -1,5 +1,61 @@
 // Human-written behavior, shared by the English and Chinese reference renderer.
 export const notes = {
+  "ViewCapabilities.askAgent": [
+    "Standalone Eidos file views can propose a declared skill and up to 12,000 characters of context for review. The user decides whether to add the draft to side chat and send it.",
+    "独立 Eidos 文件视图可提议使用本插件声明的 Skill，并附带最多 12,000 字符的上下文。用户预览后自行决定是否添加到侧边对话、是否发送。",
+  ],
+  "PluginManifest.ai": [
+    "API 3.22. Declare classify or generateImage in the ai array. Approval covers the current Space and package revision. Calls use the current defaults in Settings → Models and may incur charges. Calls that send reference images still require confirmation each time.",
+    "API 3.22。在 ai 数组中声明 classify 或 generateImage。授权绑定当前 Space 和插件包版本。调用使用设置 → 模型里的当前默认模型，可能产生费用。发送参考图时仍会逐次确认。",
+  ],
+  "PluginAI.classify": [
+    "Pass JSON state and 1–128 named questions within 1 MiB. Answers use the same keys. Configure a default classification model first.",
+    "传入 JSON 状态和 1–128 个带名称的问题，总计不超过 1 MiB。回答沿用相同的键。需先配置默认分类模型。",
+  ],
+  "PluginAI.generateImage": [
+    "Pass a nonempty text prompt up to 16,000 UTF-16 code units and an optional references array of 1–4 PNG, JPEG, WebP or GIF images as `{mimeType, data}` base64 pairs, 16 MiB total. References require a reference-capable default model and separate confirmation on every call. Returns images with MIME types and base64 data. It does not write files or create a chat.",
+    "传入非空文本提示（最多 16,000 个 UTF-16 码元）和可选的 references 数组，包含 1–4 张 PNG、JPEG、WebP 或 GIF 图片，格式为 `{mimeType, data}` Base64 对，合计最多 16 MiB。参考图要求默认模型支持图片输入，且每次调用都需单独确认。返回图片的 MIME 类型与 Base64 数据，不写文件或创建会话。",
+  ],
+  "PluginManifest.eidosFiles": [
+    "API 3.22. Request only the needed read, write and attachments flags. write and attachments require read. Approval covers existing `.eidos` files and linked File-field attachments in the Space for the current package hash. It does not grant ordinary Space files, raw SQLite or private `.eidos`/`.graft` directories.",
+    "API 3.22。只申请需要的 read、write、attachments 标志，write 和 attachments 需要 read。授权按插件包哈希覆盖当前 Space 中已有的 `.eidos` 文件及关联 File 字段附件，不授予普通 Space 文件、原始 SQLite 或私有 `.eidos`/`.graft` 目录访问。",
+  ],
+  "ViewCapabilities.eidosFiles": [
+    "Available to approved standalone Page and File Views. Opening a View again does not prompt for this already approved scope. Embedded Views, result-only pages, extensions, actions and backgrounds do not receive it.",
+    "提供给已获授权的独立 Page 和 File View。再次打开 View 不会为已批准的这项范围弹窗。嵌入 View、仅结果页面、extension、action 和 background 不提供该能力。",
+  ],
+  "EidosFiles.open": [
+    "Reads an existing Space-relative `.eidos` file and returns its file ID, revision, tables and field schemas. Paths must be local and contain no symbolic links.",
+    "读取 Space 中已有的相对路径 `.eidos` 文件，返回文件 ID、修订版本、表与字段结构。路径必须为本地路径且不含符号链接。",
+  ],
+  "EidosFiles.read": [
+    "Reads up to 100 rows from one table. Select 1–48 unique fields explicitly when the table has more than 48 fields. File values contain metadata only. A concurrent file change fails with STALE_REVISION.",
+    "从一张表读取最多 100 行。表超过 48 个字段时必须显式选择 1–48 个不重复字段。File 值只包含元数据。并发文件变化会以 STALE_REVISION 失败。",
+  ],
+  "EidosFiles.createTable": [
+    "Requires write. Accepts 1–16 simple writable fields and requires the latest fileId and revision. Formula, lookup and destructive schema operations are unavailable.",
+    "需要 write。接受 1–16 个可写简单字段，并要求最新的 fileId 与 revision。不提供 Formula、Lookup 和破坏性结构操作。",
+  ],
+  "EidosFiles.addField": [
+    "Requires write and the latest fileId and revision. Adds one simple writable field. Relation properties must reference a table discovered from the current schema.",
+    "需要 write 及最新的 fileId、revision。添加一个可写简单字段。Relation 属性必须引用当前结构中发现的表。",
+  ],
+  "EidosFiles.insert": [
+    "Requires write and the latest fileId and revision. File inputs use up to eight `{name, data}` base64 entries, 16 MiB total per row, and require attachments. Revision check, attachment import and row commit share one mutation gate and failed writes remove newly imported files.",
+    "需要 write 及最新的 fileId、revision。File 输入使用最多 8 个 `{name, data}` Base64 项，每行合计最多 16 MiB，并且需要 attachments。修订检查、附件导入和行提交共用同一修改闸门，写入失败会移除新导入的文件。",
+  ],
+  "EidosFiles.update": [
+    "Requires write and the latest fileId and revision. Updates the named row with the same typed values and attachment handling as insert.",
+    "需要 write 及最新的 fileId、revision。按与 insert 相同的类型值和附件规则更新指定行。",
+  ],
+  "EidosFiles.delete": [
+    "Requires write and the latest fileId and revision. Deletes 1–100 distinct row IDs and returns the deleted count and resulting revision.",
+    "需要 write 及最新的 fileId、revision。删除 1–100 个不重复行 ID，返回删除数量和新的修订版本。",
+  ],
+  "EidosFiles.readAttachment": [
+    "Requires read and attachments. Reads one attachment from a File field by index (default 0, first eight entries). `original` returns verified bytes up to 16 MiB for a local managed attachment or bytes of a canonical inline image (at most 1 MiB). Remote `https:` links are not fetched and fail with `UNSUPPORTED_API`. `thumbnail` returns a host-generated raster preview up to 128 KiB for local or inline images, or fails when unavailable.",
+    "需要 read 和 attachments。按索引从 File 字段读取一个附件（默认 0，最多前 8 个条目）。`original` 对本地受管附件返回最多 16 MiB 的已校验字节，或返回规范内联图片的字节（按文件格式最多 1 MiB）。不会抓取远程 `https:` 链接，请求以 `UNSUPPORTED_API` 失败。`thumbnail` 返回宿主为本地或内联图片生成的栅格预览，最多 128 KiB，不可用时调用失败。",
+  ],
   "PluginManifest.agent": [
     "Eidos Lite requires approval for the Space and package hash. Tools and skills require API 3.14, observation 3.15, metrics and summary cards 3.16, result pages 3.17, draft proposals 3.18, database access 3.20 and session titles 3.21. Titles may contain user text.",
     "Eidos Lite 按 Space 和插件包哈希授权。工具与技能要求 API 3.14，活动观察要求 3.15，指标与摘要卡片要求 3.16，结果页面要求 3.17，草稿建议要求 3.18，数据库访问要求 3.20，会话标题要求 3.21。标题可能包含用户原文。",

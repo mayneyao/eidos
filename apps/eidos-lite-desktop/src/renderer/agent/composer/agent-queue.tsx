@@ -128,7 +128,7 @@ export function AgentQueue({
     >
       {(paused || items.length > 3) && (
         <div className="pi-queue-heading">
-          {paused && <span role="status">{t("Agent queue paused")}</span>}
+          {paused && <span role="status">{t("Pite queue paused")}</span>}
           {items.length > 3 && (
             <button
               aria-expanded={expanded}

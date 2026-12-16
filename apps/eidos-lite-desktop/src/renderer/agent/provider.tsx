@@ -32,6 +32,7 @@ function useSessionState() {
     sideId: string
     space: string
     items: WorkspaceResource[]
+    skillDraft?: string
   }>()
   const [mainIncoming, setMainIncoming] = useState<ChatQuote[]>()
   const [startingSkill, setStartingSkill] = useState<string>()
@@ -264,13 +265,22 @@ export function useAgentResources({
 
   const addToChat =
     enabled && !blocked && spaceId
-      ? (items: WorkspaceResource[]) => {
-          if (!items.length || launchSpace.current?.id !== spaceId) return
+      ? (items: WorkspaceResource[], skillDraft?: string) => {
+          if (
+            (!items.length && !skillDraft) ||
+            launchSpace.current?.id !== spaceId
+          )
+            return
           const sideId = showSideChat()
           if (!sideId) return
           setIncoming((prev) => ({
             space: spaceId,
             sideId,
+            skillDraft:
+              skillDraft ??
+              (prev?.space === spaceId && prev.sideId === sideId
+                ? prev.skillDraft
+                : undefined),
             items: [
               ...(prev?.space === spaceId && prev.sideId === sideId
                 ? prev.items
@@ -307,6 +317,10 @@ export function useAgentResources({
         detach: (id: string) => dock.detachEntry("side-chat", id),
         hide: dock.hide,
       },
+      skillDraft:
+        incoming?.space === spaceId && incoming?.sideId === sideTab?.entry
+          ? incoming?.skillDraft
+          : undefined,
       incoming:
         incoming &&
         incoming.space === spaceId &&

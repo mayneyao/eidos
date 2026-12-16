@@ -148,7 +148,12 @@ export interface PluginRpcResult {
   resource?: PluginResourceChange
   draftPath?: string
   navigation?: { key: string; route: string; reuse?: boolean }
-  agentDraft?: { spaceId: string; sessionId: string; text: string }
+  agentDraft?: {
+    spaceId: string
+    sessionId: string
+    text: string
+    sideSkill?: true
+  }
   notification?: string
   openFile?: string
   openFileInSidebar?: string

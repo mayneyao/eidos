@@ -1,5 +1,11 @@
+import {
+  parseModelCall,
+  type ModelCall,
+  type ModelResult,
+} from "../../shared/agent/plugin-ai"
 import type { AgentContributions } from "../agent/plugins/agent-contributions"
 import type { SpaceSession } from "../space/space-session"
+import { eidosFilesRequest } from "./eidos-files"
 import { activityStream } from "../agent/activity-stream"
 import { viewResource } from "@eidos.space/plugin-runtime/view"
 import { parseFileExport } from "@eidos.space/plugin-runtime/file-export"
@@ -80,6 +86,8 @@ interface Instance {
   mediaPreviewUrl?: string
   agentDatabase?: boolean
   agentObserver?: boolean
+  eidosFiles?: boolean
+  tableModelRuns?: Map<string, Set<AbortController>>
   resultSession?: string
   draftSession?: string
   agentMetrics?: boolean
@@ -185,7 +193,16 @@ export class PluginService {
       space: string
     ) => boolean = () => true,
     private readonly sidecars?: PluginSidecarHost,
-    private readonly agentTools?: AgentContributions
+    private readonly agentTools?: AgentContributions,
+    private readonly modelCall?: (
+      call: ModelCall,
+      signal: AbortSignal
+    ) => Promise<ModelResult>,
+    private readonly reviewModelImages?: (
+      owner: number,
+      plugin: string,
+      detail: string
+    ) => Promise<boolean>
   ) {}
   private async backgroundBinding(
     owner: number,
@@ -361,7 +378,8 @@ export class PluginService {
         (pkg.manifest.hooks ?? []).map((h) => h.id),
         usesWorkerFetch(pkg.manifest),
         pluginLanguageData(pkg.manifest, pkg.resources),
-        this.locale
+        this.locale,
+        !!pkg.manifest.ai
       ),
       table,
       tableWritable:
@@ -787,6 +805,7 @@ export class PluginService {
       !table &&
       !explorer &&
       (result ? !!result.sessionId : !embedded)
+    const eidosFiles = !!pkg.manifest.eidosFiles && !embedded && !result
     if (!table && !explorer && !result)
       await this.store.setPageRoute(session.canonical.id, key, route)
     if (
@@ -806,6 +825,8 @@ export class PluginService {
         locale: this.locale,
         workerFetch: usesWorkerFetch(pkg.manifest),
         agentDatabase,
+        eidosFiles,
+        ai: !!pkg.manifest.ai,
         agent: agentObserver,
         sidecar: !!pkg.manifest.sidecar && !embedded,
         embedded,
@@ -823,6 +844,7 @@ export class PluginService {
       sessionTitles: pkg.manifest.agent?.sessionTitles === true,
       agentDatabase,
       agentObserver,
+      eidosFiles,
       resultSession: result?.sessionId,
       draftSession,
       embedded,
@@ -930,6 +952,7 @@ export class PluginService {
       copy,
       embedded,
       eidos,
+      eidosFiles: !!pkg.manifest.eidosFiles && !embedded,
       media: !!mediaInfo,
       mediaPreviewUrl: mediaInfo?.previewUrl,
       capabilities: view.capabilities,
@@ -940,8 +963,11 @@ export class PluginService {
         workerFetch: usesWorkerFetch(pkg.manifest),
         sidecar: !!pkg.manifest.sidecar && !embedded,
         embedded,
+        ai: !!pkg.manifest.ai,
+        eidosFiles: !!pkg.manifest.eidosFiles && !embedded,
         resources: !!pkg.manifest.workspace?.files && !!session.openEidosFile,
         exportFile: !!this.exportFile,
+        askAgent: !!pkg.manifest.agent?.skills?.length,
         sidebarFileOpen: !embedded && !!session.statFile,
         ...(eidos
           ? { kind: "eidos" as const, file: fileInfo }
@@ -1053,9 +1079,25 @@ export class PluginService {
       )?.csp ?? sandboxCsp()
     )
   }
+  cancelTableAction(owner: number, ticket: string, runId?: string) {
+    const instance = this.instances.get(ticket)
+    if (instance?.owner !== owner || !instance.tableModelRuns) return
+    if (runId !== undefined) {
+      const controllers = instance.tableModelRuns.get(runId)
+      if (!controllers) return
+      instance.tableModelRuns.delete(runId)
+      for (const controller of controllers) controller.abort()
+      return
+    }
+    const all = [...instance.tableModelRuns.values()]
+    instance.tableModelRuns.clear()
+    for (const controllers of all)
+      for (const controller of controllers) controller.abort()
+  }
   close(owner: number, ticket: string) {
     const instance = this.instances.get(ticket)
     if (instance?.owner === owner) {
+      this.cancelTableAction(owner, ticket)
       for (const resource of instance.resources?.values() ?? []) {
         if (
           (resource.content?.kind === "eidos-view" ||
@@ -1357,7 +1399,8 @@ export class PluginService {
       let capabilityScope = instance.scope
       if (
         instance.extension &&
-        (request.method.startsWith("network.") ||
+        ((request.method.startsWith("ai.") && !instance.table) ||
+          request.method.startsWith("network.") ||
           request.method.startsWith("background.") ||
           request.method.startsWith("storage.") ||
           request.method.startsWith("eidos.connection."))
@@ -1379,6 +1422,140 @@ export class PluginService {
         capabilityScope.assertActive()
         capabilityParams = envelope.args
       }
+      if (request.method.startsWith("eidosFiles.")) {
+        const space = session.canonical.id
+        const pkg = await this.store.read(instance.hash)
+        if (
+          !instance.eidosFiles ||
+          !pkg.manifest.eidosFiles ||
+          instance.embedded ||
+          instance.extension ||
+          binding.hash !== instance.hash
+        )
+          throw new PluginError(
+            "PERMISSION_DENIED",
+            "Eidos file access not approved for this plugin and Space"
+          )
+        const authorize = async () => {
+          const config = await this.store.config()
+          const grant = config.spaces[space]?.plugins[instance.pluginId]
+          instance.scope.assertActive()
+          if (
+            !grant?.enabled ||
+            grant.agentApproval !== instance.hash ||
+            config.installed[instance.pluginId]?.hash !== instance.hash ||
+            !this.backgroundOwnerActive(owner, space)
+          )
+            throw new PluginError(
+              "PERMISSION_DENIED",
+              "Eidos file approval expired"
+            )
+        }
+        const result = await eidosFilesRequest(
+          session as SpaceSession,
+          pkg.manifest.eidosFiles,
+          request.method,
+          request.params,
+          authorize,
+          instance.scope.signal
+        )
+        return { response: { ...base, result } }
+      }
+      if (
+        request.method === "ai.classify" ||
+        request.method === "ai.generateImage"
+      ) {
+        const operation =
+          request.method === "ai.classify" ? "classify" : "generateImage"
+        const space = session.canonical.id
+        const pkg = await this.store.read(instance.hash)
+        if (
+          !this.modelCall ||
+          instance.embedded ||
+          binding.hash !== instance.hash ||
+          !pkg.manifest.ai?.includes(operation) ||
+          !this.backgroundOwnerActive(owner, space)
+        ) {
+          throw new PluginError(
+            "PERMISSION_DENIED",
+            "Model access not approved for this plugin and Space"
+          )
+        }
+        const authorize = async () => {
+          const config = await this.store.config()
+          const grant = config.spaces[space]?.plugins[instance.pluginId]
+          capabilityScope.assertActive()
+          if (
+            !grant?.enabled ||
+            grant.agentApproval !== instance.hash ||
+            config.installed[instance.pluginId]?.hash !== instance.hash ||
+            !this.backgroundOwnerActive(owner, space)
+          )
+            throw new PluginError(
+              "PERMISSION_DENIED",
+              "Model access approval expired"
+            )
+        }
+        await authorize()
+        let tableRunId: string | undefined
+        if (instance.extension && instance.table) {
+          const envelope = object(request.params)
+          if (typeof envelope.runId !== "string" || !envelope.runId)
+            throw new PluginError("PERMISSION_DENIED", "No table action")
+          tableRunId = envelope.runId
+          capabilityParams = envelope.args
+        }
+        const call = parseModelCall(operation, capabilityParams)
+        if (!call)
+          throw new PluginError("INVALID_REQUEST", "Invalid model input")
+        if (call.operation === "generateImage" && call.references?.length) {
+          const review = this.reviewModelImages
+          if (!review)
+            throw new PluginError(
+              "PERMISSION_DENIED",
+              "Reference image confirmation is unavailable"
+            )
+          await authorize()
+          const allowed = await review(
+            owner,
+            instance.pluginId,
+            "Send this prompt and " +
+              call.references.length +
+              " reference image(s) to your default image provider? Charges may apply.\nPrompt: " +
+              JSON.stringify(call.input.prompt)
+          )
+          if (!allowed)
+            throw new PluginError("PERMISSION_DENIED", "Request declined")
+          await authorize()
+        }
+        capabilityScope.assertActive()
+        let runAbort: AbortController | undefined
+        let signal = capabilityScope.signal
+        if (tableRunId) {
+          runAbort = new AbortController()
+          const runs =
+            instance.tableModelRuns ??
+            (instance.tableModelRuns = new Map<string, Set<AbortController>>())
+          const active = runs.get(tableRunId) ?? new Set<AbortController>()
+          active.add(runAbort)
+          runs.set(tableRunId, active)
+          signal = AbortSignal.any([capabilityScope.signal, runAbort.signal])
+        }
+        try {
+          const result = await this.modelCall(call, signal)
+          if (runAbort?.signal.aborted)
+            throw new PluginError("CANCELLED", "Model request cancelled")
+          capabilityScope.assertActive()
+          return { response: { ...base, result } }
+        } finally {
+          if (tableRunId && runAbort) {
+            const active = instance.tableModelRuns?.get(tableRunId)
+            active?.delete(runAbort)
+            if (active && !active.size)
+              instance.tableModelRuns?.delete(tableRunId)
+          }
+        }
+      }
       if (request.method === "agent.database") {
         if (
           !instance.agentDatabase ||
@@ -1397,6 +1574,51 @@ export class PluginService {
             this.backgroundOwnerActive(owner, session.canonical.id)
         )
         return { response: { ...base, result } }
+      }
+      if (request.method === "agent.askSkill") {
+        const spaceId = session.canonical.id
+        const { skillId, context } = object(capabilityParams)
+        if (
+          !instance.eidos ||
+          instance.embedded ||
+          instance.extension ||
+          binding.hash !== instance.hash ||
+          typeof skillId !== "string" ||
+          typeof context !== "string" ||
+          !context.trim() ||
+          context.length > 12000 ||
+          /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(
+            context
+          ) ||
+          context.includes("[Space references]")
+        )
+          throw new PluginError("INVALID_REQUEST", "Invalid skill draft")
+        const pkg = await this.store.read(instance.hash)
+        const config = await this.store.config()
+        const grant = config.spaces[spaceId]?.plugins[instance.pluginId]
+        if (
+          !grant?.enabled ||
+          grant.agentApproval !== instance.hash ||
+          config.installed[instance.pluginId]?.hash !== instance.hash ||
+          !pkg.manifest.agent?.skills?.some((s) => s.id === skillId)
+        )
+          throw new PluginError("PERMISSION_DENIED", "Skill unavailable")
+        instance.scope.assertActive()
+        return {
+          response: { ...base, result: null },
+          agentDraft: {
+            spaceId,
+            sessionId: "",
+            sideSkill: true,
+            text:
+              "/plugin:" +
+              instance.pluginId +
+              ":" +
+              skillId +
+              " " +
+              context.trim(),
+          },
+        }
       }
       if (request.method === "agent.proposeDraft") {
         const sessionId = instance.draftSession
@@ -1459,7 +1681,7 @@ export class PluginService {
         )
           throw new PluginError(
             "PERMISSION_DENIED",
-            "Agent observation unavailable"
+            "Pite activity is unavailable"
           )
         capabilityScope.assertActive()
         if (instance.observations.has(id) || instance.observations.size >= 64)
@@ -1804,6 +2026,16 @@ export class PluginService {
         // Provider registration carries no table data authority.
         if (request.method === "table.actions.ready" && instance.extension)
           return { response: { ...base, result: null } }
+        if (
+          request.method === "table.actions.result" &&
+          instance.extension &&
+          instance.table
+        ) {
+          const { runId } = object(request.params)
+          if (typeof runId === "string" && runId)
+            this.cancelTableAction(owner, ticket, runId)
+          return { response: { ...base, result: null } }
+        }
         const capability = request.method.startsWith("table.pluginConfig.")
           ? "eidos/config"
           : "eidos/table"

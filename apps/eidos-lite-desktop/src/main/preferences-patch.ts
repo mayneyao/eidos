@@ -114,13 +114,13 @@ export function eidosLitePreferencesPatch(
   }
   if ("agentFirst" in candidate) {
     if (typeof candidate.agentFirst !== "boolean")
-      throw new Error("Invalid Agent navigation preference")
+      throw new Error("Invalid Pite navigation preference")
     patch.agentFirst = candidate.agentFirst
   }
   if ("agentBackground" in candidate) {
     const mode = candidate.agentBackground
     if (mode !== "tasks" && mode !== "always" && mode !== "never")
-      throw new Error("Invalid Agent background preference")
+      throw new Error("Invalid Pite background preference")
     patch.agentBackground = mode
   }
   if ("builtInPlugins" in candidate) {

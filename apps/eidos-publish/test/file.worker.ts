@@ -17,6 +17,7 @@ import {
 } from "../src/file"
 import { probeStaticTarget } from "../src/static"
 import type { SourceBundleManifest } from "../src/contracts"
+import type { DomainRecord } from "../src/domains"
 import { renderPublishedHtml } from "../src/html"
 import { PublishTenant } from "../src/tenant"
 
@@ -431,7 +432,7 @@ describe("File publications", () => {
     const added = await add(id)
     expect(added.status).toBe(200)
     const { domain, sites } = await added.json<{
-      domain: import("../src/domains").DomainRecord
+      domain: DomainRecord
       sites: Array<{ publicationId: string; slug: string }>
     }>()
     expect(sites).toEqual([{ publicationId: id, slug: site.slug }])

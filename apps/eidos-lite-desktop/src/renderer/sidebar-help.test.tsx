@@ -38,6 +38,7 @@ it("opens help actions, supports keyboard navigation, and restores focus", async
     expect(items).toHaveLength(4)
     expect(document.activeElement).toBe(items[0])
     expect(items[0]?.textContent).toBe("Open on your phone")
+    expect(items[1]?.textContent).toBe("Send feedback")
     await press("ArrowUp")
     expect(document.activeElement).toBe(items[3])
     await press("Escape")
@@ -71,6 +72,37 @@ it("opens help actions, supports keyboard navigation, and restores focus", async
   }
 })
 
+it("shows getting started only when its action is available", async () => {
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const onGettingStarted = vi.fn()
+  try {
+    await act(async () => {
+      root.render(
+        <SidebarHelp
+          onGettingStarted={onGettingStarted}
+          onFeedback={vi.fn()}
+          onReleaseNotes={vi.fn()}
+          onCheckForUpdates={vi.fn()}
+        />
+      )
+    })
+    const trigger = host.querySelector<HTMLButtonElement>(
+      '[data-sidebar-action="help"]'
+    )!
+    await act(async () => trigger.click())
+    const items = host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    expect(items).toHaveLength(5)
+    expect(items[0]?.textContent).toBe("Getting started")
+    await act(async () => items[0]!.click())
+    expect(onGettingStarted).toHaveBeenCalledOnce()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
 it("checks in place, prevents duplicate checks, and shows the result without moving focus", async () => {
   const host = document.createElement("div")
   document.body.append(host)
@@ -83,6 +115,7 @@ it("checks in place, prevents duplicate checks, and shows the result without mov
   const render = () =>
     root.render(
       <SidebarHelp
+        onGettingStarted={vi.fn()}
         onFeedback={vi.fn()}
         onReleaseNotes={vi.fn()}
         onCheckForUpdates={onCheckForUpdates}
@@ -96,7 +129,7 @@ it("checks in place, prevents duplicate checks, and shows the result without mov
     )!
     await act(async () => trigger.click())
     const check =
-      host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[3]!
+      host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[4]!
     check.focus()
     await act(async () => {
       check.click()
@@ -154,6 +187,7 @@ it.each([
       await act(async () => {
         root.render(
           <SidebarHelp
+            onGettingStarted={vi.fn()}
             onFeedback={vi.fn()}
             onReleaseNotes={vi.fn()}
             onCheckForUpdates={onCheckForUpdates}
@@ -169,7 +203,7 @@ it.each([
       expect(host.querySelector('[role="status"], [role="alert"]')).toBeNull()
       await act(async () =>
         host
-          .querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[3]
+          .querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[4]
           ?.click()
       )
       expect(onCheckForUpdates).toHaveBeenCalledOnce()
@@ -196,6 +230,7 @@ it("keeps a failed check in place and lets the user retry", async () => {
     await act(async () => {
       root.render(
         <SidebarHelp
+          onGettingStarted={vi.fn()}
           onFeedback={vi.fn()}
           onReleaseNotes={vi.fn()}
           onCheckForUpdates={onCheckForUpdates}
@@ -208,7 +243,7 @@ it("keeps a failed check in place and lets the user retry", async () => {
         ?.click()
     )
     const check =
-      host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[3]!
+      host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[4]!
     await act(async () => check.click())
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("Offline")
     expect(host.querySelector('[role="menu"]')).not.toBeNull()

@@ -1,7 +1,12 @@
 import { inspection } from "./pi-space-tools"
 import { webRequest } from "./pi-web-activity"
-import { webTools } from "../../shared/agent/pi"
-import { builtins, builtinCommand } from "../../shared/agent/agent-skills"
+import { maxChatImages, webTools } from "../../shared/agent/pi"
+import { validPath } from "../../shared/agent/agent-references"
+import {
+  builtins,
+  builtinCommand,
+  canonicalSkill,
+} from "../../shared/agent/agent-skills"
 import { basename } from "node:path"
 import { join, dirname } from "node:path"
 import {
@@ -14,6 +19,25 @@ import type {
   PiActivity,
   PiMessage,
 } from "../../shared/agent/pi"
+
+export function queryRecords(content: string) {
+  const { rowIds, rows, ...metadata } = JSON.parse(content) as {
+    rowIds?: string[]
+    rows?: unknown[][]
+    [key: string]: unknown
+  }
+  if (rowIds === undefined && rows === undefined) return metadata
+  if (
+    !Array.isArray(rowIds) ||
+    !Array.isArray(rows) ||
+    rows.length !== rowIds.length
+  )
+    throw Error("Query rows and IDs do not match")
+  return {
+    ...metadata,
+    rows: rows.map((values, i) => ({ rowId: rowIds[i], values })),
+  }
+}
 
 export const marker = "\n\n[Eidos attachment] "
 export function messageBody(
@@ -34,7 +58,7 @@ export function imagePrompt(text: string) {
 }
 export function visibleMessage(entry: SessionEntry): PiMessage | undefined {
   if (entry.type === "custom_message" && entry.customType === "lite.skill.exit")
-    return { role: "user", text: "/lite:chat", entryId: entry.id }
+    return { role: "user", text: "/pite:chat", entryId: entry.id }
   if (
     entry.type === "custom_message" &&
     entry.display &&
@@ -76,7 +100,7 @@ export function sessionSkillName({
     location.startsWith("~/.eidos/agent/skills/")
   )
     return basename(dirname(location)) || name
-  return builtins.includes(name) ? builtinCommand(name) : name
+  return builtins.includes(name) ? builtinCommand(name) : canonicalSkill(name)
 }
 export function displayPrompt(body: string) {
   const block = parseSkillBlock(body)
@@ -201,6 +225,14 @@ export function describeTool(
   const field = (key: string) =>
     typeof fields[key] === "string" ? fields[key].slice(0, 512) : ""
   const base = { id, name, status: "running" as const, action: "" }
+  if (name === "generate_image")
+    return {
+      ...base,
+      target: "",
+      referencePaths: Array.isArray(fields.references)
+        ? fields.references.slice(0, maxChatImages).filter(validPath)
+        : [],
+    }
   if (webTools.has(name)) return { ...base, ...webRequest(name, fields) }
   if (name.startsWith("session_") || name === "subagent")
     return {

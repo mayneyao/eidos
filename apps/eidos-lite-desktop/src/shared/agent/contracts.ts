@@ -2,7 +2,13 @@ import type { DevicePrompt, ProviderAction, ProviderResult } from "./providers"
 import type { PluginDraft } from "./agent-plugin"
 import type { SkillChange, SkillInfo } from "./agent-skills"
 import type { ExtensionAction, ExtensionList } from "./pi-extensions"
-import type { PiCommand, PiEvent, PiChangeSet, SpaceAccess } from "./pi"
+import type {
+  PiImage,
+  PiCommand,
+  PiEvent,
+  PiChangeSet,
+  SpaceAccess,
+} from "./pi"
 export type AgentActivity = {
   selected?: boolean
   session: string | null
@@ -16,14 +22,27 @@ export type AgentActivity = {
     | "stopped"
     | "dispose"
 }
+export interface ImageRecordTarget {
+  sessionId: string
+  tableId: string
+  fieldId: string
+  rowId: string
+  revision: string
+  fileId: string
+}
 export interface AgentBridge {
+  saveGeneratedImage(
+    spaceId: string,
+    image: PiImage,
+    target?: ImageRecordTarget
+  ): Promise<string>
   onPiDevicePrompt(listener: (prompt: DevicePrompt) => void): () => void
   piProviders(action: ProviderAction): Promise<ProviderResult>
   onPiProvidersChanged(listener: () => void): () => void
   piPlugin(
     spaceId: string,
     draft: PluginDraft,
-    action: "review" | "save" | "install"
+    action: "review" | "save" | "install" | "matches"
   ): Promise<boolean>
   piChangeSet(
     spaceId: string,
@@ -54,6 +73,7 @@ export const AGENT_CHANNELS = {
   piProvidersChanged: "eidos-lite:pi-providers-changed",
   piPlugin: "eidos-lite:pi-plugin",
   piChangeSet: "eidos-lite:pi-change-set",
+  saveGeneratedImage: "eidos-lite:save-generated-image",
   piCommand: "eidos-lite:pi-command",
   piActivity: "eidos-lite:pi-activity",
   piOpenSession: "eidos-lite:pi-open-session",

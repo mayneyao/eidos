@@ -888,7 +888,10 @@ export class PeerService {
         }
         const exportedHead = this.readExportedMainHead()
         const reviewed =
-          this.seeded && Boolean(exportedHead) && baseHead === exportedHead
+          this.seeded &&
+          Boolean(exportedHead) &&
+          (baseHead === exportedHead ||
+            (await this.session.isReviewedCommit(baseHead, exportedHead)))
         if (!reviewed) return json(200, { seeded: false })
         const seeded = await store.putIfAbsent(
           "refs/heads/main",

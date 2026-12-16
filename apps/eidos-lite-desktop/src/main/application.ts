@@ -256,7 +256,7 @@ const updater = new EidosLiteUpdater({
   // recreate Welcome and cancel the install lifecycle.
   prepareToInstall: async () => {
     if (!background.confirmQuit())
-      throw new Error("Update cancelled: Agent tasks are running")
+      throw new Error("Update cancelled: Pite tasks are running")
     if (!(await controller.prepareTextDraftsForShutdown())) {
       throw new Error("Update cancelled: text drafts were not closed")
     }

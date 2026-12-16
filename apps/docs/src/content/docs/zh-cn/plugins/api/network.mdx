@@ -17,7 +17,7 @@ Lite View、普通命令和 background 的 HTTP 请求统一使用全局 [fetch 
 
 <Badge text="已废弃" variant="caution" />
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L435)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L624)
 
 ### PluginNetwork.read
 
@@ -26,7 +26,6 @@ Lite View、普通命令和 background 的 HTTP 请求统一使用全局 [fetch 
 支持宿主: <Badge text="Lite" variant="note" />
 
 已废弃。使用全局 fetch；读取字节范围时发送 Range 请求头，并在消费响应前检查状态码为 206。此接口仅为已有插件保留兼容。
-
 
 ```ts
 read(request: {
@@ -42,15 +41,15 @@ read(request: {
 }>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `request` | `{     url: string;     range?: {         offset: number;         length: number;     }; }` | 是 |
+| 参数      | 类型                                                                                        | 必填 |
+| --------- | ------------------------------------------------------------------------------------------- | ---- |
+| `request` | `{     url: string;     range?: {         offset: number;         length: number;     }; }` | 是   |
 
 返回值: `Promise<{     data: Uint8Array;     status: number;     etag?: string; }>`.
 
 ## PluginConnections
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L786)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L984)
 
 ### PluginConnections.isConfigured
 
@@ -58,14 +57,13 @@ read(request: {
 
 检查用户是否已配置声明的连接。
 
-
 ```ts
 isConfigured(connection: string): Promise<boolean>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `connection` | `string` | 是 |
+| 参数         | 类型     | 必填 |
+| ------------ | -------- | ---- |
+| `connection` | `string` | 是   |
 
 返回值: `Promise<boolean>`.
 
@@ -75,7 +73,6 @@ isConfigured(connection: string): Promise<boolean>;
 
 通过宿主管理的连接凭据发送 JSON 请求。
 
-
 ```ts
 request(input: {
     connection: string;
@@ -83,8 +80,8 @@ request(input: {
 }): Promise<JsonObject>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `input` | `{     connection: string;     body: JsonObject; }` | 是 |
+| 参数    | 类型                                                | 必填 |
+| ------- | --------------------------------------------------- | ---- |
+| `input` | `{     connection: string;     body: JsonObject; }` | 是   |
 
 返回值: `Promise<JsonObject>`.
