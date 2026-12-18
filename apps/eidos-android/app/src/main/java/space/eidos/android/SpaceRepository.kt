@@ -671,12 +671,46 @@ class SpaceRepository(
                         }
                         if (needsPublish) {
                             if (peerHead.length == 64) {
-                                runCatching {
-                                    connection.call(
-                                        "/incoming/seed",
-                                        JSONObject().put("baseHead", peerHead),
-                                        timeoutMillis = 10_000,
-                                    )
+                                val seedResult =
+                                    runCatching {
+                                        connection.call(
+                                            "/incoming/seed",
+                                            JSONObject().put("baseHead", peerHead),
+                                            timeoutMillis = 10_000,
+                                        )
+                                    }.getOrElse { seedError ->
+                                        if (seedError is CancellationException) throw seedError
+                                        // Older desktops without /incoming/seed return 404 and older
+                                        // builds swallow seed refusal as {seeded:false}; a transport
+                                        // failure here must not fall through to a blind full upload.
+                                        throw classifyPeerError(seedError)
+                                    }
+                                if (!seedResult.optBoolean("seeded", false)) {
+                                    val reason =
+                                        seedResult.optString("reason").takeIf { it.isNotBlank() }
+                                        ?: preferences.getString("peer.seedReason", null)
+                                    val alreadySeeded =
+                                        seedResult.optBoolean("alreadySeeded", false) ||
+                                            reason == "already_seeded" ||
+                                            preferences.getString("peer.seededBaseHead", null) == peerHead
+                                    if (alreadySeeded) {
+                                        // Baseline was established earlier (this device or a prior
+                                        // version). Proceed with the incremental publish below;
+                                        // the desktop keeps the existing incoming ref.
+                                        preferences.edit()
+                                            .putString("peer.seededBaseHead", peerHead)
+                                            .remove("peer.seedReason")
+                                            .commit()
+                                    } else {
+                                        check(false) {
+                                            peerSeedRejectedMessage(reason)
+                                        }
+                                    }
+                                } else {
+                                    preferences.edit()
+                                        .putString("peer.seededBaseHead", peerHead)
+                                        .remove("peer.seedReason")
+                                        .commit()
                                 }
                             }
                             progress("发送本机版本")
@@ -696,13 +730,18 @@ class SpaceRepository(
                                 if (error !is CancellationException && tunnel.hadRemoteConnectFailure) {
                                     throw PeerEndpointUnreachableException(error)
                                 }
-                                throw error
+                                throw classifyPeerError(error, tunnel.sentBytes)
                             }
                         }
                         currentCoroutineContext().ensureActive()
                         progress(tr("电脑正在合并版本"))
                         val prepared =
-                            connection.call("/sync", JSONObject().put("incoming", needsPublish))
+                            runCatching {
+                                connection.call("/sync", JSONObject().put("incoming", needsPublish))
+                            }.getOrElse { syncError ->
+                                if (syncError is CancellationException) throw syncError
+                                throw classifyPeerError(syncError)
+                            }
                         check(prepared.optInt("protocol") == 2) { tr("请更新电脑端后再同步。本机文件已保留。") }
                         check(prepared.optString("state") == "ready") {
                             tr("双方版本已保留。请到电脑的「同步」处理冲突，完成后回到手机点击「同步」。")

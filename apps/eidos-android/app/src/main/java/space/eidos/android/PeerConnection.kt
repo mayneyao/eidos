@@ -45,7 +45,14 @@ internal data class PeerInvitation(
     val space: String,
     val name: String,
     val urls: List<String> = listOf(url),
+    val openSpace: Boolean = false,
 ) {
+    fun target(available: List<PeerSpace>): PeerSpace? =
+        if (!openSpace) null
+        else checkNotNull(available.singleOrNull { it.fingerprint == fingerprint && it.id == space }) {
+            tr("电脑尚未开放此 Space。请在电脑打开此 Space 并开启设备同步后，再扫一次「在手机上打开」二维码。")
+        }
+
     companion object {
         fun parse(code: String): PeerInvitation {
             require(code.length <= 8192) { tr("配对码过长") }
@@ -93,12 +100,46 @@ internal data class PeerInvitation(
                 value.getString("space"),
                 value.getString("name"),
                 urls,
+                value.opt("openSpace") == true,
             )
         }
     }
 }
 
 data class PeerDevice(val fingerprint: String, val name: String)
+
+internal fun formatPeerMiB(bytes: Long): String =
+    if (bytes < 1024 * 1024) "${(bytes + 512) / 1024} KiB" else "${bytes / (1024 * 1024)} MiB"
+
+/** Reason the desktop seed endpoint refused a baseline; null means unknown/other. */
+internal fun peerSeedRejectedMessage(reason: String?): String = when (reason) {
+    "already_seeded" -> tr("电脑上已为此设备建立同步基线。请在手机点「同步」继续；若仍失败，请在电脑先完成一次同步再重试。")
+    "not_reviewed" -> tr("电脑上的基线尚未审阅导出。请在电脑打开此 Space 完成审阅/导出（或先同步一次）后，再从手机重试。本机文件已保留。")
+    "base_not_exported" -> tr("电脑上此 Space 已有新版本未导出基线。请在电脑完成一次同步或导出后，再从手机重试。本机文件已保留。")
+    else -> tr("电脑未接受手机的同步基线（可能已为此设备建立过基线，或基线尚未在电脑审阅导出）。本机文件已保留；请先在手机完成一次同步，或在电脑完成一次同步后再重试，不要反复发送大包。")
+}
+
+internal fun peerPublishTooLargeMessage(sentBytes: Long): String =
+    tr("发送包约 {0}，超过电脑单次接收上限（256 MiB）。本机文件已保留，请减小本次同步内容后重试；分片续传将在后续版本提供。", formatPeerMiB(sentBytes))
+
+/** Turn a raw peer failure into a message with cause + next step. Keeps unknown errors unchanged. */
+internal fun classifyPeerError(error: Throwable, sentBytes: Long = 0): Throwable {
+    val message = error.message ?: return error
+    fun ise(text: String) = IllegalStateException(text, error)
+    return when {
+        message.contains("413") || message.contains("Request too large", ignoreCase = true) ||
+            message.contains("exceeds 256", ignoreCase = true) || message.contains("too large", ignoreCase = true) ->
+            ise(peerPublishTooLargeMessage(sentBytes))
+        message.contains("Pairing code expired", ignoreCase = true) ->
+            ise(tr("配对码已过期。请在电脑上生成新的配对码后，再用手机扫描重试。"))
+        message.contains("Space is closed", ignoreCase = true) ->
+            ise(tr("电脑已关闭此 Space。请在电脑重新打开此 Space 并开启设备同步，再从手机重试。本机文件已保留。"))
+        message.contains("Device is not authorized", ignoreCase = true) ||
+            message.contains("not authorized", ignoreCase = true) ->
+            ise(tr("电脑尚未授权此手机同步此 Space。请在电脑确认设备仍在已配对列表且此 Space 已开放同步；必要时用电脑上的新配对码重新配对。"))
+        else -> error
+    }
+}
 
 data class PeerSpace(val id: String, val name: String, val url: String, val fingerprint: String)
 
@@ -171,12 +212,14 @@ internal class PeerConnection(
     }
 
     internal suspend fun <T> cancellable(action: suspend () -> T): T = coroutineScope {
-        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        // The action can leave its finally block before the watcher runs.
+        // Only cancellation of the enclosing operation should abort its requests.
+        val operation = coroutineContext.job
         val watcher = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
             try {
                 awaitCancellation()
             } finally {
-                if (!finished.get()) {
+                if (operation.isCancelled) {
                     requests.forEach { it.disconnect() }
                 }
             }
@@ -184,7 +227,6 @@ internal class PeerConnection(
         try {
             action()
         } finally {
-            finished.set(true)
             withContext(NonCancellable) { watcher.cancelAndJoin() }
         }
     }
@@ -257,7 +299,11 @@ internal class PeerConnection(
                     "PeerTiming",
                     "$route read ${android.os.SystemClock.elapsedRealtime() - started}ms",
                 )
-            check(status in 200..299) { result.optString("error", tr("设备连接失败 ({0})", status)) }
+            check(status in 200..299) {
+                val serverError = result.optString("error", "")
+                if (status == 413) "413 " + serverError.ifBlank { tr("Request too large") }
+                else serverError.ifBlank { tr("设备连接失败 ({0})", status) }
+            }
             return result
         } finally {
             requests.remove(connection)
@@ -280,6 +326,10 @@ internal class PeerConnection(
 
         val hadRemoteConnectFailure: Boolean
             get() = remoteConnectFailed.get()
+
+        /** Bytes relayed client->desktop in this tunnel; used to size the 413 message. */
+        val sentBytes: Long
+            get() = sent.get()
 
         private fun transfer(
             input: java.io.InputStream,
