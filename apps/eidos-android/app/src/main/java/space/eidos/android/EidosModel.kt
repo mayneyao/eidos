@@ -367,7 +367,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                         }
                     pairingConnection = connection
                     val approved =
-                        if (known != null) org.json.JSONObject().put("token", known.token)
+                        if (known != null && !invitation.openSpace) org.json.JSONObject().put("token", known.token)
                         else
                             connection.cancellable {
                                 kotlinx.coroutines.withTimeout(5 * 60_000L) {
@@ -381,6 +381,10 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                                                     "/pair",
                                                     org.json
                                                         .JSONObject()
+                                                        .apply {
+                                                            if (invitation.openSpace && known != null)
+                                                                put("existingToken", known.token)
+                                                        }
                                                         .put(
                                                             "name",
                                                             android.os.Build.MODEL.take(80),
@@ -417,10 +421,11 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                         }
                     val available =
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            val spaces = trusted.spaces()
+                            PeerEndpointCache.invalidate(trusted.fingerprint)
                             trusted.saveDevice(getApplication())
-                            spaces
+                            trusted.spaces()
                         }
+                    peerPairingCode = ""
                     peerSelectedDevice = trusted.fingerprint
                     mutable.update {
                         it.copy(
@@ -429,8 +434,51 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                                 it.peerSpaces.filter { peer ->
                                     peer.fingerprint != trusted.fingerprint
                                 } + available,
-                            peerMessage = "设备已连接，请选择要同步的 Space",
+                            peerMessage = if (invitation.openSpace) null else "设备已连接，请选择要同步的 Space",
                         )
+                    }
+                    // "Open on your phone": jump straight to the exact Space from the
+                    // authenticated /spaces list. target() throws (surfaced below)
+                    // when there is no precise match instead of silently succeeding.
+                    val remote = invitation.target(available)
+                    if (remote != null) {
+                        val local = catalog.peerLocalSpaces().firstOrNull {
+                            it.fingerprint == remote.fingerprint && it.remoteId == remote.id
+                        }
+                        val downloaded =
+                            if (local == null) {
+                                mutable.update {
+                                    it.copy(peerMessage = tr("正在下载「{0}」", remote.name))
+                                }
+                                downloadPeerSpaceInternal(remote)
+                                true
+                            } else true
+                        if (downloaded && local != null) {
+                            graftRefreshJob?.cancel()
+                            mutable.update {
+                                it.copy(
+                                    peerProgress = PeerSyncProgress(
+                                        spaceName = remote.name,
+                                        fingerprint = remote.fingerprint,
+                                        remoteId = remote.id,
+                                    ),
+                                )
+                            }
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                trusted.save(getApplication(), local.id)
+                            }
+                            activateSpace(local.id)
+                            mutable.update { it.copy(tab = MainTab.Files) }
+                            syncCurrentPeer()
+                            mutable.update {
+                                it.copy(
+                                    peerProgress = it.peerProgress?.copy(
+                                        stage = tr("同步完成"),
+                                        finishedAt = android.os.SystemClock.elapsedRealtime(),
+                                    ),
+                                )
+                            }
+                        }
                     }
                 } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
                     mutable.update { it.copy(peerMessage = tr("等待电脑授权超时，请在电脑上生成新的配对码后重试")) }
@@ -440,11 +488,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                 } catch (error: Exception) {
                     mutable.update {
                         it.copy(
-                            error =
-                                error.message?.replace(
-                                    "Pairing code expired",
-                                    tr("配对码已过期，请在电脑上生成新的配对码"),
-                                ),
+                            error = (classifyPeerError(error) as? Exception)?.message ?: error.message,
                             peerMessage = tr("配对未完成"),
                         )
                     }
@@ -533,7 +577,9 @@ class EidosModel(application: Application, repository: SpaceRepository) :
             it.copy(
                 peerSpaces =
                     it.peerSpaces.filter { peer -> peer.fingerprint != fingerprint } + available,
-                peerMessage = if (available.isEmpty()) tr("电脑尚未开放 Space") else tr("选择要同步的 Space"),
+                peerMessage = if (available.isEmpty())
+                    tr("电脑尚未开放 Space。请在电脑打开要同步的 Space 并开启设备同步，再回到手机刷新。")
+                else tr("选择要同步的 Space"),
             )
         }
     }
@@ -596,7 +642,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                                     stage =
                                         if (error is CancellationException) tr("同步已中断") else tr("同步未完成"),
                                     finishedAt = android.os.SystemClock.elapsedRealtime(),
-                                    error = error.message ?: tr("请稍后重试"),
+                                    error = (classifyPeerError(error) as? Exception)?.message ?: error.message ?: tr("请稍后重试"),
                                 )
                         )
                     }
@@ -670,45 +716,50 @@ class EidosModel(application: Application, repository: SpaceRepository) :
 
     fun connectPeerSpace(space: PeerSpace) =
         launchPeerSync(space.name, space.fingerprint, space.id) {
-            check(mutable.value.webFile == null && mutable.value.pluginFile == null) { tr("请先完成编辑") }
-            val connection =
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val device =
-                        checkNotNull(
-                            PeerConnection.load(getApplication(), "device-${space.fingerprint}")
-                        ) {
-                            tr("请先配对设备")
-                        }
-                    PeerConnection.reconnect(
-                        getApplication(),
-                        PeerConnection(space.url, device.fingerprint, device.token, device.name),
-                        space.id,
-                    )
-                }
-            val local = catalog.getOrCreatePeerSpace(space.fingerprint, space.id, space.name)
-            val id = local.id
-            connection.save(getApplication(), id)
-            connection.saveDevice(getApplication())
-            // An initial copy stays outside navigation until all files are
-            // received and written to the local worktree.
-            val destination = SpaceRepository(getApplication(), id)
-            try {
-                destination.syncPeer(
-                    connection,
-                    ::reportPeerTransfer,
-                    ::reportGraftTransfer,
-                    ::reportPeerStage,
-                )
-                destination.finalizePeerDownload(::reportPeerStage)
-                catalog.completePeerSpace(space.fingerprint, space.id, local)
-            } finally {
-                destination.close()
-            }
-            activateSpace(id)
-            reportPeerStage(tr("正在刷新本地文件列表"))
-            refreshFiles(includeGraft = false)
-            mutable.update { it.copy(peerMessage = tr("已同步，可离线使用")) }
+            downloadPeerSpaceInternal(space)
         }
+
+    /** Download + open a remote Space. Caller owns progress/job bookkeeping. */
+    private suspend fun downloadPeerSpaceInternal(space: PeerSpace) {
+        check(mutable.value.webFile == null && mutable.value.pluginFile == null) { tr("请先完成编辑") }
+        val connection =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val device =
+                    checkNotNull(
+                        PeerConnection.load(getApplication(), "device-${space.fingerprint}")
+                    ) {
+                        tr("请先配对设备")
+                    }
+                PeerConnection.reconnect(
+                    getApplication(),
+                    PeerConnection(space.url, device.fingerprint, device.token, device.name),
+                    space.id,
+                )
+            }
+        val local = catalog.getOrCreatePeerSpace(space.fingerprint, space.id, space.name)
+        val id = local.id
+        connection.save(getApplication(), id)
+        connection.saveDevice(getApplication())
+        // An initial copy stays outside navigation until all files are
+        // received and written to the local worktree.
+        val destination = SpaceRepository(getApplication(), id)
+        try {
+            destination.syncPeer(
+                connection,
+                ::reportPeerTransfer,
+                ::reportGraftTransfer,
+                ::reportPeerStage,
+            )
+            destination.finalizePeerDownload(::reportPeerStage)
+            catalog.completePeerSpace(space.fingerprint, space.id, local)
+        } finally {
+            destination.close()
+        }
+        activateSpace(id)
+        reportPeerStage(tr("正在刷新本地文件列表"))
+        refreshFiles(includeGraft = false)
+        mutable.update { it.copy(peerMessage = tr("已同步，可离线使用"), tab = MainTab.Files) }
+    }
 
     fun syncPeer() = launchPeerSync { syncCurrentPeer() }
 

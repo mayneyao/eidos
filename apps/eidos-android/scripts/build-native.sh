@@ -28,10 +28,13 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 native_workspace="$(node "$android_root/../../scripts/prepare-mobile-native.mjs" android)"
 cd "$native_workspace"
+# Keep the artifact lookup inside this build. Cargo can ignore external target
+# directories, leaving an unrelated checkout-level library at the old path.
+target_dir="$native_workspace/target"
 for entry in 'aarch64-linux-android arm64-v8a' 'x86_64-linux-android x86_64'; do
   read -r target abi <<< "$entry"
-  cargo "+$android_rust_toolchain" build -p eidos-mobile-host --features planned-transfer-progress --release --locked --target "$target" --target-dir "$android_root/../../target"
+  cargo "+$android_rust_toolchain" build -p eidos-mobile-host --features planned-transfer-progress --release --locked --target "$target" --target-dir "$target_dir"
   destination="$android_root/app/build/native/jniLibs/$abi"
   mkdir -p "$destination"
-  cp "$android_root/../../target/$target/release/libeidos_mobile_host.so" "$destination/"
+  cp "$target_dir/$target/release/libeidos_mobile_host.so" "$destination/"
 done

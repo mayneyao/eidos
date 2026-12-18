@@ -25,7 +25,16 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 
 internal fun peerErrorMessage(error: String): String = when {
-    error.contains("Space is closed", ignoreCase = true) -> tr("电脑已关闭此 Space。请重新打开并开启设备同步，再重试。")
+    error.contains("413") || error.contains("Request too large", ignoreCase = true) ||
+        error.contains("exceeds 256", ignoreCase = true) ->
+        tr("发送包超过电脑单次接收上限（256 MiB）。本机文件已保留，请减小本次同步内容后重试；分片续传将在后续版本提供。")
+    error.contains("Pairing code expired", ignoreCase = true) ->
+        tr("配对码已过期。请在电脑上生成新的配对码后，再用手机扫描重试。")
+    error.contains("Space is closed", ignoreCase = true) ->
+        tr("电脑已关闭此 Space。请在电脑重新打开此 Space 并开启设备同步，再从手机重试。本机文件已保留。")
+    error.contains("Device is not authorized", ignoreCase = true) ||
+        error.contains("not authorized", ignoreCase = true) ->
+        tr("电脑尚未授权此手机同步此 Space。请在电脑确认设备仍在已配对列表且此 Space 已开放同步；必要时用电脑上的新配对码重新配对。")
     else -> error
 }
 
@@ -141,7 +150,7 @@ internal fun PeerSyncScreen(state: AppState, model: EidosModel, onVersions: (Str
                         Text(local.lastSynced?.let { tr("已下载 · ") + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, java.util.Locale.forLanguageTag(AppLanguage.localeTag())).format(java.util.Date(it)) }
                             ?: tr("已下载 · 等待同步"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (availability?.reachable == true && local.remoteId !in availability.spaces)
-                            Text(tr("电脑尚未开放此 Space"), style = MaterialTheme.typography.bodySmall)
+                            Text(tr("电脑尚未开放此 Space。请在电脑打开此 Space 并开启设备同步，再刷新重试。"), style = MaterialTheme.typography.bodySmall)
                         if (local.unsupportedFiles.isNotEmpty())
                             Text(tr("{0} 已保留，需要电脑端支持的功能，暂无法在本机打开。", local.unsupportedFiles.joinToString("、")),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -173,7 +182,7 @@ internal fun PeerSyncScreen(state: AppState, model: EidosModel, onVersions: (Str
                 HorizontalDivider()
             }
             if (locals.isEmpty() && remotes.isEmpty()) Text(
-                if (state.peerChecking) tr("正在读取 Spaces…") else if (availability?.reachable == true) tr("电脑尚未开放 Space") else tr("电脑离线，连接后可查看它的 Spaces。"),
+                if (state.peerChecking) tr("正在读取 Spaces…") else if (availability?.reachable == true) tr("电脑尚未开放 Space。请在电脑打开要同步的 Space 并开启设备同步，再回来刷新。") else tr("电脑离线，连接后可查看它的 Spaces。请确认电脑已开启设备同步且与手机在同一 Wi-Fi。"),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(tr("已下载的 Space 可在「资料」中离线使用。"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
