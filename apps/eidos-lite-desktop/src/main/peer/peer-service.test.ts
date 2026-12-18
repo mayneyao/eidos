@@ -920,11 +920,17 @@ describe("LAN device sync", () => {
       const seedRes = await call("/incoming/seed", token, {
         baseHead: reviewedHead,
       })
-      expect(seedRes).toEqual({ status: 200, value: { seeded: true } })
+      expect(seedRes).toEqual({
+        status: 200,
+        value: { seeded: true, alreadySeeded: false, reason: "seeded" },
+      })
       const repeatSeed = await call("/incoming/seed", token, {
         baseHead: reviewedHead,
       })
-      expect(repeatSeed).toEqual({ status: 200, value: { seeded: false } })
+      expect(repeatSeed).toEqual({
+        status: 200,
+        value: { seeded: false, alreadySeeded: true, reason: "already_seeded" },
+      })
 
       await mobile.fetch({ remote: "eidos-peer", branch: "main" })
       const plan = await mobile.planMerge({ revision: "eidos-peer/main" })
@@ -1231,6 +1237,7 @@ describe("LAN device sync", () => {
       })
       expect(badSeed.status).toBe(200)
       expect(badSeed.value.seeded).toBe(false)
+      expect(badSeed.value.reason).toBe("base_not_exported")
 
       // Phone makes a real commit ahead of mainHead and uploads to incoming.
       await mobile.configureRemote({
@@ -1287,6 +1294,8 @@ describe("LAN device sync", () => {
       })
       expect(unexportedSeed.status).toBe(200)
       expect(unexportedSeed.value.seeded).toBe(false)
+      // This device already pushed to incoming above, so the existing head wins.
+      expect(unexportedSeed.value.reason).toBe("already_seeded")
       // Reset incomingStore so A can seed on first call.
       peer["incomingStore"](peer.status().devices[0].id).delete(
         "refs/heads/main"

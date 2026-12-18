@@ -41,6 +41,8 @@ type Device = {
   spaceIds?: string[]
   tokenHash: string
   lastSeenAt?: number
+  spaceIds?: string[]
+  restricted?: boolean
 }
 type Invitation = {
   id: string
@@ -51,6 +53,7 @@ type Invitation = {
   token?: string
   deviceId?: string
   rejected?: boolean
+  direct?: boolean
 }
 export type PeerPairingRequest = { id: string; name: string; expires: number }
 export type PeerStatus = {
@@ -662,7 +665,7 @@ export class PeerService {
         this.invitation = undefined
         const spaceId = this.session.canonical.id
         const known =
-          typeof existingToken === "string"
+          typeof existingToken === "string" && existingToken
             ? this.host.tokenHashes.get(digest(existingToken))
             : undefined
         const token = known ? String(existingToken) : secret()
@@ -884,17 +887,35 @@ export class PeerService {
           return json(400, { error: "Invalid base head" })
         const store = this.incomingStore(device.id)
         if (store.head("refs/heads/main")) {
-          return json(200, { seeded: false })
+          return json(200, {
+            seeded: false,
+            alreadySeeded: true,
+            reason: "already_seeded",
+          })
         }
         const exportedHead = this.readExportedMainHead()
-        const reviewed =
-          this.seeded && Boolean(exportedHead) && baseHead === exportedHead
-        if (!reviewed) return json(200, { seeded: false })
+        if (!this.seeded)
+          return json(200, {
+            seeded: false,
+            alreadySeeded: false,
+            reason: "not_reviewed",
+          })
+        if (!exportedHead || baseHead !== exportedHead)
+          return json(200, {
+            seeded: false,
+            alreadySeeded: false,
+            reason: "base_not_exported",
+          })
         const seeded = await store.putIfAbsent(
           "refs/heads/main",
           new TextEncoder().encode(`${baseHead}\n`)
         )
-        return json(200, { seeded })
+        return json(
+          200,
+          seeded
+            ? { seeded: true, alreadySeeded: false, reason: "seeded" }
+            : { seeded: false, alreadySeeded: true, reason: "already_seeded" }
+        )
       } catch {
         return json(400, { error: "Invalid incoming seed request" })
       }
