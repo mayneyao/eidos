@@ -117,6 +117,9 @@ Do not conflate version namespaces or publishers:
   Missing, stale, or semantically inconsistent translations block tagging.
   Verify both in the read-only What's New page, including its language switch.
   Keep the GitHub Release body in English.
+- Use `changelog-writer` for release notes. Muse gathers evidence and checks
+  the drafts. Astra writes and finalizes both languages. This skill owns
+  release gates; invoking the writer does not bounce back for re-approval.
 - Publish that committed body when the GitHub Release is first created. Never
   create a generated body and repair it later.
 - Compare the candidate with the previous three same-surface releases. Reused

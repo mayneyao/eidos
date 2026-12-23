@@ -63,14 +63,19 @@ repository's latest GitHub Release, because CLI and Lite use independent tag
 namespaces. Apply the shared release-notes policy and replace the previous
 manifest completely.
 
-Extract the evidence-backed version delta using the preparation tool:
+Collect candidates from the user-mentioned feedback, iteration board and
+original issue text, plus the diff since the previous Lite tag. Use the
+preparation tool only as a lead to structure that delta:
 
 ```bash
 node .codex/skills/eidos-release/scripts/prepare-release-notes.mjs \
   --surface lite
 ```
 
-The script performs the factual analysis and noise filtering:
+Script output is a clue, not verified copy. Judge keep/merge/omit internally
+for each candidate (no ledger imposed on the user) and verify the real entry
+point, trigger condition, default state and relevant tests or runtime
+evidence before keeping it. The script helpfully:
 
 - Resolves the previous Lite baseline tag;
 - Identifies new features and clusters related commits;
@@ -78,8 +83,14 @@ The script performs the factual analysis and noise filtering:
 - Categorizes pre-existing bug fixes into `## Bug fixes` and enhancements into `## Improvements`;
 - Filters out internal chores, CI churn, and build configs.
 
-The AI Agent then authors and polishes `apps/eidos-lite-desktop/RELEASE_NOTES.md`
-based on the script's evidence dossier, crafting user-centric product copy:
+Use `changelog-writer` for the copy. Muse gathers the evidence. Astra drafts
+both languages. Muse checks the drafts against the evidence and each other.
+Astra resolves findings and finalizes both files. All release gates still apply.
+Headline features get
+`### <Title>` treatment (what changed, why it matters, any user action);
+minor changes stay to one line, and fixes name the original symptom and the
+condition under which it is resolved. Developer-facing detail readers need
+sits inside the three existing categories, without exaggeration:
 
 ```markdown
 ## What's new
@@ -97,12 +108,13 @@ based on the script's evidence dossier, crafting user-centric product copy:
 - **<Area>**: <Concise bug fix for pre-existing behavior>
 ```
 
-Translate the finalized English body into
-`apps/eidos-lite-desktop/RELEASE_NOTES.zh-CN.md` using `## 新功能`, `## 改进`,
+Draft `apps/eidos-lite-desktop/RELEASE_NOTES.zh-CN.md` first in natural
+Chinese, then write idiomatic English for `RELEASE_NOTES.md` from the same
+fact list (no sentence-by-sentence translation). Use `## 新功能`, `## 改进`,
 and `## 问题修复` for the corresponding categories. Preserve item order,
-capabilities, limitations, and required actions. Translate prose naturally;
-keep version numbers, commands, paths, URLs, and product identifiers exact.
-Do not add claims or retain previous-release items in either language.
+conditions, capabilities, limitations, and required actions; keep version
+numbers, commands, paths, URLs, and product identifiers exact. Do not add
+claims or retain previous-release items in either language.
 
 Add further improvement or fix sections only when supported by the scoped diff.
 For a maintenance release, describe concrete reliability or compatibility
