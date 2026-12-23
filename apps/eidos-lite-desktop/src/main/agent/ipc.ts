@@ -46,6 +46,9 @@ import type { EidosPublishEngine } from "../publish/publish-engine"
 import { agentPaths, type EidosHome } from "../eidos-home"
 import type { AgentContributions } from "./plugins/agent-contributions"
 import { createWorkerManager } from "./worker-manager"
+import { createPiteChatBridge } from "./pite-chat-bridge"
+import { configurePiteBlobStore } from "../space/media-file-preview"
+import { stopSharedPiteDaemon } from "./pite-daemon"
 export function registerAgentIpc(
   controller: WindowController,
   home: EidosHome,
@@ -206,6 +209,14 @@ export function registerAgentIpc(
       ? path.join(app.getPath("home"), ".agents", "skills")
       : undefined
   )
+  const piteBridge = createPiteChatBridge({
+    controller,
+    home,
+    skills,
+    contributions,
+    publishEngine,
+    mainText,
+  })
   ipcMain.handle(
     IPC_CHANNELS.piSkills,
     async ({ sender }, change?: SkillChange, includeSource = false) => {
@@ -1025,6 +1036,10 @@ export function registerAgentIpc(
       if (!enabled) {
         cancelSettings()
         manager.stopAll()
+        configurePiteBlobStore(null)
+        void stopSharedPiteDaemon(home).catch(() => {})
+      } else {
+        configurePiteBlobStore(home.home)
       }
       void extensions
         .setEnabled(enabled)
@@ -1032,6 +1047,7 @@ export function registerAgentIpc(
     },
     async close() {
       cancelSettings()
+      await piteBridge.close()
       await extensions.close()
       manager.stopAll()
     },

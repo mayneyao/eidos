@@ -38,6 +38,8 @@
       "@eidos.space/markdown/presets": ["./packages/markdown/src/presets.ts"],
       "@eidos.space/markdown/source": ["./packages/markdown/src/source.ts"],
       "@eidos.space/markdown/*": ["./packages/markdown/src/*"],
+      "@eidos.space/pite": ["./packages/pite/src/index.ts"],
+      "@eidos.space/pite/*": ["./packages/pite/src/*"],
       "@/*": ["./*"]
     },
     "types": [

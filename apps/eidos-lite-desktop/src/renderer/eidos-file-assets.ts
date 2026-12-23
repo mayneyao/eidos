@@ -223,6 +223,9 @@ function loadImageElement(
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.alt = altText
+    if (!url.startsWith("data:") && !url.startsWith("blob:")) {
+      image.crossOrigin = "anonymous"
+    }
     image.onload = () => resolve(image)
     image.onerror = () =>
       reject(new Error("Attachment thumbnail failed to load"))

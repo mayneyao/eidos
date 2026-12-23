@@ -26,6 +26,28 @@ export default defineConfig({
       ...eidosFileUiSourceAliases(),
       ...markdownEditorSourceAliases(),
       {
+        find: "@eidos.space/pite/client",
+        replacement: path.resolve(appRoot, "../../packages/pite/src/client.ts"),
+      },
+      {
+        find: "@eidos.space/pite/protocol",
+        replacement: path.resolve(
+          appRoot,
+          "../../packages/pite/src/protocol/index.ts"
+        ),
+      },
+      {
+        find: "@eidos.space/pite/hosts",
+        replacement: path.resolve(
+          appRoot,
+          "../../packages/pite/src/hosts/index.ts"
+        ),
+      },
+      {
+        find: "@eidos.space/pite",
+        replacement: path.resolve(appRoot, "../../packages/pite/src/index.ts"),
+      },
+      {
         find: "@eidos.space/eidos-file/node-sqlite",
         replacement: path.resolve(
           appRoot,

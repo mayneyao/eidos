@@ -1,17 +1,23 @@
-import { PluginError } from "@eidos.space/plugin-runtime/rpc"
+import { readFile } from "node:fs/promises"
 import type {
-  ModelJob,
-  ModelReply,
-  ModelCall,
-  ModelResult,
-} from "../../shared/agent/plugin-ai"
-import { agentPaths, type EidosHome } from "../eidos-home"
-import { forkProviderWorker, modelDirectories } from "./worker-manager"
+  MediaRef,
+  ModelJobCall,
+  ModelJobReply,
+} from "@eidos.space/pite/client"
+import { PluginError } from "@eidos.space/plugin-runtime/rpc"
+import type { ModelCall, ModelResult } from "../../shared/agent/plugin-ai"
+import type { EidosHome } from "../eidos-home"
+import { getSharedPiteDaemon, type PiteDaemon } from "./pite-daemon"
 
-// One isolated provider process per request, without a chat session or native extensions.
-export function pluginModels(home: EidosHome, enabled: () => Promise<boolean>) {
+// Multiplexed plugin AI runner routed through the shared PiteDaemon.
+// All image inputs/outputs travel as BlobStore MediaRefs (zero base64 over RPC).
+export function pluginModels(
+  home: EidosHome,
+  enabled: () => Promise<boolean>,
+  daemonOverride?: PiteDaemon
+) {
   let active = 0
-  return async (call: ModelCall, signal: AbortSignal) => {
+  return async (call: ModelCall, signal: AbortSignal): Promise<ModelResult> => {
     if (!(await enabled()))
       throw new PluginError(
         "PERMISSION_DENIED",
@@ -19,66 +25,101 @@ export function pluginModels(home: EidosHome, enabled: () => Promise<boolean>) {
       )
     signal.throwIfAborted()
     if (active >= 4) throw new PluginError("BUSY", "Too many model requests")
-    const worker = forkProviderWorker(home)
+
+    const daemon = daemonOverride ?? getSharedPiteDaemon(home)
     active++
     try {
-      return await new Promise<ModelResult>((resolve, reject) => {
-        const cancel = () =>
-          finish(new PluginError("CANCELLED", "Model request cancelled"))
-        const fail = () =>
-          finish(
-            new PluginError(
-              "IO_ERROR",
-              "Model request failed. Check model access and credits."
+      let wireCall: ModelJobCall
+      if (call.operation === "classify") {
+        wireCall = { operation: "classify", input: call.input }
+      } else {
+        const references: MediaRef[] | undefined = call.references?.length
+          ? await Promise.all(
+              call.references.map((ref) =>
+                daemon.blobStore.putBytes(
+                  Buffer.from(ref.data, "base64"),
+                  ref.mimeType
+                )
+              )
             )
+          : undefined
+        wireCall = {
+          operation: "generateImage",
+          input: call.input,
+          ...(references ? { references } : {}),
+        }
+      }
+
+      const reply = await daemon.request<ModelJobReply>(
+        "model/runJob",
+        { call: wireCall },
+        { timeoutMs: 240_000, signal }
+      )
+
+      if ("error" in reply) {
+        if (reply.error === "references") {
+          throw new PluginError(
+            "DEPENDENCY_MISSING",
+            "Choose a default image model that accepts reference images."
           )
-        const timer = setTimeout(
-          () => finish(new PluginError("TIMEOUT", "Model request timed out")),
-          240000
+        }
+        if (reply.error === "missing") {
+          throw new PluginError(
+            "DEPENDENCY_MISSING",
+            call.operation === "classify"
+              ? "Choose a default classification model in Settings → Models."
+              : "Choose a default image model in Settings → Models."
+          )
+        }
+        throw new PluginError(
+          "IO_ERROR",
+          "Model request failed. Check model access and credits."
         )
-        function finish(error?: PluginError, result?: ModelResult) {
-          clearTimeout(timer)
-          signal.removeEventListener("abort", cancel)
-          worker.off("exit", fail)
-          if (result) resolve(result)
-          else reject(error)
-        }
-        signal.addEventListener("abort", cancel, { once: true })
-        worker.once("exit", fail)
-        worker.once("message", (reply: ModelReply) => {
-          if ("result" in reply) finish(undefined, reply.result)
-          else if (reply.error === "references")
-            finish(
-              new PluginError(
-                "DEPENDENCY_MISSING",
-                "Choose a default image model that accepts reference images."
+      }
+
+      if ("answers" in reply.result) {
+        return reply.result as ModelResult
+      }
+
+      const images = await Promise.all(
+        reply.result.images.map(async (ref) => {
+          if (ref.kind === "blob") {
+            const record = await daemon.blobStore.resolve(ref.blobId)
+            if (!record) {
+              throw new PluginError(
+                "IO_ERROR",
+                "Generated image blob is unavailable."
               )
-            )
-          else if (reply.error === "missing")
-            finish(
-              new PluginError(
-                "DEPENDENCY_MISSING",
-                call.operation === "classify"
-                  ? "Choose a default classification model in Settings → Models."
-                  : "Choose a default image model in Settings → Models."
-              )
-            )
-          else fail()
+            }
+            const bytes = await readFile(record.path)
+            return {
+              mimeType: record.mimeType,
+              data: bytes.toString("base64"),
+            }
+          }
+          const bytes = await readFile(ref.path)
+          return {
+            mimeType: ref.mimeType ?? "image/png",
+            data: bytes.toString("base64"),
+          }
         })
-        try {
-          worker.postMessage({
-            type: "plugin-ai",
-            agentDir: agentPaths(home.home).agent,
-            providerDirs: modelDirectories(home),
-            call,
-          } satisfies ModelJob)
-        } catch {
-          fail()
-        }
-      })
+      )
+      return { images } as ModelResult
+    } catch (error) {
+      if (error instanceof PluginError) throw error
+      if (signal.aborted) {
+        throw new PluginError("CANCELLED", "Model request cancelled")
+      }
+      const message = error instanceof Error ? error.message : String(error)
+      if (/timed out/i.test(message)) {
+        throw new PluginError("TIMEOUT", "Model request timed out")
+      }
+      throw new PluginError(
+        "IO_ERROR",
+        "Model request failed. Check model access and credits."
+      )
     } finally {
       active--
-      worker.kill()
     }
   }
 }

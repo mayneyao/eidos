@@ -24,17 +24,27 @@ const cleanOutput = [
   "preload.js",
   "site-link-preload.cjs",
   "runtime-worker.js",
-  "pi-worker.js",
+  "pite-worker.js",
   "skills/plugin/SKILL.md",
   "skills/plugin/references/eidos-files.md",
   "skills/plugin/references/models.md",
   "skills/eidos/SKILL.md",
   "skills/skill-creator/SKILL.md",
+  "pite-skills/plugin/SKILL.md",
+  "pite-skills/plugin/references/eidos-files.md",
+  "pite-skills/plugin/references/models.md",
+  "pite-skills/eidos/SKILL.md",
+  "pite-skills/skill-creator/SKILL.md",
   "application-Ab-cD_e1.js",
   "automatic-sync-CtpZ3yCv.js",
   "automatic-sync-electron-smoke-DDe-8k5k.js",
   "calendar-query-upgrade-BhHeVRcn.js",
   "compiler-d-fxUvkQ.js",
+  "contracts-AbCdEf12.js",
+  "file-values-AbCdEf12.js",
+  "manifest-AbCdEf12.js",
+  "query-AbCdEf12.js",
+  "read-trace-AbCdEf12.js",
   "dist-DpwEI01X.js",
   "encrypted-staging-smoke-T5mogOX5.js",
   "i18n-C4uJzVls.js",
@@ -161,4 +171,13 @@ test("requires every bundled skill reference and rejects extra skill content", a
     /unexpected non-file outputs: skills\/plugin\/scripts/,
     /unexpected outputs: skills\/plugin\/references\/extra\.md/,
   ])
+})
+
+test("requires the Pite worker skill bundle separately from legacy skills", async (t) => {
+  const root = await fixture(t)
+  await fs.unlink(path.join(root, "pite-skills/eidos/SKILL.md"))
+  await rejectsOutput(
+    root,
+    /missing fixed output: pite-skills\/eidos\/SKILL\.md/
+  )
 })

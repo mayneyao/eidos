@@ -350,6 +350,8 @@ export type PiEvent = Routed &
         entryId: string
         index: number
         image?: PiImage
+        blobId?: string
+        blobUrl?: string
       }
     | { type: "assignment"; assignment: Assignment }
     | { type: "assignment-end"; token: string }

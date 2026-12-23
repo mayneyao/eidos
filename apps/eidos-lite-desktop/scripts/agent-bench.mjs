@@ -96,8 +96,6 @@ if (!ids.length) {
 const repeat = Number(v.repeat ?? 1)
 if (!Number.isInteger(repeat) || repeat < 1 || repeat > 5)
   throw Error("Repeat must be 1–5")
-if (!existsSync("dist-electron/runtime-worker.js"))
-  throw Error("Run pnpm build:eidos-lite:dev first")
 const root = join(homedir(), ".cache", "eidos-lite", "agent-bench")
 const dir = v.out
   ? absolute(v.out)
@@ -111,9 +109,8 @@ const sources = git(
   "ls-files",
   "-co",
   "--exclude-standard",
-  "src/runtime/agent",
-  "src/main/agent",
-  "src/shared/agent",
+  "../../packages/pite/src",
+  "src/main/agent/benchmark",
   "scripts/agent-bench*",
   "benchmark.config.ts",
   "package.json"
@@ -121,7 +118,7 @@ const sources = git(
   .split("\n")
   .filter(existsSync)
   .sort()
-const hashes = ["dist-electron/runtime-worker.js", ...sources].map(
+const hashes = sources.map(
   (file) =>
     createHash("sha256").update(readFileSync(file)).digest("hex") + "  " + file
 )
@@ -136,14 +133,15 @@ writeFileSync(
 console.log(
   dir,
   ids.length + " cases × " + repeat,
-  v.dry ? "fixture check" : "LIVE opencode-go/deepseek-v4.1-flash"
+  v.dry
+    ? "fixture check (headless pite)"
+    : "LIVE opencode-go/deepseek-v4.1-flash (headless pite)"
 )
 for (let i = 0; i < repeat; i++) {
   const run = repeat === 1 ? dir : join(dir, "repeat-" + (i + 1))
   const child = spawnSync(
     process.execPath,
     [
-      "../../scripts/run-electron-node.mjs",
       "../../node_modules/vitest/vitest.mjs",
       "run",
       "--config",

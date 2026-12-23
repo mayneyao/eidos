@@ -18,7 +18,7 @@ import { builtins } from "../../shared/agent/agent-skills"
 import { AgentExtensions } from "../../main/agent/agent-extensions"
 import type { PiEvent } from "../../shared/agent/pi"
 import { trustedExtensions } from "./pi-extensions"
-import type * as WorkerModule from "./pi-worker"
+import type * as WorkerModule from "./pite-worker"
 
 it("rejects package sources and links into the Space", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-trust-"))
@@ -142,7 +142,7 @@ it("runs trusted TypeScript commands, events and tools only on Full turns in the
     }`
     )
     const bundle = await bundlePiWorker(
-      resolve("src/runtime/agent/pi-worker.ts")
+      resolve("src/runtime/agent/pite-worker.ts")
     )
     // The default SDK loader otherwise looks for a missing sibling module.
     expect(Object.keys(bundle.metafile!.inputs)).toContainEqual(

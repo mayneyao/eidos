@@ -25,6 +25,13 @@ import { withStartupShell } from "./src/main/startup-document"
 import { builtinSkillFiles, builtins } from "./src/shared/agent/agent-skills"
 
 const appRoot = path.dirname(fileURLToPath(import.meta.url))
+const piteRoot = path.resolve(appRoot, "../../packages/pite")
+const piteBuiltinSkillFiles = JSON.parse(
+  readFileSync(
+    path.join(piteRoot, "src/skills/builtin-skill-files.json"),
+    "utf8"
+  )
+) as Record<string, string[]>
 
 // Pi's provider modules include CommonJS and dynamic imports. Emit a self-contained
 // worker so the desktop package doesn't need a second production node_modules tree.
@@ -32,8 +39,6 @@ function piWorker(): Plugin {
   return {
     name: "lite-pi-worker",
     async generateBundle() {
-      const entry = path.join(appRoot, "src/runtime/agent/pi-worker.ts")
-      this.addWatchFile(entry)
       for (const name of builtins) {
         for (const file of ["SKILL.md", ...builtinSkillFiles[name]]) {
           const skill = path.join(
@@ -50,13 +55,28 @@ function piWorker(): Plugin {
           })
         }
       }
+      for (const [name, references] of Object.entries(piteBuiltinSkillFiles)) {
+        for (const file of ["SKILL.md", ...references]) {
+          const skill = path.join(piteRoot, "skills", name, file)
+          this.addWatchFile(skill)
+          this.emitFile({
+            type: "asset",
+            fileName: path.posix.join("pite-skills", name, file),
+            source: readFileSync(skill),
+          })
+        }
+      }
+      // Single shared worker hosting the multiplexed Pite daemon and the
+      // legacy PiAgent chat channels; no per-tab worker bundle.
+      const entry = path.join(appRoot, "src/runtime/agent/pite-worker.ts")
+      this.addWatchFile(entry)
       const result = await bundlePiWorker(entry)
       for (const input of Object.keys(result.metafile.inputs))
         if (!input.includes("node_modules/"))
           this.addWatchFile(path.resolve(input))
       this.emitFile({
         type: "asset",
-        fileName: "pi-worker.js",
+        fileName: "pite-worker.js",
         source: result.outputFiles[0].contents,
       })
     },
@@ -122,6 +142,28 @@ const aliases = [
   },
   ...eidosFileUiSourceAliases(),
   ...markdownEditorSourceAliases(),
+  {
+    find: "@eidos.space/pite/client",
+    replacement: path.resolve(appRoot, "../../packages/pite/src/client.ts"),
+  },
+  {
+    find: "@eidos.space/pite/protocol",
+    replacement: path.resolve(
+      appRoot,
+      "../../packages/pite/src/protocol/index.ts"
+    ),
+  },
+  {
+    find: "@eidos.space/pite/hosts",
+    replacement: path.resolve(
+      appRoot,
+      "../../packages/pite/src/hosts/index.ts"
+    ),
+  },
+  {
+    find: "@eidos.space/pite",
+    replacement: path.resolve(appRoot, "../../packages/pite/src/index.ts"),
+  },
   {
     find: "@eidos.space/eidos-file/node-sqlite",
     replacement: path.resolve(

@@ -7,28 +7,39 @@ const outputRoot = process.argv[2]
   ? path.resolve(process.argv[2])
   : path.join(appRoot, "dist-electron")
 
-const builtinSkillFiles = JSON.parse(
-  await fs.readFile(
-    path.join(appRoot, "src/shared/agent/builtin-skill-files.json"),
-    "utf8"
-  )
-)
-const skillFiles = []
-for (const [name, references] of Object.entries(builtinSkillFiles)) {
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || !Array.isArray(references))
-    throw Error("Invalid built-in skill file manifest")
-  skillFiles.push(path.posix.join("skills", name, "SKILL.md"))
-  for (const file of references) {
-    if (
-      typeof file !== "string" ||
-      file.startsWith("/") ||
-      file.includes("\\") ||
-      file.split("/").some((part) => !part || part === "." || part === "..")
-    )
-      throw Error("Invalid built-in skill file path")
-    skillFiles.push(path.posix.join("skills", name, file))
+async function collectSkillFiles(manifestPath, prefix) {
+  const builtinSkillFiles = JSON.parse(await fs.readFile(manifestPath, "utf8"))
+  const files = []
+  for (const [name, references] of Object.entries(builtinSkillFiles)) {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || !Array.isArray(references))
+      throw Error("Invalid built-in skill file manifest")
+    files.push(path.posix.join(prefix, name, "SKILL.md"))
+    for (const file of references) {
+      if (
+        typeof file !== "string" ||
+        file.startsWith("/") ||
+        file.includes("\\") ||
+        file.split("/").some((part) => !part || part === "." || part === "..")
+      )
+        throw Error("Invalid built-in skill file path")
+      files.push(path.posix.join(prefix, name, file))
+    }
   }
+  return files
 }
+const skillFiles = [
+  ...(await collectSkillFiles(
+    path.join(appRoot, "src/shared/agent/builtin-skill-files.json"),
+    "skills"
+  )),
+  ...(await collectSkillFiles(
+    path.resolve(
+      appRoot,
+      "../../packages/pite/src/skills/builtin-skill-files.json"
+    ),
+    "pite-skills"
+  )),
+]
 const expectedSkillDirs = new Set()
 for (const file of skillFiles) {
   let directory = path.posix.dirname(file)
@@ -49,7 +60,7 @@ const fixedFiles = new Set([
   "preload.js",
   "site-link-preload.cjs",
   "runtime-worker.js",
-  "pi-worker.js",
+  "pite-worker.js",
 ])
 const chunkNames = [
   "application",
@@ -57,15 +68,20 @@ const chunkNames = [
   "automatic-sync-electron-smoke",
   "calendar-query-upgrade",
   "compiler",
+  "contracts",
   "dist",
   "encrypted-staging-smoke",
+  "file-values",
   "i18n",
+  "manifest",
   "node-sqlite",
   "logging",
   "package",
   "packaged-smoke",
   "packaged-startup-smoke",
   "markdown-link-maintenance",
+  "query",
+  "read-trace",
   "text-file-preview",
   "eidos-file-runtime",
   "file-metadata",

@@ -50,6 +50,7 @@
     "@eidos.space/graft": "0.3.42",
     "@eidos.space/graft-remote": "0.2.6",
     "@eidos.space/markdown": "workspace:*",
+    "@eidos.space/pite": "workspace:*",
     "@eidos.space/plugin-runtime": "workspace:*",
     "@eidos.space/plugin-sandbox": "workspace:*",
     "@eidos.space/plugin-sdk": "workspace:*",

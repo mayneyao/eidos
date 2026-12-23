@@ -1,0 +1,159 @@
+import type { EidosSchemaImpact } from "../protocol/approvals"
+import type {
+  AgentChange,
+  AgentQuery,
+  ChangeSet,
+  ImageRecordTarget,
+  MediaRef,
+  PiFieldDiff,
+  PluginTool,
+  SkillChange,
+  SkillInfo,
+  SpaceGrep,
+  SpaceGrepHit,
+  SpaceInventory,
+  SpaceOrganizeInput,
+  SpaceOrganizeResult,
+} from "../protocol/schema"
+
+export interface SpaceInfo {
+  spaceId: string
+  name: string
+  readOnly: boolean
+  hasLocalHistory: boolean
+}
+
+export interface SelectedRecordRef {
+  path: string
+  table: string
+  tableId: string
+  rowIds: string[]
+}
+
+export interface EidosReadPrecondition {
+  path: string
+  fileId: string
+  tableId: string
+  revision: string
+  rows?: string[]
+  completeSelection?: boolean
+}
+
+export interface EidosQueryResult {
+  table: string
+  tables: string[]
+  schema: unknown
+  total: number
+  columns: string[]
+  rows: { rowId: string; values: unknown[] }[]
+  preview?: {
+    dependencies: string[]
+    samples: { rowId: string; value: unknown }[]
+  }
+  nextOffset: number | null
+  readPrecondition: EidosReadPrecondition
+}
+
+export interface LossyConversionDetails {
+  path: string
+  table: string
+  field: string
+  from: string
+  to: string
+  impact: EidosSchemaImpact
+}
+
+export interface EidosMutateReceipt {
+  saved: boolean
+  preview?: boolean
+  path: string
+  action: string
+  table?: string
+  tableId?: string
+  revision?: string
+  inserted?: number
+  updated?: number
+  total?: number
+  tables?: string[]
+  views?: string[]
+  fields?: string[]
+  changeId?: string
+  fieldDiff?: PiFieldDiff
+  details?: Record<string, unknown>
+}
+
+export interface PluginToolCallContext {
+  toolName: string
+  path?: string
+  input?: string
+  writeAllowed: boolean
+  threadId: string
+}
+
+export interface SpaceHost {
+  getInfo(spaceId: string): Promise<SpaceInfo>
+  listInventory(spaceId: string): Promise<SpaceInventory>
+  grepText(
+    spaceId: string,
+    query: SpaceGrep
+  ): Promise<{ hits: SpaceGrepHit[]; stopped: boolean }>
+  readText(
+    spaceId: string,
+    path: string
+  ): Promise<{ content: string; revision: string; truncated: boolean }>
+  readMedia(spaceId: string, path: string): Promise<MediaRef>
+  createText(
+    spaceId: string,
+    path: string,
+    content: string
+  ): Promise<{ saved: true; changeId?: string; revision?: string }>
+  saveText(
+    spaceId: string,
+    path: string,
+    content: string,
+    expectedRevision: string,
+    dirtyPaths?: readonly string[]
+  ): Promise<{ saved: true; revision: string; changeId?: string }>
+  organize(
+    spaceId: string,
+    req: SpaceOrganizeInput
+  ): Promise<SpaceOrganizeResult>
+  queryEidos(
+    spaceId: string,
+    query: AgentQuery,
+    options?: {
+      selectionRefs?: SelectedRecordRef[]
+      canEdit?: boolean
+    }
+  ): Promise<EidosQueryResult>
+  mutateEidos(
+    spaceId: string,
+    change: AgentChange,
+    precondition: EidosReadPrecondition | null,
+    options?: {
+      idempotencyKey?: string
+      onLossyConfirm?: (details: LossyConversionDetails) => Promise<boolean>
+    }
+  ): Promise<EidosMutateReceipt>
+  saveGeneratedImage(
+    spaceId: string,
+    media: MediaRef,
+    target?: ImageRecordTarget
+  ): Promise<{ path: string }>
+  getChangeSet(spaceId: string, changeId: string): Promise<ChangeSet | null>
+  undoChangeSet(spaceId: string, changeId: string): Promise<ChangeSet | null>
+  listSkills?(spaceId: string): Promise<SkillInfo[]>
+  saveSkill?(spaceId: string, change: SkillChange): Promise<SkillInfo[]>
+  getPluginCatalog?(
+    spaceId: string
+  ): Promise<{ tools: PluginTool[]; skills: SkillInfo[] }>
+  invokePluginTool?(
+    spaceId: string,
+    ctx: PluginToolCallContext
+  ): Promise<string>
+  runPluginLifecycle?(
+    spaceId: string,
+    event: "context" | "completed",
+    payload: Record<string, unknown>
+  ): Promise<string>
+}
