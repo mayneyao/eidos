@@ -102,8 +102,11 @@ category, owning surface, and evidence:
 Writing release notes is a collaborative pipeline between deterministic tooling and the AI Agent:
 
 1. **Step 1: Deterministic Evidence Extraction (Script)**
-   Candidates come from the user-mentioned feedback, iteration board and
-   original issue text, plus the diff since the previous same-surface tag.
+   Candidates come from the user-mentioned feedback, the existing SwarmX
+   iteration board (outcomes recorded incrementally on each board item as
+   slices close: implemented / dropped / deferred with source — no new ledger or
+   approval), original issue text, plus the diff since the previous
+   same-surface tag.
    Run `prepare-release-notes.mjs` only as a lead to structure the delta:
 
    ```bash
@@ -147,6 +150,11 @@ Writing release notes is a collaborative pipeline between deterministic tooling 
    For Lite, also perform the translation review and bilingual UI checks above;
    the script passing alone does not satisfy the multilingual release gate.
 
+For Lite, consolidate both languages, the UI preview, the audit, and the
+previous-three-releases review before the single release-PR push. Group late
+edits into one follow-up push rather than drip-pushing and retriggering CI per
+tweak.
+
 ## Compare history before tagging
 
 Read the complete bodies of the previous three releases from the same surface,
@@ -170,7 +178,7 @@ The audit verifies that:
   (structural and token similarity check).
 - GitHub-generated monorepo-note boilerplate is rejected.
 
-Use the [unpublished release retry](../SKILL.md#retry-an-unpublished-release)
+Use the [unpublished release retry](retry.md)
 to recover the current version. For an earlier unpublished tag retained in
 history, `--unpublished-tag <tag>` skips that tag in the notes audit after
 verifying that it has no GitHub Release. Export `GH_TOKEN` in CI. Include all
