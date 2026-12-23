@@ -169,6 +169,12 @@ pnpm --filter @eidos.space/eidos-file-serve build
 
 ## Releases
 
+- During an existing SwarmX iteration, include release evidence in the task's
+  closing board post: task ID, user-visible outcome or deferred/dropped status,
+  affected products, relevant conditions and a test, commit or feedback reference.
+  Update the same task if scope changes. Use no separate ledger. Keep private
+  feedback out of the board and distinguish implementation from publication.
+
 - `@eidos.space/eidos-file` and `@eidos.space/eidos-file-ui` release as a
   shared-version cohort. Tags use `eidos-file-packages-v<semver>` and npm
   publication must run through
