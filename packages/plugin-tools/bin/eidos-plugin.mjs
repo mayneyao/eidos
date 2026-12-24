@@ -113,6 +113,7 @@ export async function run(argv) {
     allowPositionals: true,
     strict: true,
     options: {
+      mobile: { type: "boolean" },
       json: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       template: { type: "string" },
@@ -129,7 +130,7 @@ export async function run(argv) {
     console.log(
       "eidos-plugin create <directory> [--template " +
         Object.keys(templateCatalog).join("|") +
-        "]\neidos-plugin check [source] [--target lite|cli] [--json]\neidos-plugin pack [source] [--out file] [--json]\neidos-plugin registry <package> --repo owner/repo --category category --description text --compatibility text [--json]\neidos-plugin templates [--json]"
+        "]\neidos-plugin check [source] [--target lite|cli] [--json]\neidos-plugin pack [source] [--out file] [--json]\neidos-plugin registry <package> --repo owner/repo --category category --description text --compatibility text [--mobile] [--json]\neidos-plugin templates [--json]"
     )
     return
   }
@@ -137,7 +138,7 @@ export async function run(argv) {
     create: ["template"],
     check: ["target"],
     pack: ["out"],
-    registry: ["repo", "category", "description", "compatibility"],
+    registry: ["repo", "category", "description", "compatibility", "mobile"],
     templates: [],
     dev: [],
   }
@@ -287,6 +288,7 @@ export async function run(argv) {
       tag: "v" + manifest.version,
       asset: path.basename(source),
       sha256: createHash("sha256").update(bytes).digest("hex"),
+      mobile: values.mobile === true,
       preview: false,
       compatibility: values.compatibility,
     }

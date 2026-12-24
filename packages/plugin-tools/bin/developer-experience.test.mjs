@@ -103,10 +103,12 @@ test("localized registry metadata shares package labels without copying UI-only 
       "Localized page",
       "--compatibility",
       "Plugin API 3.7",
+      "--mobile",
       "--json"
     )
     assert.equal(result.status, 0, result.stdout + result.stderr)
     const { entry } = JSON.parse(result.stdout)
+    assert.equal(entry.mobile, true)
     assert.equal(entry.name, "Localized Page")
     assert.equal(entry.localization.name, "%plugin.name%")
     assert.equal(
@@ -198,6 +200,7 @@ test("target checking fails for unsupported hosts and release metadata hashes th
     )
     assert.equal(registry.status, 0, registry.stdout + registry.stderr)
     const { entry } = JSON.parse(registry.stdout)
+    assert.equal(entry.mobile, false)
     assert.equal(entry.sha256, digest)
     assert.equal(entry.asset, path.basename(output))
     assert.equal(entry.id, "local.action")
