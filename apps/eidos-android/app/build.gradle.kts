@@ -13,8 +13,8 @@ android {
         applicationId = "space.eidos.android"
         minSdk = 28
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.11.2"
+        versionCode = 20
+        versionName = "0.12.0"
         testInstrumentationRunner = "space.eidos.android.EidosTestRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
