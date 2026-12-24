@@ -127,6 +127,14 @@ const workbenchSurface = vi.hoisted(() =>
       activeTableId: string
       relativePath: string
       snapshot: EidosFileSnapshot
+      inspectedRowId?: string | null
+      onPendingEditChange?: (
+        editorId: string,
+        pending: boolean,
+        save?: (() => Promise<boolean>) | null
+      ) => void
+      onInspectedRowChange?: (rowId: string | null) => void
+      onOpenSpaceFile?: (path: string) => void | Promise<void>
     }) => void
   >()
 )
@@ -3191,4 +3199,108 @@ it("keeps a newer navigation when an earlier save finishes with a hook rename", 
   expect(surface.mock.lastCall![0].content).toBe("# Other")
   expect(preview).toHaveBeenCalledTimes(2)
   expect(host.textContent).not.toContain("no longer available")
+})
+
+it("flushes a pending record body draft before Go back / file switch and stays put on failure (#457)", async () => {
+  const path = "data.eidos"
+  const otherPath = "other.md"
+  const entries: SpaceTreeEntry[] = [
+    {
+      kind: "eidos",
+      name: path,
+      relativePath: path,
+      size: 100,
+      modifiedAtMs: 1,
+    },
+    {
+      kind: "file",
+      name: otherPath,
+      relativePath: otherPath,
+      size: 5,
+      modifiedAtMs: 1,
+    },
+  ]
+  const snapshot = {
+    path,
+    metadata: { fileId: "data", title: "Data", revision: 1 },
+    tables: [
+      {
+        table: { id: "t", name: "Tasks", settings: {} },
+        fields: [],
+        views: [],
+        rowCount: 1,
+      },
+    ],
+  } as unknown as EidosFileSnapshot
+  const record = {
+    type: "record" as const,
+    path,
+    tableId: "t",
+    rowId: "row-1",
+  }
+  let saveResult = false
+  const saveBodyDraft = vi.fn(async () => saveResult)
+  const previewTextFile = vi.fn(async (relativePath: string) => ({
+    ...initial,
+    relativePath,
+  }))
+  installHost({
+    getSpace: async () => ({
+      ...staleSpace,
+      entries,
+      eidosFileCount: 1,
+    }),
+    openEidosFile: async () => ({
+      sessionId: "data-session",
+      relativePath: path,
+      readOnly: false,
+      snapshot,
+    }),
+    callRuntime: async () => snapshot,
+    previewTextFile,
+    openPluginEditor: async () => ({ instance: null }),
+  })
+  window.history.replaceState(null, "", navigationHash("s", record))
+  await act(async () => root!.render(<App />))
+  await vi.waitFor(() =>
+    expect(host.querySelector(`[data-test-file-path="${path}"]`)).not.toBeNull()
+  )
+  const props = () => workbenchSurface.mock.lastCall![0]
+  await act(async () => {
+    props().onPendingEditChange?.("body-editor", true, saveBodyDraft)
+  })
+
+  // A refused save keeps the inspected record and records no new location.
+  await act(async () => {
+    props().onInspectedRowChange?.(null)
+  })
+  await vi.waitFor(() => expect(saveBodyDraft).toHaveBeenCalled())
+  expect(window.location.hash).toBe(navigationHash("s", record))
+  expect(props().inspectedRowId).toBe("row-1")
+  // The draft owner surfaces its own save failure; the host must not leave a
+  // stale global error behind after a later successful retry (#24/#26).
+  expect(host.textContent).not.toContain(
+    "Could not save the current record before leaving it"
+  )
+
+  // Switching to another file is refused the same way.
+  await act(async () => {
+    await props().onOpenSpaceFile?.(otherPath)
+  })
+  expect(previewTextFile).not.toHaveBeenCalled()
+  expect(window.location.hash).toBe(navigationHash("s", record))
+
+  // Once the draft saves, Go back reaches the table (grid) location.
+  saveResult = true
+  await act(async () => {
+    props().onInspectedRowChange?.(null)
+  })
+  await vi.waitFor(() =>
+    expect(window.location.hash).toBe(
+      navigationHash("s", { ...record, rowId: null })
+    )
+  )
+  expect(host.textContent).not.toContain(
+    "Could not save the current record before leaving it"
+  )
 })

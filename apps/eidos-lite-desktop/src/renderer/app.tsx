@@ -187,6 +187,7 @@ import {
 } from "./navigation-history"
 import { RecentFilesEmptyState } from "./recent-files-empty-state"
 import { textDraftLifecycle } from "./text-draft-lifecycle"
+import { PendingEditSaveRegistry } from "./pending-edit-saves"
 import { rendererPlatform } from "./renderer-platform"
 import {
   missingMarkdownNotePath,
@@ -1173,11 +1174,26 @@ function WorkspaceApp({
       }),
     []
   )
+  // Body-draft flushes registered by pending editors (#457). Editors without
+  // a draft save never enter the registry and never gate navigation.
+  const pendingEditSaves = useRef(new PendingEditSaveRegistry())
+  // No host-level error surface here: the editor that owns the draft already
+  // shows its own save failure, and a stale global error must never linger
+  // after a later successful retry (#24/#26).
+  const flushPendingEditSaves = useCallback(async (): Promise<boolean> => {
+    if (!pendingEditSaves.current.hasSaves) return true
+    return pendingEditSaves.current.flush()
+  }, [])
   const updateEidosPendingEdit = useCallback(
-    (editorId: string, pending: boolean) => {
+    (
+      editorId: string,
+      pending: boolean,
+      save?: (() => Promise<boolean>) | null
+    ) => {
       const edits = automaticMaterializationFence.pending
       if (pending) edits.add(editorId)
       else edits.delete(editorId)
+      pendingEditSaves.current.update(editorId, pending, save)
       setEidosPendingEdits(edits.size > 0)
     },
     [automaticMaterializationFence]
@@ -1796,6 +1812,7 @@ function WorkspaceApp({
         automaticMaterializationFence.connect()
         setAutomaticMaterializationLocked(false)
         setEidosPendingEdits(false)
+        pendingEditSaves.current.clear()
       }
       materializationSpaceId.current = snapshot.id
       setSpace(snapshot)
@@ -2779,6 +2796,9 @@ function WorkspaceApp({
     ): Promise<boolean> => {
       if (entry.kind === "directory") return false
       if (fileOpenInFlight.current) return false
+      // Switching files must flush a pending record body draft first; a
+      // failed save keeps the current file/record open (#457).
+      if (!(await flushPendingEditSaves())) return false
       // Restoring the underlying editor on launch must preserve the Sessions surface.
       if (options.recordHistory !== false) leaveSessions()
       setPluginsVisible(false)
@@ -3131,6 +3151,7 @@ function WorkspaceApp({
       cachedFiles,
       activeSession,
       textPreview,
+      flushPendingEditSaves,
       leaveSessions,
       markdownFileEditingMode,
       htmlFileOpenMode,
@@ -3659,9 +3680,16 @@ function WorkspaceApp({
       ) {
         return
       }
+      // Flush a pending body draft before leaving via back/forward (#457).
+      if (pendingEditSaves.current.hasSaves) {
+        void (async () => {
+          if (await flushPendingEditSaves()) window.history.go(offset)
+        })()
+        return
+      }
       window.history.go(offset)
     },
-    [pathMutationBusy, space]
+    [flushPendingEditSaves, pathMutationBusy, space]
   )
 
   const closeVersionDiffRoute = useCallback(() => {
@@ -6325,7 +6353,18 @@ function WorkspaceApp({
                             : {}),
                         }
                         if (rowId === null) {
-                          closeRecordLocation(space.id, location)
+                          // Go back to the grid bypasses recordNavigation-
+                          // Location (history.back / replace), so flush a
+                          // pending body draft here first (#457); a failed
+                          // save keeps the inspected record open.
+                          if (pendingEditSaves.current.hasSaves) {
+                            void (async () => {
+                              if (await flushPendingEditSaves())
+                                closeRecordLocation(space.id, location)
+                            })()
+                          } else {
+                            closeRecordLocation(space.id, location)
+                          }
                           return
                         }
                         if (typeof current.location === "string") {
