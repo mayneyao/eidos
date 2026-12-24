@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { spawn } from "node:child_process"
+import { createMobileSpaceFixture } from "./mobile-space-fixture"
 import { PeerService, renderPeerPairingCode } from "./peer-service"
 
 it.skipIf(!process.env.EIDOS_348_IOS_SIMULATOR)(
@@ -11,12 +12,18 @@ it.skipIf(!process.env.EIDOS_348_IOS_SIMULATOR)(
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-ios348-"))
     const fixture = "/tmp/eidos-ios348-fixture.json"
     const approvals: Promise<unknown>[] = []
-    const service = new PeerService(null, directory, (request) => {
+    const session =
+      process.env.EIDOS_IOS_DIRECT_SPACE === "1"
+        ? await createMobileSpaceFixture(directory)
+        : null
+    const service = new PeerService(session, directory, (request) => {
       if (request) approvals.push(service.approve(true, request.id))
     })
     try {
       const status = await service.start()
-      const invitation = status.invitation!
+      const invitation = session
+        ? (await service.invite(true)).invitation!
+        : status.invitation!
       await fs.writeFile(
         fixture,
         JSON.stringify({
@@ -40,10 +47,14 @@ it.skipIf(!process.env.EIDOS_348_IOS_SIMULATOR)(
             "-parallel-testing-enabled",
             "NO",
             "-only-testing:EidosIOSTests/PeerInvitationTests",
-            "-only-testing:EidosIOSTests/PeerScannerTests",
-            "-only-testing:EidosIOSTests/PeerRaceTests",
-            "-only-testing:EidosIOSTests/PeerDiscoveryTests",
-            "-only-testing:EidosIOSTests/PeerLifecycleTests",
+            ...(session
+              ? []
+              : [
+                  "-only-testing:EidosIOSTests/PeerScannerTests",
+                  "-only-testing:EidosIOSTests/PeerRaceTests",
+                  "-only-testing:EidosIOSTests/PeerDiscoveryTests",
+                  "-only-testing:EidosIOSTests/PeerLifecycleTests",
+                ]),
             "test",
           ],
           { cwd: path.resolve("../.."), stdio: "pipe" }
@@ -62,12 +73,14 @@ it.skipIf(!process.env.EIDOS_348_IOS_SIMULATOR)(
         })
       })
       expect(output).toContain("** TEST SUCCEEDED **")
+      if (session) expect(approvals).toHaveLength(0)
       await Promise.all(approvals)
       expect(service.status().devices).toHaveLength(1)
     } finally {
       await fs.rm(fixture, { force: true })
       await service.close()
-      await fs.rm(path.join(directory, "peer-sync"), {
+      await session?.close()
+      await fs.rm(session ? directory : path.join(directory, "peer-sync"), {
         recursive: true,
         force: true,
       })
