@@ -94,16 +94,17 @@ final class EditorWebTests: XCTestCase {
         let expression = "\(formula) textarea[aria-label=\"Formula expression\"]"
         let submit = "\(form) button[type=submit]"
         _ = try await ready(editor, script: "!!document.querySelector('.eidos-mobile-fields-create button[data-eidos-file-field-type=formula]:not(:disabled)')")
+        try await click(".eidos-mobile-fields-create button[data-eidos-file-field-type=formula]")
+        _ = try await ready(editor, script: "!!document.querySelector('\(expression)')")
+        _ = try await ready(editor, script: "!!document.querySelector('\(form) input')")
         _ = try await web.evaluateJavaScript("""
-            (() => { const name = document.querySelector('.eidos-mobile-fields-create input');
+            (() => { const name = document.querySelector('\(form) input');
               Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(name, 'Doubled');
               name.dispatchEvent(new Event('input', {bubbles:true}));
               return true;
             })()
             """)
-        _ = try await ready(editor, script: "document.querySelector('.eidos-mobile-fields-create input')?.value === 'Doubled'")
-        try await click(".eidos-mobile-fields-create button[data-eidos-file-field-type=formula]")
-        _ = try await ready(editor, script: "!!document.querySelector('\(expression)')")
+        _ = try await ready(editor, script: "document.querySelector('\(form) input')?.value === 'Doubled'")
         try await click("\(formula) .eidos-file-formula-display-select")
         _ = try await ready(editor, script: "!!document.querySelector('[role=option]:has([data-eidos-file-field-type-icon=integer])')")
         try await click("[role=option]:has([data-eidos-file-field-type-icon=integer])")
