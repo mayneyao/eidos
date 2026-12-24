@@ -1,13 +1,25 @@
-# Eidos Android 0.11.2
+# Eidos Android 0.12.0
 
-## "Open on your phone" second Space; clearer sync failures
+## A refreshed library, and editing made for touch
 
-Scanning a desktop "Open on your phone" invitation for a second Space now works on an already-paired phone: Android asks the desktop to add that Space to this device and opens (or downloads) exactly that Space. If the desktop has not opened that Space, Android says so instead of appearing to succeed.
+The library, settings, Sync, and plugin screens have a new layout. Files, recent items, and favorites sit in tabs at the Space root, with **New** and **Search** in the top bar.
 
-Sync no longer blindly re-uploads everything when the desktop refuses the sync baseline, and an upload over the desktop's 256 MiB single-request limit now reports the size and what to do next. Your local files are kept in both cases. Expired pairing codes, a Space closed on the desktop, and an unopened Space each explain the next step.
+In a table, choose the table at the top and swipe through its View tabs. Tap the active tab to manage Views. **Search**, **Filter**, **Sort**, and **Fields** now open directly from the toolbar. Tap a text or number cell to edit it, then save and move along the row. If saving fails, your draft stays on screen. Markdown editing is tuned for touch and saves automatically, while preserving the underlying source when you edit.
 
-## Install
+## Undo a deletion, and look back at a file
 
-Download `eidos-android-0.11.2.apk` and check it against `SHA256SUMS`. Install it over 0.11.1 to keep your local Spaces.
+Files deleted on this phone now go to a per-Space Trash kept on the device, outside the synchronized Space. Restore an item to its original place — or keep both copies when a file with the same name is already there — or delete it permanently. Emptying Trash asks for confirmation first.
 
-Pairing a second Space this way needs a desktop build that supports `existingToken` on `/pair` (Eidos Lite 0.45.0 or later). With older desktops Android reports that the Space is not open rather than failing silently.
+Long-press a file, or open its editor menu, and choose **File history** to see its saved versions grouped by date. Viewing a version shows its commit ID and time and leaves the working file untouched. Markdown versions up to 256 KiB can be read when their contents are available locally. The latest version may not include edits made after the last checkpoint.
+
+## Sync and plugins, clearer per Space
+
+In **Sync**, **Receive updates automatically** now controls foreground and background downloads for the current Space only. Turning it off leaves other Spaces and manual **Sync now** available. Status and recovery messages name the computer and Space involved, and offline retries back off instead of repeating immediately.
+
+Plugin **Discover** ships with a bundled catalog. Search by name, description, or ID, filter by category, and read each plugin's description and usage instructions before installing. In **Installed**, **Manage** covers permissions, supported file extensions, opening a page, and uninstalling.
+
+## Install and testing scope
+
+Download `eidos-android-0.12.0.apk` and check it against `SHA256SUMS`. Install it over 0.11.2 to keep your local Spaces. The APK supports ARM64 and x86-64 and requires Android 9 or later.
+
+Release checks cover unit tests, release lint, APK signing, and 16 KB alignment. Android’s battery and background activity settings can delay automatic updates. Use **Sync now** when you need the latest changes immediately.
