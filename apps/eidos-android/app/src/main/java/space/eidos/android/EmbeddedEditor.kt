@@ -10,18 +10,27 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
 import kotlinx.coroutines.*
@@ -29,6 +38,14 @@ import kotlinx.coroutines.channels.Channel
 import org.json.JSONObject
 
 private const val EDITOR_HOST = "appassets.androidplatform.net"
+internal val MARKDOWN_SAVE_STATES = setOf("idle", "saving", "saved", "error")
+private val SAVE_STATES = MARKDOWN_SAVE_STATES
+
+/** File identity for the quiet editor bar: the note name without its Markdown suffix. */
+internal fun markdownDisplayName(file: SpaceFile): String =
+    file.name.replace(Regex("\\.(md|markdown)$", RegexOption.IGNORE_CASE), "")
+        .ifBlank { file.name }
+
 internal fun hasTableView(manifest: JSONObject): Boolean {
     val views = manifest.optJSONArray("views") ?: return false
     val placements = manifest.optJSONArray("placements") ?: return false
@@ -72,32 +89,42 @@ internal class EmbeddedEditorBridge(
     private val session: String,
     private val pluginStore: PluginMarketStore? = null,
     private val pickFiles: suspend (Boolean) -> List<Uri> = { error(tr("文件选择器不可用")) },
-    private val tablesChanged: (List<Pair<String, String>>, String) -> Unit = { _, _ -> },
+    private val tablesChanged: (List<Pair<String, String>>, String, Int) -> Unit = { _, _, _ -> },
     private val initial: JSONObject = JSONObject(),
     private val shareRequest: suspend (String, JSONObject) -> Any? = { _, _ -> error(tr("分享未打开")) },
     private val openLocalLink: (String) -> Unit = { error(tr("无法打开本地链接")) },
+    private val overlayChanged: (Int, Boolean) -> Unit = { _, _ -> },
     private val recordPageChanged: (Boolean) -> Unit = {},
     private val fileActionReady: () -> Unit = {},
+    private val capturePhoto: CapturePhoto = { error(tr("当前设备无法使用相机")) },
     private val fileRelocated: (SpaceFile) -> Unit = {},
+    private val saveStateChanged: (String) -> Unit = {},
 ) {
+    private var recordedOpen = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val messages = Channel<JSONObject>(64)
+    // UI chrome must follow the WebView immediately, even during a slow Runtime read.
+    // Keep these two notifications ordered without reordering any file operations.
+    private val presentation = Channel<JSONObject>(64)
 
     init {
-        scope.launch {
-            for (message in messages) {
-                val id = message.optString("id")
-                val result =
-                    try {
-                        JSONObject()
-                            .put("ok", true)
-                            .put("value", handle(message) ?: JSONObject.NULL)
-                    } catch (error: Exception) {
-                        if (error is CancellationException) throw error
-                        JSONObject().put("ok", false).put("error", error.message ?: tr("操作失败"))
-                    }
-                withContext(Dispatchers.Main) { reply(id, result) }
-            }
+        scope.launch { process(messages) }
+        scope.launch(Dispatchers.Main) { process(presentation) }
+    }
+
+    private suspend fun process(queue: Channel<JSONObject>) {
+        for (message in queue) {
+            val id = message.optString("id")
+            val result =
+                try {
+                    JSONObject()
+                        .put("ok", true)
+                        .put("value", handle(message) ?: JSONObject.NULL)
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    JSONObject().put("ok", false).put("error", error.message ?: tr("操作失败"))
+                }
+            withContext(Dispatchers.Main) { reply(id, result) }
         }
     }
 
@@ -106,7 +133,11 @@ internal class EmbeddedEditorBridge(
         if (raw.length > 20 * 1024 * 1024) return
         val message = runCatching { JSONObject(raw) }.getOrNull() ?: return
         if (message.optString("session") != session) return
-        if (!messages.trySend(message).isSuccess) {
+        val queue = when (message.optString("method")) {
+            "editor.overlay", "editor.recordPage", "markdown.saveState" -> presentation
+            else -> messages
+        }
+        if (!queue.trySend(message).isSuccess) {
             scope.launch(Dispatchers.Main) {
                 reply(
                     message.optString("id"),
@@ -125,8 +156,19 @@ internal class EmbeddedEditorBridge(
                 withContext(Dispatchers.Main) { fileActionReady() }
                 null
             }
+            "editor.overlay" -> {
+                withContext(Dispatchers.Main) {
+                    overlayChanged(params.optInt("depth").coerceIn(0, 8), params.optBoolean("fullPage"))
+                }
+                null
+            }
             "editor.recordPage" -> {
                 withContext(Dispatchers.Main) { recordPageChanged(params.optBoolean("active")) }
+                null
+            }
+            "markdown.saveState" -> {
+                val state = params.optString("state")
+                if (state in SAVE_STATES) withContext(Dispatchers.Main) { saveStateChanged(state) }
                 null
             }
             "editor.tables" -> {
@@ -136,10 +178,26 @@ internal class EmbeddedEditorBridge(
                         val entry = tables.getJSONObject(index)
                         entry.getString("id") to entry.getString("name")
                     }
+                // A successful snapshot identifies an open. Filters and edits also send this message.
+                if (!recordedOpen && file.eidos) {
+                    repository.rememberOpened(file.path)
+                    recordedOpen = true
+                }
+                val total = params.optLong("fileRowCount", -1)
+                if (total in 0..Int.MAX_VALUE.toLong()) {
+                    repository.rememberRecordCount(file.path, total.toInt())
+                }
                 withContext(Dispatchers.Main) {
-                    tablesChanged(entries, params.optString("selected"))
+                    val selected = params.optString("selected")
+                    val index = entries.indexOfFirst { it.first == selected }
+                    tablesChanged(entries, selected, tables.optJSONObject(index)?.optInt("rowCount", -1) ?: -1)
                 }
                 null
+            }
+            "files.capturePhoto" -> {
+                val path = file.path
+                repository.assertEditorAssetWritable(path)
+                capturePhoto { uri -> repository.importEditorFiles(path, listOf(uri)) }
             }
             "files.import" -> {
                 repository.assertEditorAssetWritable(file.path)
@@ -233,6 +291,7 @@ internal class EmbeddedEditorBridge(
 
     fun dispose() {
         messages.close()
+        presentation.close()
         scope.cancel()
     }
 }
@@ -244,6 +303,7 @@ internal fun EmbeddedEditorScreen(
     model: EidosModel,
     pool: EditorWebViewPool,
     shareMode: Boolean = false,
+    history: (SpaceFile) -> Unit = {},
     export: (SpaceFile) -> Unit = {},
     rename: (SpaceFile) -> Unit = {},
     move: (SpaceFile) -> Unit = {},
@@ -278,13 +338,18 @@ internal fun EmbeddedEditorScreen(
             "(async () => { if (!window.eidosFlush) return; try { await window.eidosFlush(); window.eidosFileActionReady(); } catch (_) {} })()", null)
     }
     var tables by remember(identity) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var recordCount by remember(identity) { mutableIntStateOf(-1) }
     var selectedTable by remember(identity) { mutableStateOf("") }
+    var overlayDepth by remember(identity) { mutableIntStateOf(0) }
+    var fullPageOverlay by remember(identity) { mutableStateOf(false) }
     var recordPage by remember(identity) { mutableStateOf(false) }
     var loading by remember(identity) { mutableStateOf(true) }
     var pageLoaded by remember(identity) { mutableStateOf(false) }
     var editorReady by remember(identity) { mutableStateOf(false) }
+    var markdownSaveState by remember(identity) { mutableStateOf("idle") }
     var failed by remember(identity) { mutableStateOf(false) }
     var pendingPicker by remember { mutableStateOf<CompletableDeferred<List<Uri>>?>(null) }
+    val capturePhoto = rememberEditorCamera()
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             pendingPicker?.complete(uris)
@@ -316,46 +381,112 @@ internal fun EmbeddedEditorScreen(
     }
     Scaffold(
         topBar = {
-            if (!recordPage)
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+            val depth = if (failed) 0 else overlayDepth
+            Box(Modifier.fillMaxWidth()) {
+                if (recordPage || fullPageOverlay) Spacer(Modifier.statusBarsPadding())
+                else Row(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                        .offset(y = if (file.markdown) 0.dp else (-2).dp)
+                        .heightIn(min = 48.dp)
+                        .then(if (depth > 0) Modifier.clearAndSetSemantics {} else Modifier),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { leave() }, modifier = Modifier.size(48.dp, 48.dp)) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("返回文件"), Modifier.size(20.dp))
+                    }
+                    val table = tables.find { it.first == selectedTable } ?: tables.firstOrNull()
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 48.dp).clickable(enabled = table != null) {
+                            web?.evaluateJavascript("window.eidosOpenTables?.()", null)
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (file.markdown) {
+                            Icon(
+                                Icons.Outlined.Description,
+                                tr("Markdown 文件"),
+                                Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
                             Text(
-                                file.name,
+                                markdownDisplayName(file),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, false),
+                                modifier = Modifier.weight(1f, false).padding(start = 8.dp),
                             )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { leave() }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("返回文件"))
-                        }
-                    },
-                    actions = {
-                        if (!shareMode) FileRow(
-                            file = file, enabled = editorReady && !state.busy,
-                            open = { /* Already using the built-in editor. */ },
-                            export = { afterSave { export(file) } },
-                            favorite = state.favorites.any { it.path == file.path && it.tableId == null },
-                            toggleFavorite = { model.toggleFavorite(Favorite(it.path, it.name)) },
-                            publish = {}, pluginRegistry = model.pluginOpenWith,
-                            openPlugin = { _, id -> afterSave { model.openWithPlugin(file, id) } },
-                            clearPluginDefault = model::clearPluginFileDefault,
-                            rename = { afterSave { rename(file) } },
-                            move = { afterSave { move(file) } }, menuOnly = true,
-                            trash = { afterSave { trash(file) } },
+                        } else Text(
+                            table?.second ?: file.name,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, false),
                         )
-                    },
-                )
+                        if (!file.markdown && table != null) {
+                            Icon(Icons.Outlined.ExpandMore, tr("选择数据表"), Modifier.size(18.dp))
+                            if (recordCount >= 0) Text(tr("{0} 条", recordCount), Modifier.padding(start = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+
+                    if (file.markdown) {
+                        // Reserved slot: save progress never shifts the file identity.
+                        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                            when (markdownSaveState) {
+                                "saving" -> CircularProgressIndicator(
+                                    Modifier.size(14.dp)
+                                        .clearAndSetSemantics { contentDescription = tr("正在保存…") },
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.dp,
+                                )
+                                "saved" -> Box(
+                                    Modifier.size(6.dp)
+                                        .clearAndSetSemantics { contentDescription = tr("本地版本已保存") }
+                                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                                )
+                                "error" -> Box(
+                                    Modifier.size(6.dp)
+                                        .clearAndSetSemantics { contentDescription = tr("有待保存的文件改动") }
+                                        .background(MaterialTheme.colorScheme.error, CircleShape),
+                                )
+                            }
+                        }
+                    }
+                    if (!shareMode) FileRow(
+                        file = file, enabled = editorReady && !state.busy,
+                        open = { /* Already using the built-in editor. */ },
+                        export = { afterSave { export(file) } },
+                        favorite = state.favorites.any { it.path == file.path && it.tableId == null },
+                        toggleFavorite = { model.toggleFavorite(Favorite(it.path, it.name)) },
+                        history = { afterSave { history(file) } },
+                        pluginRegistry = model.pluginOpenWith,
+                        openPlugin = { _, id -> afterSave { model.openWithPlugin(file, id) } },
+                        clearPluginDefault = model::clearPluginFileDefault,
+                        rename = { afterSave { rename(file) } },
+                        duplicate = { afterSave { model.duplicate(file) } },
+                        move = { afterSave { move(file) } }, menuOnly = true,
+                        trash = { afterSave { trash(file) } },
+                    )
+                }
+                if (depth > 0) {
+                    val tint = mobileSheetScrim()
+                    repeat(depth) { Box(Modifier.matchParentSize().background(tint)) }
+                    if (!recordPage && !fullPageOverlay) Box(
+                        Modifier.matchParentSize().clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClickLabel = tr("关闭"),
+                        ) { web?.evaluateJavascript("window.eidosDismissOverlay?.()", null) }
+                    )
+                }
+            }
         }
     ) { padding ->
-        Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize().imePadding()) {
-            LoadingIndicator(loading)
-            if (failed) Text(tr("编辑器加载失败，请返回文件后重新打开。"))
+        Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize().imePadding()) {
             AndroidView(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
                 factory = { context ->
                     pool.acquire(context).apply {
                         layoutParams =
@@ -404,6 +535,7 @@ internal fun EmbeddedEditorScreen(
                                     JSONObject()
                                         .put("tableId", model.state.value.webTableId)
                                         .put("query", model.state.value.webQuery)
+                                        .put("rowId", model.state.value.webRowId)
                                         .put("addRecord", model.state.value.webAddRecord)
                                         .put("share", shareMode),
                                 openLocalLink = { model.openMarkdownLink(file.path, it) },
@@ -480,16 +612,27 @@ internal fun EmbeddedEditorScreen(
                                     )
                                 },
                                 session = session,
-                                tablesChanged = { entries, selected ->
+                                tablesChanged = { entries, selected, count ->
                                     if (pool.owns(channel)) {
                                         tables = entries
                                         selectedTable = selected
+                                        recordCount = count
+                                    }
+                                },
+                                overlayChanged = { depth, fullPage ->
+                                    if (pool.owns(channel)) {
+                                        overlayDepth = depth
+                                        fullPageOverlay = fullPage
                                     }
                                 },
                                 recordPageChanged = { active ->
                                     if (pool.owns(channel)) recordPage = active
                                 },
+                                saveStateChanged = { state ->
+                                    if (pool.owns(channel) && file.markdown) markdownSaveState = state
+                                },
                                 pluginStore = model.pluginMarket,
+                                capturePhoto = capturePhoto,
                                 pickFiles = { imagesOnly ->
                                     withContext(Dispatchers.Main) {
                                         check(pendingPicker == null) { tr("请先完成当前文件选择") }
@@ -690,6 +833,10 @@ internal fun EmbeddedEditorScreen(
                 },
                 update = { it.evaluateJavascript("window.eidosSetLocale?.('${AppLanguage.locale()}')", null) },
             )
+            LoadingIndicator(loading)
+            if (failed) Surface(Modifier.fillMaxWidth()) {
+                Text(tr("编辑器加载失败，请返回文件后重新打开。"), Modifier.padding(16.dp))
+            }
         }
     }
 }

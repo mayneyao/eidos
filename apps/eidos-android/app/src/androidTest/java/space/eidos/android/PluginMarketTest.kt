@@ -17,11 +17,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 internal fun fixtureMarketStore(context: Context, name: String, directory: File) =
-    PluginMarketStore(context, name) { url, limit ->
-        val file = if (url == PluginMarketTransport.registryUrl) "registry.json" else url.substringAfterLast('/')
+    PluginMarketStore(context, name, downloadWithProgress = { url, limit, onProgress ->
+        val file = if (url == PluginMarketTransport.registryUrl) "plugins.mobile-v1.registry.json" else url.substringAfterLast('/')
         require(file.isNotBlank() && File(file).name == file)
-        File(directory, file).inputStream().use { PluginMarketTransport.bounded(it, limit) }
-    }
+        File(directory, file).inputStream().use { PluginMarketTransport.bounded(it, limit, onProgress = onProgress) }
+    })
 
 @RunWith(AndroidJUnit4::class)
 class PluginMarketTest {
@@ -36,30 +36,29 @@ class PluginMarketTest {
             else fixtureMarketStore(app, name, fixtureDirectory)
         try {
             val catalog = store.market()
-            assertFalse(catalog.incomplete)
-            val ids = catalog.plugins.map { it.id }
+            val ids = catalog.map { it.id }
             assertTrue(ids.containsAll(listOf("eidos.canvas", "eidos.journals")))
             assertFalse(ids.any { it in listOf("eidos.recent-history", "eidos.forest-theme", "eidos.maple-theme", "eidos.dashboard") })
             assertTrue(store.installed("test").isEmpty())
-            for (entry in catalog.plugins) {
+            for (entry in catalog) {
                 val review = store.prepare(entry)
                 assertEquals(entry.id, review.manifest.getString("id"))
                 assertEquals(entry.version, review.manifest.getString("version"))
             }
-            assertEquals(ids, store.market().plugins.map { it.id })
+            assertEquals(ids, store.market().map { it.id })
         } finally {
             app.deleteSharedPreferences(name)
         }
     }
 
     @Test
-    fun seededReleasesOpenWithoutArchiveRequestsAndUnknownUpdateRetries() = runBlocking {
+    fun catalogIncludesUpdatesWithoutDownloadsAndInstallCanRetry() = runBlocking {
         val fixtures = InstrumentationRegistry.getArguments().getString("marketFixtures")
         assumeTrue(fixtures != null)
         val directory = File(fixtures!!)
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "market-refresh-${UUID.randomUUID()}"
-        val catalog = JSONObject(File(directory, "registry.json").readText())
+        val catalog = JSONObject(File(directory, "plugins.mobile-v1.registry.json").readText())
         val entries = catalog.getJSONArray("plugins")
         val canvas = (0 until entries.length()).map(entries::getJSONObject).single { it.getString("id") == "eidos.canvas" }
         val original = JSONObject(canvas.toString())
@@ -70,7 +69,7 @@ class PluginMarketTest {
         }.toByteArray()
         val requests = java.util.Collections.synchronizedList(mutableListOf<String>())
         var allowUpdate = false
-        val store = PluginMarketStore(app, name) { url, limit ->
+        val store = PluginMarketStore(app, name, downloadWithProgress = { url, limit, onProgress ->
             if (url == PluginMarketTransport.registryUrl) catalog.toString().toByteArray()
             else {
                 val asset = url.substringAfterLast('/')
@@ -78,26 +77,27 @@ class PluginMarketTest {
                 if (asset == "eidos.canvas-0.5.8.eidos-plugin") {
                     check(allowUpdate) { "Temporary download error" }
                     update
-                } else File(directory, asset).inputStream().use { PluginMarketTransport.bounded(it, limit) }
+                } else {
+                    val bytes = File(directory, asset).inputStream().use { PluginMarketTransport.bounded(it, limit) }
+                    onProgress(bytes.size.toLong(), bytes.size.toLong())
+                    bytes
+                }
             }
-        }
+        })
         try {
             val first = store.market()
             assertTrue(requests.isEmpty())
-            assertFalse(first.incomplete)
-            val shown = first.plugins.single { it.id == "eidos.canvas" }
+            val shown = first.single { it.id == "eidos.canvas" }
             canvas.put("version", "0.5.8").put("asset", "eidos.canvas-0.5.8.eidos-plugin")
                 .put("tag", "v0.5.8").put("sha256", PluginMarketTransport.hash(update))
-            val failed = store.market()
-            assertTrue(failed.incomplete)
-            assertFalse(failed.plugins.any { it.id == "eidos.canvas" })
-            assertEquals("0.5.7", store.prepare(shown).manifest.getString("version"))
+            val newRelease = store.market().single { it.id == "eidos.canvas" }
+            assertEquals("0.5.8", newRelease.version)
+            assertEquals("0.5.7", shown.version)
+            assertTrue(requests.isEmpty())
+            assertTrue(runCatching { store.prepare(newRelease) }.isFailure)
             allowUpdate = true
-            val retried = store.market()
-            assertFalse(retried.incomplete)
-            val newRelease = retried.plugins.single { it.id == "eidos.canvas" }
             assertEquals("0.5.8", store.prepare(newRelease).manifest.getString("version"))
-            assertEquals(listOf("eidos.canvas-0.5.8.eidos-plugin", "eidos.canvas-0.5.7.eidos-plugin", "eidos.canvas-0.5.8.eidos-plugin"), requests)
+            assertEquals(List(2) { "eidos.canvas-0.5.8.eidos-plugin" }, requests)
         } finally {
             app.deleteSharedPreferences(name)
         }

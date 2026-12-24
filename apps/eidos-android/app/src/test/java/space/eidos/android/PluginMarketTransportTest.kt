@@ -49,6 +49,23 @@ class PluginMarketTransportTest {
     }
 
     @Test
+    fun boundedReportsRealBytesWithKnownAndUnknownTotals() {
+        val known = mutableListOf<Pair<Long, Long?>>()
+        PluginMarketTransport.bounded(byteArrayOf(1, 2, 3).inputStream(), 10, 3L) { received, total ->
+            known += received to total
+        }
+        assertEquals(listOf(3L to 3L), known)
+        val unknown = mutableListOf<Pair<Long, Long?>>()
+        PluginMarketTransport.bounded(byteArrayOf(1, 2).inputStream(), 10) { received, total ->
+            unknown += received to total
+        }
+        assertEquals(listOf(2L to null), unknown)
+        assertEquals(1f, PluginInstallProgress.Download(3, 3).fraction!!, 0f)
+        assertNull(PluginInstallProgress.Download(3, null).fraction)
+        assertNull(PluginInstallProgress.Download(3, 0).fraction)
+    }
+
+    @Test
     fun rejectsMalformedArchivesAndUtf8AndHashesExactBytes() {
         assertThrows(java.io.IOException::class.java) {
             PluginMarketTransport.unpack("not gzip".toByteArray())

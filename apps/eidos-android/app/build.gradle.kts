@@ -43,9 +43,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    sourceSets["androidTest"].assets.directories.add(rootProject.file("examples").path)
     sourceSets["main"].jniLibs.directories.add("build/native/jniLibs")
     sourceSets["main"].assets.directories.add("build/editor-assets")
     sourceSets["main"].assets.directories.add("build/plugin-assets")
+    sourceSets["main"].assets.directories.add(rootProject.file("../../packages/mobile-plugin-host/registry").path)
     sourceSets["main"].assets.directories.add(rootProject.file("../../packages/mobile-plugin-host/locales").path)
     packaging { jniLibs.useLegacyPackaging = false }
 }
@@ -90,7 +92,8 @@ val buildWebEditor = tasks.register<Exec>("buildWebEditor") {
     inputs.dir(rootProject.file("../../packages/eidos-file-serve/src"))
     inputs.dir(rootProject.file("../../packages/mobile-plugin-host/src"))
     inputs.dir(rootProject.file("../../packages/mobile-plugin-host/locales"))
-    inputs.files(rootProject.file("../../packages/mobile-plugin-host/market-index.mjs"), rootProject.file("../../packages/mobile-plugin-host/market-index.json"), rootProject.file("../../pnpm-lock.yaml"))
+    inputs.files(rootProject.file("../../packages/mobile-plugin-host/market-index.mjs"), rootProject.file("../../pnpm-lock.yaml"))
+    providers.environmentVariable("EIDOS_MOBILE_REGISTRY_PREVIEW").orNull?.let { inputs.file(it) }
     inputs.dir(rootProject.file("../../packages/plugin-runtime/src"))
     outputs.dir(layout.buildDirectory.dir("editor-assets"))
 }

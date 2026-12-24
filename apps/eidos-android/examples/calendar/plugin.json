@@ -1,0 +1,22 @@
+{
+  "apiVersion": 1,
+  "id": "space.eidos.example.calendar",
+  "name": "日历",
+  "version": "0.1.0",
+  "requires": { "pluginApi": "3.7.0" },
+  "workspace": { "files": { "read": true } },
+  "views": [
+    {
+      "id": "calendar",
+      "title": "日历",
+      "kind": "page",
+      "entry": "./main.js",
+      "icon": {
+        "paths": [
+          "M3 5H21V21H3Z M3 10H21 M8 3V7 M16 3V7 M8 14H9 M14 14H15 M8 17H9"
+        ]
+      }
+    }
+  ],
+  "placements": [{ "location": "navigation", "view": "calendar" }]
+}

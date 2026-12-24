@@ -9,4 +9,9 @@ data class MergeFile(
 
 data class MergeReview(val token: String, val files: List<MergeFile>, val unresolved: Int)
 
-data class MergeComparison(val path: String, val ours: String, val theirs: String)
+data class MergeComparison(
+    val path: String,
+    val ours: String,
+    val theirs: String,
+    val canKeepBoth: Boolean = false,
+)

@@ -16,6 +16,62 @@ class ShareRecoveryTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
+    fun singleFileReviewKeepsShareUntilSaved(): Unit = runBlocking {
+        val app = compose.activity.application
+        val id = "share-review-${UUID.randomUUID()}"
+        val repo = SpaceRepository(app,id)
+        val inbox = ShareInbox(app,id)
+        val root = File(app.filesDir,"spaces/$id")
+        val fixture = File(app.cacheDir,"test-share/$id").apply { mkdirs() }
+        val photo = File(fixture,"雨后的南京.jpg").apply { writeBytes(ByteArray(2_400_000) { it.toByte() }) }
+        val uri = FileProvider.getUriForFile(app,"${app.packageName}.testshare",photo)
+        val folder = repo.create("","城市漫游","folder")
+        repo.rememberShareFolder(folder)
+        var model: EidosModel? = null
+        try {
+            for(name in listOf("独立书店","南京散步路线","街角的咖啡馆","十二月旅行手记","城市速写","票根收藏"))
+                repo.create(folder,name,if(name=="票根收藏") "folder" else if(name.contains("书店")||name.contains("咖啡")) "eidos" else "markdown")
+            compose.runOnUiThread {
+                val instance = EidosModel(app,repo)
+                model = instance
+                compose.activity.setContent { EidosApp(instance) }
+            }
+            compose.waitUntil(15000) { model?.state?.value?.busy == false }
+            val dir = repo.file(folder)
+            compose.runOnUiThread { model!!.open(dir) }
+            compose.waitUntil(15000) { model!!.state.value.folder==folder && !model!!.state.value.busy }
+            compose.runOnUiThread { model!!.receiveShare(listOf(uri), null) }
+            compose.waitUntil(15000) { model!!.state.value.pendingShares.isNotEmpty() && !model!!.state.value.busy }
+            compose.waitUntil(10000) { compose.onAllNodesWithText("2.4",substring=true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+            val bitmap = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            File(app.getExternalFilesDir(null),"library-import.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+            bitmap.recycle()
+            compose.onNodeWithText(photo.name).performClick()
+            compose.onNodeWithText("移除待办").assertIsDisplayed()
+            compose.onNodeWithContentDescription("返回").performClick()
+            compose.onNodeWithText("保存位置").performClick()
+            compose.onNodeWithTag("share-folders").assertExists()
+            compose.onNodeWithContentDescription("返回").performClick()
+            compose.onNodeWithContentDescription("关闭").performClick()
+            compose.waitUntil(15000) { !model!!.state.value.shareInboxVisible && !model!!.state.value.busy }
+            assertEquals(1,inbox.pending().size)
+            assertFalse(File(root,"$folder/${photo.name}").exists())
+            compose.runOnUiThread { model!!.showShareInbox(true) }
+            compose.waitUntil(15000) { model!!.state.value.shareInboxVisible && !model!!.state.value.busy }
+            compose.onNodeWithText("保存到资料库").performClick()
+            compose.waitUntil(15000) { model!!.state.value.pendingShares.isEmpty() && !model!!.state.value.busy }
+            assertArrayEquals(photo.readBytes(), File(root,"$folder/${photo.name}").readBytes())
+        } finally {
+            compose.runOnUiThread { compose.activity.setContent {}; model?.viewModelScope?.cancel() }
+            inbox.pending().forEach { inbox.remove(it.id) }
+            repo.close()
+            fixture.deleteRecursively()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun restoresOwnedBytesAfterSourceDisappearsAndReviewsInterruptedSubmission(): Unit =
         runBlocking {
             val app = compose.activity.application

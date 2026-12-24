@@ -8,6 +8,12 @@ import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,6 +42,19 @@ fun PublishScreen(state: AppState, model: EidosModel) {
     var confirmRemoval by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     val binding = page.binding
+    var reviewing by remember(state.spaceId, page.file.path, page.subject, binding) { mutableStateOf(false) }
+    val submit: (TextDocument?) -> Unit = { preview ->
+        val mode = if (access == "password" && password.isEmpty() && binding?.access == "password")
+            "unchanged" else access
+        model.publishFile(binding?.slug ?: slug, mode, password, preview = preview)
+        password = ""
+        reviewing = false
+    }
+    val settingsScroll = rememberScrollState()
+    if (reviewing) {
+        MarkdownPublishPreview(state, model, access, { reviewing = false }, submit)
+        return
+    }
     BackHandler { if (!state.busy) model.closePublish() }
     Scaffold(
         topBar = {
@@ -52,7 +71,7 @@ fun PublishScreen(state: AppState, model: EidosModel) {
         Column(
             Modifier.padding(padding)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(settingsScroll)
                 .padding(horizontal = 24.dp)
         ) {
             Text(
@@ -226,18 +245,7 @@ fun PublishScreen(state: AppState, model: EidosModel) {
                         Text(tr("重新加载"))
                     }
                 Button(
-                    onClick = {
-                        val mode =
-                            if (
-                                access == "password" &&
-                                    password.isEmpty() &&
-                                    binding?.access == "password"
-                            )
-                                "unchanged"
-                            else access
-                        model.publishFile(binding?.slug ?: slug, mode, password)
-                        password = ""
-                    },
+                    onClick = { if (page.file.markdown) reviewing = true else submit(null) },
                     enabled =
                         !state.busy &&
                             page.ready &&
@@ -248,7 +256,7 @@ fun PublishScreen(state: AppState, model: EidosModel) {
                                 (password.isEmpty() && binding?.access == "password")),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (binding?.active == true) tr("更新网页") else tr("发布网页"))
+                    Text(if (page.file.markdown) tr("发布预览") else if (binding?.active == true) tr("更新网页") else tr("发布网页"))
                 }
                 if (binding?.active == true)
                     TextButton(
@@ -284,4 +292,69 @@ fun PublishScreen(state: AppState, model: EidosModel) {
             },
             dismissButton = { TextButton(onClick = { confirmRemoval = false }) { Text(tr("保留网页")) } },
         )
+}
+
+@Composable
+private fun MarkdownPublishPreview(
+    state: AppState,
+    model: EidosModel,
+    access: String,
+    back: () -> Unit,
+    confirm: (TextDocument) -> Unit,
+) {
+    val file = checkNotNull(state.publish).file
+    val colors = MaterialTheme.colorScheme
+    var snapshot by remember(file.path) { mutableStateOf<TextDocument?>(null) }
+    var failure by remember(file.path) { mutableStateOf<String?>(null) }
+    LaunchedEffect(file.path) {
+        try {
+            snapshot = model.repository.publishSnapshot(file.path)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            failure = error.localizedMessage ?: tr("无法读取文件")
+        }
+    }
+    BackHandler(onBack = back)
+    Scaffold(topBar = {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().height(44.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = back) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("关闭预览"), Modifier.size(20.dp))
+            }
+            Text(state.spaceName, Modifier.weight(1f).padding(start = 2.dp), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            IconButton(onClick = back) {
+                Icon(Icons.Outlined.Settings, tr("发布设置"), Modifier.size(20.dp))
+            }
+        }
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+            Text(tr("发布预览"), Modifier.padding(top = 8.dp, bottom = 16.dp),
+                fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
+            Text(when (access) {
+                "private" -> tr("需要登录当前 Eidos 账号才能打开网页。")
+                "password" -> tr("访问者需要输入密码才能打开网页。")
+                else -> tr("公开链接可供任何人阅读，请先检查内容。")
+            }, color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(19.dp))
+            failure?.let { Text(it, color = colors.error) }
+            val document = snapshot
+            if (document != null) {
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, colors.outlineVariant), color = colors.surface) {
+                    Column(Modifier.padding(start = 17.dp, end = 17.dp, top = 21.dp, bottom = 22.dp)) {
+                        Text(file.name.substringBeforeLast('.'), fontSize = 20.sp,
+                            lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(16.dp))
+                        Text(document.text, fontSize = 15.sp, lineHeight = 27.7.sp)
+                    }
+                }
+                Spacer(Modifier.height(30.dp))
+                SheetButton(tr("确认发布"), !state.busy) { confirm(document) }
+                Spacer(Modifier.height(24.dp))
+            } else if (failure == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }
 }

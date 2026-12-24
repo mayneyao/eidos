@@ -13,7 +13,7 @@ class CustomSyncUiTest {
         val app = compose.activity.application
         val model = EidosModel(app)
         compose.activity.setContent { androidx.compose.material3.MaterialTheme(colorScheme = eidosColorScheme()) { SyncScreen(AppState(graft = GraftState(false, false)), model) } }
-        compose.onNodeWithText(tr("自定义服务器")).assertIsDisplayed().performClick()
+        compose.onNodeWithText(tr("自定义服务器")).performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText(tr("服务器地址")).assertIsDisplayed()
         compose.onNodeWithText(tr("服务器访问密钥")).assertIsDisplayed()
         compose.onNodeWithText(tr("浏览服务器 Space")).assertIsDisplayed()

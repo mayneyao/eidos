@@ -43,6 +43,7 @@ class FavoriteDeletionTest {
             compose.runOnUiThread { model.foregroundStarted() }
             compose.waitUntil(15_000) { !model.state.value.busy }
             assertEquals(listOf(keepFavorite), model.state.value.favorites)
+            compose.onNodeWithText("收藏").performClick()
             compose.onNodeWithText("Gone.md").assertDoesNotExist()
             compose.onNodeWithText("Gone table").assertDoesNotExist()
             compose.onNodeWithText("Removed").assertDoesNotExist()
@@ -77,9 +78,10 @@ class FavoriteDeletionTest {
                 compose.activity.setContent { EidosApp(model) }
             }
             compose.waitUntil(15_000) { !model.state.value.busy && model.state.value.favorites.size == 1 }
+            compose.onNodeWithText("收藏").performClick()
             compose.onAllNodesWithContentDescription("更多 Gone.md").onFirst().performClick()
             compose.onNodeWithText("删除").performClick()
-            compose.onNodeWithText("删除").performClick()
+            compose.onNodeWithText(tr("移入回收站")).performClick()
             compose.waitUntil(15_000) { !model.state.value.busy && model.state.value.favorites.isEmpty() }
             compose.onNodeWithText("Gone.md").assertDoesNotExist()
             assertTrue(repository.favorites().isEmpty())

@@ -36,13 +36,13 @@ class MobileWeekFixesTest {
                     }
                 }
             }
-            compose.onNodeWithContentDescription("更多 Note.md").performClick()
+            compose.onNodeWithText("Note").performTouchInput { longClick() }
             compose.onNodeWithText("删除").performClick()
             compose.onNodeWithText("取消").performClick()
             compose.runOnIdle { assertFalse(requested) }
-            compose.onNodeWithContentDescription("更多 Note.md").performClick()
+            compose.onNodeWithText("Note").performTouchInput { longClick() }
             compose.onNodeWithText("删除").performClick()
-            compose.onNodeWithText("删除").performClick()
+            compose.onNodeWithText("确认删除").performClick()
             compose.runOnIdle { assertTrue(requested) }
             repository.trash(path)
             assertTrue(repository.files("").isEmpty())

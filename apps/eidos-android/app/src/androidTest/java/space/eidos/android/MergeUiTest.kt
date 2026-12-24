@@ -22,7 +22,11 @@ class MergeUiTest {
 
     @Test fun abortRestoresLocalVersion() = exercise(true)
 
-    private fun exercise(abort: Boolean) {
+    @Test fun keepsBothWithoutReplacingExistingNote() = exercise(false, true)
+
+    @Test fun explicitCopySurvivesAbort() = exercise(true, true)
+
+    private fun exercise(abort: Boolean, both: Boolean = false) {
         val base = InstrumentationRegistry.getArguments().getString("graftRemoteUrl")
         Assume.assumeNotNull(base)
         val context = compose.activity.application
@@ -33,7 +37,8 @@ class MergeUiTest {
         var model: EidosModel? = null
         try {
             runBlocking {
-                repository.create("", "笔记", "markdown")
+                repository.create("", "南京散步路线", "markdown")
+                if (both) repository.create("", "南京散步路线 (远端副本)", "markdown")
                 repository.connectRemote(url, "ephemeral-test-token")
                 repository.syncRemote(true)
                 NativeGraft.call(
@@ -41,16 +46,18 @@ class MergeUiTest {
                     "clone",
                     JSONObject().put("url", "graft+$url").put("token", "ephemeral-test-token"),
                 )
-                File(peer, "笔记.md").writeText("远端修改内容")
+                File(peer, "南京散步路线.md").writeText("从五台山出发，途经山外书店。")
                 NativeGraft.call(peer.path, "checkpoint")
                 NativeGraft.call(peer.path, "push")
-                repository.saveText(repository.readText("笔记.md").copy(text = "本机修改内容"))
+                repository.saveText(repository.readText("南京散步路线.md").copy(text = "从先锋书店出发，沿广州路向西走。"))
             }
             fun mount() {
                 compose.runOnUiThread {
+                    compose.activity.setContent {}
                     model?.viewModelScope?.cancel()
                     model = EidosModel(context, SpaceRepository(context, id))
-                    compose.activity.setContent { EidosApp(model!!) }
+                    val current = model!!
+                    compose.activity.setContent { androidx.compose.runtime.key(current) { EidosApp(current) } }
                 }
                 compose.waitUntil(15_000) {
                     model?.state?.value?.busy == false && model?.state?.value?.spaceId == id
@@ -61,7 +68,11 @@ class MergeUiTest {
             compose.waitUntil(15_000) {
                 model?.state?.value?.busy == false && model?.state?.value?.graft != null
             }
-            compose.onNodeWithText("同步设置").performScrollTo().performClick()
+            compose.onNodeWithText("自定义服务器").performScrollTo().performClick()
+            if (model!!.state.value.graft?.syncStatus != "needs_merge") {
+                compose.onNodeWithText("立即同步").performScrollTo().performClick()
+                compose.waitUntil(30000) { !model!!.state.value.busy && model!!.state.value.graft?.syncStatus == "needs_merge" }
+            }
             compose.onNodeWithText("检查并合并").performScrollTo().performClick()
             compose.waitUntil(30_000) {
                 model?.state?.value?.mergeReview != null && model?.state?.value?.busy == false
@@ -70,45 +81,65 @@ class MergeUiTest {
             // Normal sync must defer without checkpointing an active merge.
             assertEquals("needs_merge", runBlocking { repository.syncRemote() })
             mount()
-            compose.onNodeWithText("合并版本").assertIsDisplayed()
-            if (abort) {
-                compose.onNodeWithText("中止合并").performClick()
+            assertNull(model!!.state.value.error)
+            assertNotNull(model!!.state.value.mergeReview)
+            compose.waitUntil(15_000) {
+                model?.state?.value?.mergeComparison != null && model?.state?.value?.busy == false
+            }
+            compose.onNodeWithText("处理冲突").assertIsDisplayed()
+            if (abort && !both) {
+                compose.onNodeWithContentDescription("中止合并").performClick()
                 compose.onNodeWithText("确认中止").performClick()
             } else {
-                compose.onNodeWithText("查看两个版本").performClick()
-                compose.waitUntil(15_000) {
-                    model?.state?.value?.mergeComparison != null &&
-                        model?.state?.value?.busy == false
-                }
-                compose.onNodeWithText("本机修改内容").assertIsDisplayed()
-                compose.onNodeWithText("远端修改内容").assertIsDisplayed()
+                compose.onNodeWithText("从先锋书店出发，沿广州路向西走。").assertIsDisplayed()
+                compose.onNodeWithText("从五台山出发，途经山外书店。").assertIsDisplayed()
+                val option = if (both) "保留两份" else "远端"
+                compose.onNodeWithText(option).performClick().assertIsSelected()
                 compose.waitForIdle()
+                android.os.SystemClock.sleep(450)
                 val screenshot =
                     InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-                File(context.getExternalFilesDir(null), "merge-review.png").outputStream().use {
+                File(context.getExternalFilesDir(null), if (both) "merge-both.png" else "merge-review.png").outputStream().use {
                     screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
                 }
                 screenshot.recycle()
-                compose.onNodeWithText("使用远端文件").performClick()
-                compose.onNodeWithText("选择整个文件版本").assertIsDisplayed()
                 compose.onNodeWithText("确认选择").performClick()
+                compose.onAllNodesWithText("确认选择").onLast().performClick()
                 compose.waitUntil(15_000) {
+                    assertNull(model!!.state.value.error)
                     model?.state?.value?.mergeReview?.unresolved == 0 &&
                         model?.state?.value?.busy == false
                 }
-                compose.onNodeWithText("保存合并").performClick()
+                if (abort) {
+                    compose.onNodeWithContentDescription("中止合并").performClick()
+                    compose.onNodeWithText("确认中止").performClick()
+                } else compose.onNodeWithText("保存合并").performClick()
             }
             compose.waitUntil(15_000) {
+                assertNull(model!!.state.value.error)
                 model?.state?.value?.mergeReview == null && model?.state?.value?.busy == false
             }
             assertEquals(
-                if (abort) "本机修改内容" else "远端修改内容",
-                runBlocking { repository.readText("笔记.md").text },
+                if (abort || both) "从先锋书店出发，沿广州路向西走。" else "从五台山出发，途经山外书店。",
+                runBlocking { repository.readText("南京散步路线.md").text },
             )
             assertNull(runBlocking { repository.mergeReview() })
+            if (both) {
+                assertEquals("从五台山出发，途经山外书店。",
+                    runBlocking { repository.readText("南京散步路线 (远端副本 2).md").text })
+            }
             if (!abort) {
                 assertEquals("pending", runBlocking { repository.graftStatus().syncStatus })
                 assertEquals("synced", runBlocking { repository.syncRemote() })
+                if (both) {
+                    NativeGraft.call(peer.path, "configureRemote",
+                        JSONObject().put("url", "graft+$url").put("token", "ephemeral-test-token"))
+                    NativeGraft.call(peer.path, "fetch")
+                    NativeGraft.call(peer.path, "fastForward")
+                    assertEquals("从先锋书店出发，沿广州路向西走。", File(peer, "南京散步路线.md").readText())
+                    assertEquals("从五台山出发，途经山外书店。", File(peer, "南京散步路线 (远端副本 2).md").readText())
+                    assertEquals("", File(peer, "南京散步路线 (远端副本).md").readText())
+                }
             }
         } finally {
             compose.runOnUiThread { model?.viewModelScope?.cancel() }

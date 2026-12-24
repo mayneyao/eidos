@@ -7,9 +7,12 @@ import java.net.URI
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
+/** HTTP failure raised by [PluginMarketTransport.download]; keeps the status for market fallback. */
+class HttpStatusException(val status: Int) : Exception("HTTP $status")
+
 object PluginMarketTransport {
     const val registryUrl =
-        "https://raw.githubusercontent.com/eidos-space/registry/main/plugins.registry.json"
+        "https://raw.githubusercontent.com/eidos-space/registry/main/plugins.mobile-v1.registry.json"
     const val packageLimit = 16 * 1024 * 1024
     private val hosts =
         setOf(
@@ -30,18 +33,30 @@ object PluginMarketTransport {
             }
             .getOrDefault(false)
 
-    fun bounded(input: InputStream, limit: Int): ByteArray {
+    fun bounded(
+        input: InputStream,
+        limit: Int,
+        totalBytes: Long? = null,
+        onProgress: (bytesReceived: Long, totalBytes: Long?) -> Unit = { _, _ -> },
+    ): ByteArray {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
+        var received = 0L
         while (true) {
             val count = input.read(buffer)
             if (count < 0) return output.toByteArray()
             require(output.size() + count <= limit) { tr("插件数据超过大小限制") }
             output.write(buffer, 0, count)
+            received += count
+            onProgress(received, totalBytes)
         }
     }
 
-    fun download(initial: String, limit: Int): ByteArray {
+    fun download(
+        initial: String,
+        limit: Int,
+        onProgress: (bytesReceived: Long, totalBytes: Long?) -> Unit = { _, _ -> },
+    ): ByteArray {
         var url = initial
         val deadline = System.nanoTime() + 30_000_000_000L
         repeat(5) {
@@ -80,9 +95,11 @@ object PluginMarketTransport {
                                     }
                                 },
                                 limit,
+                                connection.contentLengthLong.takeIf { it > 0 },
+                                onProgress,
                             )
                         }
-                    else -> error(tr("插件下载失败：HTTP {0}", connection.responseCode))
+                    else -> throw HttpStatusException(connection.responseCode)
                 }
             } finally {
                 connection.disconnect()

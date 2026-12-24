@@ -26,6 +26,13 @@ files in the Space are updated to point to the same files. Attachments stay
 where they are. For a database that uses relative attachment paths, move its
 containing folder with its assets to keep those paths valid.
 
+Long-press a file or open its editor menu and choose **File history**.
+The list shows saved versions for that exact path in the current Space,
+grouped by local date. Select a version to view the commit ID and time.
+Markdown versions up to 256 KiB can be read directly when their contents
+are available locally. Viewing a version leaves the working file untouched.
+The latest version may differ from edits made after the last checkpoint.
+
 Open a file's action menu and choose **Delete** to remove it from the Space.
 The editor saves pending changes before asking the host to remove an open file;
 unresolved drafts block removal. Deletions are included in subsequent version
@@ -68,13 +75,12 @@ not scan database contents or run full Eidos File validation.
 
 ## Shared embedded editors
 
-Markdown opens directly in the shared WYSIWYG editor, without a separate mode or
-source-switching header. A bottom toolbar provides touch controls for formatting,
-headings, lists, quotes, undo and redo. Edits save automatically, including before
-leaving the editor. Block dragging and desktop
-marquee selection are disabled; Android text selection remains available.
-Changes save automatically to local files with recovery drafts and conflict
-checks. The `.eidos` editor reuses the shared React table and record components
+Markdown opens in the shared rich-text editor. The bottom toolbar provides
+formatting, headings, lists, quotes, undo and redo. Rich-text edits save
+automatically, including before leaving the editor. Android text selection
+remains available.
+
+The `.eidos` editor reuses the shared React table and record components
 for searching, adding, editing, and deleting records. Its bridge calls the
 canonical native Runtime; SQLite files stay on the device. All editor assets
 ship inside the APK, so editing works offline and while signed out.
@@ -89,7 +95,7 @@ file metadata refreshes without locking navigation.
 
 Markdown and `.eidos` files use the shared editor for every entry point, including
 table favorites, search results, new records, and share forms. Files, account,
-Sync, and Publish remain native. Share forms retain their unfinished values and
+and Sync remain native. Share forms retain their unfinished values and
 attachment destination in the local share inbox until submitted.
 
 The view selector reads saved views, including their query and layout. **New view**
@@ -116,23 +122,31 @@ before building. `EmbeddedEditorTest` verifies local Markdown saves, canonical
 record writes, editor-shell reuse, coalesced Markdown saves, immediate-exit saves,
 session isolation, share draft recovery, and navigation from local links and favorites.
 
+Switch between files, recent items and favorites in the file browser. In an
+`.eidos` file, select a table at the top and swipe through its View tabs.
+Tap the active tab to manage Views. Tap a text or number cell to edit it,
+then use the adjacent field names to save and move along the row. If saving
+fails, the editor keeps your draft in place.
+
 In `.eidos` files, native Back dismisses the active sheet before returning from
 a record to its view. Record field editors use bottom sheets. Gallery and Kanban
 cards expose a visible action button; Kanban records move between groups through
-this menu so touch scrolling does not start a drag. View settings provide filters,
-sorts, renaming and deletion. The form builder provides visible question actions
+this menu so touch scrolling does not start a drag. Search, Filter, Sort and Fields open directly from the toolbar.
+View settings contain layout, naming and deletion controls. The form builder provides visible question actions
 and move-up/down controls for touch input.
 
 ## Plugins
 
 The native plugin page has **Discover** and **Installed** tabs. Discovery supports
-name/description search and category filters. Tap a plugin to read its README in
-a WebView. The installed row's **Manage** button opens permissions, tools, and
-uninstall actions; **More → Import plugin package** imports a local package.
-The switch enables a plugin only in the current Space.
+search by name, description, or ID and category filters. Select a result to see
+its description and usage instructions. In **Installed**, tap **Manage** to review
+permissions, find a file plugin's supported extensions, open a page, or uninstall.
+Both **Installed** and **More** offer local package import. The switch enables a
+plugin only in the current Space.
 
-In the file browser, **New** sits beside **Search** in the top bar.
-**Folder actions → Sort** offers name, modification time, and file type in either
+Use the tabs at the Space root to browse files, recent items or favorites.
+**New** and **Search** are in the top bar. **Folder actions → Sort**
+offers name, modification time, and file type in either
 direction, with folders always first and natural numeric name ordering.
 The selected order is remembered across launches and Spaces.
 
@@ -170,17 +184,23 @@ resource boundaries and local checks.
 
 ## Mobile Sync interface
 
-The Sync tab currently focuses on LAN device sync. Scan the desktop pairing
-QR code (or paste its pairing code), approve the phone on the desktop, then
-choose a Space to download. With no paired computer, Sync shows connection
-onboarding. Otherwise, select a computer at the top to see only its Spaces.
-Downloaded Spaces show their last confirmed transfer time and a sync action;
-other offered Spaces have a download action. Switching computers replaces this
-list. Offline computers retain their downloaded copies in the list. Open files
-and local versions from each Space's menu; device management is secondary.
-Keep both apps open on the same network while transferring.
+On the same Wi-Fi network, open the Space in Eidos Lite and choose **Open on your phone**.
+On the phone, open **Sync** and scan the QR code or use **Use pairing code**.
+This single-use code grants access to the selected Space. Keep it private.
+The phone opens Files after the first download. Scanning a fresh code for the
+same Space syncs the existing local copy. Use the scanner in Sync to add another
+Space. Each Space remains available offline.
 
-After submitting the code, **Waiting for computer approval** identifies the computer. Accept the
+In **Sync**, **Receive updates automatically** controls foreground and background
+downloads for the current Space. Turning it off leaves other Spaces and manual
+sync available. Tap **Sync now** to send edits from the phone. If the computer
+is offline, continue editing locally and tap **Reconnect** when it is available.
+
+The current Space appears first. To browse other authorized Spaces, expand
+the computer's Spaces or switch computers. A device pairing code from
+**Settings → Devices** still requires desktop approval and a separate Space selection.
+
+For device pairing, **Waiting for computer approval** identifies the computer. Accept the
 native pairing dialog in Eidos Lite on that computer. If it is in the background,
 click its system notification or open **Settings → Devices**. **Cancel pairing** stops
 the wait and dismisses the pending desktop request when reachable. Rejection and
@@ -268,8 +288,7 @@ device background scheduling and suspension remain acceptance checks.
 
 ## Files and editing
 
-The shared data editor switches tables with a dropdown beside the `.eidos`
-filename in the native header. **Fields** opens a bottom sheet: field visibility
+The shared editor places the table and View selectors above the data. **Fields** opens a bottom sheet: field visibility
 and drag ordering belong to the current View; tapping a field opens its shared
 property editor in the same sheet. Back preserves the field list and search.
 Field names, types, options, numeric display, formulas and lookups use the shared
@@ -284,7 +303,7 @@ a claim that an offline device knows the remote's latest state.
 - Browse an app-managed local Space, create folders, and import/export files
   through Android's document picker. Existing files are never overwritten by
   import.
-- Use **+** to add a note, `.eidos` file, folder, imported file or imported folder
+- Use **New** to add a note, `.eidos` file, folder, imported file or imported folder
   to the current directory. Export is available in file/folder menus; the top
   folder menu exports the current directory. To add a table record, open the
   table first, including from Favorites.
@@ -294,7 +313,7 @@ a claim that an offline device knows the remote's latest state.
   snapshot rather than a mutable Space file. The same 64 MiB opening limit,
   2048-pixel image downsampling and cache cleanup rules as record attachments
   apply; symbolic links are rejected.
-- Use **+ → Import folder** to import an entire system directory
+- Use **New → Import folder** to import an entire system directory
   into the current folder, or the current folder menu to export to a new child of a
   selected system directory. Relative paths, empty folders and attachment bytes
   are preserved. Import stages the complete tree before publishing it locally;
@@ -387,11 +406,11 @@ remote; **Sync now** saves local changes, fetches, fast-forwards where possible,
 and pushes. Disconnect clears local credentials and leaves local files usable.
 No network operation runs until requested. This experimental host does not claim
 File, Runtime, Adapter, or UI conformance independently of the shared engine.
-Markdown and record forms keep disk-backed drafts. Markdown saves automatically;
+Markdown and record forms keep disk-backed drafts. Rich-text edits save automatically, and
 record forms commit when you press Done. Global search covers filenames, Markdown, and Eidos record content
-through read-only Runtime queries. Record matches are grouped by table; opening
-a result searches that table with the same text. Results are limited to 100 items,
-and unreadable files are reported without discarding other results.
+through read-only Runtime queries. Tap a matching record to open its details.
+Back returns to the table with the search text intact. Search shows up to 100
+files and records and lists unreadable files separately.
 
 Use **Queue background sync** to enqueue a persistent, one-time WorkManager task. It waits
 for network access and for the application to leave the foreground with all
@@ -646,18 +665,15 @@ available.
 ## Device sync (experimental)
 
 Desktop and Android can exchange a Space over the same IPv4 LAN without a
-cloud account. In Eidos Lite, open **Sync → Device connection → Enable device sync**. On Android,
-open **Sync**, scan the QR code or paste the pairing code, then approve
-the device on the desktop. Pairing codes expire after five minutes and are
-single-use. Trust belongs to the computer, independently of each Space. After
-pairing, select an available Space on Android to create its separate local copy.
+cloud account. Use **Open on your phone** in the desktop Space and scan
+the code in **Sync** on Android. Codes expire after five minutes and are
+single-use.
 On computers with several network adapters, pairing tries the available private
 IPv4 addresses and verifies the computer's certificate before requesting approval.
 If an address is unavailable, Android can locate the same computer through local
 DNS-SD. Keep both devices on the same LAN and allow Eidos Lite through the computer's
 firewall. If the network blocks discovery, generate a new pairing code after connecting
 the computer to the intended network.
-Use **Connect a device → Choose Space** to add another Space without pairing again.
 Only Spaces with device sync enabled on the desktop appear in this list.
 
 During transfer, Android shows Graft's transferred bytes, total bytes and percentage
@@ -668,11 +684,7 @@ interpreting their contents, including files requiring unavailable modules such
 as `fs_meta`. Format and host capability errors are reported when opening a file;
 they do not block copying the rest of the Space. Path safety checks still apply.
 
-The Sync overview shows the paired computer and this phone first, followed by
-the current Space and its last confirmed sync time. One primary action starts
-sync when the Space is available or checks the connection again when it is not.
-Device management and local versions remain secondary entries. The Files tab
-always provides access to the local copy.
+The Sync tab shows the last confirmed sync time. The Files tab always provides access to the local copy.
 
 Keep the desktop Space open and its device service running. Use Android's
 device-sync action to exchange changes; both devices must be online. Restart
