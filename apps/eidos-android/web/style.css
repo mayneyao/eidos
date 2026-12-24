@@ -1,6 +1,7 @@
 @import "@eidos.space/eidos-file-ui/host-styles.css";
 @import "@eidos.space/markdown/styles.css";
 @import "@eidos.space/markdown/static.css";
+@import "../../../packages/eidos-file-ui/src/mobile-workbar.css";
 @source "./*.tsx";
 html,
 body,
@@ -12,6 +13,7 @@ body,
   background: var(--background);
   color: var(--foreground);
 }
+
 html {
   height: 100dvh;
 }
@@ -35,6 +37,10 @@ button {
   min-height: 40px;
   padding: 6px 12px;
   touch-action: manipulation;
+}
+/* The native editor has already removed the navigation bar inset. */
+.database-page {
+  --mobile-fab-bottom: 6px;
 }
 .markdown-page,
 .database-page {
@@ -69,84 +75,81 @@ button {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px;
+  /* ~20px gutters; the inner editor adds no second inset (see below). */
+  padding: 12px 20px 76px;
+  overscroll-behavior: contain;
 }
 .markdown-content.touch-editing {
-  padding-bottom: 76px;
+  padding: 12px 20px 76px;
   scroll-padding-bottom: 76px;
 }
 .markdown-content:has(.eme-mobile-panel) {
   padding-bottom: calc(min(320px, 44dvh) + 76px);
   scroll-padding-bottom: calc(min(320px, 44dvh) + 76px);
 }
+/* Rich body: calm, flat, generous. Overrides only the shared editor's
+   typographic scale in this host; toolbar/caret stay with the shared package. */
+.markdown-page .eme-editor[data-layout="embedded"] {
+  --eme-content-padding-top: 0px;
+  --eme-content-padding-inline: 0px;
+  --eme-content-padding-bottom: 0px;
+}
+.markdown-content .eme-content-editable {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  font-size: 17px;
+  line-height: 1.65;
+  caret-color: var(--primary);
+}
+.markdown-content .eme-content-editable .eme-heading-h1 {
+  margin-top: 0.4em;
+  font-size: 1.55em;
+  line-height: 1.3;
+}
+.markdown-content .eme-content-editable .eme-heading-h2 {
+  font-size: 1.2em;
+  line-height: 1.35;
+}
+.markdown-content .eme-content-editable .eme-paragraph {
+  margin-bottom: 1.1em;
+}
+.markdown-content .eme-content-editable a {
+  color: var(--primary);
+  text-underline-offset: 0.15em;
+}
+.markdown-content .eme-placeholder {
+  top: 0;
+  padding-inline: 0;
+  font-size: 17px;
+  line-height: 1.65;
+  color: var(--muted-foreground);
+}
 .markdown-content [contenteditable] {
-  font-size: 16px;
-  line-height: 1.7;
+  font-size: 17px;
+  line-height: 1.65;
+}
+.markdown-save-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--destructive) 7%, var(--background));
+  border-bottom: 1px solid var(--border);
+}
+.markdown-save-error button {
+  flex: none;
+  min-height: 36px;
+  color: var(--primary);
+  font-weight: 600;
 }
 .tools button,
 .tools select {
   min-height: 44px;
-}
-.view-tools {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0;
-  padding: 0 4px;
-  min-width: 0;
-  border-bottom: 1px solid var(--border);
-}
-.view-tools > button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 44px;
-  height: 48px;
-}
-.view-tools > button[data-active="true"] {
-  color: var(--primary);
-  background: var(--accent);
-}
-.mobile-view-tabs {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.mobile-view-tabs::-webkit-scrollbar {
-  display: none;
-}
-.mobile-view-tabs [role="tablist"] {
-  display: flex;
-  flex: none;
-}
-.mobile-view-tabs button {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: none;
-  min-height: 48px;
-  padding: 10px 12px;
-  border-bottom: 2px solid transparent;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-}
-.mobile-view-tabs button[aria-selected="true"] {
-  color: var(--foreground);
-  border-bottom-color: var(--foreground);
-}
-.mobile-view-tabs select {
-  appearance: none;
-  text-align: center;
-  width: 44px;
-  min-width: 44px;
-  height: 48px;
-  flex: none;
-  padding: 0;
-  font-size: 22px;
 }
 .data-content {
   flex: 1;

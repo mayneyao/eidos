@@ -1,6 +1,7 @@
 @import "@eidos.space/eidos-file-ui/host-styles.css";
 @import "@eidos.space/markdown/styles.css";
 @import "@eidos.space/markdown/static.css";
+@import "../../../packages/eidos-file-ui/src/mobile-workbar.css";
 @source "./*.tsx";
 html,
 body,
@@ -73,88 +74,59 @@ select,
 .tools select {
   max-width: 40%;
 }
+.markdown-content.touch-editing {
+  /* ~20px gutters; extra bottom room clears the mobile toolbar and its
+     keyboard inset, plus the home-indicator safe area when it is shown. */
+  padding: 18px 20px calc(76px + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
 .markdown-content {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px;
-}
-.markdown-content.touch-editing {
-  padding-bottom: 76px;
-  scroll-padding-bottom: 76px;
+  padding: 16px 20px calc(76px + env(safe-area-inset-bottom, 0px));
 }
 .markdown-content:has(.eme-mobile-panel) {
-  padding-bottom: calc(min(320px, 44dvh) + 76px);
-  scroll-padding-bottom: calc(min(320px, 44dvh) + 76px);
+  padding-bottom: calc(
+    min(320px, 44dvh) + 76px + env(safe-area-inset-bottom, 0px)
+  );
+  scroll-padding-bottom: calc(
+    min(320px, 44dvh) + 76px + env(safe-area-inset-bottom, 0px)
+  );
+}
+.markdown-page .eme-editor[data-layout="embedded"] {
+  --eme-content-padding-top: 0px;
+  --eme-content-padding-inline: 0px;
+  --eme-content-padding-bottom: 0px;
+}
+.markdown-content .eme-content-editable {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.markdown-content .eme-placeholder {
+  top: 0;
+  padding-inline: 0;
+}
+.markdown-content .eme-content-editable {
+  --eme-ring: var(--primary);
+  --eme-accent: var(--primary);
+  caret-color: var(--primary);
+}
+.markdown-content .eme-content-editable ::selection {
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
 }
 .markdown-content [contenteditable] {
-  font-size: 16px;
-  line-height: 1.7;
+  font-size: 17px;
+  line-height: 1.65;
 }
+/* Single shared strip: spacing, panel clearance and narrow-viewport
+   overflow belong to the shared package (its tools row scrolls and the
+   dismiss button stays pinned); only the accent above is host-themed. */
 .tools button,
 .tools select {
   min-height: 44px;
-}
-.view-tools {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0;
-  padding: 0 4px;
-  min-width: 0;
-  border-bottom: 1px solid var(--border);
-}
-.view-tools > button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 44px;
-  height: 48px;
-}
-.view-tools > button[data-active="true"] {
-  color: var(--primary);
-  background: var(--accent);
-}
-.mobile-view-tabs {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.mobile-view-tabs::-webkit-scrollbar {
-  display: none;
-}
-.mobile-view-tabs [role="tablist"] {
-  display: flex;
-  flex: none;
-}
-.mobile-view-tabs button {
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: none;
-  min-height: 48px;
-  padding: 10px 12px;
-  border-bottom: 2px solid transparent;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-}
-.mobile-view-tabs button[aria-selected="true"] {
-  color: var(--foreground);
-  border-bottom-color: var(--foreground);
-}
-.mobile-view-tabs select {
-  appearance: none;
-  text-align: center;
-  width: 44px;
-  min-width: 44px;
-  height: 48px;
-  flex: none;
-  padding: 0;
-  font-size: 22px;
 }
 .data-content *::-webkit-scrollbar {
   width: 5px;

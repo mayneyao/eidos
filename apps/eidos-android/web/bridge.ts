@@ -10,6 +10,7 @@ declare global {
     eidosSuspend: () => void
     eidosFlush?: () => Promise<void>
     eidosFileActionReady: () => void
+    eidosDismissOverlay?: () => void
   }
 }
 const pending = new Map<
