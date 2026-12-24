@@ -74,11 +74,13 @@ final class EditorWebTests: XCTestCase {
                 arguments: ["selector": selector], in: nil, contentWorld: .page)
         }
         if fromGrid {
+            try await click(".mobile-view-switcher")
+            _ = try await ready(editor, script: "!!document.querySelector('[data-presentation=grid]')")
+            try await click("[data-presentation=grid]")
             let addField = "button[aria-label=\"Add field\"], button[aria-label=添加字段]"
             _ = try await ready(editor, script: "!!document.querySelector('\(addField)')")
             try await click(addField)
         } else {
-            try await click("button[aria-label=\"View settings\"], button[aria-label=\"视图设置\"]")
             _ = try await ready(editor, script: "!!document.querySelector('.mobile-fields-trigger')")
             try await click(".mobile-fields-trigger")
             _ = try await ready(editor, script: "!!document.querySelector('.eidos-mobile-fields-list button')")
@@ -91,17 +93,16 @@ final class EditorWebTests: XCTestCase {
         let done = "[data-eidos-mobile-formula-done]"
         let expression = "\(formula) textarea[aria-label=\"Formula expression\"]"
         let submit = "\(form) button[type=submit]"
-        _ = try await ready(editor, script: "!!document.querySelector('\(form) [data-eidos-file-field-type-trigger]:not(:disabled)')")
+        _ = try await ready(editor, script: "!!document.querySelector('.eidos-mobile-fields-create button[data-eidos-file-field-type=formula]:not(:disabled)')")
         _ = try await web.evaluateJavaScript("""
-            (() => { const name = document.querySelector('\(form) input');
+            (() => { const name = document.querySelector('.eidos-mobile-fields-create input');
               Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(name, 'Doubled');
               name.dispatchEvent(new Event('input', {bubbles:true}));
               return true;
             })()
             """)
-        try await click("\(form) [data-eidos-file-field-type-trigger]")
-        _ = try await ready(editor, script: "!!document.querySelector('[data-eidos-file-field-type=formula]')")
-        try await click("[data-eidos-file-field-type=formula]")
+        _ = try await ready(editor, script: "document.querySelector('.eidos-mobile-fields-create input')?.value === 'Doubled'")
+        try await click(".eidos-mobile-fields-create button[data-eidos-file-field-type=formula]")
         _ = try await ready(editor, script: "!!document.querySelector('\(expression)')")
         try await click("\(formula) .eidos-file-formula-display-select")
         _ = try await ready(editor, script: "!!document.querySelector('[role=option]:has([data-eidos-file-field-type-icon=integer])')")
@@ -150,7 +151,7 @@ final class EditorWebTests: XCTestCase {
         _ = try await ready(editor, script: parentWithDraft + " && document.querySelector('\(submit)')?.disabled === false")
         try await click(submit)
         _ = try await ready(editor, script: "!!document.querySelector('button[aria-label=\"Edit Doubled properties\"],button[aria-label=\"编辑Doubled属性\"]')")
-        let fieldsPage = fromGrid ? ".eidos-mobile-settings-sheet > .eidos-mobile-settings-page" : "[data-mobile-page]"
+        let fieldsPage = ".eidos-mobile-settings-sheet > .eidos-mobile-settings-page"
         try await click("\(fieldsPage):not([hidden]) > header :is(button[aria-label=Close], button[aria-label=关闭])")
         _ = try await ready(editor, script: "!document.querySelector('.eidos-mobile-fields-content')")
         try await showRecord(web)
@@ -375,6 +376,11 @@ final class EditorWebTests: XCTestCase {
         window.makeKeyAndVisible()
         defer { window.isHidden = true; window.rootViewController = nil; _ = try? Runtime.call(file, "close"); try? FileManager.default.removeItem(at: root) }
         let web = try await ready(editor, script: "!!document.querySelector('.eidos-file-detail-layout')")
+        _ = try await ready(editor, script: "document.querySelector('.mobile-row-title')?.textContent.length > 60")
+        _ = try await web.evaluateJavaScript("document.querySelector('.mobile-row-title').click(); true")
+        _ = try await ready(editor, script: "!!document.querySelector('[data-mobile-record-page] h1 textarea')")
+        editor.leave()
+        _ = try await ready(editor, script: "!document.querySelector('[data-mobile-record-page]') && !!document.querySelector('.mobile-row-title')")
         _ = try await web.callAsyncJavaScript("window.retainedTable=document.querySelector('.eidos-file-detail-layout'); location.hash='/records/'+[file,table,row].map(encodeURIComponent).join('/'); return true", arguments: ["file": file.path, "table": tableId, "row": rowId], in: nil, contentWorld: .page)
         _ = try await ready(editor, script: "(document.querySelector('[data-mobile-record-page] h1 textarea')?.value.length ?? 0) > 60")
         _ = try await ready(editor, script: "(()=>{const title=document.querySelector('[data-mobile-record-page] h1 textarea'); return title && title.clientHeight > parseFloat(getComputedStyle(title).lineHeight)*1.5 && title.scrollWidth <= title.clientWidth+1})()")

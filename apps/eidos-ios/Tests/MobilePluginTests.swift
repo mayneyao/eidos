@@ -209,6 +209,137 @@ final class MobilePluginTests: XCTestCase {
     }
 
     @MainActor
+    func testMarketPreviewPreservesPublishedEntries() throws {
+        guard let url = Bundle.main.url(forResource: "plugins.mobile-v1.registry", withExtension: "json", subdirectory: "editor") else {
+            throw XCTSkip("Build with EIDOS_MOBILE_REGISTRY_PREVIEW")
+        }
+        let catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let entries = try XCTUnwrap(catalog["plugins"] as? [[String: Any]])
+        let space = try LocalSpace(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer {
+            try? FileManager.default.removeItem(at: space.root)
+            try? FileManager.default.removeItem(at: space.privateRoot)
+        }
+        let actual = try MobilePluginService(space: space).registry()
+        XCTAssertEqual(actual as NSArray, entries as NSArray)
+        for entry in actual { _ = try MobileMarketRelease(entry) }
+    }
+
+    func testPluginRuntimeRejectsPublishOperations() throws {
+        let space = try LocalSpace(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer {
+            try? FileManager.default.removeItem(at: space.root)
+            try? FileManager.default.removeItem(at: space.privateRoot)
+        }
+        let service = MobilePluginService(space: space)
+        for operation in ["publish:publish", "publish:unpublish", "publish:progress"] {
+            XCTAssertThrowsError(try service.handle("runtime", [
+                "path": "table.eidos", "method": operation, "request": [:],
+            ]))
+        }
+    }
+
+    private func marketRegistryData(_ plugins: [[String: Any]]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "plugins": plugins])
+    }
+
+    private func marketEntry(_ id: String) -> [String: Any] {
+        ["id": id, "name": id, "description": id, "version": "1.0.0", "repo": "eidos-space/\(id)", "tag": "v1.0.0", "asset": "\(id)-1.0.0.eidos-plugin", "sha256": String(repeating: "a", count: 64)]
+    }
+
+    func testMarketRegistryFallsBackToCacheThenBundledOn404() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cacheURL = directory.appendingPathComponent("cache.json")
+        let bundledURL = directory.appendingPathComponent("bundled.json")
+        try marketRegistryData([marketEntry("eidos.bundled")]).write(to: bundledURL)
+        let unavailable: MarketRegistryStore = MarketRegistryStore(cacheURL: cacheURL, bundledURL: bundledURL) {
+            throw PluginDownloadError.unavailableStatus(404)
+        }
+        let bundled = try unavailable.load()
+        XCTAssertEqual(bundled.source, .bundled)
+        XCTAssertEqual(bundled.entries.first?["id"] as? String, "eidos.bundled")
+        try marketRegistryData([marketEntry("eidos.cached")]).write(to: cacheURL)
+        let cached = try unavailable.load()
+        XCTAssertEqual(cached.source, .cache)
+        XCTAssertEqual(cached.entries.first?["id"] as? String, "eidos.cached")
+    }
+
+    func testMarketRegistryOfflineFallsBackAndMalformedFallsBack() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cacheURL = directory.appendingPathComponent("cache.json")
+        let bundledURL = directory.appendingPathComponent("bundled.json")
+        try Data("not json".utf8).write(to: cacheURL)
+        try marketRegistryData([marketEntry("eidos.bundled")]).write(to: bundledURL)
+        let offline = MarketRegistryStore(cacheURL: cacheURL, bundledURL: bundledURL) {
+            throw PluginDownloadError.offline(.notConnectedToInternet)
+        }
+        let offlineResult = try offline.load()
+        XCTAssertEqual(offlineResult.source, .bundled)
+        let malformed = MarketRegistryStore(cacheURL: cacheURL, bundledURL: bundledURL) {
+            Data("{bad json".utf8)
+        }
+        let malformedResult = try malformed.load()
+        XCTAssertEqual(malformedResult.source, .bundled)
+        XCTAssertEqual(malformedResult.entries.first?["id"] as? String, "eidos.bundled")
+    }
+
+    func testMarketRegistryNetworkSuccessCachesAndSuccessfulEmptyIsEmpty() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cacheURL = directory.appendingPathComponent("cache.json")
+        let bundledURL = directory.appendingPathComponent("bundled.json")
+        try marketRegistryData([marketEntry("eidos.bundled")]).write(to: bundledURL)
+        let liveData = try marketRegistryData([marketEntry("eidos.live")])
+        let live = MarketRegistryStore(cacheURL: cacheURL, bundledURL: bundledURL) { liveData }
+        let liveResult = try live.load()
+        XCTAssertEqual(liveResult.source, .network)
+        XCTAssertEqual(liveResult.entries.first?["id"] as? String, "eidos.live")
+        XCTAssertEqual(try MarketRegistryStore.parse(try Data(contentsOf: cacheURL)).first?["id"] as? String, "eidos.live")
+        let empty = MarketRegistryStore(cacheURL: cacheURL, bundledURL: bundledURL) {
+            try self.marketRegistryData([])
+        }
+        let emptyResult = try empty.load()
+        XCTAssertEqual(emptyResult.source, .network)
+        XCTAssertTrue(emptyResult.entries.isEmpty)
+    }
+
+    func testMarketRegistryUnavailableWithoutFallbackThrowsDistinctErrors() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cacheURL = directory.appendingPathComponent("cache.json")
+        let unavailable = MarketRegistryStore(cacheURL: cacheURL, bundledURL: nil) {
+            throw PluginDownloadError.unavailableStatus(404)
+        }
+        XCTAssertThrowsError(try unavailable.load()) { error in
+            switch error as? PluginDownloadError {
+            case .unavailableStatus(404): break
+            default: XCTFail("Expected unavailable status 404, got \(error)")
+            }
+        }
+        let offline = MarketRegistryStore(cacheURL: cacheURL, bundledURL: nil) {
+            throw PluginDownloadError.offline(.notConnectedToInternet)
+        }
+        XCTAssertThrowsError(try offline.load()) { error in
+            switch error as? PluginDownloadError {
+            case .offline(.notConnectedToInternet): break
+            default: XCTFail("Expected offline error, got \(error)")
+            }
+        }
+    }
+
+    func testBundledMobileRegistryResourceIsPackaged() throws {
+        let url = try XCTUnwrap(MarketRegistryStore.bundledURL())
+        let entries = try MarketRegistryStore.parse(Data(contentsOf: url))
+        for entry in entries { _ = try MobileMarketRelease(entry) }
+    }
+
+    @MainActor
     func testPublishedPackagesValidateAndInstallInSimulator() async throws {
         let fixtures = URL(fileURLWithPath: ProcessInfo.processInfo.environment["EIDOS_PLUGIN_FIXTURES"] ?? "/tmp/eidos-mobile-plugin-fixtures")
         guard FileManager.default.fileExists(atPath: fixtures.appendingPathComponent("registry.json").path) else { throw XCTSkip("Download SHA-256 verified registry archives to EIDOS_PLUGIN_FIXTURES") }
@@ -237,7 +368,7 @@ final class MobilePluginTests: XCTestCase {
             do {
                 manifest = try await NativePluginValidator().validate(try XCTUnwrap(prepared["raw"] as? String))
             } catch is NativePluginValidator.Rejected {
-                XCTAssertTrue(["eidos.recent-history", "eidos.forest-theme", "eidos.maple-theme"].contains(entry["id"] as? String ?? ""))
+                XCTAssertTrue(["eidos.agent-devtools", "eidos.recent-history", "eidos.forest-theme", "eidos.maple-theme", "eidos.flexoki-theme"].contains(entry["id"] as? String ?? ""))
                 continue
             }
             XCTAssertEqual(manifest["id"] as? String, entry["id"] as? String)

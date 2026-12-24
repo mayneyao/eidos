@@ -2,6 +2,19 @@ import Foundation
 import Security
 import zlib
 
+enum PluginDownloadError: LocalizedError {
+    case unavailableStatus(Int)
+    case offline(URLError.Code)
+    var errorDescription: String? {
+        switch self {
+        case .unavailableStatus:
+            return tr("插件市场目录暂时不可用。")
+        case .offline:
+            return tr("无法连接网络，暂时无法获取插件市场目录。")
+        }
+    }
+}
+
 private final class PluginDownload: NSObject, URLSessionDataDelegate {
     let limit: Int
     let package: Bool
@@ -28,6 +41,7 @@ private final class PluginDownload: NSObject, URLSessionDataDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         failure = failure ?? error; finished.signal()
     }
+    static let catalogURL = URL(string:"https://raw.githubusercontent.com/eidos-space/registry/main/plugins.mobile-v1.registry.json")!
     static func request(_ request: URLRequest, limit: Int, package: Bool = false) throws -> Data {
         guard let url = request.url, url.scheme == "https", url.user == nil, url.password == nil,
               !package || trusted(url) else { throw LocalError.message(tr("不允许的网络地址")) }
@@ -39,9 +53,86 @@ private final class PluginDownload: NSObject, URLSessionDataDelegate {
         defer { session.invalidateAndCancel() }
         session.dataTask(with: request).resume()
         guard delegate.finished.wait(timeout: .now() + 35) == .success else { throw LocalError.message(tr("请求超时")) }
-        if let error = delegate.failure { throw error }
-        guard let status = delegate.response?.statusCode, (200...299).contains(status) else { throw LocalError.message(tr("网络请求失败")) }
+        if let error = delegate.failure {
+            if let urlError = error as? URLError, [.notConnectedToInternet, .timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains(urlError.code) {
+                throw PluginDownloadError.offline(urlError.code)
+            }
+            throw error
+        }
+        guard let status = delegate.response?.statusCode, (200...299).contains(status) else {
+            throw PluginDownloadError.unavailableStatus(delegate.response?.statusCode ?? -1)
+        }
         return delegate.data
+    }
+}
+
+enum MarketRegistrySource: String, Sendable {
+    case preview
+    case network
+    case cache
+    case bundled
+}
+
+struct MarketRegistryResult {
+    let entries: [[String: Any]]
+    let source: MarketRegistrySource
+}
+
+struct MarketRegistryStore: Sendable {
+    static let limit = 2 * 1024 * 1024
+    static let fileName = "plugins.mobile-v1.registry.json"
+    let cacheURL: URL
+    let bundledURL: URL?
+    let download: @Sendable () throws -> Data
+
+    init(cacheURL: URL, bundledURL: URL?, download: @escaping @Sendable () throws -> Data) {
+        self.cacheURL = cacheURL
+        self.bundledURL = bundledURL
+        self.download = download
+    }
+
+    static func parse(_ data: Data) throws -> [[String: Any]] {
+        guard data.count <= limit,
+              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              value["schemaVersion"] as? Int == 1,
+              let entries = value["plugins"] as? [[String: Any]],
+              entries.count <= 1000 else {
+            throw LocalError.message(tr("无效插件市场"))
+        }
+        return entries
+    }
+
+    static func bundledURL(in bundle: Bundle = .main) -> URL? {
+        bundle.url(forResource: "plugins.mobile-v1.registry", withExtension: "json", subdirectory: "registry")
+            ?? bundle.url(forResource: "plugins.mobile-v1.registry", withExtension: "json")
+    }
+
+    private func load(_ url: URL) throws -> [[String: Any]] {
+        let data = try Data(contentsOf: url)
+        guard data.count <= Self.limit else { throw LocalError.message(tr("无效插件市场")) }
+        return try Self.parse(data)
+    }
+
+    func load() throws -> MarketRegistryResult {
+        do {
+            let data = try download()
+            let entries = try Self.parse(data)
+            do {
+                try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: cacheURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+            } catch {
+                NSLog("Eidos marketplace cache write failed: %@", error.localizedDescription)
+            }
+            return MarketRegistryResult(entries: entries, source: .network)
+        } catch {
+            if let cached = try? load(cacheURL) {
+                return MarketRegistryResult(entries: cached, source: .cache)
+            }
+            if let bundledURL, let entries = try? load(bundledURL) {
+                return MarketRegistryResult(entries: entries, source: .bundled)
+            }
+            throw error
+        }
     }
 }
 
@@ -68,12 +159,6 @@ struct MobileMarketRelease: Sendable {
 }
 
 final class MobilePluginService {
-    static let marketIndex: [String: Any] = {
-        guard let url = Bundle.main.resourceURL?.appendingPathComponent("editor/market-index.json"),
-              let data = try? Data(contentsOf: url),
-              let index = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [:] }
-        return index
-    }()
     private static let installationLock = NSLock()
     private static let fileDefaultsSuffix = ".file-defaults"
     private static let marketArchives: NSCache<NSString, NSData> = {
@@ -176,7 +261,7 @@ final class MobilePluginService {
         }
         return nil
     }
-    private func fileHandlers(_ manifest: [String: Any]) -> [String: Set<PluginNavigationPage>] {
+    static func fileHandlers(_ manifest: [String: Any]) -> [String: Set<PluginNavigationPage>] {
         guard manifest["kind"] as? String != "theme", let plugin = manifest["id"] as? String else { return [:] }
         let views = manifest["views"] as? [[String: Any]] ?? []
         var handlers: [String: Set<PluginNavigationPage>] = [:]
@@ -197,7 +282,7 @@ final class MobilePluginService {
         let installed = try handle("list", [:]) as? [[String: Any]] ?? []
         return installed.filter { $0["enabled"] as? Bool == true }.flatMap { record -> [PluginNavigationPage] in
             guard let manifest = record["manifest"] as? [String: Any] else { return [] }
-            return Array(fileHandlers(manifest)[extensionKey(file)] ?? [])
+            return Array(Self.fileHandlers(manifest)[extensionKey(file)] ?? [])
         }.sorted { $0.id < $1.id }
     }
     func hasFileDefault(_ file: URL) -> Bool { fileDefaults[extensionKey(file)] != nil }
@@ -207,7 +292,7 @@ final class MobilePluginService {
               (try? checked.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
               let view = try? fileViews(file).first(where: { $0.id == id }),
               let package = try? program(view.plugin), let manifest = package["manifest"] as? [String: Any],
-              fileHandlers(manifest)[fileExtension]?.contains(where: { $0.id == id }) == true,
+              Self.fileHandlers(manifest)[fileExtension]?.contains(where: { $0.id == id }) == true,
               let declaration = (manifest["views"] as? [[String: Any]])?.first(where: { $0["id"] as? String == view.view }) else { return nil }
         if (declaration["capabilities"] as? [String])?.contains("document") == true,
            (try? LocalSpace.readMarkdown(checked)) == nil { return nil }
@@ -252,10 +337,25 @@ final class MobilePluginService {
         return String(data:data,encoding:.utf8)
     }
     func registry() throws -> [[String:Any]] {
-        let url = URL(string:"https://raw.githubusercontent.com/eidos-space/registry/main/plugins.registry.json")!
-        let registry = try json(PluginDownload.request(URLRequest(url:url),limit:2*1024*1024,package:true))
-        guard registry["schemaVersion"] as? Int == 1, let entries = registry["plugins"] as? [[String:Any]], entries.count <= 1000 else { throw LocalError.message(tr("无效插件市场")) }
-        return entries
+        try registryResult().entries
+    }
+    func registryResult() throws -> MarketRegistryResult {
+        #if DEBUG && targetEnvironment(simulator)
+        if let fixture = ProcessInfo.processInfo.environment["EIDOS_SIMULATOR_MARKET_FILE"] {
+            return MarketRegistryResult(entries: try MarketRegistryStore.parse(Data(contentsOf: URL(fileURLWithPath: fixture))), source: .preview)
+        }
+        #endif
+        if let preview = Bundle.main.url(forResource: "plugins.mobile-v1.registry", withExtension: "json", subdirectory: "editor"),
+           preview.lastPathComponent == MarketRegistryStore.fileName {
+            return MarketRegistryResult(entries: try MarketRegistryStore.parse(Data(contentsOf: preview)), source: .preview)
+        }
+        let store = MarketRegistryStore(
+            cacheURL: directory.appendingPathComponent(MarketRegistryStore.fileName),
+            bundledURL: MarketRegistryStore.bundledURL(),
+            download: {
+                try PluginDownload.request(URLRequest(url: PluginDownload.catalogURL), limit: MarketRegistryStore.limit, package: true)
+            })
+        return try store.load()
     }
     static func marketArchive(_ release: MobileMarketRelease) throws -> Data {
         if let cached = marketArchives.object(forKey: release.key as NSString) { return cached as Data }
@@ -320,7 +420,7 @@ final class MobilePluginService {
         prepared?["manifest"] = manifest
         prepared?["fileDefaults"] = nil
         guard !records().contains(where: { ($0["manifest"] as? [String: Any])?["id"] as? String == plugin }) else { return [] }
-        var defaults = fileHandlers(manifest).compactMapValues { handlers in handlers.count == 1 ? handlers.first?.id : nil }
+        var defaults = Self.fileHandlers(manifest).compactMapValues { handlers in handlers.count == 1 ? handlers.first?.id : nil }
         defaults.removeValue(forKey: ".eidos")
         prepared?["fileDefaults"] = defaults
         return defaults.keys.sorted()
@@ -469,6 +569,7 @@ final class MobilePluginService {
         case "runtime":
             let url = try path(p["path"])
             guard url.pathExtension.lowercased() == "eidos", let operation = p["method"] as? String else { throw LocalError.message(tr("无效 Runtime 请求")) }
+            guard !operation.hasPrefix("publish:") else { throw LocalError.message(tr("不允许此操作")) }
             return try LocalSpace.io.sync { try Runtime.call(url,operation,p["request"] ?? [:]) }
         case "settingGet": return preferences.object(forKey:key(try id(p["id"]),p["key"] as? String ?? "")) ?? NSNull()
         case "settingSet":

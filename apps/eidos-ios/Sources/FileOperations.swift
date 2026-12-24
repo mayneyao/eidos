@@ -23,7 +23,42 @@ extension LocalSpace {
             throw LocalError.message(tr("重命名时请保留原扩展名"))
         }
         let destination = source.deletingLastPathComponent().appendingPathComponent(name)
-        if source == destination { return source }
+        return try relocate(source, to: destination, emitHooks: emitHooks)
+    }
+
+    private func savedSource(_ url: URL) throws -> URL {
+        let source = try checked(url)
+        guard !DraftStore.shared.hasDraft(under: source) else { throw LocalError.message(tr("请先保存未完成的文本草稿")) }
+        guard !RecordDraftStore.hasDraft(self, under: source) else { throw LocalError.message(tr("请先保存或放弃此文件的记录草稿")) }
+        return source
+    }
+
+    func duplicate(_ url: URL) throws -> URL {
+        let source = try savedSource(url)
+        let folder = Self.isDirectory(source)
+        let destination = availableURL(folder ? source.lastPathComponent : source.deletingPathExtension().lastPathComponent,
+                                       extension: folder ? "" : source.pathExtension, in: source.deletingLastPathComponent())
+        try Self.validateName(destination.lastPathComponent)
+        _ = try Runtime.call(root, "close")
+        let staging = privateRoot.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: privateRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        try Self.copyFolder(source, to: staging)
+        try FileManager.default.moveItem(at: staging, to: destination)
+        return destination
+    }
+
+    func move(_ url: URL, into directory: URL) throws -> URL {
+        let source = try savedSource(url)
+        let parent = try checked(directory, allowRoot: true)
+        guard parent.path != source.path, !parent.path.hasPrefix(source.path + "/") else {
+            throw LocalError.message(tr("不能将文件夹移入自身或子文件夹"))
+        }
+        return try relocate(source, to: parent.appendingPathComponent(source.lastPathComponent), emitHooks: true)
+    }
+
+    private func relocate(_ source: URL, to destination: URL, emitHooks: Bool) throws -> URL {
+        if source.path == destination.path { return source }
         guard !FileManager.default.fileExists(atPath: destination.path) else { throw LocalError.message(tr("同名文件已存在")) }
         _ = try Runtime.call(root, "close")
         try FileManager.default.moveItem(at: source, to: destination)
@@ -49,9 +84,7 @@ extension LocalSpace {
         return destination
     }
     func trash(_ source: URL) throws {
-        let source = try checked(source)
-        guard !DraftStore.shared.hasDraft(under: source) else { throw LocalError.message(tr("请先保存未完成的文本草稿")) }
-        guard !RecordDraftStore.hasDraft(self, under: source) else { throw LocalError.message(tr("请先保存或放弃此文件的记录草稿")) }
+        let source = try savedSource(source)
         _ = try Runtime.call(root, "close")
         let item = TrashedFile(id: UUID().uuidString, relativePath: String(source.path.dropFirst(root.standardizedFileURL.path.count + 1)), date: Date())
         let folder = privateRoot.appendingPathComponent("Trash").appendingPathComponent(item.id)

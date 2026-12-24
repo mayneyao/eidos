@@ -31,10 +31,16 @@ struct EditorView: UIViewRepresentable {
         web.scrollView.contentInsetAdjustmentBehavior = .never
         context.coordinator.web = web
         controller.web = web
-        controller.currentFile = file
-        controller.tables = []
-        controller.selectedTable = ""
-        controller.recordPage = false
+        // Publish after SwiftUI finishes constructing the representable.
+        DispatchQueue.main.async { [weak web] in
+            guard let web, controller.web === web else { return }
+            controller.currentFile = file
+            controller.tables = []
+            controller.selectedTable = ""
+            controller.markdownSaveState = .idle
+            controller.recordPage = false
+            controller.overlay = EditorOverlay()
+        }
         controller.onUnavailable = onLeave
         web.load(URLRequest(url: URL(string: "eidos://app/editor/index.html")!))
         return web
@@ -97,16 +103,30 @@ struct EditorView: UIViewRepresentable {
                 }
                 return
             }
+            if method == "editor.overlay" {
+                guard let web, controller.web === web else { replyHandler(nil, tr("文件会话已结束")); return }
+                controller.overlay = EditorOverlay(depth: min(8, max(0, params["depth"] as? Int ?? 0)),
+                                                   fullPage: params["fullPage"] as? Bool ?? false)
+                replyHandler(NSNull(), nil)
+                return
+            }
             if method == "editor.recordPage" {
                 guard controller.web === web else { replyHandler(nil, tr("文件会话已结束")); return }
                 controller.recordPage = params["active"] as? Bool ?? false
+                replyHandler(NSNull(), nil); return
+            }
+            if method == "editor.markdownSave" {
+                guard controller.web === web else { replyHandler(nil, tr("文件会话已结束")); return }
+                controller.markdownSaveState = EditorSaveState(
+                    rawValue: params["state"] as? String ?? ""
+                ) ?? .idle
                 replyHandler(NSNull(), nil); return
             }
             if method == "editor.tables" {
                 guard controller.web === web else { replyHandler(nil, tr("文件会话已结束")); return }
                 controller.tables = (params["tables"] as? [[String:String]] ?? []).compactMap { entry in
                     guard let id = entry["id"], let name = entry["name"] else { return nil }
-                    return EditorTable(id:id,name:name)
+                    return EditorTable(id: id, name: name, rowCount: entry["rowCount"].flatMap(Int.init))
                 }
                 controller.selectedTable = params["selected"] as? String ?? ""
                 replyHandler(NSNull(),nil); return
@@ -345,14 +365,34 @@ struct EditorView: UIViewRepresentable {
     }
 }
 
-struct EditorTable: Identifiable { let id: String; let name: String }
+struct EditorTable: Identifiable {
+    let id: String
+    let name: String
+    let rowCount: Int?
+}
+
+enum EditorSaveState: String {
+    case idle
+    case saving
+    case saved
+    case failed
+}
 
 final class EditorController: ObservableObject {
     @Published var currentFile: URL?
+    @Published var overlay = EditorOverlay()
     @Published var recordPage = false
+    @Published var markdownSaveState: EditorSaveState = .idle
+    var hidesNavigation: Bool { recordPage || overlay.fullPage }
     @Published var tables: [EditorTable] = []
     @Published var selectedTable = ""
     weak var web: WKWebView?
+    @MainActor func retryMarkdownSave() {
+        web?.evaluateJavaScript("window.eidosRetryMarkdownSave?.()", completionHandler: nil)
+    }
+    @MainActor func showTables() {
+        web?.evaluateJavaScript("window.eidosOpenTables?.()", completionHandler: nil)
+    }
     func manageTable(_ mode: String) {
         guard let web else { return }
         Task { @MainActor in
@@ -389,6 +429,43 @@ final class EditorController: ObservableObject {
             // An uninitialized or terminated WebView has no draft to flush.
             // A live editor owns departure and keeps save failures visible.
             if error != nil || result as? Bool != true { self.onUnavailable?() }
+        }
+    }
+}
+
+struct EditorOverlay {
+    var depth = 0
+    var fullPage = false
+}
+
+struct EditorWebBounds: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+// Continue the web sheet backdrop through the native navigation and status bars.
+struct EditorHeaderBackdrop: View {
+    let bounds: Anchor<CGRect>?
+    @ObservedObject var controller: EditorController
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        if let bounds, controller.overlay.depth > 0 {
+            GeometryReader { proxy in
+                let dark = scheme == .dark
+                let tint = dark ? Color.black : Color(red: 18 / 255, green: 33 / 255, blue: 65 / 255)
+                let alpha = 1 - pow(1 - (dark ? 122.0 : 71.0) / 255, Double(controller.overlay.depth))
+                tint.opacity(alpha)
+                    .frame(height: max(0, proxy.safeAreaInsets.top + proxy[bounds].minY))
+                    .offset(y: -proxy.safeAreaInsets.top)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        controller.web?.evaluateJavaScript("window.eidosDismissOverlay?.()", completionHandler: nil)
+                    }
+                    .accessibilityHidden(true)
+            }
         }
     }
 }

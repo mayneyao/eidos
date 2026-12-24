@@ -2,6 +2,49 @@ import XCTest
 @testable import EidosIOS
 
 final class LocalSpaceTests: XCTestCase {
+    func testMoveAndDuplicatePreserveContentsAndActivity() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let space = try LocalSpace(root: root)
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: space.privateRoot) }
+        let folder = try space.createFolder("旅行", in: root)
+        let child = try space.createFolder("南京", in: folder)
+        let note = try space.create(markdown: true, in: child, named: "行程")
+        try Data("keep".utf8).write(to: note)
+        try FileActivity(favorites: ["旅行/南京/行程.md"], recent: ["旅行"]).save(space)
+        XCTAssertThrowsError(try space.move(folder, into: child))
+        XCTAssertThrowsError(try space.move(folder, into: root.deletingLastPathComponent()))
+        let duplicate = try space.duplicate(note)
+        XCTAssertEqual(duplicate.lastPathComponent, "行程 2.md")
+        XCTAssertEqual(try String(contentsOf: duplicate, encoding: .utf8), "keep")
+        let backup = try space.duplicate(folder)
+        XCTAssertThrowsError(try space.move(child, into: backup))
+        XCTAssertEqual(try String(contentsOf: note, encoding: .utf8), "keep")
+        let moved = try space.move(folder, into: backup)
+        XCTAssertEqual(try String(contentsOf: moved.appendingPathComponent("南京/行程.md"), encoding: .utf8), "keep")
+        let activity = try FileActivity.load(space)
+        XCTAssertEqual(activity.recent, ["旅行 2/旅行"])
+        XCTAssertEqual(activity.favorites, ["旅行 2/旅行/南京/行程.md"])
+    }
+
+    func testNamedCreationKeepsExistingFilesAndStaysInSelectedFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let space = try LocalSpace(root: root)
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: space.privateRoot) }
+        let folder = try space.createFolder("旅行", in: root)
+        let note = try space.create(markdown: true, in: folder, named: " 行程.md ")
+        XCTAssertEqual(note.lastPathComponent, "行程.md")
+        XCTAssertEqual(note.deletingLastPathComponent().path, folder.path)
+        try Data("keep".utf8).write(to: note)
+        XCTAssertThrowsError(try space.create(markdown: true, in: folder, named: "行程"))
+        XCTAssertEqual(try String(contentsOf: note, encoding: .utf8), "keep")
+        for invalid in ["", ".private", "../escape", "a/b", String(repeating: "a", count: 199)] {
+            XCTAssertThrowsError(try space.create(markdown: false, in: folder, named: invalid))
+        }
+        let data = try space.create(markdown: false, in: folder, named: "独立书店")
+        XCTAssertEqual(data.lastPathComponent, "独立书店.eidos")
+        _ = try Runtime.call(data, "close")
+        XCTAssertThrowsError(try space.create(markdown: false, in: folder, named: "独立书店.eidos"))
+    }
     func testUntitledCreationAvoidsCollisionsInCurrentDirectory() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let space = try LocalSpace(root: root)

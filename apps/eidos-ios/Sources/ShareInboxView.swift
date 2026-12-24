@@ -52,8 +52,11 @@ struct ShareInboxView: View {
                     NavigationStack {
                         EditorView(file: target.file, space: space, dark: colorScheme == .dark, controller: editor, onLeave: { recordTarget = nil }, shareBatch: target.batch)
                             .navigationTitle(target.file.lastPathComponent).navigationBarTitleDisplayMode(.inline)
-                            .toolbar(editor.recordPage ? .hidden : .visible, for: .navigationBar)
+                            .anchorPreference(key: EditorWebBounds.self, value: .bounds) { $0 }
+                            .toolbar(editor.hidesNavigation ? .hidden : .visible, for: .navigationBar)
                             .toolbar { Button(tr("返回")) { editor.leave() } }
+                    }.overlayPreferenceValue(EditorWebBounds.self) { bounds in
+                        EditorHeaderBackdrop(bounds: bounds, controller: editor)
                     }.interactiveDismissDisabled()
                 }
         }

@@ -11,7 +11,8 @@ struct SpaceNavigation<Files: View>: View {
     var onOpenSpace: (SpaceEntry) -> Void = { _ in }
     var initiallySync = false
     var spaceName = ""
-    @ViewBuilder let files: () -> Files
+    var scanRequest: Binding<Bool> = .constant(false)
+    @ViewBuilder let files: (@escaping () -> Void) -> Files
     @Environment(\.colorScheme) private var colorScheme
     @State private var selected = "files"
     @State private var visited = Set<String>()
@@ -20,9 +21,12 @@ struct SpaceNavigation<Files: View>: View {
     private var inline: [PluginNavigationPage] { Array(pages.prefix(pages.count > 2 ? 1 : 2)) }
     var body: some View {
         TabView(selection: $selected) {
-            NavigationStack { files().navigationBarTitleDisplayMode(.inline) }
+            NavigationStack { files { selected = "sync" }.navigationBarTitleDisplayMode(.inline) }
                 .tabItem { Label(tr("资料"), systemImage: "folder") }.tag("files")
-            SyncView(space: space, onChange: {}, embedded: true, onCreateSpace: onCreateSpace, onDownloaded: onDownloaded, onOpenSpace: { entry in selected = "files"; onOpenSpace(entry) }, spaceName: spaceName)
+            SyncView(space: space, onChange: {}, embedded: true, onCreateSpace: onCreateSpace, onDownloaded: onDownloaded, onOpenSpace: { entry in selected = "files"; onOpenSpace(entry) }, spaceName: spaceName, scanRequest: Binding(
+                get: { selected == "sync" && scanRequest.wrappedValue },
+                set: { scanRequest.wrappedValue = $0 }
+            ))
                 .tabItem { Label(tr("同步"), systemImage: "arrow.triangle.2.circlepath") }.tag("sync")
             ForEach(inline) { page in
                 NavigationStack {
@@ -55,6 +59,7 @@ struct SpaceNavigation<Files: View>: View {
             }.background(Color(uiColor: .systemBackground))
         }
         .onChange(of: selected) { _, value in visited.insert(value) }
+        .onChange(of: scanRequest.wrappedValue) { _, requested in if requested { selected = "sync" } }
         .onAppear { if initiallySync { selected = "sync" } }
         .onChange(of: pages.map(\.id)) { _, ids in
             if !["files", "sync", "more"].contains(selected), !ids.contains(selected) { selected = "files" }
@@ -67,10 +72,10 @@ struct SpaceNavigation<Files: View>: View {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 21, weight: selected == id ? .semibold : .regular))
                     .frame(width: 60, height: 30)
-                    .background(selected == id ? Color.primary.opacity(0.08) : .clear, in: Capsule())
+                    .background(selected == id ? Color.libraryBlue.opacity(0.08) : .clear, in: Capsule())
                 Text(title).font(.caption).lineLimit(1)
             }.frame(maxWidth: .infinity).frame(minHeight: 48).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(selected == id ? Color.primary : Color.secondary)
+        }.buttonStyle(.plain).foregroundStyle(selected == id ? Color.libraryBlue : Color.secondary)
             .accessibilityLabel(title).accessibilityAddTraits(selected == id ? .isSelected : [])
             .accessibilityIdentifier("main-tab-" + id)
     }

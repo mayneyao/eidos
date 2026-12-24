@@ -1,5 +1,8 @@
 import SwiftUI
 
+// Temporarily dormant: Eidos Publish has no mobile entry point or route.
+// Keep this implementation out of the compiled sources (see project.yml
+// exclusion) until Publish returns; do not present it from any UI.
 struct PublishView: View {
     @AppStorage(AppLanguage.key, store: AppLanguage.defaults) private var appLanguage = "system"
     @Environment(\.locale) private var appLocale
