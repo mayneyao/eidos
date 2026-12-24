@@ -1,7 +1,7 @@
 //! Mobile transports for the canonical Runtime. No field semantics live here.
 use std::{path::Path, rc::Rc};
 
-use anyhow::{anyhow, ensure, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use eidos_runtime_host::{
     clear_active_context, open_host_state, open_host_state_read_only, QjsHost,
 };
@@ -17,6 +17,7 @@ mod encrypted_sync_tests;
 pub mod ffi;
 pub mod graft;
 pub mod merge;
+pub mod peer_state;
 pub mod publish;
 pub mod session;
 pub mod system_merge;
@@ -36,6 +37,9 @@ pub extern "system" fn Java_space_eidos_android_NativeGraft_execute(
         let root: String = env.get_string(&root)?.into();
         let method: String = env.get_string(&method)?.into();
         let request: String = env.get_string(&request)?.into();
+        if let Some(operation) = method.strip_prefix("peer:") {
+            return peer_state::execute(operation, serde_json::from_str(&request)?);
+        }
         // Release all Runtime SQLite handles before Graft checkpoints or materializes files.
         session::dispatch(std::path::PathBuf::new(), "close".into(), Value::Null)?;
         let mut request: Value = serde_json::from_str(&request)?;
@@ -236,6 +240,16 @@ pub fn execute(path: &Path, method: &str, request: Value) -> Result<Value> {
                 cursor = page["nextCursor"].clone();
                 if cursor.is_null() {
                     break;
+                }
+            }
+            if method == "searchSchema" {
+                let groups: Value = serde_json::from_str(
+                    &host.invoke("mobileSearchFields", &[serde_json::to_string(&objects)?])?,
+                )?;
+                for table in objects.iter_mut().filter(|item| item["object"] == "table") {
+                    let id = table["id"].as_str().context("Missing search table ID")?;
+                    let batches = groups.get(id).cloned().unwrap_or_else(|| json!([]));
+                    table["searchFieldBatches"] = batches;
                 }
             }
             Ok(json!({"snapshot": snapshot, "objects": objects}))
