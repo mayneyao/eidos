@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "mobile": true,
+      "id": "eidos.canvas",
+      "name": "Canvas",
+      "description": "Create and edit Obsidian JSON Canvas files in Eidos Lite.",
+      "localization": {
+        "defaultLocale": "en",
+        "messages": {
+          "en": {
+            "plugin.name": "Canvas",
+            "plugin.description": "Create and edit Obsidian JSON Canvas files in Eidos Lite."
+          },
+          "zh-CN": {
+            "plugin.name": "Canvas 画布",
+            "plugin.description": "在 Eidos Lite 中新建和编辑 Obsidian 的 JSON Canvas 文件。"
+          }
+        },
+        "name": "%plugin.name%",
+        "description": "%plugin.description%"
+      },
+      "category": "knowledge-and-writing",
+      "repo": "eidos-space/eidos-canvas",
+      "version": "0.5.7",
+      "tag": "v0.5.7",
+      "asset": "eidos.canvas-0.5.7.eidos-plugin",
+      "sha256": "18eccc992758156c3be6a1efb85d2c1b6e1556087432e13871a3320a149462c2",
+      "preview": false,
+      "compatibility": "Requires Eidos Lite desktop with Plugin API 3.7.0 or later. Opening Markdown cards in the right sidebar requires Eidos Lite 0.38.0 or later."
+    },
+    {
+      "mobile": true,
+      "id": "eidos.markdown-title-sync",
+      "name": "Markdown Title Sync",
+      "description": "Keep Markdown filenames and existing leading H1 headings in sync when saving or renaming files.",
+      "category": "knowledge-and-writing",
+      "repo": "eidos-space/eidos-markdown-title-sync",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "asset": "eidos.markdown-title-sync-0.2.0.eidos-plugin",
+      "sha256": "e3c1504db29193b1f8fcae43adf402a44f5ce0748b42176d7d58042787328c1b",
+      "preview": false,
+      "compatibility": "Requires Eidos Lite 0.29.0 or later with Plugin API 3.7.0. CLI Serve, Android and iOS are unsupported.",
+      "localization": {
+        "defaultLocale": "en",
+        "messages": {
+          "en": {
+            "plugin.name": "Markdown Title Sync",
+            "plugin.description": "Keep Markdown filenames and existing leading H1 headings in sync when saving or renaming files."
+          },
+          "zh-CN": {
+            "plugin.name": "Markdown 标题同步",
+            "plugin.description": "保存或重命名 Markdown 文件时，同步文件名与已有的一级标题。"
+          }
+        },
+        "name": "%plugin.name%",
+        "description": "%plugin.description%"
+      }
+    },
+    {
+      "mobile": true,
+      "id": "eidos.gpx-viewer",
+      "name": "GPX Viewer",
+      "description": "Explore GPX tracks, routes and waypoints on an interactive map with timeline playback, elevation and speed charts.",
+      "category": "data-visualization",
+      "repo": "eidos-space/eidos-gpx-viewer",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "asset": "eidos.gpx-viewer-0.2.0.eidos-plugin",
+      "sha256": "7561ba49b5d07cb16db05b80e0c34a7b89be7e5f67a8f2ed3f36255b44fd3369",
+      "preview": false,
+      "compatibility": "Requires Eidos Lite 0.29.0 or later with Plugin API 3.7.0. CLI Serve, Android and iOS are unsupported. Requires WebGL and browser workers; online basemap uses OpenFreeMap.",
+      "icon": {
+        "paths": [
+          "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6z",
+          "M9 3v15",
+          "M15 6v15"
+        ]
+      },
+      "screenshots": [
+        {
+          "path": "screenshots/overview.png",
+          "alt": "GPX map and timeline showing a generated example route."
+        },
+        {
+          "path": "screenshots/details.png",
+          "alt": "Synthetic GPX route details with elevation and speed charts."
+        }
+      ],
+      "localization": {
+        "defaultLocale": "en",
+        "messages": {
+          "en": {
+            "plugin.name": "GPX Viewer",
+            "plugin.description": "Explore GPX tracks, routes and waypoints on an interactive map with timeline playback, elevation and speed charts."
+          },
+          "zh-CN": {
+            "plugin.name": "GPX 查看器",
+            "plugin.description": "在交互式地图中浏览 GPX 轨迹、路线与航点，支持时间播放、海拔和速度图表。"
+          }
+        },
+        "name": "%plugin.name%",
+        "description": "%plugin.description%"
+      }
+    },
+    {
+      "mobile": true,
+      "id": "eidos.smart-actions",
+      "name": "Smart Actions",
+      "description": "Use Jev to classify requests, assess urgency and score feedback, then write results to your table.",
+      "category": "automation",
+      "repo": "eidos-space/eidos-smart-actions-plugin",
+      "version": "0.4.2",
+      "tag": "v0.4.2",
+      "asset": "eidos.smart-actions-0.4.2.eidos-plugin",
+      "sha256": "5ac21fe7bdb47f5cf43a22a848af4f92b490b2af7101a0684a452236168e6115",
+      "preview": false,
+      "compatibility": "Requires Eidos Lite 0.29.0 or later with Plugin API 3.7.0. CLI Serve, Android and iOS are unsupported.",
+      "icon": {
+        "paths": [
+          "M12 3v4m0 10v4M3 12h4m10 0h4M6 6l3 3m6 6 3 3M6 18l3-3m6-6 3-3"
+        ]
+      },
+      "localization": {
+        "defaultLocale": "en",
+        "messages": {
+          "en": {
+            "plugin.name": "Smart Actions",
+            "plugin.description": "Use Jev to classify requests, assess urgency and score feedback, then write results to your table."
+          },
+          "zh-CN": {
+            "plugin.name": "智能操作",
+            "plugin.description": "使用 Jev 对请求分类、评估紧急程度和反馈分数，并将结果写入表格。"
+          }
+        },
+        "name": "%plugin.name%",
+        "description": "%plugin.description%"
+      }
+    },
+    {
+      "mobile": true,
+      "id": "eidos.map",
+      "name": "Map",
+      "description": "Explore table records on a MapLibre map using latitude and longitude fields.",
+      "category": "data-visualization",
+      "repo": "eidos-space/eidos-map-plugin",
+      "version": "0.3.0",
+      "tag": "v0.3.0",
+      "asset": "eidos.map-0.3.0.eidos-plugin",
+      "sha256": "f4150009b502003ba00ae8c123fbcba518ad31d6184205b58bd0f3fdbff410fb",
+      "preview": false,
+      "compatibility": "Requires Eidos Lite 0.20.0 or Eidos CLI 3.0.0 or later with Plugin API 3.0.0.",
+      "icon": {
+        "paths": [
+          "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6z",
+          "M9 3v15",
+          "M15 6v15"
+        ]
+      }
+    },
+    {
+      "mobile": true,
+      "id": "eidos.markmap",
+      "name": "Markmap",
+      "description": "Visualize Markdown documents as interactive mindmaps.",
+      "category": "knowledge-and-writing",
+      "repo": "eidos-space/eidos-markmap-plugin",
+      "version": "0.4.0",
+      "tag": "v0.4.0",
+      "asset": "eidos.markmap-0.4.0.eidos-plugin",
+      "sha256": "e18d3948a85d5add1322d974f2d0637b46161b0ae8cebdc2b67e275ea8347de0",
+      "preview": false,
+      "compatibility": "Requires Eidos Lite 0.29.0 or later with Plugin API 3.7.0. CLI Serve, Android and iOS are unsupported.",
+      "icon": {
+        "paths": [
+          "M12 3a3 3 0 0 0-3 3c0 .3.05.59.14.86l-4.29 2.5a3 3 0 0 0-1.85-.36 3 3 0 1 0 3 3c0-.3-.05-.59-.14-.86l4.29-2.5a3 3 0 0 0 1.85.36 3 3 0 0 0 1.85-.36l4.29 2.5c-.09.27-.14.56-.14.86a3 3 0 1 0 3-3 3 3 0 0 0-1.85.36l-4.29-2.5c.09-.27.14-.56.14-.86a3 3 0 0 0-3-3z"
+        ]
+      },
+      "localization": {
+        "defaultLocale": "en",
+        "messages": {
+          "en": {
+            "plugin.name": "Markmap",
+            "plugin.description": "Visualize Markdown documents as interactive mindmaps."
+          },
+          "zh-CN": {
+            "plugin.name": "思维导图",
+            "plugin.description": "将 Markdown 文档呈现为交互式思维导图。"
+          }
+        },
+        "name": "%plugin.name%",
+        "description": "%plugin.description%"
+      }
+    },
+    {
+      "mobile": true,
+      "id": "eidos.chart",
+      "name": "Chart",
+      "description": "Visualize table records with charts, summary metrics, and Calendar Heatmap.",
+      "category": "data-visualization",
+      "repo": "eidos-space/eidos-chart-plugin",
+      "version": "0.4.1",
+      "tag": "v0.4.1",
+      "asset": "eidos.chart-0.4.1.eidos-plugin",
+      "sha256": "ac95c5c9e4a742d429e2474c33cabbbe0e2a80d8e97b916405bdb7cf8fd1c159",
+      "preview": false,
+      "compatibility": "Requires Eidos Lite 0.20.0 or Eidos CLI 3.0.0 or later with Plugin API 3.0.0. Native PNG export and embedded Dashboard presentation require Lite 0.22.1.",
+      "icon": {
+        "paths": [
+          "M3 3v18h18",
+          "M7 16v-5",
+          "M12 16V7",
+          "M17 16v-8"
+        ]
+      }
+    },
+    {
+      "mobile": true,
+      "id": "eidos.journals",
+      "name": "Journals",
+      "description": "Open or create today's Markdown journal with a yearly writing heatmap, streaks, and recent entries overview.",
+      "category": "knowledge-and-writing",
+      "repo": "eidos-space/eidos-journals-plugin",
+      "version": "0.5.3",
+      "tag": "v0.5.3",
+      "asset": "eidos.journals-0.5.3.eidos-plugin",
+      "sha256": "d3528fe5046e041910f7178a17aa1b629db5adb74d78fff3e898654c8583d528",
+      "preview": false,
+      "compatibility": "Requires Eidos Lite 0.20.0 or later with Plugin API 3.0.0. Android requires a build with plugin Page navigation support. Not supported by CLI Serve.",
+      "icon": {
+        "paths": [
+          "M8 2v4",
+          "M16 2v4",
+          "M3 10h18",
+          "M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",
+          "m9 16 2 2 4-4"
+        ]
+      }
+    }
+  ]
+}

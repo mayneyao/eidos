@@ -124,6 +124,13 @@ body {
   height: auto;
   min-height: 0;
 }
+.file-view > .page-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: Canvas;
+  color: CanvasText;
+}
 .file-view > [role="status"]:empty {
   display: none;
 }
