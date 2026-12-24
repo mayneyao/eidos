@@ -101,7 +101,7 @@ export function SourceRangeEditingPlugin({
 }: MarkdownPluginBehaviorProps) {
   const [editor] = useLexicalComposerContext()
   const { matches } = useMarkdownShortcuts()
-  const { activeDrafts, getAcceptedMarkdown, codec } =
+  const { activeDrafts, flushMarkdown, getAcceptedMarkdown, codec } =
     useEfmSourceBlockContext()
 
   useEffect(
@@ -175,6 +175,9 @@ export function SourceRangeEditingPlugin({
             )
             if (selectedIndices.length === 0) return true
 
+            // A deferred plain-typing snapshot must reach the session
+            // before canonical indices are resolved against it.
+            flushMarkdown()
             const acceptedMarkdown = getAcceptedMarkdown()
             const resolved = resolveEditableSourceRange({
               analyze: (markdown, options) => codec.analyze(markdown, options),
@@ -259,6 +262,7 @@ export function SourceRangeEditingPlugin({
       activeDrafts,
       codec,
       editor,
+      flushMarkdown,
       getAcceptedMarkdown,
       inputProfile,
       matches,

@@ -1720,4 +1720,92 @@ describe("GraftClient", () => {
       await fs.rm(root, { recursive: true, force: true })
     }
   })
+
+  it("checks commit ancestry across merge parents, missing commits, aborts, and the 10,000-node cap", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "eidos-lite-graft-is-ancestor-")
+    )
+    const commitA = "a".repeat(64)
+    const commitB = "b".repeat(64)
+    const commitC = "c".repeat(64)
+    const commitD = "d".repeat(64)
+    const commitX = "1".repeat(64)
+    const missingCommit = "9".repeat(64)
+    const graph: Record<string, { parents?: string[]; parent?: string }> = {
+      [commitD]: { parents: [commitB, commitC] },
+      [commitB]: { parent: commitA },
+      [commitC]: { parents: [commitA] },
+      [commitA]: { parents: [] },
+      [commitX]: { parents: [missingCommit] },
+    }
+    const command = vi.fn(
+      async (name: string, args: unknown[], options?: { signal?: AbortSignal }) => {
+        if (options?.signal?.aborted) {
+          const error = new Error("Operation aborted")
+          error.name = "AbortError"
+          throw error
+        }
+        if (name !== "commitDetails") {
+          throw new Error(`Unexpected Graft command: ${name}`)
+        }
+        const id = String(args[0])
+        if (id.startsWith("chain-")) {
+          const index = Number(id.slice("chain-".length))
+          return { parents: [`chain-${index + 1}`] }
+        }
+        const entry = graph[id]
+        if (!entry) throw new Error(`Commit not found: ${id}`)
+        return entry
+      }
+    )
+    const transport: GraftSdkTransport = {
+      ...createUnusedTransport(),
+      target: root,
+      command,
+    }
+    const client = new GraftClient({ sdkTransport: transport })
+
+    try {
+      // Identity match
+      await expect(client.isAncestor(root, commitA, commitA)).resolves.toBe(
+        true
+      )
+      // Multi-hop ancestry across merge parents and single-parent fallback
+      await expect(client.isAncestor(root, commitA, commitD)).resolves.toBe(
+        true
+      )
+      await expect(client.isAncestor(root, commitB, commitD)).resolves.toBe(
+        true
+      )
+      // Reverse direction is not an ancestor
+      await expect(client.isAncestor(root, commitD, commitA)).resolves.toBe(
+        false
+      )
+      // Unrelated or missing commits return false
+      await expect(
+        client.isAncestor(root, "e".repeat(64), commitD)
+      ).resolves.toBe(false)
+      await expect(
+        client.isAncestor(root, commitA, missingCommit)
+      ).resolves.toBe(false)
+      await expect(client.isAncestor(root, commitA, commitX)).resolves.toBe(
+        false
+      )
+      // Aborted signal propagates AbortError
+      const controller = new AbortController()
+      controller.abort()
+      await expect(
+        client.isAncestor(root, commitA, commitD, { signal: controller.signal })
+      ).rejects.toMatchObject({ name: "AbortError" })
+      // Caps visited traversal at 10,000 commits
+      command.mockClear()
+      await expect(
+        client.isAncestor(root, "never-reached", "chain-0")
+      ).resolves.toBe(false)
+      expect(command).toHaveBeenCalledTimes(10_000)
+    } finally {
+      await client.close()
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
 })

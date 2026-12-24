@@ -26,6 +26,51 @@ import org.junit.Test
 class FileMoveTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun duplicateFromLibraryPreservesOriginalAndSkipsCollisions(): Unit = runBlocking {
+        val app = compose.activity.application
+        val id = SpaceCatalog(app).create("Copy ${UUID.randomUUID()}").id
+        val repository = SpaceRepository(app, id)
+        val model = EidosModel(app, repository)
+        try {
+            idle(model)
+            val original = repository.create("", "独立书店", "eidos")
+            val page = repository.loadEidos(original)
+            val title = checkNotNull(page.table).labelFieldId
+            repository.mutate(page, null, mapOf(title to "先锋书店"))
+            compose.runOnUiThread { compose.activity.setContent { EidosApp(model) }; model.refresh() }
+            idle(model)
+            compose.onNode(hasText("独立书店") and hasClickAction()).performTouchInput { longClick() }
+            compose.onNodeWithText(tr("制作副本")).assertIsDisplayed()
+            compose.onNodeWithText(tr("制作副本")).performClick()
+            val copy = "独立书店 (2).eidos"
+            compose.waitUntil(10000) { model.state.value.files.any { it.path == copy } || model.state.value.error != null }
+            idle(model)
+            assertNull(model.state.value.error)
+            compose.onNodeWithText("独立书店 (2)").assertIsDisplayed()
+            val copied = repository.loadEidos(copy)
+            repository.rememberRecordCount(copy, 1)
+            assertEquals(1, repository.file(copy).recordCount)
+            assertEquals("先锋书店", copied.rows.single().values[title])
+            repository.mutate(copied, null, mapOf(title to "山外书店"))
+            assertEquals(2, repository.loadEidos(copy).rows.size)
+            assertNull(repository.file(copy).recordCount)
+            assertEquals(1, repository.loadEidos(original).rows.size)
+            assertEquals("独立书店 (3).eidos", repository.duplicateFile(original))
+            assertEquals(2, repository.loadEidos(copy).rows.size)
+            repository.create("", "Notes", "folder")
+            val note = repository.create("Notes", "A.B", "markdown")
+            repository.saveText(repository.readText(note).copy(text = "saved"))
+            assertEquals("Notes/A.B (2).md", repository.duplicateFile(note))
+            assertEquals("saved", repository.readText("Notes/A.B (2).md").text)
+            repository.saveDraft(repository.readText(note).copy(text = "unsaved"))
+            assertTrue(runCatching { repository.duplicateFile(note) }.isFailure)
+            assertTrue(runCatching { repository.duplicateFile("Notes") }.isFailure)
+        } finally {
+            compose.runOnUiThread { compose.activity.setContent {}; model.viewModelScope.cancel() }
+            repository.deleteLocalSpace()
+        }
+    }
+
     @Test fun repositoryMovesDirectoryAttachmentsRecordsAndHistoryWithoutChangingReferences(): Unit = runBlocking {
         val app = compose.activity.application
         val id = SpaceCatalog(app).create("Move repository ${UUID.randomUUID()}").id
@@ -150,7 +195,7 @@ class FileMoveTest {
             compose.onNodeWithContentDescription(tr("文件操作")).performClick()
             compose.onNodeWithText(tr("移动到…")).performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("move-file-sheet").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText(tr("Space 根目录")).performClick()
+            compose.onNodeWithText(tr("移动到此处")).assertDoesNotExist()
             selectFolder("Target")
             confirmMove()
             compose.waitUntil(15_000) { !model.state.value.busy && model.state.value.webFile?.path == "Target/Draft.md" }
@@ -253,12 +298,16 @@ class FileMoveTest {
             compose.runOnUiThread { model = EidosModel(app, repository); initialized = true; compose.activity.setContent { EidosApp(model) } }
             idle(model)
             fun picker() {
-                compose.onAllNodesWithContentDescription(tr("更多 {0}", "Note.md"))[0].performClick()
+                compose.onNode(hasText("Note") and hasClickAction()).performTouchInput { longClick() }
                 compose.onNodeWithText(tr("移动到…")).performClick()
                 compose.waitUntil(5000) { compose.onAllNodesWithTag("move-file-sheet").fetchSemanticsNodes().isNotEmpty() }
             }
             picker()
-            compose.onNodeWithText(tr("移动到此处")).assertIsNotEnabled()
+            compose.onNodeWithText(tr("移动到此处")).assertDoesNotExist()
+            compose.onNodeWithText(tr("Space 根目录")).assertDoesNotExist()
+            selectFolder("Target")
+            compose.onNodeWithContentDescription(tr("返回")).performClick()
+            compose.onNodeWithText(tr("移动到此处")).assertDoesNotExist()
             compose.onNodeWithContentDescription(tr("取消")).performClick()
             assertEquals("# preserved\n", repository.readText("Note.md").text)
             picker()
@@ -285,6 +334,9 @@ class FileMoveTest {
             compose.runOnUiThread { AppLanguage.set(app, "en"); model.back() }
             idle(model)
             picker()
+            compose.onNodeWithText("Move to").assertIsDisplayed()
+            compose.onNodeWithText("Move here").assertDoesNotExist()
+            selectFolder("Target")
             compose.onNodeWithText("Move here").assertIsDisplayed()
             screenshot(app, "move-401-picker-en.png")
             compose.onNodeWithContentDescription("Cancel").performClick()

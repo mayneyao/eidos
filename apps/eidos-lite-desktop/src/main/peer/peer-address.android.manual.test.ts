@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { spawn } from "node:child_process"
+import { createMobileSpaceFixture } from "./mobile-space-fixture"
 import { PeerService, renderPeerPairingCode } from "./peer-service"
 
 const serials =
@@ -34,13 +35,21 @@ it.skipIf(serials.length === 0)(
         path.join(os.tmpdir(), "eidos-issue348-")
       )
       const approvals: Promise<void>[] = []
-      const service = new PeerService(null, directory, (request) => {
+      let session = null
+      if (process.env.EIDOS_ANDROID_DIRECT_SPACE === "1") {
+        if (!serial.startsWith("emulator-"))
+          throw new Error("Use a disposable emulator for direct imports")
+        session = await createMobileSpaceFixture(directory)
+      }
+      const service = new PeerService(session, directory, (request) => {
         if (request)
           approvals.push(service.approve(true, request.id).then(() => {}))
       })
       try {
         const status = await service.start()
-        let invitation = status.invitation!
+        let invitation = session
+          ? (await service.invite(true)).invitation!
+          : status.invitation!
         if (process.env.EIDOS_348_BAD_PRIMARY) {
           const payload = JSON.parse(
             Buffer.from(
@@ -110,6 +119,7 @@ it.skipIf(serials.length === 0)(
         expect(output).toContain(
           process.env.EIDOS_348_PAIR_ONLY ? "OK (1 test)" : "OK (5 tests)"
         )
+        if (session) expect(approvals).toHaveLength(0)
         await Promise.all(approvals)
         expect(service.status().devices).toHaveLength(1)
       } finally {
@@ -125,7 +135,8 @@ it.skipIf(serials.length === 0)(
           ])
         } finally {
           await service.close()
-          await fs.rm(path.join(directory, "peer-sync"), {
+          await session?.close()
+          await fs.rm(session ? directory : path.join(directory, "peer-sync"), {
             recursive: true,
             force: true,
           })

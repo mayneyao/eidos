@@ -25,6 +25,9 @@ impl Default for Host {
 }
 impl Host {
     fn execute(&mut self, path: PathBuf, method: &str, request: Value) -> Result<Value> {
+        if let Some(operation) = method.strip_prefix("peer:") {
+            return crate::peer_state::execute(operation, request);
+        }
         if matches!(method, "runFileHook" | "prepareMarkdownRenameLinks") {
             return crate::execute(&path, method, request);
         }
@@ -250,6 +253,37 @@ mod tests {
         assert_eq!(rows["rows"][0]["values"][0], "iOS 离线");
         assert!(host.execute(path.clone(), "create", json!({})).is_err());
         assert!(host.execute(path, "executeSql", json!({})).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn peer_state_dispatches_via_c_ffi_without_closing_sessions() -> Result<()> {
+        let _guard = C_TRANSPORT_TEST_LOCK.lock().unwrap();
+        let path = CString::new("/")?;
+        let method = CString::new("peer:seedDecision")?;
+        let request = CString::new(r#"{"seeded":false,"alreadySeeded":true}"#)?;
+        unsafe {
+            let response = eidos_ios_execute(path.as_ptr(), method.as_ptr(), request.as_ptr());
+            let value: Value = serde_json::from_str(CStr::from_ptr(response).to_str()?)?;
+            eidos_ios_free(response);
+            assert_eq!(value["ok"], true);
+            assert_eq!(value["value"]["action"], "proceed");
+        }
+        let mut host = Host::default();
+        let stage = host.execute(
+            PathBuf::from("/"),
+            "peer:resolveStage",
+            json!({"current": "获取清单", "downloadPlanned": true}),
+        )?;
+        assert_eq!(stage["stage"], "downloading");
+        assert_eq!(stage["label"], "下载数据");
+        assert_eq!(stage["activity"], "syncing");
+        let backoff = host.execute(
+            PathBuf::from("/"),
+            "peer:backoffMillis",
+            json!({"consecutiveFailures": 4}),
+        )?;
+        assert_eq!(backoff["backoffMs"], 300_000);
         Ok(())
     }
 

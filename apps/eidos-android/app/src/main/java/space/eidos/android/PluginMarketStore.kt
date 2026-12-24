@@ -5,10 +5,6 @@ import android.net.Uri
 import android.util.AtomicFile
 import android.util.LruCache
 import java.io.File
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -29,14 +25,23 @@ data class MarketPlugin(
     internal val releaseKey get() = "$packageKey:$url"
 }
 
-internal data class MarketCatalog(val plugins: List<MarketPlugin>, val incomplete: Boolean)
-
 data class PreparedPlugin(
     val json: String,
     val manifest: JSONObject,
     val revision: String,
     val origin: String = tr("本地文件（未通过市场校验）"),
 )
+
+/** Inline progress for one marketplace package; fractions only come from real byte counts. */
+sealed interface PluginInstallProgress {
+    data object Downloading : PluginInstallProgress
+    data class Download(val bytesReceived: Long, val totalBytes: Long?) : PluginInstallProgress {
+        val fraction: Float?
+            get() = totalBytes?.takeIf { it > 0 }?.let { (bytesReceived.toFloat() / it).coerceIn(0f, 1f) }
+    }
+    data object Verifying : PluginInstallProgress
+    data object Installing : PluginInstallProgress
+}
 
 data class InstalledPlugin(val manifest: JSONObject, val revision: String, val enabled: Boolean) {
     val id
@@ -48,6 +53,7 @@ data class PluginNavigationPage(
     val viewId: String,
     val title: String,
     val revision: String,
+    val iconPaths: List<String> = emptyList(),
 ) {
     val key
         get() = "$pluginId/$viewId"
@@ -56,14 +62,32 @@ data class PluginNavigationPage(
 class PluginMarketStore internal constructor(
     private val context: Context,
     storageName: String,
-    private val downloadMarket: (String, Int) -> ByteArray,
+    private val bundledRegistry: () -> ByteArray? = { null },
+    private val downloadWithProgress:
+        (String, Int, (bytesReceived: Long, totalBytes: Long?) -> Unit) -> ByteArray,
 ) {
     constructor(context: Context, storageName: String = "plugin-market") :
-        this(context, storageName, PluginMarketTransport::download)
+        this(context, storageName, downloadWithProgress = { url, limit, onProgress ->
+            val preview = "plugins.mobile-v1.registry.json"
+            if (url == PluginMarketTransport.registryUrl && context.assets.list("editor")?.contains(preview) == true) {
+                context.assets.open("editor/$preview").use {
+                    PluginMarketTransport.bounded(it, limit, onProgress = onProgress)
+                }
+            } else PluginMarketTransport.download(url, limit, onProgress)
+        }, bundledRegistry = {
+            // Explicit preview is served from the editor bundle above and remains the only
+            // asset override; the fallback registry ships as a plain bundled asset instead.
+            kotlin.runCatching {
+                    context.assets.open(BUNDLED_REGISTRY_ASSET).use {
+                        PluginMarketTransport.bounded(it, MarketCatalogResolver.REGISTRY_LIMIT)
+                    }
+                }
+                .getOrNull()
+        })
 
     companion object {
         private val mutationLock = Any()
-        private val marketChecks = LruCache<String, Boolean>(1000)
+        const val BUNDLED_REGISTRY_ASSET = "plugins.mobile-v1.registry.json"
         private val marketArchives = object : LruCache<String, ByteArray>(16 * 1024 * 1024) {
             override fun sizeOf(key: String, value: ByteArray) = value.size
         }
@@ -71,12 +95,9 @@ class PluginMarketStore internal constructor(
 
     private val preferences = context.getSharedPreferences(storageName, Context.MODE_PRIVATE)
     private val directory = File(context.filesDir, "$storageName-packages")
-    private val marketIndex by lazy {
-        runCatching {
-            context.assets.open("editor/market-index.json").bufferedReader().use { JSONObject(it.readText()) }
-        }.getOrDefault(JSONObject())
-    }
-
+    private val catalogCacheFile = File(context.filesDir, "plugin-market-catalog.json")
+    private val catalogResolver =
+        MarketCatalogResolver<MarketPlugin>(catalogCacheFile, parse = { bytes -> parseMarket(bytes) })
     fun watch(changed: () -> Unit): () -> Unit {
         val listener =
             android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> changed() }
@@ -90,94 +111,67 @@ class PluginMarketStore internal constructor(
                 it.enabled && it.id == view.id.substringBefore('/') && it.revision == view.revision
             }
 
-    private suspend fun marketEntries(): List<MarketPlugin> =
+    /**
+     * Network first, then the last validated catalog cached on disk, then the bundled registry.
+     * Status comes along so the UI can say which source is on screen instead of one generic error.
+     */
+    internal suspend fun marketCatalog(): MarketCatalogResult<MarketPlugin> =
         withContext(Dispatchers.IO) {
-            val root =
-                JSONObject(
-                    String(
-                        downloadMarket(
-                            PluginMarketTransport.registryUrl,
-                            2 * 1024 * 1024,
-                        ),
-                        Charsets.UTF_8,
-                    )
-                )
-            require(root.getInt("schemaVersion") == 1) { tr("不支持的插件市场目录") }
-            val items = root.getJSONArray("plugins")
-            require(items.length() <= 1000)
-            val ids = mutableSetOf<String>()
-            (0 until items.length()).map { index ->
-                val p = items.getJSONObject(index)
-                val id = p.getString("id")
-                val version = p.getString("version")
-                val repo = p.getString("repo")
-                val tag = p.getString("tag")
-                val asset = p.getString("asset")
-                val hash = p.getString("sha256")
-                require(id.matches(Regex("[a-z][a-z0-9.-]{1,127}")) && ids.add(id))
-                require(version.matches(Regex("\\d+\\.\\d+\\.\\d+(?:-[a-zA-Z0-9.-]+)?")))
-                require(
-                    repo.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*"))
-                )
-                require(tag.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]*")))
-                require(asset == "$id-$version.eidos-plugin" && hash.matches(Regex("[a-f0-9]{64}")))
-                preferences.edit().putString("readme-repo:$id", repo).apply()
-                MarketPlugin(
-                    id,
-                    p.getString("name").take(128),
-                    p.getString("description").take(1024),
-                    version,
-                    "https://github.com/$repo/releases/download/$tag/$asset",
-                    hash,
-                    p.optString("category").take(64),
-                    p.optJSONObject("icon"),
-                )
-            }
+            catalogResolver.resolve(
+                fetch = {
+                    downloadWithProgress(PluginMarketTransport.registryUrl, MarketCatalogResolver.REGISTRY_LIMIT) { _, _ -> }
+                },
+                bundled = bundledRegistry,
+            )
         }
 
-    internal suspend fun market(onProgress: (List<MarketPlugin>) -> Unit = {}): MarketCatalog {
-        val entries = marketEntries().filterNot { marketIndex.optJSONObject("held")?.has(it.packageKey) == true }
-        val seeded = marketIndex.optJSONObject("checked")
-        val checked = entries.associateWith { entry ->
-            marketChecks.get(entry.releaseKey) ?: seeded?.opt(entry.releaseKey) as? Boolean
-        }
-        val accepted = checked.filterValues { it == true }.keys.toMutableSet()
-        onProgress(entries.filter(accepted::contains))
-        var incomplete = false
-        for (batch in entries.filter { checked[it] == null }.chunked(3)) {
-            val archives = coroutineScope {
-                batch.map { entry ->
-                    async {
-                        try {
-                            Result.success(marketArchive(entry))
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            Result.failure(error)
-                        }
-                    }
-                }.awaitAll()
+    internal suspend fun market(): List<MarketPlugin> = marketCatalog().plugins
+
+    private fun parseMarket(bytes: ByteArray): List<MarketPlugin> {
+        val root = JSONObject(String(bytes, Charsets.UTF_8))
+        require(root.getInt("schemaVersion") == 1) { tr("不支持的插件市场目录") }
+        val items = root.getJSONArray("plugins")
+        require(items.length() <= 1000)
+        val ids = mutableSetOf<String>()
+        return (0 until items.length()).map { index ->
+            val p = items.getJSONObject(index)
+            val id = p.getString("id")
+            val version = p.getString("version")
+            val repo = p.getString("repo")
+            val tag = p.getString("tag")
+            val asset = p.getString("asset")
+            val hash = p.getString("sha256")
+            require(id.matches(Regex("[a-z][a-z0-9.-]{1,127}")) && ids.add(id))
+            require(version.matches(Regex("\\d+\\.\\d+\\.\\d+(?:-[a-zA-Z0-9.-]+)?")))
+            require(
+                repo.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*"))
+            )
+            require(tag.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]*")))
+            require(asset == "$id-$version.eidos-plugin" && hash.matches(Regex("[a-f0-9]{64}")))
+            preferences.edit().putString("readme-repo:$id", repo).apply()
+            val localization = p.optJSONObject("localization")
+            val messages = localization?.optJSONObject("messages")
+            val localized = messages?.optJSONObject(AppLanguage.localeTag())
+                ?: messages?.optJSONObject(AppLanguage.locale())
+            fun display(key: String): String {
+                val token = localization?.optString(key)?.removeSurrounding("%").orEmpty()
+                return localized?.optString(token)?.takeIf { it.isNotBlank() } ?: p.getString(key)
             }
-            batch.zip(archives).forEach { (entry, archive) ->
-                try {
-                    prepareMarketArchive(entry, archive.getOrThrow())
-                    marketChecks.put(entry.releaseKey, true)
-                    accepted.add(entry)
-                } catch (rejected: PluginPackageValidation.Rejected) {
-                    marketChecks.put(entry.releaseKey, false)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    incomplete = true
-                }
-            }
-            onProgress(entries.filter(accepted::contains))
+            MarketPlugin(
+                id,
+                display("name").take(128),
+                display("description").take(1024),
+                version,
+                "https://github.com/$repo/releases/download/$tag/$asset",
+                hash,
+                p.optString("category").take(64),
+                p.optJSONObject("icon"),
+            )
         }
-        return MarketCatalog(entries.filter(accepted::contains), incomplete)
     }
 
     internal suspend fun marketEntry(id: String): MarketPlugin =
-        marketEntries().firstOrNull { it.id == id } ?: error(tr("无效市场条目"))
+        market().firstOrNull { it.id == id } ?: error(tr("无效市场条目"))
 
     suspend fun readme(id: String): JSONObject? =
         withContext(Dispatchers.IO) {
@@ -190,7 +184,7 @@ class PluginMarketStore internal constructor(
                 return@withContext cached.put("cached", true)
             }
             try {
-                if (!preferences.contains("readme-repo:$id")) marketEntries()
+                if (!preferences.contains("readme-repo:$id")) market()
                 val repo = preferences.getString("readme-repo:$id", null) ?: return@withContext null
                 var failure: Exception? = null
                 for (branch in listOf("main", "master")) {
@@ -219,17 +213,31 @@ class PluginMarketStore internal constructor(
             }
         }
 
-    private suspend fun marketArchive(entry: MarketPlugin): ByteArray =
+    private suspend fun marketArchive(
+        entry: MarketPlugin,
+        onProgress: (PluginInstallProgress) -> Unit,
+    ): ByteArray =
         withContext(Dispatchers.IO) {
-            marketArchives.get(entry.releaseKey) ?: downloadMarket(entry.url, PluginMarketTransport.packageLimit)
-                .also { bytes ->
+            marketArchives.get(entry.releaseKey) ?: run {
+                onProgress(PluginInstallProgress.Downloading)
+                downloadWithProgress(entry.url, PluginMarketTransport.packageLimit) { received, total ->
+                    onProgress(PluginInstallProgress.Download(received, total))
+                }.also { bytes ->
+                    onProgress(PluginInstallProgress.Verifying)
                     require(PluginMarketTransport.hash(bytes) == entry.hash) { tr("插件校验和与市场目录不一致") }
                     marketArchives.put(entry.releaseKey, bytes)
                 }
+            }
         }
 
-    suspend fun prepare(entry: MarketPlugin): PreparedPlugin =
-        prepareMarketArchive(entry, marketArchive(entry))
+    suspend fun prepare(
+        entry: MarketPlugin,
+        onProgress: (PluginInstallProgress) -> Unit = {},
+    ): PreparedPlugin {
+        val bytes = marketArchive(entry, onProgress)
+        onProgress(PluginInstallProgress.Verifying)
+        return prepareMarketArchive(entry, bytes)
+    }
 
     private suspend fun prepareMarketArchive(entry: MarketPlugin, bytes: ByteArray): PreparedPlugin {
         val prepared = prepareBytes(bytes)
@@ -326,11 +334,14 @@ class PluginMarketStore internal constructor(
                             it.optString("id") == placement.optString("view") &&
                                 it.optString("kind") == "page"
                         } ?: return@mapNotNull null
+                    val paths = view.optJSONObject("icon")?.optJSONArray("paths")
+                        ?: plugin.manifest.optJSONObject("icon")?.optJSONArray("paths")
                     PluginNavigationPage(
                         plugin.id,
                         view.getString("id"),
                         view.getString("title"),
                         plugin.revision,
+                        if (paths == null) emptyList() else List(minOf(16, paths.length())) { paths.optString(it) },
                     )
                 }
             }
@@ -342,8 +353,10 @@ class PluginMarketStore internal constructor(
         prepared: PreparedPlugin,
         enableInSpace: String? = null,
         makeDefault: Boolean = false,
+        onProgress: (PluginInstallProgress) -> Unit = {},
     ) =
         withContext(Dispatchers.IO) {
+            onProgress(PluginInstallProgress.Installing)
             val operation = currentCoroutineContext()
             synchronized(mutationLock) {
                 operation.ensureActive()

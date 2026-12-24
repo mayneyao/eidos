@@ -18,7 +18,7 @@ internal object PeerAutoSync {
 
     fun schedule(context: Context, soon: Boolean = false) {
         val manager = WorkManager.getInstance(context)
-        if (SpaceCatalog(context).peerLocalSpaces().isEmpty()) {
+        if (SpaceCatalog(context).peerLocalSpaces().none { it.autoReceive }) {
             manager.cancelUniqueWork(periodic)
             return
         }
@@ -36,7 +36,9 @@ internal object PeerAutoSync {
             val changed = mutableSetOf<String>()
             // Each association retains its device fingerprint and remote Space ID.
             // Failure on one device must not prevent other paired devices updating.
-            val spaces = SpaceCatalog(context).peerLocalSpaces()
+            val catalog = SpaceCatalog(context)
+            val statusStore = PeerSpaceSyncStatusStore(context)
+            val spaces = catalog.peerLocalSpaces().filter { it.autoReceive }
             val prefs = context.getSharedPreferences("peer-auto-sync", Context.MODE_PRIVATE)
             val start = if (spaces.isEmpty()) 0 else prefs.getInt("cursor", 0).mod(spaces.size)
             if (spaces.isNotEmpty()) prefs.edit().putInt("cursor", (start + 1).mod(spaces.size)).apply()
@@ -47,14 +49,27 @@ internal object PeerAutoSync {
                     if (active.isEmpty()) rotated else active + rotated.filter { it.id != prioritySpaceId }
                 } else rotated
             for (local in ordered) {
+                val now = System.currentTimeMillis()
+                val currentStatus = statusStore.get(local.id)
+                if (!currentStatus.shouldAttemptAutoReceive(now)) continue
                 val lease = BackgroundSyncGate.lanLease() ?: break
                 try {
                     withTimeout(30_000) {
                         val saved = PeerConnection.load(context, local.id) ?: return@withTimeout
-                        if (saved.fingerprint != local.fingerprint) return@withTimeout
+                        if (saved.fingerprint != local.fingerprint) {
+                            statusStore.save(
+                                local.id,
+                                recordPeerAutoOutcome(currentStatus, "skipped:peer_changed", System.currentTimeMillis()),
+                            )
+                            return@withTimeout
+                        }
                         val connection = PeerConnection.reconnect(context, saved, local.remoteId)
                         val outcome = SpaceRepository(context, local.id).pullPeerUpdates(connection, local.remoteId) {
-                            BackgroundSyncGate.lanAllowed(lease)
+                            catalog.autoReceive(local.id) && BackgroundSyncGate.lanAllowed(lease)
+                        }
+                        val nextStatus = recordPeerAutoOutcome(currentStatus, outcome, System.currentTimeMillis())
+                        if (nextStatus != currentStatus) {
+                            statusStore.save(local.id, nextStatus)
                         }
                         if (outcome == "updated") {
                             changed.add(local.id)
@@ -63,12 +78,20 @@ internal object PeerAutoSync {
                         }
                     }
                 } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
-                    // Bounded best-effort attempt. A future foreground/worker run retries.
+                    // Bounded best-effort attempt. Record bounded backoff and continue with other Spaces.
+                    statusStore.save(
+                        local.id,
+                        recordPeerSyncFailure(currentStatus, error, System.currentTimeMillis(), isAutoReceive = true),
+                    )
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: Exception) {
+                } catch (error: Exception) {
                     // Offline, revoked, old gateway, dirty and diverged histories stay local.
+                    statusStore.save(
+                        local.id,
+                        recordPeerSyncFailure(currentStatus, error, System.currentTimeMillis(), isAutoReceive = true),
+                    )
                 }
             }
             changed

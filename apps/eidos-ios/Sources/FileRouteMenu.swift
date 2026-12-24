@@ -9,6 +9,7 @@ struct FileRouteMenu: View {
     let renamed: (URL) -> Void
     let removed: () -> Void
     let refresh: () -> Void
+    @State private var confirmingTrash = false
     @State private var favorite = false
     @State private var views: [PluginNavigationPage] = []
     @State private var hasFileDefault = false
@@ -49,11 +50,24 @@ struct FileRouteMenu: View {
                 saved { current in export = try space.exportSnapshot(current) }
             }
             Button(tr("移到回收站"), systemImage: "trash", role: .destructive) {
-                saved { current in try space.trash(current); removed() }
+                confirmingTrash = true
             }
-        } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+        } label: { Image(systemName: "ellipsis").foregroundStyle(Color(uiColor: .label)).frame(width: 44, height: 44) }
         .accessibilityLabel(tr("文件操作"))
         .disabled(busy)
+        .sheet(isPresented: $confirmingTrash) {
+            TrashConfirmation(file: file, cancel: { confirmingTrash = false }) {
+                let target = file
+                confirmingTrash = false
+                saved { current in
+                    guard current.standardizedFileURL.path == target.standardizedFileURL.path else {
+                        throw LocalError.message(tr("当前 Space 已变更，请重新确认删除"))
+                    }
+                    try space.trash(current)
+                    removed()
+                }
+            }
+        }
         .task(id: file) {
             do {
                 favorite = try FileActivity.load(space).favorites.contains(FileActivity.path(file, space: space))

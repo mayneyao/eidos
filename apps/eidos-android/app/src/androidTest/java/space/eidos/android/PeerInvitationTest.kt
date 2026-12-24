@@ -17,8 +17,17 @@ class PeerInvitationTest {
     @Test fun legacyCodeAndDeduplicatedCandidates() {
         val legacy = parse(payload())
         assertEquals(listOf(legacy.url), legacy.urls)
+        assertFalse(legacy.openSpace)
         val current = parse(payload().put("urls", JSONArray(listOf(legacy.url, "https://10.0.0.2:4567"))))
         assertEquals(listOf(legacy.url, "https://10.0.0.2:4567"), current.urls)
+    }
+
+    @Test fun openSpaceInvitationParsesTargetFlag() {
+        val direct = parse(payload().put("openSpace", true))
+        assertTrue(direct.openSpace)
+        assertEquals("device", direct.space)
+        // Non-boolean openSpace values are treated as absent, not as a target request.
+        assertFalse(parse(payload().put("openSpace", "true")).openSpace)
     }
 
     @Test fun rejectsMalformedOrOversizedAlternatives() {

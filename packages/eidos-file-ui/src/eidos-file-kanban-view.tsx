@@ -1,5 +1,9 @@
 import type { EidosFileRecordFocus } from "./eidos-file-record-focus"
 import {
+  MobileDraftContext,
+  useMobileDraftDefaults,
+} from "./mobile-draft-context"
+import {
   memo,
   createContext,
   useCallback,
@@ -110,6 +114,7 @@ export interface EidosFileKanbanGroup {
 }
 
 interface EidosFileKanbanMoveOption {
+  color?: string
   id: string
   label: string
 }
@@ -666,16 +671,19 @@ const EidosFileKanbanVirtualCard = memo(function EidosFileKanbanVirtualCard({
 
 const EidosFileKanbanCreateRecord = memo(function EidosFileKanbanCreateRecord({
   group,
+  groupField,
   disabled,
   visible,
   onCreate,
 }: {
   group: EidosFileKanbanGroup
+  groupField?: EidosFileFieldInfo
   disabled: boolean
   visible: boolean
   onCreate: (group: EidosFileKanbanGroup, title: string) => Promise<void>
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
+  const draftHost = useContext(MobileDraftContext)
   const [adding, setAdding] = useState(false)
   const [title, setTitle] = useState("")
   const [creating, setCreating] = useState(false)
@@ -768,12 +776,18 @@ const EidosFileKanbanCreateRecord = memo(function EidosFileKanbanCreateRecord({
       className="h-7 justify-start gap-1.5 text-[11px] text-muted-foreground"
       disabled={disabled || !group.loaded}
       onClick={() => {
+        if (interactionMode === "mobile" && draftHost && groupField) {
+          draftHost.open({ [groupField.tableColumnName]: group.value })
+          return
+        }
         setCreateError(null)
         setAdding(true)
       }}
     >
       <Plus className="h-3.5 w-3.5" />
-      {t("Add record")}
+      {interactionMode === "mobile"
+        ? t("Add to “{group}”", { group: group.name })
+        : t("Add record")}
     </Button>
   )
 })
@@ -825,7 +839,7 @@ const EidosFileKanbanColumn = memo(function EidosFileKanbanColumn({
   collapsed: boolean
   onCollapsedChange: (groupKey: string, collapsed: boolean) => void
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
   const scrollRef = useRef<HTMLDivElement>(null)
   const getVirtualCardKey = useCallback(
     (index: number) => `${group.key}:${index}`,
@@ -845,7 +859,7 @@ const EidosFileKanbanColumn = memo(function EidosFileKanbanColumn({
     getScrollElement: () => scrollRef.current,
     estimatedItemSize: estimatedKanbanCardHeight(cardLayout),
     getItemKey: getVirtualCardKey,
-    gap: 8,
+    gap: interactionMode === "mobile" ? 9 : 8,
     initialRect: { width, height: 560 },
     overscan: 3,
     useAnimationFrameWithResizeObserver: true,
@@ -920,48 +934,50 @@ const EidosFileKanbanColumn = memo(function EidosFileKanbanColumn({
         backgroundColor: `${color}14`,
       }}
     >
-      <KanbanHeader>
-        <div
-          className={cn(
-            "flex min-h-7 items-center gap-2",
-            collapsed && "flex-col"
-          )}
-        >
-          <span
-            className="h-2.5 w-2.5 shrink-0 rounded-full border border-foreground/10"
-            style={{ backgroundColor: color }}
-          />
-          {collapsed ? (
-            <button
-              type="button"
-              className="flex min-h-7 flex-1 items-center rounded-sm text-[11px] font-medium outline-hidden [writing-mode:vertical-rl] focus-visible:ring-1 focus-visible:ring-ring"
-              aria-label={t("Expand {group}", { group: group.name })}
-              onClick={() => onCollapsedChange(group.key, false)}
-            >
-              {group.name} · {group.total}
-            </button>
-          ) : (
-            <>
-              <span className="min-w-0 flex-1 truncate text-xs font-medium">
-                {group.name}
-              </span>
-              <span className="text-[11px] tabular-nums text-muted-foreground">
-                {group.total}
-              </span>
-              <Button
+      {(interactionMode !== "mobile" || collapsed) && (
+        <KanbanHeader>
+          <div
+            className={cn(
+              "flex min-h-7 items-center gap-2",
+              collapsed && "flex-col"
+            )}
+          >
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full border border-foreground/10"
+              style={{ backgroundColor: color }}
+            />
+            {collapsed ? (
+              <button
                 type="button"
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6"
-                aria-label={t("Collapse {group}", { group: group.name })}
-                onClick={() => onCollapsedChange(group.key, true)}
+                className="flex min-h-7 flex-1 items-center rounded-sm text-[11px] font-medium outline-hidden [writing-mode:vertical-rl] focus-visible:ring-1 focus-visible:ring-ring"
+                aria-label={t("Expand {group}", { group: group.name })}
+                onClick={() => onCollapsedChange(group.key, false)}
               >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-            </>
-          )}
-        </div>
-      </KanbanHeader>
+                {group.name} · {group.total}
+              </button>
+            ) : (
+              <>
+                <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                  {group.name}
+                </span>
+                <span className="text-[11px] tabular-nums text-muted-foreground">
+                  {group.total}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6"
+                  aria-label={t("Collapse {group}", { group: group.name })}
+                  onClick={() => onCollapsedChange(group.key, true)}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </Button>
+              </>
+            )}
+          </div>
+        </KanbanHeader>
+      )}
       {collapsed ? (
         <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
       ) : (
@@ -1080,6 +1096,9 @@ const EidosFileKanbanColumn = memo(function EidosFileKanbanColumn({
       )}
       <EidosFileKanbanCreateRecord
         group={group}
+        groupField={table.fields.find(
+          (field) => field.id === view.properties?.groupField
+        )}
         disabled={disabled}
         visible={!collapsed}
         onCreate={onCreate}
@@ -1232,11 +1251,31 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
     ]
   )
   const groupCount = boardGroups.length
+  const mobileBoard = interactionMode === "mobile"
+  const [activeLane, setActiveLane] = useState(0)
+  useMobileDraftDefaults(() => {
+    const lane = boardGroups[activeLane]
+    return lane && groupField
+      ? { [groupField.tableColumnName]: lane.value }
+      : {}
+  })
+  const laneBar = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const bar = laneBar.current
+    const button = bar?.children[activeLane] as HTMLElement | undefined
+    if (!bar || !button) return
+    const start = button.offsetLeft
+    const end = start + button.offsetWidth
+    if (start < bar.scrollLeft || end > bar.scrollLeft + bar.clientWidth) {
+      bar.scrollLeft = start - (bar.clientWidth - button.offsetWidth) / 2
+    }
+  }, [activeLane, groupCount])
   const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(
     new Set()
   )
   const [dragging, setDragging] = useState(false)
-  const columnWidth = cardWidth(view)
+  const columnWidth =
+    mobileBoard && !view.properties?.cardSize ? 294 : cardWidth(view)
   const positions = useRef(new Map<string, { group: string; index: number }>())
   const selection = useEidosFileGallerySelection({
     scrollRef: scrollContainerRef,
@@ -1365,6 +1404,7 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
       ...options.map((option) => ({
         id: groupKey(option.value),
         label: option.value,
+        color: option.color,
       })),
       { id: groupKey(null), label: t("No status") },
     ],
@@ -2269,7 +2309,39 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
       >
         {moveAnnouncement}
       </span>
-      <div className="relative min-w-0 flex-1">
+      <div
+        className={cn("relative min-w-0 flex-1", mobileBoard && "mobile-board")}
+      >
+        {mobileBoard && groupCount > 0 && (
+          <div
+            className="mobile-board-lanes"
+            ref={laneBar}
+            role="group"
+            aria-label={groupField.name}
+          >
+            {boardGroups.map((group, index) => (
+              <button
+                type="button"
+                key={group.key}
+                aria-pressed={index === activeLane}
+                onClick={() => {
+                  if (collapsedGroupKeys.has(group.key))
+                    setGroupCollapsed(group.key, false)
+                  columnVirtualizer.scrollToIndex(index, { align: "start" })
+                }}
+              >
+                <i
+                  aria-hidden="true"
+                  style={{
+                    backgroundColor: eidosFileOptionColor(group.color, theme),
+                  }}
+                />
+                <span>{group.name}</span>
+                <small>{group.total}</small>
+              </button>
+            ))}
+          </div>
+        )}
         {countsError !== null && hasUsableBoard ? (
           <div
             className="absolute inset-x-3 top-3 z-20 flex h-8 items-center justify-center gap-2 border bg-background px-3 text-[11px] text-muted-foreground shadow-sm"
@@ -2292,6 +2364,34 @@ export const EidosFileKanbanView = memo(function EidosFileKanbanView({
         <div
           ref={scrollContainerRef}
           data-eidos-file-kanban-scroll
+          onScroll={
+            mobileBoard
+              ? (event) => {
+                  const { scrollLeft, clientWidth, scrollWidth } =
+                    event.currentTarget
+                  if (
+                    scrollLeft > 0 &&
+                    scrollWidth - clientWidth - scrollLeft <= 1
+                  ) {
+                    setActiveLane(Math.max(0, groupCount - 1))
+                    return
+                  }
+                  const closest = columnVirtualizer
+                    .getVirtualItems()
+                    .reduce<number>(
+                      (best, item) =>
+                        Math.abs(item.start - scrollLeft) <
+                        Math.abs(
+                          (estimatedColumnStarts[best] ?? 0) - scrollLeft
+                        )
+                          ? item.index
+                          : best,
+                      0
+                    )
+                  setActiveLane(closest)
+                }
+              : undefined
+          }
           data-eidos-file-selection-count={selection.selectedIds.size}
           data-eidos-file-view-focus
           tabIndex={-1}

@@ -1,12 +1,11 @@
+import { useEidosFileUI } from "../context"
 import { useCallback, useMemo } from "react"
-import type { EidosFileRowQuery } from "@eidos.space/eidos-file"
+import { eidosFileFeedRowQuery } from "../eidos-file-view-query"
 import { Newspaper } from "lucide-react"
 
 import type { EidosFileViewRendererProps } from "../eidos-file-editor-view"
-import { eidosFileFieldKey } from "../eidos-file-field-visibility"
 import {
   EidosFileFeedView,
-  eidosFileFeedCreatedField,
   eidosFileFeedProjection,
 } from "../eidos-file-feed-view"
 import { EidosFileRendererFieldPropertyPanel } from "../eidos-file-renderer-field-property-panel"
@@ -14,23 +13,21 @@ import { defineEidosFilePlugin } from "../plugin"
 
 function EidosFileFeedRenderer(props: EidosFileViewRendererProps) {
   const { source, table, view, query, disabled, reloadToken, onError } = props
+  const { interactionMode } = useEidosFileUI()
   const projection = useMemo(
-    () => (view ? eidosFileFeedProjection(table) : undefined),
-    [table, view]
+    () =>
+      view
+        ? eidosFileFeedProjection(
+            table,
+            interactionMode === "mobile" ? view : undefined
+          )
+        : undefined,
+    [table, view, interactionMode]
   )
-  const createdField = useMemo(
-    () => eidosFileFeedCreatedField(table.fields),
-    [table.fields]
+  const feedQuery = useMemo(
+    () => eidosFileFeedRowQuery(table.fields, query),
+    [table.fields, query]
   )
-  const feedQuery = useMemo<EidosFileRowQuery>(() => {
-    if (!createdField || (query.sorts && query.sorts.length > 0)) return query
-    return {
-      ...query,
-      sorts: [
-        { field: eidosFileFieldKey(createdField), direction: "desc" as const },
-      ],
-    }
-  }, [createdField, query])
   const loadPage = useCallback(
     (offset: number, limit: number, totalHint?: number, cursor?: string) =>
       source.getPage(
@@ -55,6 +52,9 @@ function EidosFileFeedRenderer(props: EidosFileViewRendererProps) {
       searchResultIndex={props.searchResultIndex}
       recordFocus={props.recordFocus}
       loadPage={loadPage}
+      loadRecord={
+        source.getRow ? (id) => source.getRow!(table.table.id, id) : undefined
+      }
       onOpenRecord={
         props.onOpenRecord || props.onInspectedRowChange
           ? (row) =>

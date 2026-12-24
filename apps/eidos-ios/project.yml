@@ -17,10 +17,17 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+        excludes:
+          # Temporarily removed with the mobile Eidos Publish entry points;
+          # PublishView.swift stays in the tree, dormant and uncompiled.
+          - PublishView.swift
       - path: Shared
       - path: Assets.xcassets
       - path: Resources
       - path: ../../packages/mobile-plugin-host/locales
+        type: folder
+        buildPhase: resources
+      - path: ../../packages/mobile-plugin-host/registry
         type: folder
         buildPhase: resources
       - path: build/editor

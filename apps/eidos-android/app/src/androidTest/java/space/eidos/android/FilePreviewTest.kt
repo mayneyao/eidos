@@ -39,12 +39,13 @@ class FilePreviewTest {
             compose.waitUntil(15_000) {
                 !model.state.value.busy && model.state.value.folder == folder
             }
-            compose.onNodeWithText(image.name).performClick()
+            compose.onNodeWithText(image.nameWithoutExtension).performClick()
             compose.waitUntil(15_000) { model.state.value.attachmentPreview != null }
             compose.onNodeWithContentDescription(image.name).assertIsDisplayed()
             assertEquals(Color.GREEN, model.state.value.attachmentPreview!!.image!!.getPixel(0, 0))
             compose.onNodeWithText("关闭预览").performClick()
             assertEquals(folder, model.state.value.folder)
+            assertEquals("$folder/${image.name}", model.state.value.recent.first().path)
             compose.onNodeWithText(ordinary.name).performClick()
             compose.waitUntil(15_000) { model.state.value.attachmentPreview != null }
             compose.onNodeWithText("打开方式").assertIsDisplayed()
@@ -59,6 +60,7 @@ class FilePreviewTest {
             compose.onNodeWithText("关闭预览").performClick()
             Files.createSymbolicLink(File(root, "$folder/link.bin").toPath(), ordinary.toPath())
             assertTrue(runCatching { repo.filePreview("$folder/link.bin") }.isFailure)
+            assertEquals(listOf("$folder/${ordinary.name}", "$folder/${image.name}"), repo.recent().map { it.path })
             assertNull(model.state.value.error)
         } finally {
             compose.runOnUiThread { model.viewModelScope.cancel() }

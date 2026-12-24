@@ -106,10 +106,24 @@ final class LocalSpace {
         }
         return url
     }
-    func create(markdown: Bool, in directory: URL? = nil) throws -> URL {
+    func create(markdown: Bool, in directory: URL? = nil, named name: String? = nil) throws -> URL {
         let parent = try checked(directory ?? root, allowRoot: true)
-        let url = availableURL("Untitled", extension: markdown ? "md" : "eidos", in: parent)
-        if markdown { try Data().write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen]) }
+        let ext = markdown ? "md" : "eidos"
+        let url: URL
+        if let name {
+            let entered = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            try Self.validateName(entered)
+            let filename = entered.lowercased().hasSuffix("." + ext) ? entered : entered + "." + ext
+            try Self.validateName(filename)
+            url = parent.appendingPathComponent(filename)
+            guard !FileManager.default.fileExists(atPath: url.path),
+                  (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) == nil else {
+                throw LocalError.message(tr("同名文件已存在"))
+            }
+        } else {
+            url = availableURL("Untitled", extension: ext, in: parent)
+        }
+        if markdown { try Data().write(to: url, options: [.withoutOverwriting, .completeFileProtectionUnlessOpen]) }
         else { _ = try Runtime.call(url, "create", ["title":url.deletingPathExtension().lastPathComponent, "locale":AppLanguage.locale]) }
         return url
     }

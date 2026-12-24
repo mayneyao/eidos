@@ -49,7 +49,21 @@ import { cn } from "./lib/cn"
 import { useEidosFileUI } from "./context"
 import { useEidosFileTableActions } from "./table-actions"
 import type { EidosFileEditorDataSource } from "./data-source"
-import { EidosFileFieldFilterEditor } from "./eidos-file-query-toolbar"
+import { Dialog } from "radix-ui"
+import {
+  ArrowLeft,
+  MoreHorizontal,
+  X,
+  ListFilter,
+  ArrowDownAZ,
+  ArrowDownZA,
+  Settings,
+} from "lucide-react"
+import {
+  MobileColumnCondition,
+  directFieldFilterRuleIndex,
+  EidosFileFieldFilterEditor,
+} from "./eidos-file-query-toolbar"
 import {
   ActionSubmenu,
   EidosFileCellActions,
@@ -111,6 +125,7 @@ const MenuItem = forwardRef<
 
 export function EidosFileFieldMenu({
   onRestoreFocus,
+  columnContext,
   state,
   open,
   sortDirection,
@@ -135,6 +150,7 @@ export function EidosFileFieldMenu({
   onHide,
   onDelete,
 }: {
+  columnContext?: { label: string; tableId: string; search?: string }
   onRestoreFocus?: () => void
   state: EidosFileFieldMenuState | null
   open: boolean
@@ -169,7 +185,10 @@ export function EidosFileFieldMenu({
   onHide: (field: EidosFileFieldInfo) => void
   onDelete: (field: EidosFileFieldInfo) => void
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
+  const mobile = interactionMode === "mobile"
+  const [expanded, setExpanded] = useState(false)
+  const [calculating, setCalculating] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const [filtering, setFiltering] = useState(false)
   const [editingProperty, setEditingProperty] = useState(false)
@@ -186,6 +205,8 @@ export function EidosFileFieldMenu({
         ?.focus({ preventScroll: true })
   }, [editingProperty, filtering])
   useEffect(() => {
+    setExpanded(false)
+    setCalculating(false)
     setFiltering(false)
     setEditingProperty(false)
   }, [state, open])
@@ -206,6 +227,39 @@ export function EidosFileFieldMenu({
     })
   }
 
+  const propertyAction = state && (
+    <>
+      {onEditProperty || onFieldUpdate ? (
+        <MenuItem
+          data-field-edit-property-trigger
+          disabled={
+            !canEditStructure || isOptionalEidosFileSystemField(state.field)
+          }
+          onClick={() => {
+            if (interactionMode === "mobile" && onEditProperty) {
+              run(() => onEditProperty(state.field))
+              return
+            }
+            if (onFieldUpdate) {
+              setEditingProperty(true)
+              return
+            }
+            if (!onEditProperty) return
+            run(() => onEditProperty(state.field))
+          }}
+        >
+          {mobile ? (
+            <Settings />
+          ) : (
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+          )}
+          {t(mobile ? "Field properties" : "Edit property")}
+          {mobile && <ChevronRight className="ml-auto" />}
+        </MenuItem>
+      ) : null}
+      <div className="my-1 h-px bg-border/70" role="separator" />
+    </>
+  )
   return (
     <Popover open={open} onOpenChange={changeOpen}>
       <PopoverAnchor asChild>
@@ -243,6 +297,54 @@ export function EidosFileFieldMenu({
               ? "eidos-settings-popover w-72 overflow-y-auto p-0"
               : "w-56 p-1"
         )}
+        mobileHeader={
+          mobile && state && !editingProperty ? (
+            filtering && columnContext ? (
+              <header className="mobile-query-header">
+                <button
+                  type="button"
+                  aria-label={t("Back")}
+                  onClick={() => {
+                    if (!filterPendingRef.current) setFiltering(false)
+                  }}
+                >
+                  <ArrowLeft size={20} />
+                </button>
+                <div className="min-w-0">
+                  <Dialog.Title>
+                    {t(
+                      directFieldFilterRuleIndex(filter, state.field) >= 0
+                        ? "Edit condition"
+                        : "Add condition"
+                    )}
+                  </Dialog.Title>
+                  <p className="truncate">{columnContext.label}</p>
+                </div>
+                <Dialog.Close aria-label={t("Close")}>
+                  <X size={20} />
+                </Dialog.Close>
+              </header>
+            ) : !filtering ? (
+              <header className="mobile-column-header">
+                <Dialog.Title className="min-w-0 flex-1 truncate">
+                  {eidosFileFieldDisplayName(state.field)}
+                </Dialog.Title>
+                <button
+                  type="button"
+                  data-column-more
+                  aria-label={t("More actions")}
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  <MoreHorizontal size={20} />
+                </button>
+                <Dialog.Close aria-label={t("Close")}>
+                  <X size={20} />
+                </Dialog.Close>
+              </header>
+            ) : undefined
+          ) : undefined
+        }
         role={filtering || editingProperty ? "dialog" : "menu"}
         aria-label={
           state
@@ -285,25 +387,40 @@ export function EidosFileFieldMenu({
         }}
       >
         {state && filtering && onFilterChange ? (
-          <EidosFileFieldFilterEditor
-            field={state.field}
-            value={filter}
-            source={source}
-            disabled={!canUpdateView}
-            onChange={onFilterChange}
-            onBack={() => {
-              setFiltering(false)
-              requestAnimationFrame(() => {
-                menuRef.current
-                  ?.querySelector<HTMLElement>("[data-field-filter-trigger]")
-                  ?.focus({ preventScroll: true })
-              })
-            }}
-            onClose={() => onOpenChange(false)}
-            onPendingChange={(pending) => {
-              filterPendingRef.current = pending
-            }}
-          />
+          mobile && columnContext ? (
+            <MobileColumnCondition
+              field={state.field}
+              value={filter}
+              source={source}
+              context={columnContext}
+              disabled={!canUpdateView}
+              onChange={onFilterChange}
+              onClose={() => onOpenChange(false)}
+              onPendingChange={(v) => {
+                filterPendingRef.current = v
+              }}
+            />
+          ) : (
+            <EidosFileFieldFilterEditor
+              field={state.field}
+              value={filter}
+              source={source}
+              disabled={!canUpdateView}
+              onChange={onFilterChange}
+              onBack={() => {
+                setFiltering(false)
+                requestAnimationFrame(() => {
+                  menuRef.current
+                    ?.querySelector<HTMLElement>("[data-field-filter-trigger]")
+                    ?.focus({ preventScroll: true })
+                })
+              }}
+              onClose={() => onOpenChange(false)}
+              onPendingChange={(pending) => {
+                filterPendingRef.current = pending
+              }}
+            />
+          )
         ) : state && editingProperty && onFieldUpdate ? (
           <EidosFileFieldSettingsContent
             field={state.field}
@@ -321,36 +438,20 @@ export function EidosFileFieldMenu({
           />
         ) : state ? (
           <>
-            <div className="px-2 py-1.5">
-              <p className="truncate text-sm font-medium">
-                {eidosFileFieldDisplayName(state.field)}
-              </p>
-              <p className="text-xs capitalize text-muted-foreground">
-                {t(state.field.type)}
-              </p>
-            </div>
-            <div className="my-1 h-px bg-border/70" role="separator" />
-            {onEditProperty || onFieldUpdate ? (
-              <MenuItem
-                data-field-edit-property-trigger
-                disabled={
-                  !canEditStructure ||
-                  isOptionalEidosFileSystemField(state.field)
-                }
-                onClick={() => {
-                  if (onFieldUpdate) {
-                    setEditingProperty(true)
-                    return
-                  }
-                  if (!onEditProperty) return
-                  run(() => onEditProperty(state.field))
-                }}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                {t("Edit property")}
-              </MenuItem>
-            ) : null}
-            <div className="my-1 h-px bg-border/70" role="separator" />
+            {!mobile && (
+              <>
+                <div className="px-2 py-1.5">
+                  <p className="truncate text-sm font-medium">
+                    {eidosFileFieldDisplayName(state.field)}
+                  </p>
+                  <p className="text-xs capitalize text-muted-foreground">
+                    {t(state.field.type)}
+                  </p>
+                </div>
+                <div className="my-1 h-px bg-border/70" role="separator" />
+                {propertyAction}
+              </>
+            )}
             {onFilterChange &&
             eidosFileFieldQueryCapabilities(state.field).filterOperators
               .length > 0 ? (
@@ -359,16 +460,21 @@ export function EidosFileFieldMenu({
                 disabled={!canUpdateView}
                 onClick={() => setFiltering(true)}
               >
-                <Filter className="h-3.5 w-3.5" />
+                {mobile ? <ListFilter /> : <Filter className="h-3.5 w-3.5" />}
                 {t("Filter by this field")}
+                {mobile && <ChevronRight className="ml-auto" />}
               </MenuItem>
             ) : null}
             <MenuItem
               disabled={!canUpdateView}
               onClick={() => run(() => onSort(state.field, "asc"))}
             >
-              <ArrowUp className="h-3.5 w-3.5" />
-              {t("Sort ascending")}
+              {mobile ? <ArrowDownAZ /> : <ArrowUp className="h-3.5 w-3.5" />}
+              {t(
+                mobile
+                  ? "Sort by this field first (ascending)"
+                  : "Sort ascending"
+              )}
               {sortDirection === "asc" ? (
                 <span className="ml-auto text-[10px] text-muted-foreground">
                   {t("Active")}
@@ -379,8 +485,12 @@ export function EidosFileFieldMenu({
               disabled={!canUpdateView}
               onClick={() => run(() => onSort(state.field, "desc"))}
             >
-              <ArrowDown className="h-3.5 w-3.5" />
-              {t("Sort descending")}
+              {mobile ? <ArrowDownZA /> : <ArrowDown className="h-3.5 w-3.5" />}
+              {t(
+                mobile
+                  ? "Sort by this field first (descending)"
+                  : "Sort descending"
+              )}
               {sortDirection === "desc" ? (
                 <span className="ml-auto text-[10px] text-muted-foreground">
                   {t("Active")}
@@ -397,106 +507,141 @@ export function EidosFileFieldMenu({
               </MenuItem>
             ) : null}
             <div className="my-1 h-px bg-border/70" role="separator" />
-            <MenuItem
-              disabled={!canEditStructure}
-              onClick={() => run(() => onInsert(state.fieldIndex))}
-            >
-              <ArrowLeftToLine className="h-3.5 w-3.5" />
-              {t("Insert field left")}
-            </MenuItem>
-            <MenuItem
-              disabled={!canEditStructure}
-              onClick={() => run(() => onInsert(state.fieldIndex + 1))}
-            >
-              <ArrowRightToLine className="h-3.5 w-3.5" />
-              {t("Insert field right")}
-            </MenuItem>
-            {onToggleFreeze && (
-              <MenuItem
-                disabled={!canUpdateView}
-                onClick={() =>
-                  run(() => onToggleFreeze(state.fieldIndex, frozen))
-                }
-              >
-                {frozen ? (
-                  <PinOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Pin className="h-3.5 w-3.5" />
-                )}
-                {frozen ? t("Unfreeze columns") : t("Freeze to this field")}
-              </MenuItem>
-            )}
-            <MenuItem
-              disabled={!canUpdateView}
-              onClick={() => run(() => onHide(state.field))}
-            >
-              <EyeOff className="h-3.5 w-3.5" />
-              {t("Hide field")}
-            </MenuItem>
-            {onStatChange ? (
-              <ActionSubmenu
-                key={state.field.id}
-                title={t("Calculate")}
-                disabled={!canUpdateView}
-                getOptions={() =>
-                  [null, ...eidosFileColumnStatTypesForField(state.field)].map(
-                    (type) => ({
-                      id: type ?? "none",
-                      title: type
-                        ? t(eidosFileColumnStatLabel(type))
-                        : t("None"),
-                      icon: (
-                        <span
-                          aria-hidden="true"
-                          className="w-3.5 text-center text-muted-foreground"
-                        >
-                          {columnStatSymbol(type)}
-                        </span>
-                      ),
-                      checked: type === (statType ?? null),
-                      run: () => run(() => onStatChange(state.field, type)),
-                    })
-                  )
-                }
-              >
-                <MenuItem disabled={!canUpdateView}>
-                  <Calculator className="size-3.5" />
-                  <span className="min-w-0 flex-1 truncate">
-                    {t("Calculate")}
-                    {statType
-                      ? ` · ${t(eidosFileColumnStatLabel(statType))}`
-                      : ""}
-                  </span>
-                  <ChevronRight className="size-3.5" />
+            {mobile && propertyAction}
+            {(!mobile || expanded) && (
+              <>
+                <MenuItem
+                  disabled={!canEditStructure}
+                  onClick={() => run(() => onInsert(state.fieldIndex))}
+                >
+                  <ArrowLeftToLine className="h-3.5 w-3.5" />
+                  {t("Insert field left")}
                 </MenuItem>
-              </ActionSubmenu>
-            ) : onCalculate ? (
-              <MenuItem
-                disabled={!canUpdateView}
-                onClick={() => run(() => onCalculate(state))}
-              >
-                <Calculator className="h-3.5 w-3.5" />
-                <span className="min-w-0 flex-1 truncate">
-                  {t("Calculate")}
-                  {statType
-                    ? ` · ${t(eidosFileColumnStatLabel(statType))}`
-                    : ""}
-                </span>
-              </MenuItem>
-            ) : null}
-            <div className="my-1 h-px bg-border/70" role="separator" />
-            <MenuItem
-              destructive
-              disabled={
-                !canEditStructure ||
-                state.field.valueKind === "system" ||
-                state.field.settings?.isSystem === true
-              }
-              onClick={() => run(() => onDelete(state.field))}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {t("Delete field")}
-            </MenuItem>
+                <MenuItem
+                  disabled={!canEditStructure}
+                  onClick={() => run(() => onInsert(state.fieldIndex + 1))}
+                >
+                  <ArrowRightToLine className="h-3.5 w-3.5" />
+                  {t("Insert field right")}
+                </MenuItem>
+                {onToggleFreeze && (
+                  <MenuItem
+                    disabled={!canUpdateView}
+                    onClick={() =>
+                      run(() => onToggleFreeze(state.fieldIndex, frozen))
+                    }
+                  >
+                    {frozen ? (
+                      <PinOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Pin className="h-3.5 w-3.5" />
+                    )}
+                    {frozen ? t("Unfreeze columns") : t("Freeze to this field")}
+                  </MenuItem>
+                )}
+                <MenuItem
+                  disabled={!canUpdateView}
+                  onClick={() => run(() => onHide(state.field))}
+                >
+                  <EyeOff className="h-3.5 w-3.5" />
+                  {t("Hide field")}
+                </MenuItem>
+                {onStatChange && interactionMode === "mobile" ? (
+                  <>
+                    <MenuItem
+                      disabled={!canUpdateView}
+                      onClick={() => setCalculating(true)}
+                    >
+                      <Calculator className="size-3.5" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {t("Calculate")}
+                        {statType
+                          ? ` · ${t(eidosFileColumnStatLabel(statType))}`
+                          : ""}
+                      </span>
+                      <ChevronRight className="size-3.5" />
+                    </MenuItem>
+                    {calculating && (
+                      <EidosFileColumnStatMenu
+                        state={state}
+                        open
+                        value={statType}
+                        disabled={!canUpdateView}
+                        onOpenChange={setCalculating}
+                        onBack={() => setCalculating(false)}
+                        onChange={(type) =>
+                          run(() => onStatChange(state.field, type))
+                        }
+                      />
+                    )}
+                  </>
+                ) : onStatChange ? (
+                  <ActionSubmenu
+                    key={state.field.id}
+                    title={t("Calculate")}
+                    disabled={!canUpdateView}
+                    getOptions={() =>
+                      [
+                        null,
+                        ...eidosFileColumnStatTypesForField(state.field),
+                      ].map((type) => ({
+                        id: type ?? "none",
+                        title: type
+                          ? t(eidosFileColumnStatLabel(type))
+                          : t("None"),
+                        icon: (
+                          <span
+                            aria-hidden="true"
+                            className="w-3.5 text-center text-muted-foreground"
+                          >
+                            {columnStatSymbol(type)}
+                          </span>
+                        ),
+                        checked: type === (statType ?? null),
+                        run: () => run(() => onStatChange(state.field, type)),
+                      }))
+                    }
+                  >
+                    <MenuItem disabled={!canUpdateView}>
+                      <Calculator className="size-3.5" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {t("Calculate")}
+                        {statType
+                          ? ` · ${t(eidosFileColumnStatLabel(statType))}`
+                          : ""}
+                      </span>
+                      <ChevronRight className="size-3.5" />
+                    </MenuItem>
+                  </ActionSubmenu>
+                ) : onCalculate ? (
+                  <MenuItem
+                    disabled={!canUpdateView}
+                    onClick={() => run(() => onCalculate(state))}
+                  >
+                    <Calculator className="h-3.5 w-3.5" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {t("Calculate")}
+                      {statType
+                        ? ` · ${t(eidosFileColumnStatLabel(statType))}`
+                        : ""}
+                    </span>
+                  </MenuItem>
+                ) : null}
+                <div className="my-1 h-px bg-border/70" role="separator" />
+                <MenuItem
+                  destructive
+                  disabled={
+                    !canEditStructure ||
+                    state.field.valueKind === "system" ||
+                    state.field.settings?.isSystem === true
+                  }
+                  onClick={() => run(() => onDelete(state.field))}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t("Delete field")}
+                </MenuItem>
+              </>
+            )}
           </>
         ) : null}
       </PopoverContent>
@@ -667,7 +812,7 @@ export function EidosFileCellMenu({
   onDeleteRows: (ranges: EidosFileRowRange[]) => void
   onCloseAutoFocus?: (event: Event) => void
 }) {
-  const { translate: t, urlActions } = useEidosFileUI()
+  const { translate: t, urlActions, interactionMode } = useEidosFileUI()
   const dragging = useRef(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const run = (action: () => void) => {
@@ -750,7 +895,10 @@ export function EidosFileCellMenu({
                 group: "record" as const,
                 children: () =>
                   bulkFields.map((field) => {
-                    const Icon = eidosFileFieldTypeIcon(field.type)
+                    const Icon = eidosFileFieldTypeIcon(
+                      field.type,
+                      interactionMode
+                    )
                     return {
                       id: field.id,
                       title: field.name,

@@ -9,7 +9,15 @@ import {
   decodeEidosFileRelationIds,
   encodeEidosFileRelationIds,
 } from "@eidos.space/eidos-file"
-import { Link2, LoaderCircle, Search, Unlink } from "lucide-react"
+import {
+  Check,
+  ChevronRight,
+  Link2,
+  LoaderCircle,
+  Search,
+  Unlink,
+  X,
+} from "lucide-react"
 
 import { useEidosFileUI } from "./context"
 import { Button, Input } from "./ui/primitives"
@@ -18,7 +26,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/primitives"
 import { useEidosFileRelationListbox } from "./eidos-file-relation-listbox"
 import { EidosFileRelationOptionList } from "./eidos-file-relation-option-list"
 
-function selectedRelations(
+export function selectedRelations(
   row: EidosFileRow,
   field: EidosFileFieldInfo,
   unavailableTitle: string
@@ -42,6 +50,7 @@ export function EidosFileRecordRelationEditor({
   onSearch,
   onError,
   inline = false,
+  instant = false,
   readOnly = false,
 }: {
   row: EidosFileRow
@@ -54,18 +63,29 @@ export function EidosFileRecordRelationEditor({
   ) => Promise<EidosFileRelationValue[]>
   onError?: (error: unknown) => void
   inline?: boolean
+  instant?: boolean
   readOnly?: boolean
 }) {
-  const { translate: t, interactionMode } = useEidosFileUI()
+  const { translate: t, interactionMode, openRelationRecord } = useEidosFileUI()
   const mobile = interactionMode === "mobile"
+  const touch = mobile && inline
+  const target = field.property?.targetTableId
+  const [selectedTitles, setSelectedTitles] = useState(
+    new Map<string, string>()
+  )
+  const [resolvedQuery, setResolvedQuery] = useState("")
   const [open, setOpen] = useState(inline)
   const [query, setQuery] = useState("")
   const [options, setOptions] = useState<EidosFileRelationValue[]>([])
   const [loading, setLoading] = useState(false)
   const requestRef = useRef(0)
   const values = useMemo(
-    () => selectedRelations(row, field, t("Unavailable record")),
-    [field, row, t]
+    () =>
+      selectedRelations(row, field, t("Unavailable record")).map((value) => ({
+        ...value,
+        title: selectedTitles.get(value.id) ?? value.title,
+      })),
+    [field, row, t, selectedTitles]
   )
   const selectedIds = useMemo(
     () => new Set(values.map((value) => value.id)),
@@ -79,15 +99,22 @@ export function EidosFileRecordRelationEditor({
       return
     }
     const request = ++requestRef.current
+    if (touch) setLoading(true)
     const timer = setTimeout(
       () => {
         setLoading(true)
         void onSearch(field, query)
           .then((result) => {
-            if (request === requestRef.current) setOptions(result)
+            if (request === requestRef.current) {
+              setOptions(result)
+              setResolvedQuery(query)
+            }
           })
           .catch((error) => {
-            if (request === requestRef.current) onError?.(error)
+            if (request === requestRef.current) {
+              if (touch) setOptions([])
+              onError?.(error)
+            }
           })
           .finally(() => {
             if (request === requestRef.current) setLoading(false)
@@ -99,10 +126,12 @@ export function EidosFileRecordRelationEditor({
       clearTimeout(timer)
       if (requestRef.current === request) requestRef.current += 1
     }
-  }, [field, onError, onSearch, open, query, readOnly])
+  }, [field, onError, onSearch, open, query, readOnly, touch])
 
   const update = async (next: EidosFileRelationValue[]) => {
     if (disabled || readOnly) return
+    if (touch)
+      setSelectedTitles(new Map(next.map((item) => [item.id, item.title])))
     await onChange(encodeEidosFileRelationIds(next.map((value) => value.id)))
     if (!inline && field.property?.multiple === false) setOpen(false)
   }
@@ -112,7 +141,13 @@ export function EidosFileRecordRelationEditor({
       readOnly ? [] : options.filter((option) => !selectedIds.has(option.id)),
     [options, selectedIds, readOnly]
   )
-  const choices = useMemo(() => [...values, ...available], [available, values])
+  const choices = useMemo(() => {
+    if (touch && !readOnly) {
+      if (query !== resolvedQuery) return query.trim() ? [] : values
+      if (query.trim()) return options
+    }
+    return [...values, ...available]
+  }, [available, values, touch, query, resolvedQuery, options, readOnly])
   const {
     activeOption,
     activeOptionId,
@@ -124,8 +159,12 @@ export function EidosFileRecordRelationEditor({
   } = useEidosFileRelationListbox(choices)
 
   useEffect(() => {
-    setActiveOptionId(available[0]?.id ?? values[0]?.id ?? null)
-  }, [available, setActiveOptionId, values])
+    setActiveOptionId(
+      touch
+        ? (choices[0]?.id ?? null)
+        : (available[0]?.id ?? values[0]?.id ?? null)
+    )
+  }, [available, setActiveOptionId, values, touch, choices])
 
   const toggle = (option: EidosFileRelationValue) => {
     if (selectedIds.has(option.id)) {
@@ -136,6 +175,106 @@ export function EidosFileRecordRelationEditor({
     )
   }
 
+  if (touch && !readOnly)
+    return (
+      <div className="mobile-relation">
+        {(!instant || query || choices.length > 7) && (
+          <label className="mobile-choice-search">
+            <Search size={18} aria-hidden="true" />
+            <input
+              role="combobox"
+              value={query}
+              disabled={disabled}
+              aria-label={t("Search records for {field}", {
+                field: field.name,
+              })}
+              placeholder={t("Search target records")}
+              aria-expanded={true}
+              aria-controls={listboxId}
+              aria-activedescendant={activeDescendantId}
+              aria-autocomplete="list"
+              aria-busy={loading}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault()
+                  moveActiveOption(event.key === "ArrowDown" ? 1 : -1)
+                } else if (event.key === "Enter" && activeOption && !loading) {
+                  event.preventDefault()
+                  void toggle(activeOption)
+                }
+              }}
+            />
+          </label>
+        )}
+        {!instant && values.length > 0 && (
+          <div className="eidos-mobile-selected-options">
+            {values.map((value) => (
+              <button
+                key={value.id}
+                type="button"
+                disabled={disabled}
+                aria-label={t("Remove {path}", { path: value.title })}
+                onClick={() => void toggle(value)}
+              >
+                <span>{value.title}</span>
+                <X size={15} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        )}
+        <div
+          role="listbox"
+          id={listboxId}
+          aria-label={t("{field} relation records", { field: field.name })}
+          aria-multiselectable={field.property?.multiple !== false}
+        >
+          {choices.map((item, index) => (
+            <div className="mobile-link-row" key={item.id}>
+              <button
+                id={optionId(index)}
+                type="button"
+                role="option"
+                aria-selected={selectedIds.has(item.id)}
+                disabled={disabled}
+                data-active={item.id === activeOptionId || undefined}
+                onClick={() => void toggle(item)}
+              >
+                <Link2 size={17} aria-hidden="true" />
+                <span>{item.title}</span>
+                {selectedIds.has(item.id) && (
+                  <Check size={17} aria-hidden="true" />
+                )}
+              </button>
+              {openRelationRecord && typeof target === "string" && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label={t("Open linked record {title}", {
+                    title: item.title,
+                  })}
+                  onClick={() =>
+                    void openRelationRecord({
+                      tableId: target,
+                      rowId: item.id,
+                      title: item.title,
+                    })
+                  }
+                >
+                  <ChevronRight size={17} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        {loading ? (
+          <p role="status">{t("Loading…")}</p>
+        ) : (
+          !choices.length && <p role="status">{t("No records found")}</p>
+        )}
+      </div>
+    )
   const content = (
     <>
       <div

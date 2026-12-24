@@ -282,6 +282,57 @@ it.each(["2026-03-08T02:30:00", "2026-11-01T01:30:00"])(
   }
 )
 
+it("shows Chinese mobile dates in year-first order without replacing the native picker", async () => {
+  const changed = vi.fn()
+  const host = mount(
+    <EidosFileUIProvider interactionMode="mobile" locale="zh">
+      <Harness
+        type="date"
+        range
+        inline={false}
+        initial={["", ""]}
+        changed={changed}
+      />
+    </EidosFileUIProvider>
+  )
+  const [start, end] = host.querySelectorAll<HTMLInputElement>("input")
+  await fill(start!, "2026-12-14")
+  await fill(end!, "2026-12-21")
+  expect(host.querySelector('input[type="date"]')).toBe(start)
+  expect(host.querySelector("input[data-active]")).toBeNull()
+  expect(
+    Array.from(
+      host.querySelectorAll(".mobile-local-time > [aria-hidden=true]"),
+      (element) => element.textContent
+    )
+  ).toEqual(["2026/12/14", "2026/12/21"])
+  expect(changed).toHaveBeenCalledWith(["2026-12-14", "2026-12-21"])
+})
+
+it("announces a mobile date error once, without the browser validation popup", async () => {
+  const changed = vi.fn()
+  const host = mount(
+    <EidosFileUIProvider interactionMode="mobile">
+      <Harness
+        type="date"
+        inline={false}
+        range
+        initial={["2026-12-10", "2026-12-12"]}
+        changed={changed}
+      />
+    </EidosFileUIProvider>
+  )
+  const end = host.querySelectorAll("input")[1]!
+  await fill(end, "2026-12-09")
+  const invalid = new Event("invalid", { cancelable: true })
+  await act(async () => {
+    end.dispatchEvent(invalid)
+  })
+  expect(invalid.defaultPrevented).toBe(true)
+  expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1)
+  expect(changed).not.toHaveBeenCalled()
+})
+
 it("keeps an incomplete or reversed range out of the canonical condition", async () => {
   const changed = vi.fn()
   const host = mount(

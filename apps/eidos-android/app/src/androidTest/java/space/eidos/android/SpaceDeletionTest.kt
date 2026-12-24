@@ -16,8 +16,9 @@ class SpaceDeletionTest {
 
     @Test fun confirmationCancellationPreservesLocalSpace() {
         val before = SpaceCatalog(compose.activity).spaces()
-        compose.onNodeWithContentDescription("切换 Space").performClick()
-        compose.onNodeWithText("删除此 Space 的本地数据").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("管理空间").performClick()
+        compose.onNodeWithText("删除本机数据").performClick()
         compose.onNodeWithText("验证身份并删除").assertExists()
         compose.onNodeWithText("取消").performClick()
         assertEquals(before, SpaceCatalog(compose.activity).spaces())
@@ -27,8 +28,9 @@ class SpaceDeletionTest {
         val keyguard = compose.activity.getSystemService(android.app.KeyguardManager::class.java)
         org.junit.Assume.assumeFalse(keyguard.isDeviceSecure)
         val before = SpaceCatalog(compose.activity).spaces()
-        compose.onNodeWithContentDescription("切换 Space").performClick()
-        compose.onNodeWithText("删除此 Space 的本地数据").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("管理空间").performClick()
+        compose.onNodeWithText("删除本机数据").performClick()
         compose.onNodeWithText("验证身份并删除").performClick()
         compose.onNodeWithText("请先在手机系统设置中设置锁屏密码，再删除 Space").assertExists()
         assertEquals(before, SpaceCatalog(compose.activity).spaces())

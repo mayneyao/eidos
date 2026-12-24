@@ -34,6 +34,9 @@ const AlertDialogContent = React.forwardRef<
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay
+        data-eidos-mobile-backdrop={
+          interactionMode === "mobile" ? "" : undefined
+        }
         style={interactionMode === "mobile" ? { zIndex: 10050 } : undefined}
       />
       <AlertDialogPrimitive.Content

@@ -1,3 +1,4 @@
+import { Expand, LayoutGrid } from "lucide-react"
 import { ViewRowSelection } from "./view-row-selection"
 import {
   memo,
@@ -78,8 +79,9 @@ function galleryVirtualRowKey(index: number): string {
   return `gallery-row:${index}`
 }
 
-function galleryCardWidth(view: EidosFileViewInfo): number {
+function galleryCardWidth(view: EidosFileViewInfo, mobile: boolean): number {
   const size = view.properties?.cardSize
+  if (mobile) return size === "large" ? 224 : size === "small" ? 118 : 138
   if (size === "small") return 220
   if (size === "large") return 340
   return 280
@@ -577,6 +579,14 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
     viewScope,
   ])
 
+  const [expandedGallery, setExpandedGallery] = useState<boolean | null>(null)
+  useLayoutEffect(() => setExpandedGallery(null), [viewScope])
+  const largeCards =
+    expandedGallery ?? displayedView.properties?.cardSize === "large"
+  // A WebView can preserve a fractional compositor offset after a fling even
+  // when the DOM reports scrollTop === 0. Recreate only the mobile scroll
+  // surface on a size switch and restore the visible row in the layout effect.
+  const scrollSurface = mobile ? (largeCards ? "large" : "compact") : undefined
   useLayoutEffect(() => {
     const container = scrollContainerRef.current
     if (!container) return
@@ -592,21 +602,21 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
     const observer = new ResizeObserver(updateWidth)
     observer.observe(container)
     return () => observer.disconnect()
-  }, [])
+  }, [scrollSurface])
 
-  const targetCardWidth = galleryCardWidth(displayedView)
+  const targetCardWidth =
+    mobile && !largeCards && displayedView.properties?.cardSize === "large"
+      ? 138
+      : galleryCardWidth(displayedView, mobile)
   const availableWidth = Math.max(
     mobile ? 0 : targetCardWidth,
-    containerWidth - GALLERY_HORIZONTAL_PADDING
+    containerWidth - (mobile ? 36 : GALLERY_HORIZONTAL_PADDING)
   )
-  const columnCount = mobile
-    ? 1
-    : Math.max(
-        1,
-        Math.floor(
-          (availableWidth + GALLERY_GAP) / (targetCardWidth + GALLERY_GAP)
-        )
-      )
+  const compactColumns = Math.max(
+    1,
+    Math.floor((availableWidth + GALLERY_GAP) / (targetCardWidth + GALLERY_GAP))
+  )
+  const columnCount = mobile && largeCards ? 1 : compactColumns
   const renderedCardWidth =
     (availableWidth - GALLERY_GAP * (columnCount - 1)) / columnCount
   const virtualRowCount = Math.ceil(total / columnCount)
@@ -630,7 +640,7 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
         : uniformGalleryCardHeight(cardLayout, renderedCardWidth),
     getItemKey: galleryVirtualRowKey,
     gap: GALLERY_GAP,
-    paddingEnd: GALLERY_END_PADDING,
+    paddingEnd: mobile ? 84 : GALLERY_END_PADDING,
     initialRect: { width: 1024, height: 640 },
     overscan: GALLERY_OVERSCAN_ROWS,
     useAnimationFrameWithResizeObserver: true,
@@ -793,12 +803,31 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
       }
       relayoutFrameRef.current = null
     }
+    const restoreRow = () => {
+      if (mobile && targetRowIndex === 0 && scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0
+      } else {
+        scrollToVirtualRowIndex(targetRowIndex, { align: "start" })
+      }
+    }
     queueMicrotask(() => {
       if (relayoutGenerationRef.current !== generation) return
-      scrollToVirtualRowIndex(targetRowIndex, { align: "start" })
+      restoreRow()
       relayoutFrameRef.current = targetWindow.requestAnimationFrame(() => {
-        scrollToVirtualRowIndex(targetRowIndex, { align: "start" })
+        restoreRow()
         relayoutFrameRef.current = targetWindow.requestAnimationFrame(() => {
+          // Android WebView can deliver a residual scroll after the first
+          // layout frame while switching from a scrolled gallery to two columns.
+          const container = scrollContainerRef.current
+          if (
+            mobile &&
+            targetRowIndex === 0 &&
+            container &&
+            container.scrollTop > 0 &&
+            container.scrollTop * targetWindow.devicePixelRatio <= 1.001
+          ) {
+            container.scrollTop = 0
+          }
           if (
             rowVirtualizer.shouldAdjustScrollPositionOnItemSizeChange ===
             suppressAdjustment
@@ -813,6 +842,7 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
     })
   }, [
     columnCount,
+    mobile,
     rowVirtualizer,
     scrollToVirtualRowIndex,
     table.fields,
@@ -1048,9 +1078,33 @@ export const EidosFileGalleryView = memo(function EidosFileGalleryView({
           onError={onError}
         />
       ) : null}
+      {mobile && (
+        <button
+          className="mobile-gallery-size"
+          type="button"
+          aria-pressed={largeCards}
+          onClick={() => {
+            // A touch scroll may finish before the virtualizer sees its last frame.
+            // Keep the first card at the top, otherwise retain the visible row.
+            if ((scrollContainerRef.current?.scrollTop ?? 0) < 1) {
+              visibleAnchorIndexRef.current = 0
+            }
+            setExpandedGallery(!largeCards)
+          }}
+        >
+          {largeCards ? <LayoutGrid size={16} /> : <Expand size={15} />}
+          {largeCards
+            ? compactColumns === 2
+              ? t("Two columns")
+              : t("Compact")
+            : t("Large images")}
+        </button>
+      )}
       <div
+        key={scrollSurface}
         ref={scrollContainerRef}
         data-eidos-file-gallery-scroll
+        data-mobile-gallery={mobile || undefined}
         data-eidos-file-column-count={columnCount}
         data-eidos-file-window-size={rows.length}
         data-eidos-file-window-start={rowWindow.startOffset}

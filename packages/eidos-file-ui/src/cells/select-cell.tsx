@@ -358,25 +358,38 @@ const renderer: CustomRenderer<SelectCell> = {
       width: rect.width - 2 * theme.cellHorizontalPadding,
       height: rect.height - 2 * theme.cellVerticalPadding,
     }
-    const tagHeight = 20
-    const innerPad = 6
+    const mobile = "mobileTags" in theme && theme.mobileTags === true
+    const palette: Record<string, readonly [string, string]> = {
+      orange: ["#fff0d8", "#ac5900"],
+      green: ["#dcf7ed", "#008765"],
+      purple: ["#efe9ff", "#7657a7"],
+    }
+    const colors =
+      mobile && currentTheme !== "dark" ? palette[colorName ?? ""] : undefined
+    const tagHeight = mobile ? 31 : 20
+    const innerPad = mobile ? 11 : 6
+    if (mobile) {
+      ctx.save()
+      ctx.font = "600 12px " + theme.fontFamily
+    }
     const metrics = measureTextCached(displayValue, ctx)
     const width = metrics.width + innerPad * 2
     let x = drawArea.x
     const y = drawArea.y + (drawArea.height - tagHeight) / 2
     if (color) {
-      ctx.fillStyle = color
+      ctx.fillStyle = colors?.[0] ?? color
       ctx.beginPath()
-      roundedRect(ctx, x, y, width, tagHeight, 4)
+      roundedRect(ctx, x, y, width, tagHeight, mobile ? 15.5 : 4)
       ctx.fill()
     }
-    ctx.fillStyle = theme.textDark
+    ctx.fillStyle = colors?.[1] ?? theme.textDark
     ctx.fillText(
       displayValue,
       x + innerPad,
       y + tagHeight / 2 + getMiddleCenterBias(ctx, theme)
     )
 
+    if (mobile) ctx.restore()
     return true
   },
   provideEditor: () => eidosFileGridPopupEditor(EidosFileSelectCellEditor),

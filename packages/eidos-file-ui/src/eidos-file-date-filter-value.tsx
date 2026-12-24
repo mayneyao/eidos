@@ -38,16 +38,19 @@ export function EidosFileDateFilterValue({
   value,
   range,
   inline,
+  onInvalidChange,
   onChange,
 }: {
   type: "date" | "datetime"
   value: EidosFileFilterRuleValue | undefined
   range: boolean
   inline: boolean
+  onInvalidChange?: (invalid: boolean) => void
   onChange(value: EidosFileFilterRuleValue): void
 }) {
   const {
     locale,
+    interactionMode,
     translate: t,
     timeZone,
     calendarTimeZoneData,
@@ -108,6 +111,12 @@ export function EidosFileDateFilterValue({
     return null
   }
   const error = errorFor(draft)
+  // Incomplete edits stay local, so the parent still holds the last valid value.
+  useEffect(() => {
+    if (!onInvalidChange || !error) return
+    onInvalidChange(true)
+    return () => onInvalidChange(false)
+  }, [onInvalidChange, error])
   const update = (index: number, text: string) => {
     const next = draft.map((item, position) =>
       position === index ? text : item
@@ -229,6 +238,7 @@ export function EidosFileDateFilterValue({
       )}
     </div>
   )
+  const mobileInputs = interactionMode === "mobile" && !inline
   const editor = (
     <>
       <div
@@ -238,34 +248,79 @@ export function EidosFileDateFilterValue({
         role={range ? "group" : undefined}
         aria-label={range ? t("Date range") : undefined}
       >
-        {draft.map((text, index) => (
-          <Input
-            key={index}
-            ref={(input) => {
-              inputs.current[index] = input
-              input?.setCustomValidity(
-                !canonical(text) ||
-                  (range && draft.every((value) => !!canonical(value)) && error)
-                  ? (error ?? t("Choose date"))
-                  : ""
-              )
-            }}
-            required
-            type={datetime ? "datetime-local" : "date"}
-            step={datetime ? 0.001 : undefined}
-            aria-label={t(
-              range ? (index === 0 ? "Starting date" : "Ending date") : "Value"
-            )}
-            aria-invalid={(touched && !!error) || undefined}
-            data-active={(range && active === index) || undefined}
-            value={text}
-            onFocus={() => setActive(index)}
-            onInvalid={() => setTouched(true)}
-            onChange={(event) => update(index, event.target.value)}
-          />
-        ))}
+        {draft.map((text, index) => {
+          const input = (
+            <Input
+              key={index}
+              ref={(input) => {
+                inputs.current[index] = input
+                input?.setCustomValidity(
+                  !canonical(text) ||
+                    (range &&
+                      draft.every((value) => !!canonical(value)) &&
+                      error)
+                    ? (error ?? t("Choose date"))
+                    : ""
+                )
+              }}
+              required
+              type={datetime ? "datetime-local" : "date"}
+              step={datetime ? 0.001 : undefined}
+              aria-label={t(
+                range
+                  ? index === 0
+                    ? "Starting date"
+                    : "Ending date"
+                  : "Value"
+              )}
+              aria-invalid={(touched && !!error) || undefined}
+              data-active={
+                (!mobileInputs && range && active === index) || undefined
+              }
+              value={text}
+              onFocus={() => setActive(index)}
+              onInvalid={(event) => {
+                if (mobileInputs) event.preventDefault()
+                setTouched(true)
+              }}
+              onChange={(event) => update(index, event.target.value)}
+            />
+          )
+          if (!mobileInputs) return input
+          return (
+            <label key={index} className="mobile-date-operand">
+              <span>
+                {t(
+                  range
+                    ? index === 0
+                      ? "Starting date"
+                      : "Ending date"
+                    : datetime
+                      ? "Comparison value"
+                      : "Choose date"
+                )}
+              </span>
+              {locale.startsWith("zh") ? (
+                <span className="mobile-local-time">
+                  {input}
+                  {text && (
+                    <span aria-hidden="true">
+                      {text
+                        .replaceAll("-", "/")
+                        .replace("T", ", ")
+                        .replace(/(\d\d:\d\d):00$/, "$1")}
+                      <CalendarDays size={16} />
+                    </span>
+                  )}
+                </span>
+              ) : (
+                input
+              )}
+            </label>
+          )
+        })}
       </div>
-      {calendar}
+      {!mobileInputs && calendar}
       {(datetime || (touched && error)) && (
         <p
           className={
@@ -276,9 +331,14 @@ export function EidosFileDateFilterValue({
           role={error && touched ? "alert" : undefined}
         >
           {(touched && error) ||
-            t("Time zone: {timeZone}", {
-              timeZone: eidosFileResolvedTimeZone(timeZone),
-            })}
+            t(
+              mobileInputs
+                ? "Enter time in {timeZone}. Saved as UTC."
+                : "Time zone: {timeZone}",
+              {
+                timeZone: eidosFileResolvedTimeZone(timeZone),
+              }
+            )}
         </p>
       )}
     </>
@@ -315,7 +375,7 @@ export function EidosFileDateFilterValue({
       data-type={type}
       data-invalid={!!error || undefined}
     >
-      {inline ? (
+      {inline || mobileInputs ? (
         editor
       ) : (
         <Popover

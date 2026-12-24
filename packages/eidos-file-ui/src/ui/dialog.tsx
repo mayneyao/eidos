@@ -41,7 +41,10 @@ const DialogContent = React.forwardRef<
   return (
     <MobilePopoverLayer.Provider value={layer}>
       <DialogPortal>
-        <DialogOverlay style={mobile ? { zIndex: layer } : undefined} />
+        <DialogOverlay
+          data-eidos-mobile-backdrop={mobile ? "" : undefined}
+          style={mobile ? { zIndex: layer } : undefined}
+        />
         <DialogPrimitive.Content
           {...props}
           style={mobile ? { ...props.style, zIndex: layer + 1 } : props.style}

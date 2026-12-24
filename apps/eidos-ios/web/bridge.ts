@@ -7,6 +7,7 @@ declare global {
     }
     eidosLeave: (mode: string) => void
     eidosFlush?: () => Promise<void>
+    eidosRetryMarkdownSave?: () => void
   }
 }
 const pending = new Set<Promise<unknown>>()

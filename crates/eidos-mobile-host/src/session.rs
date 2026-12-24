@@ -440,12 +440,20 @@ mod tests {
         let first = host.execute(&path, "queryRows", request.clone())?;
         assert_eq!(first["rows"][0]["values"][0], "Alpha");
         let before = std::fs::read(&path)?;
-        host.execute(&path, "searchSchema", json!({}))?;
+        let search = host.execute(&path, "searchSchema", json!({}))?;
+        let table = search["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|obj| obj["id"] == table_id)
+            .unwrap();
+        let batch = table["searchFieldBatches"][0].clone();
+        assert!(batch.as_array().unwrap().contains(&json!(label)));
         let searched = host.execute(
             &path,
             "searchRows",
             json!({"tableId":table_id, "limit":1,
-            "query":{"search":{"text":"Beta","fields":[label]}},
+            "query":{"search":{"text":"Beta","fields":batch}},
             "projection":{"fields":[label],"resolveRelations":[]}}),
         )?;
         assert_eq!(searched["rows"][0]["values"][0], "Beta");

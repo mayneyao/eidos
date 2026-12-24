@@ -92,17 +92,26 @@ Eidos File validation. Files requiring unavailable host features, such as `fs_me
 are copied unchanged. Format and host capability errors are reported when opening
 a file, without blocking the rest of the Space. Path safety checks still apply.
 
-**Sync** focuses on LAN device sync. Scan the QR code from **Sync → Device connection** on Eidos Lite, approve the phone on the desktop, then choose a Space to download. **Use pairing code** also accepts a pasted invitation. If the camera is unavailable or permission is denied, use the pairing-code fallback. The app creates a separate local copy and adds it to navigation only after full transfer and local snapshot application. An interrupted download stays outside normal navigation and reuses its directory on retry. Paired Spaces expose one sync action, transferred bytes, cancellation and the last confirmed transfer time. **Refresh devices** distinguishes an unavailable computer from an online computer whose Space is not open for sync. Keep the phone in the foreground and the desktop Space open on the same network; downloaded files remain usable offline. **Local history** provides manual checkpoints and recent history without another tab.
+On the same Wi-Fi network, open the Space in Eidos Lite and choose **Open on your phone**.
+On the phone, open **Sync** and scan the QR code or use **Use pairing code**.
+This single-use code grants access to the selected Space. Keep it private.
+The phone opens Files after the first download. Scanning a fresh code for the
+same Space syncs the existing local copy. Use the scanner in Sync to add another
+Space. Each Space remains available offline.
 
-After submitting a pairing code, **Waiting for computer approval** identifies the computer. Accept the native Eidos Lite pairing dialog there. If the computer app is in the background, click its system notification or open **Settings → Devices**. Cancel or return from pairing to stop the wait and dismiss the pending desktop request when reachable. Rejection and expiry are reported separately; generate a new code to try again.
+The current Space appears first. To browse other authorized Spaces, expand
+the computer's Spaces or switch computers. A device pairing code from
+**Settings → Devices** still requires desktop approval and a separate Space selection.
+
+If the camera is unavailable or permission is denied, use the pairing-code fallback. The app creates a separate local copy and adds it to navigation only after full transfer and local snapshot application. An interrupted download stays outside normal navigation and reuses its directory on retry. Paired Spaces expose one sync action, transferred bytes, cancellation and the last confirmed transfer time. **Refresh devices** distinguishes an unavailable computer from an online computer whose Space is not open for sync. Keep the phone in the foreground and the desktop Space open on the same network; downloaded files remain usable offline. **Local history** provides manual checkpoints and recent history without another tab.
+
+For device pairing, **Waiting for computer approval** identifies the computer. Accept the native Eidos Lite pairing dialog there. If the computer app is in the background, click its system notification or open **Settings → Devices**. Cancel or return from pairing to stop the wait and dismiss the pending desktop request when reachable. Rejection and expiry are reported separately; generate a new code to try again.
 
 Pairing tries the invitation's LAN addresses and verifies the computer's pinned
 certificate before sending the pairing ticket. If those addresses are unavailable,
 Bonjour can locate the same computer, including for older invitations. Unsupported
 VPN or virtual-interface addresses are never used for outgoing connections. If
 pairing fails, check the local network and firewall and generate a new desktop code.
-
-The overview shows the paired computer and this phone first, followed by the current Space and its last confirmed sync time. One primary action starts sync when available or checks the connection again when it is not. Device checks do not block pairing input or file navigation.
 
 TLS pins the invited certificate; Bonjour only rediscovers its address. With no paired computer, Sync shows connection onboarding. Otherwise, the device picker selects one computer and the list below shows only its Spaces. Downloaded Spaces offer **Sync** and retain their local copies when offline; other offered Spaces show **Download**. Each Space menu opens its files or **Local history**. Use **Connect new device** in the picker to pair another computer; **Manage this device** contains removal. Browsing a paired computer does not require the originally paired Space to remain open. After a restart or address change, sync tries saved endpoints and Bonjour candidates concurrently, using the first connection that verifies the pinned identity. While Sync is open, device and network changes trigger a refresh, with a periodic fallback. Stop interrupts both requests and discovery. Disconnecting a Space or removing a computer preserves local files and history. Each phone uploads its checkpoint to a private incoming Remote; the desktop automatically merges compatible changes and publishes validated history. For a true conflict, the phone retains its files and directs you to **Sync** on the desktop. Resolve it there, then tap **Sync now** on the phone. Phone edits made while waiting are included in the next attempt. Conflict handling never records a successful sync time or opens a whole-file choice UI on the phone.
 
@@ -141,7 +150,7 @@ No immediate update is promised while suspended, force-quit, permission-denied,
 offline or restricted by iOS. Real device background launch/expiry and locked
 device behavior remain acceptance checks.
 
-Account login, official cloud Sync and Publish entry points are hidden from the mobile UI.
+Account login, official cloud Sync and Publish (publishing files to the web) entry points are hidden from the mobile UI. Publish has no reachable flow on mobile — no file-menu, editor, shortcut or deep-link entry — while existing publications, local files and bindings are preserved.
 Phone-to-phone sync and Internet relay are outside this version; see [ALIGNMENT.md](ALIGNMENT.md).
 
 ## Custom Graft servers
@@ -224,8 +233,14 @@ Tests cover local saves, stale-digest recovery, folder transfer, native Runtime 
 
 ## Current boundaries
 
-In `.eidos` files, the native header places a table dropdown beside the filename.
-**Configure → Fields** opens a bottom sheet for the current View's visibility and field order.
+Switch between files, recent items and favorites in the file browser. In an
+`.eidos` file, select a table at the top and swipe through its View tabs.
+Tap the active tab to manage Views. Tap a text or number cell to edit it,
+then use the adjacent field names to save and move along the row. If saving
+fails, the editor keeps your draft in place.
+
+Search, Filter, Sort and Fields open directly from the toolbar. **Fields**
+opens a bottom sheet for the current View's visibility and field order.
 Tap a field for its shared property editor, or create one from the list. Back
 returns to the same list and search. Field property changes save immediately
 through the canonical Runtime; deletion requires confirmation.
@@ -241,16 +256,26 @@ type, select the checkbox to use the plugin for ordinary opens of that type
 in this Space. The file's **Open with** menu offers a one-time choice and a way
 to restore the built-in default. See the
 [shared mobile plugin host](../../packages/mobile-plugin-host/README.md).
+The Discover catalog loads `plugins.mobile-v1.registry.json` from the network
+first. A validated response replaces the on-disk last-good copy; when the
+network is unavailable, offline, or returns malformed data, the app shows the
+last cached catalog, then the mobile catalog bundled with the app, and labels
+which copy is on screen. An explicitly configured preview catalog
+(`EIDOS_MOBILE_REGISTRY_PREVIEW` / simulator market file) still takes
+precedence. A successful but empty catalog shows an empty state.
 Connection keys use Keychain and are never sent to guest JavaScript or stored
 in the Space. Map and Chart views are available in the shared `.eidos` editor.
 
 The native plugin page separates **Discover** (search and categories) from **Installed**
-(Space-specific switches and plugin details). Local package import is in the
-page's **More** menu. The file browser places search beside the create menu;
+(Space-specific switches and plugin details). Select a result to read its
+description and usage instructions. The install sheet lists the target Space,
+permissions, and available file defaults. Select an installed plugin to manage
+it or check which file types it opens. Both **Installed** and **More** offer
+local package import. The file browser places search beside the create menu;
 search opens a bottom sheet. **Space actions → Sort** offers name, modification time,
 and file type in either direction, always keeping folders first. The order is
 remembered across launches.
 
-The file home uses a flat Favorites / Recent / Files list and a fixed full-width bottom navigation bar. File rows expose a More button; long press opens the same scrollable action sheet. Plugin management, plugin README pages and tools open full screen. Markdown continues to use the shared WebView editor.
+The file home uses a flat Favorites / Recent / Files list and a fixed full-width bottom navigation bar. File rows expose a More button; long press opens the same scrollable action sheet. Plugin management opens full screen, with details and permission reviews in native sheets. Markdown continues to use the shared WebView editor.
 
 Only one document/scene is active at a time. Appearance is captured when opening a document. Do not replace an open `.eidos` database through Files; close the editor before external replacement. Back navigation flushes editor writes; abrupt process termination can still lose keystrokes that have not reached native draft storage. Single-file exports do not collect referenced attachments.

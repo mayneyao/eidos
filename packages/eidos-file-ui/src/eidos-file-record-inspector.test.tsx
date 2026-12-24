@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act } from "react"
+import { act, type ComponentProps } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import {
   encodeEidosFileValues,
@@ -9,8 +9,10 @@ import {
 } from "@eidos.space/eidos-file"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import type { EidosFileEditorDataSource } from "./data-source"
 import { EidosFileUIProvider } from "./context"
 import { EidosFileRecordInspector } from "./eidos-file-record-inspector"
+import type * as RecordFieldEditorModule from "./eidos-file-record-field-editor"
 
 vi.mock("./eidos-file-markdown-source-editor", () => ({
   EidosFileMarkdownSourceEditor: ({
@@ -34,6 +36,29 @@ vi.mock("./eidos-file-markdown-source-editor", () => ({
     />
   ),
 }))
+
+const { fieldEditorRenderCounts } = vi.hoisted(() => ({
+  fieldEditorRenderCounts: new Map<string, number>(),
+}))
+
+vi.mock("./eidos-file-record-field-editor", async (importOriginal) => {
+  const actual = await importOriginal<typeof RecordFieldEditorModule>()
+  return {
+    ...actual,
+    EidosFileRecordFieldEditor: (
+      props: ComponentProps<
+        typeof RecordFieldEditorModule.EidosFileRecordFieldEditor
+      >
+    ) => {
+      const column = props.field.tableColumnName
+      fieldEditorRenderCounts.set(
+        column,
+        (fieldEditorRenderCounts.get(column) ?? 0) + 1
+      )
+      return actual.EidosFileRecordFieldEditor(props)
+    },
+  }
+})
 
 ;(
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -97,6 +122,7 @@ describe("EidosFileRecordInspector", () => {
   let root: Root
 
   beforeEach(() => {
+    fieldEditorRenderCounts.clear()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -105,6 +131,83 @@ describe("EidosFileRecordInspector", () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+  })
+
+  it("opens a focused field without a cover, returns after editing and keeps the overview available", async () => {
+    const click = async (selector: string) => {
+      const button = document.querySelector<HTMLButtonElement>(selector)
+      expect(button, selector).not.toBeNull()
+      await act(async () => button!.click())
+    }
+    const onCellEdit = vi.fn().mockResolvedValue({
+      tableId: fields[0]!.tableId,
+      row: { _id: "test", title: "Field preview", done: 1 },
+      rowCount: 1,
+    })
+    await act(async () =>
+      root.render(
+        <EidosFileUIProvider interactionMode="mobile">
+          <EidosFileRecordInspector
+            variant="page"
+            row={{ _id: "test", title: "Field preview", done: false }}
+            fields={fields}
+            onCellEdit={onCellEdit}
+            recordFieldManagement={{
+              disabled: false,
+              source: {} as EidosFileEditorDataSource,
+              table: {
+                table: {
+                  id: fields[0]!.tableId,
+                  name: "Tasks",
+                  rawTableName: "tasks",
+                  position: 0,
+                  icon: null,
+                  description: null,
+                  createdAt: "",
+                  updatedAt: "",
+                },
+                fields,
+                views: [],
+                rowCount: 1,
+              },
+            }}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+    await click("[data-focus-field=checkbox]")
+    expect(
+      document.querySelector(".mobile-focus-body .mobile-record-cover")
+    ).toBeNull()
+    expect(
+      document.querySelector(".mobile-focus-value")?.textContent
+    ).toContain("Unchecked")
+    expect(
+      document.querySelector("[data-record-focus] .mobile-cell-confirm")
+    ).toBeNull()
+    expect(
+      document.querySelector(".mobile-focus-value svg.lucide-pencil")
+    ).toBeNull()
+    await click(".mobile-focus-value")
+    await click("[data-choice-page] button[aria-pressed=false]")
+    await click("[data-choice-page] .mobile-cell-confirm")
+    await act(
+      async () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    )
+    expect(onCellEdit).toHaveBeenCalledOnce()
+    expect(
+      document.querySelector(".mobile-focus-value")?.textContent
+    ).toContain("Checked")
+    await click(".mobile-focus-line")
+    expect(
+      document.querySelector(
+        "[data-directory=record] [data-directory-row=checkbox]"
+      )?.textContent
+    ).toContain("checkbox")
+    await click('[data-record-focus] button[aria-label="Record details"]')
+    expect(document.querySelector("[data-record-focus]")).toBeNull()
+    expect(document.querySelector("[data-mobile-record=true]")).not.toBeNull()
   })
 
   it("always opens mobile records as a full page without presentation controls", async () => {
@@ -195,6 +298,112 @@ describe("EidosFileRecordInspector", () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
   })
 
+  it("edits the mobile title in place without a header edit button", async () => {
+    await act(async () =>
+      root.render(
+        <EidosFileUIProvider interactionMode="mobile">
+          <EidosFileRecordInspector
+            row={{ _id: "id", title: "Title" }}
+            fields={[{ ...fields[0], isRecordLabel: true }]}
+            onCellEdit={vi.fn()}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+    expect(container.querySelector('[aria-label="Edit title"]')).toBeNull()
+    expect(
+      container.querySelector(".mobile-record-header svg.lucide-pencil")
+    ).toBeNull()
+    expect(container.querySelector(".mobile-new-record")).toBeNull()
+    const heading = container.querySelector<HTMLElement>(
+      ".eidos-mobile-record-heading textarea"
+    )!
+    await act(async () => heading.focus())
+    expect(document.activeElement).toBe(heading)
+  })
+
+  it("shows the mobile body label without an edit button and keeps the editor unfocused on open", async () => {
+    const contentField: EidosFileFieldInfo = {
+      ...fields[0],
+      id: "0198c72d-82b5-7000-8000-000000000004",
+      name: "Body",
+      tableColumnName: "body",
+      isRecordLabel: false,
+    }
+    await act(async () =>
+      root.render(
+        <EidosFileUIProvider
+          interactionMode="mobile"
+          markdownEditingMode="wysiwyg"
+        >
+          <EidosFileRecordInspector
+            variant="page"
+            row={{ _id: "body-row", title: "Title", body: "" }}
+            fields={[fields[0], contentField]}
+            contentField={contentField}
+            onCellEdit={vi.fn(async (current, field, value) => ({
+              tableId: fields[0]!.tableId,
+              row: { ...current, [field.tableColumnName]: value },
+              rowCount: 1,
+            }))}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+    const label = container.querySelector(".mobile-content-label")
+    expect(label?.tagName).toBe("P")
+    expect(label?.textContent).toBe("Body")
+    expect(label?.querySelector("button, svg")).toBeNull()
+    expect(
+      container.querySelector(
+        '[data-eidos-file-record-content=""] button[aria-label^="Edit"]'
+      )
+    ).toBeNull()
+    const body = container.querySelector<HTMLTextAreaElement>(
+      '[data-eidos-file-record-content=""] textarea[aria-label="Markdown content"]'
+    )!
+    expect(body).not.toBeNull()
+    expect(document.activeElement).not.toBe(body)
+    // The mocked host editor is the editable surface; a direct tap/focus at
+    // any position (including the empty body) lands there without a button.
+    await act(async () => body.focus())
+    expect(document.activeElement).toBe(body)
+    expect(
+      container.querySelector(
+        '[aria-label="Edit title"], .mobile-record-header svg.lucide-pencil'
+      )
+    ).toBeNull()
+  })
+
+  it("keeps desktop record pages off the mobile label", async () => {
+    const contentField: EidosFileFieldInfo = {
+      ...fields[0],
+      id: "0198c72d-82b5-7000-8000-000000000004",
+      name: "Body",
+      tableColumnName: "body",
+      isRecordLabel: false,
+    }
+    await act(async () =>
+      root.render(
+        <EidosFileUIProvider markdownEditingMode="wysiwyg">
+          <EidosFileRecordInspector
+            variant="page"
+            row={{ _id: "desktop-row", title: "Title", body: "Text" }}
+            fields={[fields[0], contentField]}
+            contentField={contentField}
+            onCellEdit={vi.fn()}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+    expect(container.querySelector(".mobile-content-label")).toBeNull()
+    expect(
+      container.querySelector(
+        '[data-eidos-file-markdown-editor="wysiwyg"] textarea[aria-label="Markdown content"]'
+      )
+    ).not.toBeNull()
+  })
+
   it("saves mobile text in place on blur without opening a sheet", async () => {
     const onCellEdit = vi.fn().mockResolvedValue({
       row: { _id: "inline", title: "Title", description: "Updated text" },
@@ -245,6 +454,90 @@ describe("EidosFileRecordInspector", () => {
     )
     expect(container.textContent).not.toContain("Unable to save record")
     expect(document.body.querySelector(".eidos-mobile-cell-sheet")).toBeNull()
+  })
+
+  it("does not rerender unchanged mobile fields while typing Markdown", async () => {
+    const description = {
+      ...fields[0],
+      id: "description",
+      tableColumnName: "description",
+      name: "Description",
+      isRecordLabel: false,
+    }
+    const contentField = {
+      ...fields[0],
+      id: "body",
+      tableColumnName: "body",
+      name: "Body",
+      isRecordLabel: false,
+    }
+    const onCellEdit = vi.fn(async (previous, field, value) => ({
+      tableId: fields[0]!.tableId,
+      row: { ...previous, [field.tableColumnName]: value },
+      rowCount: 1,
+    }))
+    await act(async () =>
+      root.render(
+        <EidosFileUIProvider interactionMode="mobile">
+          <EidosFileRecordInspector
+            variant="page"
+            row={{
+              _id: "typing",
+              title: "Typing record",
+              description: "Stable description",
+              body: "# Saved",
+            }}
+            fields={[fields[0], description, contentField]}
+            contentField={contentField}
+            onCellEdit={onCellEdit}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+    await act(async () => {
+      container
+        .querySelector("[data-eidos-file-markdown-preview]")!
+        .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))
+    })
+    const markdown = container.querySelector<HTMLTextAreaElement>(
+      '[data-eidos-file-markdown-editor="source"] textarea'
+    )!
+    const descriptionEditor = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Description"]'
+    )!
+    expect(markdown).not.toBeNull()
+    expect(descriptionEditor).not.toBeNull()
+    const descriptionRenders = fieldEditorRenderCounts.get("description")
+    expect(descriptionRenders).toBeGreaterThan(0)
+    const typeMarkdown = async (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value"
+        )!.set!.call(markdown, value)
+        markdown.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+    await typeMarkdown("# Draft one")
+    await typeMarkdown("# Draft two")
+    expect(markdown.value).toBe("# Draft two")
+    expect(fieldEditorRenderCounts.get("description")).toBe(descriptionRenders)
+    expect(container.querySelector('textarea[aria-label="Description"]')).toBe(
+      descriptionEditor
+    )
+    await act(async () => {
+      descriptionEditor.focus()
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )!.set!.call(descriptionEditor, "Updated description")
+      descriptionEditor.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => descriptionEditor.blur())
+    expect(onCellEdit).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "Stable description" }),
+      description,
+      "Updated description"
+    )
   })
 
   it.each([
@@ -310,8 +603,17 @@ describe("EidosFileRecordInspector", () => {
         type,
       }
       const value = type === "checkbox" ? 1 : 4
-      const onCellEdit = vi.fn().mockResolvedValue({
-        row: { _id: "inline", title: "Title", property: value },
+      let finish!: () => void
+      const writing = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      const onCellEdit = vi.fn(async () => {
+        await writing
+        return {
+          tableId: property.tableId,
+          rowCount: 1,
+          row: { _id: "inline", title: "Title", property: value },
+        }
       })
       await act(async () =>
         root.render(
@@ -324,13 +626,13 @@ describe("EidosFileRecordInspector", () => {
           </EidosFileUIProvider>
         )
       )
-      await act(async () =>
-        container
-          .querySelector<HTMLButtonElement>(
-            type === "checkbox" ? '[role="checkbox"]' : '[aria-label="Rate 4"]'
-          )!
-          .click()
-      )
+      const control = container.querySelector<HTMLButtonElement>(
+        type === "checkbox" ? '[role="checkbox"]' : '[aria-label="Rate 4"]'
+      )!
+      await act(async () => control.click())
+      expect(control.disabled).toBe(true)
+      await act(async () => finish())
+      expect(control.disabled).toBe(false)
       expect(onCellEdit).toHaveBeenCalledWith(
         expect.objectContaining({ _id: "inline" }),
         property,
@@ -383,6 +685,49 @@ describe("EidosFileRecordInspector", () => {
       if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor)
       else Reflect.deleteProperty(navigator, "clipboard")
     }
+  })
+
+  it("summarizes multiple mobile attachments without expanding the property row", async () => {
+    const files = ["first.png", "a-very-long-camera-filename.jpg"].map(
+      (name, index) => ({
+        name,
+        uri: "assets/" + name,
+        id: "0198c72d-82b5-7000-8000-00000000002" + index,
+        size: "128",
+        mediaType: "image/png",
+      })
+    )
+    await act(async () =>
+      root.render(
+        <EidosFileUIProvider interactionMode="mobile">
+          <EidosFileRecordInspector
+            row={{
+              _id: "test",
+              title: "Test",
+              photos: encodeEidosFileValues(files),
+            }}
+            fields={[
+              fields[0],
+              {
+                ...fields[0],
+                id: "photos",
+                name: "Photos",
+                type: "file",
+                tableColumnName: "photos",
+                storageCodec: "json_array",
+                isRecordLabel: false,
+              },
+            ]}
+            onCellEdit={vi.fn()}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+    expect(
+      container.querySelector(
+        '[data-eidos-record-property="photos"] .eidos-mobile-record-value'
+      )?.textContent
+    ).toBe("first.png+1")
   })
 
   it("keeps one whole-field copy action in the first attachment row without asset capabilities", async () => {

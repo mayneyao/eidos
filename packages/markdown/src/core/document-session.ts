@@ -71,6 +71,9 @@ export class DocumentSession {
   } {
     const propChanged = markdown !== this.observed
     this.observed = markdown
+    // An unchanged prop is not an external edit, even when deferred local
+    // typing moved `accepted` past it (the host has not echoed it back yet).
+    if (!propChanged && this.pendingExternal === null) return {}
     if (markdown === this.accepted) {
       this.pendingExternal = null
       this.suppressedExternal = null

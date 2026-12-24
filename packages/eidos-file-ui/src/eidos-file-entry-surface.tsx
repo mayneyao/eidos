@@ -560,18 +560,27 @@ const UNAVAILABLE_ATTACHMENT_SOURCE: EidosFileAttachmentSourceSnapshot = {
 function drawEntryCover(
   canvas: HTMLCanvasElement,
   source: CanvasImageSource,
-  fitContent: boolean
+  fitContent: boolean,
+  mobile: boolean
 ): void {
   const dimensions = eidosFileCanvasImageSourceDimensions(source)
   const bounds = canvas.getBoundingClientRect()
   if (!dimensions || bounds.width <= 0 || bounds.height <= 0) return
-  const scale = Math.max(1, Math.min(2, globalThis.devicePixelRatio || 1))
+  // Match phone pixels for small covers without allocating oversized tablet canvases.
+  const maxScale = mobile
+    ? Math.max(2, Math.min(4, 1024 / Math.max(bounds.width, bounds.height)))
+    : 2
+  const scale = Math.max(
+    1,
+    Math.min(maxScale, globalThis.devicePixelRatio || 1)
+  )
   const targetWidth = Math.max(1, Math.round(bounds.width * scale))
   const targetHeight = Math.max(1, Math.round(bounds.height * scale))
   if (canvas.width !== targetWidth) canvas.width = targetWidth
   if (canvas.height !== targetHeight) canvas.height = targetHeight
   const context = canvas.getContext("2d")
   if (!context) return
+  if (mobile) context.imageSmoothingQuality = "high"
   context.setTransform(scale, 0, 0, scale, 0, 0)
   context.clearRect(0, 0, bounds.width, bounds.height)
   const imageScale = fitContent
@@ -621,7 +630,7 @@ function EidosFileDecodedEntryCoverSurface({
   size?: EidosFileThumbnailSize
   iconOnly?: boolean
 }) {
-  const { assetPresenter, assetSession } = useEidosFileUI()
+  const { assetPresenter, assetSession, interactionMode } = useEidosFileUI()
   const stableEntry = useMemo(
     () => entry,
     [entry.id, entry.mediaType, entry.name, entry.size, entry.uri]
@@ -647,7 +656,8 @@ function EidosFileDecodedEntryCoverSurface({
     const canvas = canvasRef.current
     const source = snapshot.source
     if (!canvas || !source) return
-    const draw = () => drawEntryCover(canvas, source, fitContent)
+    const draw = () =>
+      drawEntryCover(canvas, source, fitContent, interactionMode === "mobile")
     draw()
     if (typeof ResizeObserver === "undefined") {
       globalThis.addEventListener("resize", draw)
@@ -656,7 +666,7 @@ function EidosFileDecodedEntryCoverSurface({
     const observer = new ResizeObserver(draw)
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [fitContent, snapshot.source])
+  }, [fitContent, snapshot.source, interactionMode])
 
   return (
     <div
@@ -768,7 +778,7 @@ export function EidosFileEntrySurface({
   showActions = true,
   trailingActions,
   presentation = "file",
-  fitContent = false,
+  fitContent = presentation === "file",
   onPreview,
   onPreviewClose,
   onPrevious,
@@ -930,7 +940,7 @@ export function EidosFileEntrySurface({
       {assetPresenter?.loadImage ? (
         <EidosFileDecodedEntryCoverSurface
           entry={entry}
-          fitContent
+          fitContent={fitContent}
           size={128}
           iconOnly
         />

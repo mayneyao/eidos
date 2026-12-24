@@ -111,7 +111,7 @@ class SyncNavigationTest {
                 compose.onNode(hasText("同步") and hasClickAction()).performClick()
                 compose.onNode(hasText("资料") and hasClickAction()).assertIsEnabled().performClick()
                 compose.waitUntil(1000) { model.state.value.tab == MainTab.Files }
-                compose.onNodeWithText("Local note.md").assertIsDisplayed()
+                compose.onNodeWithText("Local note").assertIsDisplayed()
             }
             release.countDown()
             runBlocking { writer.join() }
@@ -154,7 +154,7 @@ class SyncNavigationTest {
             compose.waitUntil(5000) { model.state.value.peerChecking }
             compose.onNode(hasText("资料") and hasClickAction()).assertIsEnabled().performClick()
             compose.waitUntil(1000) { model.state.value.tab == MainTab.Files }
-            compose.onNodeWithText("Offline note.md").assertIsDisplayed()
+            compose.onNodeWithText("Offline note").assertIsDisplayed()
             compose.waitUntil(5000) { !model.state.value.peerChecking }
             assertEquals(MainTab.Files, model.state.value.tab)
         } finally {

@@ -4,7 +4,7 @@ import XCTest
 /// Explicit opt-in only: uses the staging smoke account and disposable content.
 /// The companion account script completes consent without exposing credentials.
 final class StagingSyncTests: XCTestCase {
-    func testNativeStagingLoginSyncConflictAndPublish() async throws {
+    func testNativeStagingLoginSyncConflict() async throws {
         let control = URL(fileURLWithPath: "/tmp/eidos-ios-staging-native")
         let marker = control.appendingPathComponent("enabled")
         guard let date = try? marker.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
@@ -87,19 +87,5 @@ final class StagingSyncTests: XCTestCase {
         try SyncAccount.sync(second)
         XCTAssertEqual(try String(contentsOf: otherNote), "# Remote edit\n")
         print("PASS: native iOS cloud divergence, recovered review, resolution and push")
-
-        var publish: [String: Any] = ["origin": SyncEnvironment.publish, "token": try SyncAccount.accessToken(register: false), "slug": name, "access": "public", "path": "note.md", "operationId": UUID().uuidString]
-        var binding: String?
-        defer {
-            if let binding { publish["publicationId"] = binding; _ = try? Runtime.call(first.root, "publish:unpublish", publish) }
-        }
-        let uploaded = try XCTUnwrap(try Runtime.call(first.root, "publish:publish", publish) as? [String: Any])
-        binding = try XCTUnwrap(uploaded["publicationId"] as? String)
-        publish["publicationId"] = binding
-        try Data("# iOS staging smoke updated\n".utf8).write(to: note)
-        _ = try Runtime.call(first.root, "publish:publish", publish)
-        _ = try Runtime.call(first.root, "publish:unpublish", publish)
-        binding = nil
-        print("PASS: native iOS Publish upload, update and unpublish")
     }
 }

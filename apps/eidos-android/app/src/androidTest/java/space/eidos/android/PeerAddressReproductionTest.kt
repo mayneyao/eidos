@@ -99,9 +99,34 @@ class PeerAddressReproductionTest {
         val parsed = PeerInvitation.parse(code)
         withModel { model ->
             try {
+                if (parsed.openSpace) compose.runOnIdle { model.tab(MainTab.Sync) }
                 compose.onNodeWithText(tr("使用配对码")).performClick()
                 compose.onNodeWithText(tr("配对码")).performTextInput(code)
                 compose.onNodeWithText(tr("连接电脑")).performClick()
+                if (parsed.openSpace) {
+                    compose.waitUntil(60_000) {
+                        val state = model.state.value
+                        state.error != null || state.pendingPeerSpace != null || state.peerProgress?.finishedAt != null
+                    }
+                    model.state.value.pendingPeerSpace?.let { remote ->
+                        assertEquals(parsed.fingerprint, remote.fingerprint)
+                        assertEquals(parsed.space, remote.id)
+                        assertNull(model.state.value.peerProgress)
+                        compose.onNodeWithText(tr("连接并打开")).performClick()
+                        compose.waitUntil(60_000) {
+                            val current = model.state.value
+                            current.error != null || current.peerProgress?.finishedAt != null
+                        }
+                    }
+                    val state = model.state.value
+                    assertNull(state.error, state.error)
+                    assertNull(state.peerProgress?.error, state.peerProgress?.error)
+                    assertEquals(MainTab.Files, state.tab)
+                    val local = state.peerLocalSpaces.single { it.fingerprint == parsed.fingerprint && it.remoteId == parsed.space }
+                    assertEquals(local.id, state.spaceId)
+                    assertEquals("Opened directly", File(compose.activity.filesDir, "spaces/${local.id}/note.md").readText())
+                    return@withModel
+                }
                 compose.waitUntil(30_000) {
                     model.state.value.error != null || model.state.value.peerMessage == "设备已连接，请选择要同步的 Space"
                 }

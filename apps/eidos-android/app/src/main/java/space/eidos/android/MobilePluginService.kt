@@ -89,7 +89,7 @@ internal class MobilePluginService(
                 )
             "market" ->
                 JSONArray(
-                    store.market().plugins.map {
+                    store.market().map {
                         JSONObject()
                             .put("id", it.id)
                             .put("name", it.name)

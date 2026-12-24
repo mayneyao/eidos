@@ -1,4 +1,5 @@
 import { randomUUID, createHash } from "node:crypto"
+import { DatabaseSync } from "node:sqlite"
 import { runtimeReadTrace } from "../../runtime/read-trace"
 import { copySpacePath } from "./copy-space-path"
 import type { FileHookEvent, FileHookPlan } from "@eidos.space/plugin-sdk"
@@ -467,6 +468,51 @@ interface CompletedWorkingChangesDiscard {
 
 interface RuntimeExternalChangeState extends EidosLiteExternalChangeProbe {
   revision: number | bigint | null
+}
+
+const EIDOS_MONOTONIC_TIMESTAMP_TABLES = [
+  "eidos__meta",
+  "eidos__tables",
+  "eidos__fields",
+  "eidos__views",
+  "eidos__view_row_orders",
+] as const
+
+export function resolveMonotonicMergeInstant(
+  candidateUnixMs: number,
+  inputPaths: readonly string[]
+): string {
+  let bestMs = Number.isFinite(candidateUnixMs) ? candidateUnixMs : Date.now()
+  for (const filePath of inputPaths) {
+    let db: DatabaseSync | undefined
+    try {
+      db = new DatabaseSync(filePath, { readOnly: true })
+      for (const table of EIDOS_MONOTONIC_TIMESTAMP_TABLES) {
+        try {
+          const row = db
+            .prepare(`SELECT MAX(updated_at) AS max_updated_at FROM "${table}"`)
+            .get() as { max_updated_at?: unknown } | undefined
+          if (typeof row?.max_updated_at === "string") {
+            const parsed = Date.parse(row.max_updated_at)
+            if (Number.isFinite(parsed) && parsed >= bestMs) {
+              bestMs = parsed + 1
+            }
+          }
+        } catch {
+          // Table may not exist in older or non-Eidos SQLite snapshots.
+        }
+      }
+    } catch {
+      // Ignore missing, unreadable, or non-SQLite paths.
+    } finally {
+      try {
+        db?.close()
+      } catch {
+        // Ignore close errors on read-only inspection handles.
+      }
+    }
+  }
+  return new Date(bestMs).toISOString()
 }
 
 export class SpaceSession {
@@ -4002,7 +4048,7 @@ export class SpaceSession {
     )
   }
 
-  /** Return whether commitId is a reviewed ancestor of the exported main HEAD. */
+  /** Return whether commitId is a reviewed ancestor of the exported desktop main HEAD. */
   async isReviewedCommit(
     commitId: string,
     exportedHead?: string | null
@@ -5192,7 +5238,11 @@ export class SpaceSession {
         resultPath,
         oursKey: merge.localHead,
         theirsKey: merge.hostedHead,
-        operationInstant: new Date().toISOString(),
+        operationInstant: resolveMonotonicMergeInstant(Date.now(), [
+          files.base,
+          files.ours,
+          files.theirs,
+        ]),
       })
     } finally {
       await Promise.all(
@@ -7714,9 +7764,10 @@ export class SpaceSession {
           resultPath: workspace.result_path,
           oursKey: workspace.orig_head,
           theirsKey: workspace.merge_head,
-          operationInstant: new Date(
-            workspace.prepared_at_unix_ms
-          ).toISOString(),
+          operationInstant: resolveMonotonicMergeInstant(
+            workspace.prepared_at_unix_ms,
+            [inputPath("base"), inputPath("ours"), inputPath("theirs")]
+          ),
         })
         if (outcome.outcome === "conflict") {
           await this.graft.recordSemanticMergeConflicts(

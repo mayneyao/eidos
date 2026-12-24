@@ -33,7 +33,13 @@ export function RelativeDatePreview({ rule }: { rule: EidosFileFilterRule }) {
     )
     if (!bounds || !today) return null
     const date = `${today.year}-${String(today.month).padStart(2, "0")}-${String(today.day).padStart(2, "0")}`
-    return <EidosFileRelativeDateCalendar bounds={bounds} today={date} />
+    return (
+      <EidosFileRelativeDateCalendar
+        rolling={rule.operator === "is-in-calendar-window"}
+        bounds={bounds}
+        today={date}
+      />
+    )
   } catch (error) {
     return (
       <p role="alert" className="text-xs text-destructive">

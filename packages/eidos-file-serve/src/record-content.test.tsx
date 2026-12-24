@@ -32,6 +32,15 @@ describe("browser record content integration", () => {
     expect(portuguese.locale).toBe("pt-BR")
     expect(portuguese.interactions).toEqual(english.interactions)
   })
+  it("disables heading folding on mobile so the fold-only insert plugin is not mounted", () => {
+    const options = getMobileMarkdownOptions("en")
+    expect(options.interactions.collapsibleHeadings).toBe(false)
+    // MarkdownEditor mounts InsertBlockPlugin only when insertMenu,
+    // blockDrag, or collapsibleHeadings is enabled; all three are off here,
+    // so the plugin must not run just to render the fold trigger.
+    expect(options.interactions.insertMenu).toBe(false)
+    expect(options.interactions.blockDrag).toBe(false)
+  })
   it("focuses the existing editor on each explicit title navigation request", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
     const host = document.createElement("div")
@@ -129,6 +138,7 @@ describe("browser record content integration", () => {
             blockDrag: false,
             blockSelection: false,
             insertMenu: false,
+            collapsibleHeadings: false,
           })
           expect(editor.props?.labels?.hideKeyboard).toBe("收起键盘")
         } else {

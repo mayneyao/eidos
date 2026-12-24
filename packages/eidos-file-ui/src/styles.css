@@ -2171,7 +2171,11 @@ button.eidos-editor-menu-item:focus,
   min-height: 100%;
 }
 .eidos-mobile-settings-sheet:has(.eidos-mobile-field-create-form) {
-  bottom: var(--field-create-bottom-inset, 0px);
+  bottom: clamp(
+    0px,
+    var(--field-create-bottom-inset, 0px),
+    100dvh - var(--field-create-viewport-height, 100dvh)
+  );
   max-height: calc(var(--field-create-viewport-height, 100dvh) - 16px);
   min-height: 0;
 }
@@ -2283,38 +2287,254 @@ button.eidos-editor-menu-item:focus,
   text-align: left;
   padding: 12px;
 }
-.mobile-table-settings > label,
+.eidos-mobile-settings-body form.mobile-table-settings {
+  display: flex;
+  width: 100%;
+  gap: 0;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.mobile-table-settings-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 2px 20px 12px;
+}
+.mobile-table-settings-scroll > [role="alert"] {
+  margin: 0 0 12px;
+  color: var(--destructive, #b42318);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.mobile-table-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 11px;
+}
+.mobile-table-field-label {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--foreground);
+}
+.mobile-table-settings input[type="text"],
+.mobile-table-settings input:not([type]),
+.mobile-table-settings input[aria-label="Table name"],
+.mobile-table-settings textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 13px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font: inherit;
+  background: var(--background);
+}
+.mobile-table-settings textarea {
+  min-height: 62px;
+  resize: vertical;
+}
+.mobile-table-content-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  margin-top: 11px;
+  font-size: 15px;
+}
+.mobile-table-settings input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  flex: none;
+  accent-color: var(--primary);
+}
+.mobile-table-hint {
+  margin: 7px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+.mobile-table-selector {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background);
+  color: var(--foreground);
+  text-align: left;
+}
+.mobile-table-selector-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--primary);
+}
+.mobile-table-selector-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+}
+.mobile-table-selector-chevron {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--muted-foreground);
+}
+.mobile-table-picker {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 2px 20px 16px;
+}
+.mobile-table-picker-options {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.mobile-table-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+}
+.mobile-table-picker-option.is-selected {
+  font-weight: 650;
+}
+.mobile-table-picker-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+.mobile-table-picker-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--primary);
+}
+.mobile-table-picker-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.mobile-table-picker-title {
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.mobile-table-picker-description {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--muted-foreground);
+}
+.mobile-table-picker-check {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--primary);
+}
+.mobile-table-picker-confirm {
+  flex: none;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 14px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 15px;
+  font-weight: 700;
+}
+.mobile-table-save-bar {
+  flex: none;
+  border-top: 1px solid var(--border);
+  padding: 10px 20px max(4px, env(safe-area-inset-bottom, 0px));
+  background: var(--background);
+}
+.mobile-table-save {
+  width: 100%;
+  min-height: 46px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border: 0;
+  border-radius: 13px;
+  padding: 12px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.mobile-table-save:disabled {
+  opacity: 0.5;
+}
+/* Shared sheet gutter (20px) for the table-settings sheet only. */
+.eidos-mobile-settings-sheet:has(.mobile-table-settings) {
+  padding-inline: 0;
+  padding-bottom: 0;
+  height: auto;
+  max-height: calc(100dvh - 16px);
+  display: flex;
+}
+.eidos-mobile-settings-sheet:has(.mobile-table-settings) .eidos-mobile-settings-page:not([hidden]) {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.eidos-mobile-settings-sheet:has(.mobile-table-settings)
+  .eidos-mobile-settings-page
+  > header {
+  padding-inline: 20px;
+}
+.eidos-mobile-settings-sheet:has(.mobile-table-settings)
+  .eidos-mobile-settings-page
+  > header
+  h2 {
+  padding-left: 0;
+  font-size: 17px;
+  font-weight: 750;
+  text-align: left;
+}
+.eidos-mobile-settings-sheet:has(.mobile-table-settings) .eidos-mobile-settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.eidos-mobile-settings-sheet:has(.mobile-table-settings) .eidos-mobile-settings-body:has(.mobile-table-picker) {
+  overflow: hidden;
+}
+/* Keyboard: lift the sheet above the visual viewport; the save bar stays
+   pinned to its bottom edge. Inset is the uncovered visual-viewport gap
+   only, so layout-viewport resize + visual inset never double-count. */
+.eidos-mobile-settings-sheet:has(.mobile-table-settings)[data-mobile-table-keyboard="true"] {
+  bottom: var(--mobile-table-bottom-inset, 0px);
+  max-height: calc(var(--mobile-table-viewport-height, 100dvh) - 16px);
+}
 .eidos-mobile-view-name {
   display: grid;
   grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
   align-items: center;
   gap: 8px;
-}
-.mobile-table-settings > label.mobile-table-content-option {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-}
-.mobile-table-settings input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  accent-color: var(--primary);
-}
-.mobile-table-settings input,
-.mobile-table-settings textarea {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font: inherit;
-  background: var(--background);
-}
-.mobile-table-save {
-  background: var(--primary);
-  color: var(--primary-foreground);
-  border-radius: 8px;
-  padding: 12px;
 }
 .eidos-mobile-view-config > button,
 .eidos-mobile-view-group > button {

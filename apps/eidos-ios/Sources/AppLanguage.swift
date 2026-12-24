@@ -92,6 +92,12 @@ enum AppLanguage {
         "下载状态需要检查，本机 Space 未被替换": "The download state needs review. Your local Space was not replaced.",
         "下载目录已有文件，本机 Space 未被替换": "The download directory already contains files. Your local Space was not replaced.",
         "此服务器 Space 已下载，请从 Space 列表打开": "This server Space is already downloaded. Open it from the Space list.",
+        "插件市场目录暂时不可用。": "The plugin marketplace catalog is temporarily unavailable.",
+        "无法连接网络，暂时无法获取插件市场目录。": "Cannot reach the network. The plugin marketplace catalog is temporarily unavailable.",
+        "暂时无法获取最新目录，正在显示上次缓存的目录。": "Couldn't fetch the latest catalog. Showing the last cached catalog.",
+        "暂时无法获取最新目录，正在显示应用内置的插件目录。": "Couldn't fetch the latest catalog. Showing the catalog bundled with the app.",
+        "插件市场暂无插件": "No plugins in the marketplace",
+        "插件市场目录中没有可用插件。": "The marketplace catalog has no available plugins.",
     ]
 }
 
@@ -112,26 +118,4 @@ func tr(_ source: String, _ arguments: Any...) -> String {
         if arguments.indices.contains(index) { result.replaceCharacters(in: match.range, with: String(describing: arguments[index])) }
     }
     return result as String
-}
-
-struct LanguageSettings: View {
-    @AppStorage(AppLanguage.key, store: AppLanguage.defaults) private var language = "system"
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            Form {
-                Picker(tr("语言"), selection: $language) {
-                    Text(tr("跟随系统")).tag("system")
-                    Text("中文").tag("zh")
-                    Text("English").tag("en")
-                    Text("Português (Brasil)").tag("pt-BR")
-                    Text("日本語").tag("ja")
-                    Text("한국어").tag("ko")
-                }.pickerStyle(.inline)
-            }
-            .navigationTitle(tr("语言"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("完成")) { dismiss() } } }
-        }
-    }
 }

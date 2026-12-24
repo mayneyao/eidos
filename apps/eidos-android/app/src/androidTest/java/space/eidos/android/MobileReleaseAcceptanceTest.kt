@@ -119,8 +119,7 @@ class MobileReleaseAcceptanceTest {
             compose.runOnUiThread { model = EidosModel(app, repository); compose.activity.setContent { EidosApp(model) } }
             compose.waitUntil(15_000) { !model.state.value.busy }
             compose.runOnUiThread { model.open(runBlocking { repository.file(path) }) }
-            waitJs("document.querySelector('button[aria-label=视图设置]') !== null")
-            js("document.querySelector('button[aria-label=视图设置]').click()")
+            waitJs("document.querySelector('.mobile-view-switcher') !== null")
             waitJs("document.querySelector('button[aria-label=管理字段]') !== null")
             js("document.querySelector('button[aria-label=管理字段]').click()")
             waitJs("document.querySelector('button[aria-label=编辑Flag属性]') !== null")
@@ -178,29 +177,24 @@ class MobileReleaseAcceptanceTest {
             }
             compose.waitUntil(15_000) { !model.state.value.busy }
             compose.runOnUiThread { model.open(runBlocking { repository.file(path) }) }
-            waitJs("document.querySelector('button[aria-label=视图设置]') !== null")
-            js("document.querySelector('button[aria-label=视图设置]').click()")
+            waitJs("document.querySelector('.mobile-view-switcher') !== null")
             waitJs("document.querySelector('button[aria-label=管理字段]') !== null")
             js("document.querySelector('button[aria-label=管理字段]').click()")
             waitJs("Array.from(document.querySelectorAll('.eidos-mobile-fields-list button')).find(b=>b.textContent.trim()==='新建字段')?.disabled === false")
             js("(()=>{const b=Array.from(document.querySelectorAll('.eidos-mobile-fields-list button')).find(b=>b.textContent.trim()==='新建字段');b.setAttribute('data-release-create-field','');b.scrollIntoView({block:'center'});})()")
             tap("[data-release-create-field]")
-            waitJs("document.querySelector('.eidos-mobile-fields-create form') !== null")
+            waitJs("document.querySelector('.eidos-mobile-fields-create button[data-eidos-file-field-type=checkbox]') !== null")
             js("(()=>{const input=document.querySelector('.eidos-mobile-fields-create input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Added');input.dispatchEvent(new Event('input',{bubbles:true}));})()")
-            js("document.querySelector('.eidos-mobile-fields-create [data-eidos-file-field-type-trigger]').click()")
-            waitJs("document.querySelector('[data-eidos-file-field-type=checkbox]') !== null")
-            js("document.querySelector('[data-eidos-file-field-type=checkbox]').click()")
-            waitJs("document.querySelector('.eidos-mobile-fields-create [data-eidos-file-field-type-trigger=checkbox]') !== null && document.querySelector('.eidos-mobile-fields-create button[type=submit]')?.disabled === false")
             js("document.activeElement?.blur()")
             compose.runOnUiThread {
                 val web = checkNotNull(findWeb(compose.activity.window.decorView))
                 val keyboard = app.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
                 keyboard.hideSoftInputFromWindow(web.windowToken, 0)
             }
-            waitJs("document.querySelector('.eidos-mobile-fields-create button[type=submit]').getBoundingClientRect().bottom < innerHeight")
-            tap(".eidos-mobile-fields-create button[type=submit]")
+            waitJs("document.querySelector('.eidos-mobile-fields-create button[data-eidos-file-field-type=checkbox]').getBoundingClientRect().bottom < innerHeight")
+            tap(".eidos-mobile-fields-create button[data-eidos-file-field-type=checkbox]")
             waitJs("document.querySelector('button[aria-label=编辑Added属性]') !== null")
-            tap("[data-mobile-page]:not([hidden]) > header button[aria-label=关闭]")
+            tap(".eidos-mobile-settings-page:not([hidden]) > header button[aria-label=关闭]")
             waitJs("document.querySelector('.eidos-mobile-fields-sheet') === null")
             val added = runBlocking { repository.loadEidos(path) }.fields.single { it.name == "Added" }
             assertFalse(added.nullable)
@@ -212,17 +206,16 @@ class MobileReleaseAcceptanceTest {
             tap("[role=checkbox][aria-label=Flag]")
             waitJs("document.querySelector('[role=checkbox][aria-label=Flag]')?.getAttribute('aria-checked') === 'false'")
             assertEquals("false", js("document.querySelector('[role=checkbox][aria-label=Flag]').parentElement.querySelector('.eidos-field-clear') !== null"))
-            tap("button[aria-label=关闭记录详情]")
+            tap(".mobile-create-record > header > button:last-child")
             waitJs("document.querySelector('[role=checkbox][aria-label=Flag]') === null")
-            js("document.querySelector('.mobile-view-switcher').click()")
-            waitJs("document.querySelector('button[aria-label=新建视图]') !== null")
-            js("document.querySelector('button[aria-label=新建视图]').click()")
-            waitJs("document.querySelector('[data-create-view=form]') !== null")
-            tap("[data-create-view=form]")
-            waitJs("document.querySelector('.eidos-mobile-form') !== null")
-            waitJs("document.querySelector('.eidos-mobile-form button[aria-label=Flag]')?.textContent.includes('未勾选') === true")
-            assertEquals("true", js("document.querySelector('.eidos-mobile-form button[aria-label=Added]')?.textContent.includes('未勾选') === true"))
-            assertEquals("true", js("document.querySelector('.eidos-mobile-form button[aria-label=Flag]')?.closest('fieldset')?.disabled === true"))
+            tap(".mobile-view-switcher")
+            tap("button[aria-label=新建视图]")
+            waitJs("document.querySelector('[data-create-view=grid]') !== null")
+            assertEquals("true", js("!document.querySelector('[data-create-view=form]')"))
+            js("window.eidosLeave('back')")
+            waitJs("!document.querySelector('[data-create-view=grid]')")
+            js("window.eidosLeave('back')")
+            waitJs("!document.querySelector('.mobile-view-picker')")
             js("window.eidosLeave('back')")
             compose.waitUntil(15_000) { model.state.value.webFile == null }
             val beforeShare = File(root, path).readBytes()
@@ -247,11 +240,11 @@ class MobileReleaseAcceptanceTest {
             assertTrue(saved.rows.all { it.values[flag] == false && it.values[added.id] == false })
             assertEquals(JSONObject.NULL, saved.rows.single { it.values[table.labelFieldId] == "Existing" }.values[legacy])
             assertEquals(false, saved.rows.single { it.values[table.labelFieldId] == "Shared checkbox" }.values[flag])
-            waitJs("document.querySelector('canvas')?.textContent.includes('Shared checkbox') === true")
+            waitJs("document.querySelector('.mobile-record-list')?.textContent.includes('Shared checkbox') === true")
             compose.onNodeWithContentDescription("返回文件").performClick()
             compose.waitUntil(15_000) { model.state.value.webFile == null }
             compose.runOnUiThread { model.open(runBlocking { repository.file(path) }) }
-            waitJs("document.querySelector('canvas')?.textContent.includes('Shared checkbox') === true")
+            waitJs("document.querySelector('.mobile-record-list')?.textContent.includes('Shared checkbox') === true")
             screenshot("share-saved-reopened.png")
 
             compose.onNodeWithContentDescription("返回文件").performClick()
@@ -340,9 +333,10 @@ class MobileReleaseAcceptanceTest {
             compose.runOnUiThread { model.open(runBlocking { repository.file(path) }) }
             val recordRoute = "#/records/" + listOf("$id/$path", table.id, row.id).joinToString("/") { android.net.Uri.encode(it) }
             if (fromGrid) {
+                tap(".mobile-view-switcher")
+                tap("[data-presentation=grid]")
                 tap("button[aria-label=添加字段]")
             } else {
-                tap("button[aria-label=视图设置]")
                 tap("button[aria-label=管理字段]")
                 waitJs("!![...document.querySelectorAll('.eidos-mobile-fields-list button')].find(b=>b.textContent.trim()==='新建字段' && !b.disabled)")
                 js("[...document.querySelectorAll('.eidos-mobile-fields-list button')].find(b=>b.textContent.trim()==='新建字段').setAttribute('data-create-formula-test','')")
@@ -355,9 +349,9 @@ class MobileReleaseAcceptanceTest {
             val done = "[data-eidos-mobile-formula-done]"
             val expression = "$formula textarea[aria-label=\"Formula expression\"]"
             val submit = "$form button[type=submit]"
-            waitJs("!!document.querySelector('$form input')")
-            js("(()=>{const input=document.querySelector('$form input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Doubled');input.dispatchEvent(new Event('input',{bubbles:true}));})()")
-            tap("$form [data-eidos-file-field-type-trigger]")
+            waitJs("!!document.querySelector('.eidos-mobile-fields-create input')")
+            js("(()=>{const input=document.querySelector('.eidos-mobile-fields-create input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Doubled');input.dispatchEvent(new Event('input',{bubbles:true}));})()")
+            js("document.querySelector('[data-eidos-file-field-type=formula]').scrollIntoView({block:'center'})")
             tap("[data-eidos-file-field-type=formula]")
             tap("$formula .eidos-file-formula-display-select")
             tap("[role=option]:has([data-eidos-file-field-type-icon=integer])")
@@ -414,8 +408,7 @@ class MobileReleaseAcceptanceTest {
             waitJs("$parentWithDraft && document.querySelector('$submit')?.disabled === false")
             tap(submit)
             waitJs("!!document.querySelector('button[aria-label=编辑Doubled属性]')")
-            tap(if (fromGrid) ".eidos-mobile-settings-sheet > .eidos-mobile-settings-page:not([hidden]) > header button[aria-label=关闭]"
-                else "[data-mobile-page]:not([hidden]) > header button[aria-label=关闭]")
+            tap(".eidos-mobile-settings-page:not([hidden]) > header button[aria-label=关闭]")
             waitJs("!document.querySelector('.eidos-mobile-fields-content')")
             js("location.hash=${JSONObject.quote(recordRoute)}")
             waitJs("document.querySelector('[data-mobile-record-page]')?.innerText.includes('Doubled') === true")
@@ -427,11 +420,11 @@ class MobileReleaseAcceptanceTest {
             waitJs("[...document.querySelectorAll('.eidos-mobile-record-value')].some(e=>e.textContent.trim()==='14')")
             screenshot("formula-$entry-navigation-recalculated.png")
             js("location.hash=''")
-            waitJs("!!document.querySelector('button[aria-label=视图设置]')")
+            waitJs("!!document.querySelector('.mobile-view-switcher')")
             compose.onNodeWithContentDescription("返回文件").performClick()
             compose.waitUntil(15_000) { model.state.value.webFile == null }
             compose.runOnUiThread { model.open(runBlocking { repository.file(path) }) }
-            waitJs("!!document.querySelector('button[aria-label=视图设置]')")
+            waitJs("!!document.querySelector('.mobile-view-switcher')")
             js("location.hash=${JSONObject.quote(recordRoute)}")
             waitJs("document.querySelector('[data-mobile-record-page]')?.innerText.includes('Doubled') === true")
             waitJs("[...document.querySelectorAll('.eidos-mobile-record-value')].some(e=>e.textContent.trim()==='14')")

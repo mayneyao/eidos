@@ -22,8 +22,12 @@ import {
   isEidosFileCalendarWindowValue,
 } from "@eidos.space/eidos-file"
 import {
+  ArrowLeft,
+  Layers,
   ArrowDown,
   ArrowUp,
+  ArrowDownAZ,
+  ListFilter,
   ArrowUpDown,
   Check,
   ChevronDown,
@@ -39,11 +43,14 @@ import {
   Trash2,
   X,
 } from "lucide-react"
+import { Dialog } from "radix-ui"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 
+import { eidosFileFieldTypeLabel } from "./eidos-file-field-type-picker"
 import { cn } from "./lib/cn"
 import { useEidosFileUI } from "./context"
+import { useEidosFileCalendarExecution } from "./eidos-file-calendar-context"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import { useEidosFileSearchNavigation } from "./eidos-file-search-navigation"
 import { useEidosFileSearchFocus } from "./eidos-file-search-focus"
@@ -89,7 +96,8 @@ import { RelativeDatePreview } from "./eidos-file-relative-date-preview"
 import { SortableContainer } from "./ui/sortable"
 
 function QueryFieldIcon({ field }: { field: EidosFileFieldInfo }) {
-  const Icon = eidosFileFieldTypeIcon(field.type)
+  const { interactionMode } = useEidosFileUI()
+  const Icon = eidosFileFieldTypeIcon(field.type, interactionMode)
   return Icon ? (
     <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
   ) : null
@@ -190,7 +198,8 @@ function CheckboxConditionSelect({
   source?: EidosFileEditorDataSource
   onChange: (condition: (typeof checkboxConditions)[number]) => void
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
+  const mobile = interactionMode === "mobile"
   const [open, setOpen] = useState(false)
   const [nullCheck, setNullCheck] = useState<{
     field: EidosFileFieldInfo
@@ -198,7 +207,13 @@ function CheckboxConditionSelect({
     hasNull: boolean
   } | null>(null)
   useEffect(() => {
-    if (!open || !source || !field.tableId || field.nullable === false) return
+    if (
+      (!open && !mobile) ||
+      !source ||
+      !field.tableId ||
+      field.nullable === false
+    )
+      return
     let active = true
     void (async () => {
       const fieldId = eidosFileFieldKey(field)
@@ -224,7 +239,7 @@ function CheckboxConditionSelect({
     return () => {
       active = false
     }
-  }, [open, source, field])
+  }, [open, mobile, source, field])
   const hasNull =
     field.nullable !== false &&
     nullCheck?.field === field &&
@@ -236,6 +251,26 @@ function CheckboxConditionSelect({
       hasNull ||
       candidate.key === condition.key
   )
+  if (mobile)
+    return (
+      <div
+        className="mobile-filter-options"
+        role="group"
+        aria-label={t("Checkbox condition")}
+      >
+        {visibleConditions.map((candidate) => (
+          <button
+            type="button"
+            key={candidate.key}
+            aria-pressed={condition.key === candidate.key}
+            onClick={() => onChange(candidate)}
+          >
+            {t(candidate.label)}
+            {condition.key === candidate.key && <Check size={18} />}
+          </button>
+        ))}
+      </div>
+    )
   return (
     <Select
       open={open}
@@ -285,6 +320,14 @@ export const eidosFileCalendarPeriodOptions = [
 
 function configuredCalendarTimeZone(timeZone?: string): string {
   return eidosFileResolvedTimeZone(timeZone === "system" ? undefined : timeZone)
+}
+
+function queryFieldLabel(
+  field: EidosFileFieldInfo,
+  t: (label: string) => string
+) {
+  const label = eidosFileFieldDisplayName(field)
+  return isOptionalEidosFileSystemField(field) ? t(label) : label
 }
 
 function queryCandidateFields(fields: EidosFileFieldInfo[]) {
@@ -350,6 +393,16 @@ function operatorLabel(
     return labels[operator] ?? operatorLabels[operator]
   }
   return operatorLabels[operator]
+}
+
+function mobileOperatorLabel(
+  field: EidosFileFieldInfo,
+  operator: EidosFileFilterOperator
+) {
+  if (field.type === "select" && operator === "equals") return "equals"
+  if (field.type === "select" && operator === "not-equals")
+    return "does not equal"
+  return operatorLabel(field, operator)
 }
 
 function fieldOptions(field: EidosFileFieldInfo) {
@@ -482,6 +535,10 @@ function useOptimisticQueryMutation<T>({
     retry: () => {
       if (dirtyRef.current) void persist()
     },
+    finish: async () => {
+      await persist()
+      return !dirtyRef.current && !savingRef.current
+    },
     flush: () => {
       if (dirtyRef.current) void persist()
     },
@@ -498,6 +555,16 @@ function defaultRule(
     operator: getOperators(field)[0] ?? "equals",
     value: fieldDisplayType(field) === "checkbox" ? true : "",
   }
+}
+
+function mobileDefaultRule(
+  field: EidosFileFieldInfo,
+  getOperators = operatorsForField
+): EidosFileFilterRule {
+  const rule = defaultRule(field, getOperators)
+  if (field.type === "relation" && getOperators(field).includes("is-any-of"))
+    return { ...rule, operator: "is-any-of", value: [] }
+  return rule
 }
 
 function filterOperandIsComplete(value: unknown): boolean {
@@ -534,27 +601,31 @@ function filterGroupIsComplete(
 }
 
 function FilterTextInput({
+  fieldName,
   value,
   onChange,
   numeric,
 }: {
+  fieldName?: string
   value: string
   onChange(value: string, options?: EidosFileFilterChangeOptions): void
   numeric: boolean
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
   const [draft, setDraft] = useState(value)
   const composing = useRef(false)
   useEffect(() => {
     if (!composing.current) setDraft(value)
   }, [value])
-  return (
+  const input = (
     <Input
-      autoFocus
+      autoFocus={interactionMode !== "mobile"}
       className="h-7 min-w-0 text-xs"
       type={numeric ? "number" : "text"}
       value={draft}
-      placeholder={t("Value")}
+      placeholder={
+        fieldName ? t("Enter {field}", { field: fieldName }) : t("Value")
+      }
       aria-label={t("Value")}
       onCompositionStart={() => {
         composing.current = true
@@ -579,6 +650,14 @@ function FilterTextInput({
       }}
     />
   )
+  return fieldName ? (
+    <label className="mobile-filter-input">
+      {t("Comparison value")}
+      {input}
+    </label>
+  ) : (
+    input
+  )
 }
 
 function FilterValueEditor({
@@ -587,6 +666,7 @@ function FilterValueEditor({
   source,
   compact = false,
   inlineDatePicker = false,
+  onInvalidDateChange,
   onRuleChange,
   onChange,
 }: {
@@ -595,13 +675,14 @@ function FilterValueEditor({
   source?: EidosFileEditorDataSource
   compact?: boolean
   inlineDatePicker?: boolean
+  onInvalidDateChange?: (invalid: boolean) => void
   onRuleChange?: (rule: EidosFileFilterRule) => void
   onChange: (
     value: EidosFileFilterRuleValue,
     options?: EidosFileFilterChangeOptions
   ) => void
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
   const [optionsOpen, setOptionsOpen] = useState(false)
   if (emptyOperators.has(rule.operator)) return null
   const displayType = fieldDisplayType(field)
@@ -627,7 +708,10 @@ function FilterValueEditor({
     const window = isEidosFileCalendarWindowValue(rule.value)
       ? rule.value
       : undefined
-    const legacy = !!period && period.offset !== 0
+    const legacy =
+      !!period &&
+      (period.offset !== 0 ||
+        (interactionMode === "mobile" && !inlineDatePicker))
     const selection = window ?? {
       direction:
         period?.offset === -1
@@ -645,6 +729,7 @@ function FilterValueEditor({
       >
         <EidosFileRelativeDateControls
           value={selection}
+          separatePeriods={interactionMode === "mobile" && !inlineDatePicker}
           legacyPeriod={legacy || (!onRuleChange && !window)}
           onChange={(value) => {
             if (legacy || !onRuleChange || value.direction === "this") {
@@ -684,7 +769,9 @@ function FilterValueEditor({
     return (
       <div
         className={cn(
-          "flex max-w-[320px] flex-wrap gap-1 pt-1",
+          interactionMode === "mobile"
+            ? "mobile-filter-options mobile-filter-multiple"
+            : "flex max-w-[320px] flex-wrap gap-1 pt-1",
           !compact && "col-span-full ml-[116px]"
         )}
       >
@@ -692,12 +779,17 @@ function FilterValueEditor({
           <button
             key={option.value}
             type="button"
-            className={cn(
-              "rounded-md border p-0.5 text-muted-foreground hover:text-foreground",
-              selected.has(option.value)
-                ? "border-foreground/20 bg-secondary text-foreground"
-                : "hover:bg-editor-hover"
-            )}
+            aria-pressed={selected.has(option.value)}
+            className={
+              interactionMode === "mobile"
+                ? undefined
+                : cn(
+                    "rounded-md border p-0.5 text-muted-foreground hover:text-foreground",
+                    selected.has(option.value)
+                      ? "border-foreground/20 bg-secondary text-foreground"
+                      : "hover:bg-editor-hover"
+                  )
+            }
             onClick={() => {
               const next = new Set(selected)
               if (next.has(option.value)) next.delete(option.value)
@@ -706,6 +798,9 @@ function FilterValueEditor({
             }}
           >
             <SelectOptionItem option={option} className="max-w-[180px]" />
+            {interactionMode === "mobile" && selected.has(option.value) && (
+              <Check size={18} />
+            )}
           </button>
         ))}
       </div>
@@ -718,10 +813,31 @@ function FilterValueEditor({
     const selectedOption = options.find(
       (option) => option.value === currentValue
     )
+    if (
+      interactionMode === "mobile" &&
+      options.length > 0 &&
+      options.length <= 12
+    )
+      return (
+        <div className="mobile-filter-options">
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={selectedOption === option}
+              onClick={() => onChange(option.value)}
+            >
+              <SelectOptionItem option={option} />
+              {selectedOption === option && <Check size={18} />}
+            </button>
+          ))}
+        </div>
+      )
     return (
       <EidosFileCommandCombobox
         open={optionsOpen}
         onOpenChange={setOptionsOpen}
+        title={t("Choose option")}
         searchPlaceholder={t("Search options…")}
         emptyText={t("No results")}
         contentClassName="w-[220px]"
@@ -794,12 +910,16 @@ function FilterValueEditor({
         value={rule.value}
         range={rule.operator === "is-between"}
         inline={inlineDatePicker}
+        onInvalidChange={onInvalidDateChange}
         onChange={onChange}
       />
     )
   }
   return (
     <FilterTextInput
+      fieldName={
+        interactionMode === "mobile" ? queryFieldLabel(field, t) : undefined
+      }
       numeric={displayType === "number" || displayType === "rating"}
       value={String(
         Array.isArray(rule.value) ? (rule.value[0] ?? "") : (rule.value ?? "")
@@ -831,7 +951,7 @@ function countFilterNodes(group: EidosFileFilterGroup): number {
   )
 }
 
-function countFilterRules(group: EidosFileFilterGroup): number {
+export function countFilterRules(group: EidosFileFilterGroup): number {
   return group.children.reduce(
     (count, child) =>
       count + (child.type === "rule" ? 1 : countFilterRules(child)),
@@ -844,6 +964,7 @@ function EidosFileFilterRuleEditor({
   rule,
   source,
   fixedField = false,
+  onInvalidDateChange,
   onChange,
   onRemove,
   getOperators = operatorsForField,
@@ -854,6 +975,7 @@ function EidosFileFilterRuleEditor({
   rule: EidosFileFilterRule
   source?: EidosFileEditorDataSource
   fixedField?: boolean
+  onInvalidDateChange?: (invalid: boolean) => void
   onChange: (
     rule: EidosFileFilterRule,
     options?: EidosFileFilterChangeOptions
@@ -862,6 +984,7 @@ function EidosFileFilterRuleEditor({
 } & EidosFileFilterEditorOptions) {
   const {
     translate: t,
+    interactionMode,
     calendarTimeZoneData,
     calendarPeriodTimeZoneData,
     calendarWindowVersion,
@@ -911,10 +1034,16 @@ function EidosFileFilterRuleEditor({
               condition.value === rule.value)
         )
       : undefined
+  const separatePeriods =
+    interactionMode === "mobile" &&
+    !fixedField &&
+    availableOperators.includes("is-in-calendar-period")
+  const supportsWindows =
+    calendarWindowVersion === 1 && operators.includes("is-in-calendar-window")
   const legacyPeriod =
     rule.operator === "is-in-calendar-period" &&
     isEidosFileCalendarPeriodValue(rule.value) &&
-    rule.value.offset !== 0
+    (rule.value.offset !== 0 || separatePeriods)
   const relative =
     rule.operator === "is-in-calendar-window" ||
     (rule.operator === "is-in-calendar-period" && !legacyPeriod)
@@ -930,7 +1059,7 @@ function EidosFileFilterRuleEditor({
       }
       className={cn(
         "grid items-start gap-1.5",
-        fixedField
+        fixedField && interactionMode !== "mobile"
           ? "grid-cols-1"
           : checkboxCondition
             ? "eidos-filter-rule eidos-filter-checkbox-rule"
@@ -945,9 +1074,14 @@ function EidosFileFilterRuleEditor({
               (candidate) => eidosFileFieldKey(candidate) === fieldId
             )
             if (nextField)
-              onChange(defaultRule(nextField, getOperators), {
-                immediate: true,
-              })
+              onChange(
+                (interactionMode === "mobile"
+                  ? mobileDefaultRule
+                  : defaultRule)(nextField, getOperators),
+                {
+                  immediate: true,
+                }
+              )
           }}
         >
           <SelectTrigger
@@ -973,7 +1107,7 @@ function EidosFileFilterRuleEditor({
                     <span className="inline-flex max-w-full items-center gap-1.5">
                       <QueryFieldIcon field={candidate} />
                       <span className="truncate">
-                        {eidosFileFieldDisplayName(candidate)}
+                        {queryFieldLabel(candidate, t)}
                       </span>
                     </span>
                   </SelectItem>
@@ -1007,6 +1141,21 @@ function EidosFileFilterRuleEditor({
           <Select
             value={relative ? "relative-date" : rule.operator}
             onValueChange={(selected: string) => {
+              if (
+                separatePeriods &&
+                selected === "relative-date" &&
+                supportsWindows
+              ) {
+                onChange(
+                  {
+                    ...rule,
+                    operator: "is-in-calendar-window",
+                    value: { unit: "day", direction: "next", count: 7 },
+                  },
+                  { immediate: true }
+                )
+                return
+              }
               const operator = (
                 selected === "relative-date"
                   ? "is-in-calendar-period"
@@ -1058,10 +1207,10 @@ function EidosFileFilterRuleEditor({
             >
               <SelectValue>
                 {fixedField && relative
-                  ? `${eidosFileFieldDisplayName(field)} ${t("is relative to today")}`
+                  ? `${queryFieldLabel(field, t)} ${t("is relative to today")}`
                   : fixedField &&
                       ["date", "datetime"].includes(fieldDisplayType(field))
-                    ? `${eidosFileFieldDisplayName(field)} ${t(operatorLabel(field, rule.operator))}`
+                    ? `${queryFieldLabel(field, t)} ${t(operatorLabel(field, rule.operator))}`
                     : undefined}
               </SelectValue>
             </SelectTrigger>
@@ -1070,15 +1219,26 @@ function EidosFileFilterRuleEditor({
                 <SelectItem
                   key={operator}
                   value={
-                    operator === "is-in-calendar-period"
+                    operator === "is-in-calendar-period" && !separatePeriods
                       ? "relative-date"
                       : operator
                   }
                 >
-                  {t(operatorLabel(field, operator))}
+                  {t(
+                    separatePeriods && operator === "is-in-calendar-period"
+                      ? "Whole calendar period"
+                      : interactionMode === "mobile"
+                        ? mobileOperatorLabel(field, operator)
+                        : operatorLabel(field, operator)
+                  )}
                 </SelectItem>
               ))}
-              {legacyPeriod && (
+              {separatePeriods && supportsWindows && (
+                <SelectItem value="relative-date">
+                  {t("Is relative to today")}
+                </SelectItem>
+              )}
+              {legacyPeriod && !separatePeriods && (
                 <SelectItem value="is-in-calendar-period">
                   {t("In a calendar period")}
                 </SelectItem>
@@ -1096,6 +1256,7 @@ function EidosFileFilterRuleEditor({
                 source={source}
                 compact
                 inlineDatePicker={fixedField}
+                onInvalidDateChange={onInvalidDateChange}
                 onRuleChange={
                   calendarWindowVersion === 1 &&
                   operators.includes("is-in-calendar-window")
@@ -1110,9 +1271,8 @@ function EidosFileFilterRuleEditor({
           </div>
         </>
       )}
-      {fixedField && (relative || legacyPeriod) && (
-        <RelativeDatePreview rule={rule} />
-      )}
+      {(fixedField || interactionMode === "mobile") &&
+        (relative || legacyPeriod) && <RelativeDatePreview rule={rule} />}
       {onRemove && (
         <Button
           type="button"
@@ -1129,7 +1289,7 @@ function EidosFileFilterRuleEditor({
   )
 }
 
-function directFieldFilterRuleIndex(
+export function directFieldFilterRuleIndex(
   value: EidosFileFilterGroup | null,
   field: EidosFileFieldInfo
 ): number {
@@ -1139,6 +1299,164 @@ function directFieldFilterRuleIndex(
     child.type === "rule" && child.field === fieldKey ? [index] : []
   )
   return matching.length === 1 ? matching[0]! : -1
+}
+
+function mergeFieldCondition(
+  current: EidosFileFilterGroup | null,
+  index: number,
+  nextDraft: EidosFileFilterRule
+): EidosFileFilterGroup {
+  return current?.conjunction === "and"
+    ? {
+        ...current,
+        children:
+          index >= 0
+            ? current.children.map((child, childIndex) =>
+                childIndex === index ? nextDraft : child
+              )
+            : [...current.children, nextDraft],
+      }
+    : {
+        type: "group",
+        conjunction: "and",
+        children: current ? [current, nextDraft] : [nextDraft],
+      }
+}
+
+function useMobilePreviewCount(
+  source: EidosFileEditorDataSource | undefined,
+  { tableId, search }: MobileQueryContext,
+  filter?: EidosFileFilterGroup
+) {
+  const calendar = useEidosFileCalendarExecution()
+  const [preview, setPreview] = useState<{
+    filter: EidosFileFilterGroup
+    count: number
+  }>()
+  useEffect(() => {
+    if (!source?.previewRowCount || !tableId || !filter) return
+    let active = true
+    const timer = setTimeout(() => {
+      void source
+        .previewRowCount?.(tableId, {
+          filter,
+          calendar,
+          ...(search ? { search } : {}),
+        })
+        .then((count) => {
+          if (active) setPreview({ filter, count })
+        })
+        .catch(() => {
+          if (active) setPreview(undefined)
+        })
+    }, 180)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [source, tableId, search, calendar, filter])
+  return preview?.filter === filter ? preview?.count : undefined
+}
+
+export function MobileColumnCondition({
+  field,
+  value,
+  source,
+  context,
+  disabled,
+  onChange,
+  onClose,
+  onPendingChange,
+}: {
+  field: EidosFileFieldInfo
+  value: EidosFileFilterGroup | null
+  source?: EidosFileEditorDataSource
+  context: MobileQueryContext
+  disabled: boolean
+  onChange: (filter: EidosFileFilterGroup) => Promise<void> | void
+  onClose: () => void
+  onPendingChange: (pending: boolean) => void
+}) {
+  const { translate: t } = useEidosFileUI()
+  const [invalidDate, setInvalidDate] = useState(false)
+  const index = directFieldFilterRuleIndex(value, field)
+  const current = value?.children[index]
+  const [draft, setDraft] = useState(() =>
+    current?.type === "rule" ? current : mobileDefaultRule(field)
+  )
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  const editor = useRef<HTMLDivElement>(null)
+  useEidosFilePendingEdit(true)
+  const next = useMemo(
+    () =>
+      !invalidDate && filterRuleIsComplete(draft, [field])
+        ? mergeFieldCondition(value, index, draft)
+        : undefined,
+    [value, index, draft, field, invalidDate]
+  )
+  const count = useMobilePreviewCount(source, context, next)
+  async function apply() {
+    if (disabled || pending || !next || focusInvalidDateFilter(editor.current))
+      return
+    setPending(true)
+    onPendingChange(true)
+    setError("")
+    try {
+      await onChange(next)
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("Unable to update filters"))
+    } finally {
+      onPendingChange(false)
+      setPending(false)
+    }
+  }
+  return (
+    <div
+      ref={editor}
+      className="mobile-condition-page mobile-column-condition"
+      data-kind="rule"
+      aria-busy={pending}
+    >
+      <div className="mobile-condition-body">
+        <div className="mobile-column-label">
+          <QueryFieldIcon field={field} />
+          {queryFieldLabel(field, t)}
+        </div>
+        {value?.children.length && index < 0 ? (
+          <p>
+            {t("Match alongside existing conditions and keep their groups.")}
+          </p>
+        ) : null}
+        <fieldset
+          disabled={disabled || pending}
+          className="m-0 min-w-0 border-0 p-0"
+        >
+          <EidosFileFilterRuleEditor
+            fields={[field]}
+            rule={draft}
+            fixedField
+            source={source}
+            onInvalidDateChange={setInvalidDate}
+            onChange={setDraft}
+          />
+        </fieldset>
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <div className="eidos-query-footer flex items-center justify-between">
+        <QueryCount count={invalidDate ? undefined : count} />
+        <button
+          type="button"
+          className="mobile-query-done"
+          disabled={disabled || pending || !next}
+          onClick={apply}
+        >
+          {t("Apply condition")}
+        </button>
+      </div>
+    </div>
+  )
 }
 
 export function EidosFileFieldFilterEditor({
@@ -1178,22 +1496,7 @@ export function EidosFileFieldFilterEditor({
     onChange: async (nextDraft) => {
       const current = valueRef.current
       const index = directFieldFilterRuleIndex(current, field)
-      const next: EidosFileFilterGroup =
-        current?.conjunction === "and"
-          ? {
-              ...current,
-              children:
-                index >= 0
-                  ? current.children.map((child, childIndex) =>
-                      childIndex === index ? nextDraft : child
-                    )
-                  : [...current.children, nextDraft],
-            }
-          : {
-              type: "group",
-              conjunction: "and",
-              children: current ? [current, nextDraft] : [nextDraft],
-            }
+      const next = mergeFieldCondition(current, index, nextDraft)
       await onChange(next)
       valueRef.current = next
     },
@@ -1334,7 +1637,7 @@ export function EidosFileFieldFilterEditor({
             <div className="min-w-0">
               <p className="text-[10px] text-muted-foreground">{t("Filter")}</p>
               <h3 className="truncate text-xs font-medium">
-                {eidosFileFieldDisplayName(field)}
+                {queryFieldLabel(field, t)}
               </h3>
             </div>
           </div>
@@ -1394,8 +1697,50 @@ export function EidosFileFieldFilterEditor({
   )
 }
 
+function mobileQueryFieldGroup(field: EidosFileFieldInfo) {
+  if (isOptionalEidosFileSystemField(field)) return "System fields"
+  if (
+    field.type === "formula" ||
+    field.type === "lookup" ||
+    field.valueKind === "relation"
+  )
+    return "Computed and related"
+  return "Data fields"
+}
+
+function MobileQueryFieldSearch() {
+  const { translate: t } = useEidosFileUI()
+  const [search, setSearch] = useState("")
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <div className="mobile-query-field-search">
+      <CommandInput
+        ref={input}
+        value={search}
+        onValueChange={setSearch}
+        placeholder={t("Search fields")}
+      />
+      {search && (
+        <button
+          type="button"
+          aria-label={t("Clear search")}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => {
+            setSearch("")
+            input.current?.focus()
+          }}
+        >
+          <X size={17} />
+        </button>
+      )}
+    </div>
+  )
+}
+
 function QueryFieldAddMenu({
   sort = false,
+  mobileFilter = false,
+  mobileSort,
   fields,
   fieldGroup,
   empty,
@@ -1406,15 +1751,19 @@ function QueryFieldAddMenu({
   fields: EidosFileFieldInfo[]
   fieldGroup?: EidosFileFilterEditorOptions["fieldGroup"]
   sort?: boolean
+  mobileFilter?: boolean
+  mobileSort?: { used: ReadonlySet<string>; context?: MobileQueryContext }
   empty: boolean
   canAddGroup: boolean
   onAddRule: (field: EidosFileFieldInfo) => void
   onAddGroup?: (field: EidosFileFieldInfo) => void
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
   const [open, setOpen] = useState(false)
   const [addingGroup, setAddingGroup] = useState(false)
   const showGroupAction = canAddGroup && !addingGroup
+  const used = (field: EidosFileFieldInfo) =>
+    mobileSort?.used.has(eidosFileFieldKey(field)) ?? false
   const fieldChoices = (
     <>
       <CommandEmpty>{t("No results")}</CommandEmpty>
@@ -1432,8 +1781,10 @@ function QueryFieldAddMenu({
             <CommandItem
               key={eidosFileFieldKey(field)}
               value={eidosFileFieldKey(field)}
-              keywords={[eidosFileFieldDisplayName(field)]}
+              keywords={[queryFieldLabel(field, t)]}
+              disabled={used(field)}
               onSelect={() => {
+                if (used(field)) return
                 if (addingGroup) onAddGroup?.(field)
                 else onAddRule(field)
                 setAddingGroup(false)
@@ -1442,9 +1793,19 @@ function QueryFieldAddMenu({
               className="gap-2 text-xs"
             >
               <QueryFieldIcon field={field} />
-              <span className="truncate">
-                {eidosFileFieldDisplayName(field)}
-              </span>
+              <span className="truncate">{queryFieldLabel(field, t)}</span>
+              {interactionMode === "mobile" && (
+                <span className="ml-auto max-w-[42%] truncate text-xs text-muted-foreground">
+                  {used(field)
+                    ? t("Already used")
+                    : t(
+                        eidosFileFieldTypeLabel(field.type) ??
+                          (isOptionalEidosFileSystemField(field)
+                            ? "System"
+                            : field.type)
+                      )}
+                </span>
+              )}
             </CommandItem>
           ))}
         </CommandGroup>
@@ -1452,7 +1813,14 @@ function QueryFieldAddMenu({
     </>
   )
   const choices = (
-    <Command key={addingGroup ? "group" : "condition"}>
+    <Command
+      key={addingGroup ? "group" : "condition"}
+      label={mobileFilter || mobileSort ? t("Search fields") : undefined}
+      className={cn(
+        (mobileFilter || mobileSort) && "mobile-query-field-picker",
+        mobileSort && "mobile-sort-picker"
+      )}
+    >
       {addingGroup && (
         <div className="flex items-center gap-1 border-b px-1 py-1 text-xs">
           <Button
@@ -1467,11 +1835,15 @@ function QueryFieldAddMenu({
           {t("Add group")}
         </div>
       )}
-      <CommandInput
-        autoFocus
-        placeholder={t("Find a field…")}
-        className="h-8 text-xs"
-      />
+      {mobileFilter || mobileSort ? (
+        <MobileQueryFieldSearch />
+      ) : (
+        <CommandInput
+          autoFocus={interactionMode !== "mobile"}
+          placeholder={t("Find a field…")}
+          className="h-8 text-xs"
+        />
+      )}
       <CommandList
         className={cn(
           showGroupAction && "eidos-filter-field-list overflow-hidden",
@@ -1522,22 +1894,451 @@ function QueryFieldAddMenu({
           variant="ghost"
           size="sm"
           className="h-7 gap-1 px-2 text-xs"
-          disabled={fields.length === 0}
+          disabled={!fields.some((field) => !used(field))}
         >
           <Plus className="h-3.5 w-3.5" />
           {t(sort ? "Add sort" : "Add filter")}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-0">
+      <PopoverContent
+        align="start"
+        className="w-64 p-0"
+        aria-label={t(sort ? "Add sort" : "Add filter")}
+        mobileHeader={
+          mobileSort && (
+            <header className="mobile-query-header">
+              <button
+                type="button"
+                aria-label={t("Back")}
+                onClick={() => setOpen(false)}
+              >
+                <ArrowLeft size={20} />
+              </button>
+              <div className="min-w-0">
+                <h2 tabIndex={-1}>{t("Choose sort field")}</h2>
+                {mobileSort.context && (
+                  <p className="truncate">{mobileSort.context.label}</p>
+                )}
+              </div>
+              <Dialog.Close aria-label={t("Close")}>
+                <X size={20} />
+              </Dialog.Close>
+            </header>
+          )
+        }
+      >
         {choices}
       </PopoverContent>
     </Popover>
   )
 }
 
+type FilterNode = EidosFileFilterGroup["children"][number]
+
+function MobileConditionSummary({
+  node,
+  fields,
+}: {
+  node: FilterNode
+  fields: EidosFileFieldInfo[]
+}) {
+  const { translate: t } = useEidosFileUI()
+  const group = node.type === "group"
+  const field = group
+    ? undefined
+    : fields.find((item) => eidosFileFieldKey(item) === node.field)
+  const label = field
+    ? queryFieldLabel(field, t)
+    : t("Filtered property unavailable")
+  const conjunction = group ? t(node.conjunction === "and" ? "And" : "or") : ""
+  const names = group
+    ? node.children
+        .map((child) =>
+          child.type === "rule"
+            ? fields.find((item) => eidosFileFieldKey(item) === child.field)
+            : undefined
+        )
+        .map((item) => (item ? queryFieldLabel(item, t) : t("Group where")))
+    : []
+  return (
+    <>
+      {group ? (
+        <Layers size={18} />
+      ) : field ? (
+        <QueryFieldIcon field={field} />
+      ) : (
+        <ListFilter size={18} />
+      )}
+      <span className="mobile-condition-text">
+        <strong>{group ? names.join(" " + conjunction + " ") : label}</strong>
+        <span>
+          {group ? (
+            <>
+              {t(node.conjunction === "and" ? "All match" : "Any match")} ·{" "}
+              {t("{count} conditions", { count: countFilterRules(node) })}
+            </>
+          ) : field ? (
+            <MobileRuleSummary field={field} rule={node} />
+          ) : null}
+        </span>
+      </span>
+      <ChevronRight size={16} />
+    </>
+  )
+}
+
+function MobileRuleSummary({
+  field,
+  rule,
+}: {
+  field: EidosFileFieldInfo
+  rule: EidosFileFilterRule
+}) {
+  const { translate: t } = useEidosFileUI()
+  const value = rule.value
+  if (isEidosFileCalendarPeriodValue(value)) {
+    const periods = {
+      day: ["Yesterday", "Today", "Tomorrow"],
+      week: ["Last week", "This week", "Next week"],
+      month: ["Last month", "This month", "Next month"],
+      year: ["Last year", "This year", "Next year"],
+    }
+    return t(
+      periods[value.unit][value.offset + 1] ??
+        operatorLabel(field, rule.operator)
+    )
+  }
+  if (isEidosFileCalendarWindowValue(value))
+    return (
+      <>
+        {t(
+          value.direction === "past"
+            ? "Past (relative date)"
+            : "Next (relative date)"
+        )}{" "}
+        {value.count} {t(value.unit)}
+      </>
+    )
+  const operator = t(mobileOperatorLabel(field, rule.operator))
+  if (emptyOperators.has(rule.operator)) return operator
+  const values = Array.isArray(value) ? value : [value]
+  if (field.type === "relation")
+    return (
+      <>
+        {operator} {t("{count} selected", { count: values.length })}
+      </>
+    )
+  const options = fieldOptions(field)
+  return (
+    <>
+      {operator}{" "}
+      {values.map((v, i) => {
+        const option = options.find((item) => item.value === v)
+        if (option) return <SelectOptionItem key={i} option={option} />
+        const label =
+          typeof v === "boolean"
+            ? t(v ? "Checked" : "Unchecked")
+            : typeof v === "object"
+              ? ""
+              : String(v ?? "")
+        return (
+          <span key={i}>
+            {i ? (rule.operator === "is-between" ? " – " : ", ") : ""}
+            {label}
+          </span>
+        )
+      })}
+    </>
+  )
+}
+
+function MobileConditions({
+  group,
+  fields,
+  depth,
+  source,
+  onChange,
+  fieldGroup,
+  remaining,
+  context,
+}: {
+  group: EidosFileFilterGroup
+  fields: EidosFileFieldInfo[]
+  depth: number
+  source?: EidosFileEditorDataSource
+  onChange: (
+    group: EidosFileFilterGroup,
+    options?: EidosFileFilterChangeOptions
+  ) => void
+  fieldGroup?: EidosFileFilterEditorOptions["fieldGroup"]
+  remaining: number
+  context: MobileQueryContext
+}) {
+  const { translate: t } = useEidosFileUI()
+  const [edit, setEdit] = useState<{ index: number; node?: FilterNode } | null>(
+    null
+  )
+  const editor = useRef<HTMLDivElement>(null)
+  const [invalidDate, setInvalidDate] = useState(false)
+  const node = edit?.node
+  const isGroup = node?.type === "group"
+  const previous = edit && group.children[edit.index]
+  const draftField =
+    node?.type === "rule"
+      ? fields.find((f) => eidosFileFieldKey(f) === node.field)
+      : undefined
+  const adding = edit?.index === group.children.length
+  const title = t(
+    isGroup
+      ? "Group where"
+      : !node
+        ? "Choose field"
+        : adding
+          ? "Add condition"
+          : "Edit condition"
+  )
+  const complete =
+    !invalidDate &&
+    node &&
+    (isGroup
+      ? node.children.length > 0 && filterGroupIsComplete(node, fields)
+      : filterRuleIsComplete(node, fields))
+  const groupPath = useMemo(
+    () =>
+      isGroup && edit
+        ? [...(context.ancestors ?? []), { group, index: edit.index }]
+        : undefined,
+    [isGroup, edit, context.ancestors, group]
+  )
+  const previewFilter = useMemo(() => {
+    if (!complete || !edit || !node || node === previous) return
+    const children = [...group.children]
+    children[edit.index] = node
+    // Evaluate the pending group in its original position, including outer AND/OR rules.
+    let root = { ...group, children }
+    for (const parent of [...(context.ancestors ?? [])].reverse()) {
+      const siblings = [...parent.group.children]
+      siblings[parent.index] = root
+      root = { ...parent.group, children: siblings }
+    }
+    return root
+  }, [context.ancestors, complete, edit, node, previous, group])
+  const previewCount = useMobilePreviewCount(source, context, previewFilter)
+  const update = (children: FilterNode[]) =>
+    onChange({ ...group, children }, { immediate: true })
+  const changeNode = (next: FilterNode) =>
+    setEdit((current) => current && { ...current, node: next })
+  const confirm = () => {
+    if (!edit || !node || !complete || focusInvalidDateFilter(editor.current))
+      return
+    const children = [...group.children]
+    children[edit.index] = node
+    update(children)
+    setEdit(null)
+  }
+  return (
+    <>
+      <div className="mobile-conditions">
+        {group.children.map((child, index) => (
+          <div key={index}>
+            {index > 0 && (
+              <span className="mobile-condition-join">
+                {t(group.conjunction === "and" ? "And" : "Or")}
+              </span>
+            )}
+            <div className="mobile-condition">
+              <button
+                type="button"
+                onClick={() => setEdit({ index, node: child })}
+              >
+                <MobileConditionSummary fields={fields} node={child} />
+              </button>
+              <button
+                type="button"
+                aria-label={t(
+                  child.type === "rule"
+                    ? "Remove filter"
+                    : "Remove filter group"
+                )}
+                onClick={() =>
+                  update(group.children.filter((_, i) => i !== index))
+                }
+              >
+                <X size={17} />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {depth === 0 && group.children.length === 0 && (
+        <div className="mobile-initial-filter">
+          <QueryFieldAddMenu
+            empty
+            canAddGroup={false}
+            fields={fields}
+            fieldGroup={fieldGroup}
+            onAddRule={(field) =>
+              setEdit({ index: 0, node: mobileDefaultRule(field) })
+            }
+          />
+        </div>
+      )}
+      <div className="mobile-condition-add">
+        {remaining > 0 && (depth > 0 || group.children.length > 0) && (
+          <button
+            type="button"
+            onClick={() => setEdit({ index: group.children.length })}
+          >
+            <Plus size={16} />
+            {t("Add condition")}
+          </button>
+        )}
+        {remaining > 1 && depth < MAX_FILTER_GROUP_DEPTH && (
+          <button
+            type="button"
+            onClick={() =>
+              setEdit({
+                index: group.children.length,
+                node: { type: "group", conjunction: "and", children: [] },
+              })
+            }
+          >
+            <Layers size={16} />
+            {t("Add group")}
+          </button>
+        )}
+      </div>
+      <Popover
+        open={!!edit}
+        onOpenChange={(next) => {
+          if (!next) setEdit(null)
+        }}
+      >
+        <PopoverContent
+          aria-label={title}
+          mobileHeader={
+            <header className="mobile-query-header">
+              <button
+                type="button"
+                aria-label={t("Back")}
+                onClick={() => setEdit(null)}
+              >
+                <ArrowLeft size={20} />
+              </button>
+              <div className="min-w-0">
+                <h2 tabIndex={-1}>{title}</h2>
+                <p className="truncate">{context.label}</p>
+              </div>
+              <Dialog.Close aria-label={t("Close")}>
+                <X size={20} />
+              </Dialog.Close>
+            </header>
+          }
+        >
+          {edit && (
+            <div
+              className="mobile-condition-page"
+              ref={editor}
+              data-kind={node?.type ?? "picker"}
+            >
+              <div className="mobile-condition-body">
+                {groupPath && (
+                  <div className="mobile-condition-path">
+                    <span>{t("All conditions")}</span>
+                    {groupPath.map(({ index }, level) => (
+                      <span key={level}>
+                        {t("Group {index}", { index: index + 1 })}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {!node ? (
+                  <QueryFieldAddMenu
+                    mobileFilter
+                    fields={fields}
+                    fieldGroup={(field) => t(mobileQueryFieldGroup(field))}
+                    empty
+                    canAddGroup={false}
+                    onAddRule={(field) => changeNode(mobileDefaultRule(field))}
+                  />
+                ) : isGroup ? (
+                  <EidosFileFilterGroupEditor
+                    group={node}
+                    fields={fields}
+                    depth={depth + 1}
+                    source={source}
+                    fieldGroup={fieldGroup}
+                    onChange={changeNode}
+                    mobileContext={{
+                      ...context,
+                      ancestors: groupPath,
+                      resultCount:
+                        node === previous ? context.resultCount : previewCount,
+                    }}
+                    remaining={
+                      remaining -
+                      countFilterNodes(node) +
+                      (previous?.type === "group"
+                        ? countFilterNodes(previous)
+                        : 0)
+                    }
+                  />
+                ) : (
+                  <EidosFileFilterRuleEditor
+                    rule={node}
+                    fields={fields}
+                    source={source}
+                    fieldGroup={fieldGroup}
+                    onInvalidDateChange={setInvalidDate}
+                    onChange={changeNode}
+                  />
+                )}
+              </div>
+              {node?.type === "rule" &&
+                !!draftField &&
+                !complete &&
+                (draftField.type === "text" ||
+                  draftField.type === "url" ||
+                  fieldDisplayType(draftField) === "number") && (
+                  <div className="mobile-condition-warning" role="status">
+                    {t(
+                      "Enter {field} to apply. Existing filters still apply.",
+                      { field: queryFieldLabel(draftField, t) }
+                    )}
+                  </div>
+                )}
+              {node && (
+                <div className="eidos-query-footer flex items-center justify-between">
+                  {invalidDate ? (
+                    <QueryCount />
+                  ) : !complete || node === previous ? (
+                    <QueryCount count={context.resultCount} />
+                  ) : (
+                    <QueryCount count={previewCount} />
+                  )}
+                  <button
+                    className="mobile-query-done"
+                    type="button"
+                    disabled={!complete}
+                    onClick={confirm}
+                  >
+                    {t(isGroup ? "Apply group" : "Apply condition")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
+    </>
+  )
+}
+
 export function EidosFileFilterGroupEditor({
   fields,
   group,
+  mobileContext,
+  remaining = 64 - countFilterNodes(group),
   depth,
   source,
   onChange,
@@ -1547,6 +2348,8 @@ export function EidosFileFilterGroupEditor({
   canAdd = true,
   footerAction,
 }: {
+  mobileContext?: MobileQueryContext
+  remaining?: number
   footerAction?: ReactNode
   fields: EidosFileFieldInfo[]
   group: EidosFileFilterGroup
@@ -1558,7 +2361,7 @@ export function EidosFileFilterGroupEditor({
   ) => void
   canAdd?: boolean
 } & EidosFileFilterEditorOptions) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
   const allowAdd = canAdd && countFilterNodes(group) < 64
   const updateChild = (
     index: number,
@@ -1588,122 +2391,210 @@ export function EidosFileFilterGroupEditor({
         depth > 0 && "rounded-md border bg-muted/20 p-2"
       )}
     >
-      {group.children.length > 1 && (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">
-            {t(depth === 0 ? "Match conditions" : "Group where")}
-          </span>
-          <Select
-            value={group.conjunction}
-            onValueChange={(conjunction: "and" | "or") =>
-              onChange({ ...group, conjunction }, { immediate: true })
-            }
-          >
-            <SelectTrigger className="eidos-query-choice h-7 w-fit text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="and">{t("All match")}</SelectItem>
-              <SelectItem value="or">{t("Any match")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      <div className="space-y-2">
-        {group.children.map((child, index) =>
-          child.type === "rule" ? (
-            <EidosFileFilterRuleEditor
-              key={`rule-${index}-${child.field}`}
-              fields={fields}
-              rule={child}
-              source={source}
-              getOperators={getOperators}
-              renderValue={renderValue}
-              fieldGroup={fieldGroup}
-              onChange={(next, options) => updateChild(index, next, options)}
-              onRemove={() => removeChild(index)}
-            />
-          ) : (
-            <div
-              key={`group-${index}`}
-              className="grid grid-cols-[minmax(0,1fr)_28px] items-start gap-1.5 pl-3"
-            >
-              <EidosFileFilterGroupEditor
-                fields={fields}
-                group={child}
-                depth={depth + 1}
-                source={source}
-                getOperators={getOperators}
-                renderValue={renderValue}
-                fieldGroup={fieldGroup}
-                canAdd={allowAdd}
-                onChange={(next, options) => updateChild(index, next, options)}
-              />
-              <Button
+      {interactionMode === "mobile" && group.children.length > 0 ? (
+        <div className="mobile-query-match">
+          <span>{t("Match conditions")}</span>
+          <div role="group" aria-label={t("Match conditions")}>
+            {(["and", "or"] as const).map((conjunction) => (
+              <button
+                key={conjunction}
                 type="button"
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 text-muted-foreground"
-                aria-label={t("Remove filter group")}
-                onClick={() => removeChild(index)}
+                aria-pressed={group.conjunction === conjunction}
+                onClick={() => {
+                  if (conjunction !== group.conjunction)
+                    onChange({ ...group, conjunction }, { immediate: true })
+                }}
               >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          )
-        )}
-      </div>
-      <div
-        className={cn(
-          footerAction &&
-            "eidos-query-footer flex flex-wrap items-center justify-between gap-1"
-        )}
-      >
-        {allowAdd && (
-          <QueryFieldAddMenu
-            fields={fields}
-            fieldGroup={fieldGroup}
-            empty={depth === 0 && group.children.length === 0}
-            canAddGroup={
-              depth < MAX_FILTER_GROUP_DEPTH && countFilterNodes(group) < 63
-            }
-            onAddRule={(field) => {
-              onChange(
-                {
-                  ...group,
-                  children: [
-                    ...group.children,
-                    defaultRule(field, getOperators),
-                  ],
-                },
-                { immediate: true }
+                {t(conjunction === "and" ? "All match" : "Any match")}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        group.children.length > 1 && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">
+              {t(depth === 0 ? "Match conditions" : "Group where")}
+            </span>
+            <Select
+              value={group.conjunction}
+              onValueChange={(conjunction: "and" | "or") =>
+                onChange({ ...group, conjunction }, { immediate: true })
+              }
+            >
+              <SelectTrigger className="eidos-query-choice h-7 w-fit text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="and">{t("All match")}</SelectItem>
+                <SelectItem value="or">{t("Any match")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )
+      )}
+      {mobileContext ? (
+        <MobileConditions
+          group={group}
+          fields={fields}
+          depth={depth}
+          source={source}
+          fieldGroup={fieldGroup}
+          onChange={onChange}
+          context={mobileContext}
+          remaining={remaining}
+        />
+      ) : (
+        <>
+          <div className="space-y-2">
+            {group.children.map((child, index) =>
+              child.type === "rule" ? (
+                <EidosFileFilterRuleEditor
+                  key={`rule-${index}-${child.field}`}
+                  fields={fields}
+                  rule={child}
+                  source={source}
+                  getOperators={getOperators}
+                  renderValue={renderValue}
+                  fieldGroup={fieldGroup}
+                  onChange={(next, options) =>
+                    updateChild(index, next, options)
+                  }
+                  onRemove={() => removeChild(index)}
+                />
+              ) : (
+                <div
+                  key={`group-${index}`}
+                  className="grid grid-cols-[minmax(0,1fr)_28px] items-start gap-1.5 pl-3"
+                >
+                  <EidosFileFilterGroupEditor
+                    fields={fields}
+                    group={child}
+                    depth={depth + 1}
+                    source={source}
+                    getOperators={getOperators}
+                    renderValue={renderValue}
+                    fieldGroup={fieldGroup}
+                    canAdd={allowAdd}
+                    onChange={(next, options) =>
+                      updateChild(index, next, options)
+                    }
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 text-muted-foreground"
+                    aria-label={t("Remove filter group")}
+                    onClick={() => removeChild(index)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
               )
-            }}
-            onAddGroup={(field) => {
-              onChange(
-                {
-                  ...group,
-                  children: [
-                    ...group.children,
+            )}
+          </div>
+          <div
+            className={cn(
+              footerAction &&
+                "eidos-query-footer flex flex-wrap items-center justify-between gap-1"
+            )}
+          >
+            {allowAdd && (
+              <QueryFieldAddMenu
+                fields={fields}
+                fieldGroup={fieldGroup}
+                empty={depth === 0 && group.children.length === 0}
+                canAddGroup={
+                  depth < MAX_FILTER_GROUP_DEPTH && countFilterNodes(group) < 63
+                }
+                onAddRule={(field) => {
+                  onChange(
                     {
-                      type: "group",
-                      conjunction: "and",
-                      children: [defaultRule(field, getOperators)],
+                      ...group,
+                      children: [
+                        ...group.children,
+                        defaultRule(field, getOperators),
+                      ],
                     },
-                  ],
-                },
-                { immediate: true }
-              )
-            }}
-          />
-        )}
-        {footerAction}
-      </div>
+                    { immediate: true }
+                  )
+                }}
+                onAddGroup={(field) => {
+                  onChange(
+                    {
+                      ...group,
+                      children: [
+                        ...group.children,
+                        {
+                          type: "group",
+                          conjunction: "and",
+                          children: [defaultRule(field, getOperators)],
+                        },
+                      ],
+                    },
+                    { immediate: true }
+                  )
+                }}
+              />
+            )}
+            {footerAction}
+          </div>
+        </>
+      )}
     </div>
   )
 }
 
+type MobileQueryContext = {
+  ancestors?: { group: EidosFileFilterGroup; index: number }[]
+  label: string
+  resultCount?: number
+  tableId?: string
+  search?: string
+}
+
+function MobileQueryHeader({
+  title,
+  context,
+  clear,
+}: {
+  title: string
+  context?: MobileQueryContext
+  clear: ReactNode
+}) {
+  const { translate: t } = useEidosFileUI()
+  return (
+    <header className="mobile-query-header">
+      <div>{clear}</div>
+      <div className="min-w-0">
+        <Dialog.Title>{title}</Dialog.Title>
+        {context && <p className="truncate">{context.label}</p>}
+      </div>
+      <Dialog.Close aria-label={t("Close")}>
+        <X size={20} />
+      </Dialog.Close>
+    </header>
+  )
+}
+
+function QueryCount({ count }: { count?: number }) {
+  const { translate: t } = useEidosFileUI()
+  return (
+    <span className="mobile-query-count" role="status">
+      {count != null && (
+        <>
+          <ListFilter size={16} />
+          {t("{count} matches", { count })}
+        </>
+      )}
+    </span>
+  )
+}
+
 export function EidosFileFilterPopover({
+  triggerRef,
+  mobileContext,
   embedded = false,
   fields,
   value,
@@ -1711,6 +2602,8 @@ export function EidosFileFilterPopover({
   source,
   onChange,
 }: {
+  triggerRef?: React.Ref<HTMLButtonElement>
+  mobileContext?: MobileQueryContext
   embedded?: boolean
   fields: EidosFileFieldInfo[]
   value: EidosFileFilterGroup | null
@@ -1720,7 +2613,16 @@ export function EidosFileFilterPopover({
 }) {
   const { translate: t, interactionMode } = useEidosFileUI()
   const mobile = interactionMode === "mobile"
-  const availableFields = useMemo(() => filterableFields(fields), [fields])
+  const availableFields = useMemo(() => {
+    const choices = filterableFields(fields)
+    return mobile
+      ? [...choices].sort(
+          (a, b) =>
+            Number(isOptionalEidosFileSystemField(a)) -
+            Number(isOptionalEidosFileSystemField(b))
+        )
+      : choices
+  }, [fields, mobile])
   const [open, setOpen] = useState(false)
   const emptyDraft = (): EidosFileFilterGroup => ({
     type: "group",
@@ -1739,15 +2641,16 @@ export function EidosFileFilterPopover({
   useEidosFilePendingEdit(embedded || open || pending)
   const editorRef = useRef<HTMLDivElement>(null)
   const hasRules = draft.children.length > 0
+  const incomplete = hasRules && !filterGroupIsComplete(draft, availableFields)
   useEffect(() => {
-    if (!hasRules || document.activeElement !== document.body) return
+    if (mobile || !hasRules || document.activeElement !== document.body) return
     const root = editorRef.current
     const control =
       root?.querySelector<HTMLElement>(
         "[data-eidos-file-filter-value] input"
       ) ?? root?.querySelector<HTMLElement>('button[role="combobox"]')
     control?.focus({ preventScroll: true })
-  }, [hasRules])
+  }, [hasRules, mobile])
   const wasOpenRef = useRef(false)
   useEffect(() => {
     if (open && !wasOpenRef.current) {
@@ -1764,14 +2667,21 @@ export function EidosFileFilterPopover({
       disabled={disabled}
       onClick={() => update(emptyDraft(), { immediate: true })}
     >
-      {t(mobile ? "Reset" : "Clear")}
+      {t(mobile && embedded ? "Reset" : "Clear")}
     </Button>
   )
   const content = (
     <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
       <EidosFileFilterGroupEditor
         fields={availableFields}
+        fieldGroup={
+          mobile
+            ? (field) =>
+                isOptionalEidosFileSystemField(field) ? t("System") : ""
+            : undefined
+        }
         group={draft}
+        mobileContext={mobile && !embedded ? mobileContext : undefined}
         depth={0}
         source={source}
         onChange={update}
@@ -1796,8 +2706,32 @@ export function EidosFileFilterPopover({
           </Button>
         </div>
       ) : null}
-      {mobile && clearAction && (
-        <div className="eidos-query-footer flex justify-end">{clearAction}</div>
+      {mobile && (clearAction || !embedded) && (
+        <div className="eidos-query-footer flex items-center justify-between">
+          {embedded ? (
+            clearAction
+          ) : (
+            <QueryCount
+              count={
+                pending || error || incomplete
+                  ? undefined
+                  : mobileContext?.resultCount
+              }
+            />
+          )}
+          {!embedded && (
+            <button
+              type="button"
+              className="mobile-query-done"
+              disabled={pending || incomplete}
+              onClick={async () => {
+                if (await persistence.finish()) setOpen(false)
+              }}
+            >
+              {t("Done")}
+            </button>
+          )}
+        </div>
       )}
     </fieldset>
   )
@@ -1826,13 +2760,18 @@ export function EidosFileFilterPopover({
           type="button"
           variant={value?.children.length ? "secondary" : "ghost"}
           size="sm"
+          ref={triggerRef}
           data-eidos-file-query-filter-trigger
           className="eidos-file-workbar-action h-7 gap-1 px-2 text-xs"
           aria-label={t("Filter Eidos File rows")}
           title={t("Filter")}
           disabled={disabled || availableFields.length === 0}
         >
-          <Filter className="h-3.5 w-3.5" />
+          {mobile ? (
+            <ListFilter size={18} />
+          ) : (
+            <Filter className="h-3.5 w-3.5" />
+          )}
           <span className="eidos-file-workbar-action-label">{t("Filter")}</span>
           {value && countFilterRules(value) > 0 ? (
             <span className="text-[10px] text-muted-foreground">
@@ -1844,6 +2783,25 @@ export function EidosFileFilterPopover({
       </PopoverTrigger>
       <PopoverContent
         ref={editorRef}
+        onOpenAutoFocus={
+          mobile
+            ? (event) => {
+                event.preventDefault()
+                editorRef.current
+                  ?.closest<HTMLElement>('[role="dialog"]')
+                  ?.focus({ preventScroll: true })
+              }
+            : undefined
+        }
+        mobileHeader={
+          mobile ? (
+            <MobileQueryHeader
+              title={t("Filter")}
+              context={mobileContext}
+              clear={clearAction}
+            />
+          ) : undefined
+        }
         data-eidos-file-filter-popover
         aria-label={t("Filter")}
         align="end"
@@ -1880,7 +2838,7 @@ function SortableSortRow({
   onDirectionChange: (direction: "asc" | "desc") => void
   onRemove: () => void
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
   const sortable = useSortable({ id: sort.id, disabled })
   const currentField = availableFields.find(
     (field) => eidosFileFieldKey(field) === sort.field
@@ -1889,6 +2847,7 @@ function SortableSortRow({
     <div
       ref={sortable.setNodeRef}
       data-eidos-file-sortable-sort={sort.id}
+      data-dragging={sortable.isDragging || undefined}
       className={cn(
         "grid grid-cols-[20px_minmax(0,1fr)_minmax(0,8.5rem)_28px] items-center gap-1 rounded-md",
         sortable.isDragging && "z-10 bg-accent shadow-sm"
@@ -1904,13 +2863,16 @@ function SortableSortRow({
         type="button"
         className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center text-muted-foreground/50 outline-hidden hover:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-30"
         aria-label={t("Reorder {field}", {
-          field: currentField ? eidosFileFieldDisplayName(currentField) : "",
+          field: currentField ? queryFieldLabel(currentField, t) : "",
         })}
         disabled={disabled}
         {...sortable.attributes}
         {...sortable.listeners}
       >
         <GripVertical className="h-3.5 w-3.5" />
+        {interactionMode === "mobile" && (
+          <span aria-hidden="true">{index + 1}</span>
+        )}
       </button>
       <Select value={sort.field} onValueChange={onFieldChange}>
         <SelectTrigger
@@ -1932,9 +2894,7 @@ function SortableSortRow({
             >
               <span className="flex min-w-0 items-center gap-1.5">
                 <QueryFieldIcon field={field} />
-                <span className="truncate">
-                  {eidosFileFieldDisplayName(field)}
-                </span>
+                <span className="truncate">{queryFieldLabel(field, t)}</span>
               </span>
             </SelectItem>
           ))}
@@ -1972,19 +2932,27 @@ function SortableSortRow({
         aria-label={t("Remove sort")}
         onClick={onRemove}
       >
-        <Trash2 className="h-3.5 w-3.5" />
+        {interactionMode === "mobile" ? (
+          <X size={18} />
+        ) : (
+          <Trash2 className="h-3.5 w-3.5" />
+        )}
       </Button>
     </div>
   )
 }
 
 export function EidosFileSortPopover({
+  triggerRef,
+  mobileContext,
   embedded = false,
   fields,
   value,
   disabled,
   onChange,
 }: {
+  triggerRef?: React.Ref<HTMLButtonElement>
+  mobileContext?: MobileQueryContext
   embedded?: boolean
   fields: EidosFileFieldInfo[]
   value: EidosFileSort[]
@@ -2014,10 +2982,59 @@ export function EidosFileSortPopover({
     }
     wasOpenRef.current = open
   }, [open, value])
+  const sheet = interactionMode === "mobile" && !embedded
+  const clearSort = draft.length ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-7 gap-1.5 text-xs text-muted-foreground"
+      disabled={disabled}
+      onClick={() => update([], { immediate: true })}
+    >
+      {t("Clear")}
+    </Button>
+  ) : null
+  const usedSorts = new Set(draft.map((item) => item.field))
+  const sortGroup = (field: EidosFileFieldInfo) => {
+    if (sheet) return t(mobileQueryFieldGroup(field))
+    return isOptionalEidosFileSystemField(field) ? t("System") : ""
+  }
+  const addSort = (
+    <QueryFieldAddMenu
+      sort
+      mobileSort={
+        sheet ? { used: usedSorts, context: mobileContext } : undefined
+      }
+      empty={false}
+      canAddGroup={false}
+      fields={availableFields
+        .filter((field) => sheet || !usedSorts.has(eidosFileFieldKey(field)))
+        .sort(
+          (a, b) =>
+            Number(isOptionalEidosFileSystemField(a)) -
+            Number(isOptionalEidosFileSystemField(b))
+        )}
+      fieldGroup={sortGroup}
+      onAddRule={(field) =>
+        update(
+          (current) => [
+            ...current,
+            { field: eidosFileFieldKey(field), direction: "asc" },
+          ],
+          { immediate: true }
+        )
+      }
+    />
+  )
   const content = (
     <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
       <div className="px-1 py-0.5 text-xs font-medium text-muted-foreground">
-        {t("Sort this view")}
+        {t(
+          sheet
+            ? "Sort from top to bottom. Ties use the next field."
+            : "Sort this view"
+        )}
       </div>
       <div className="mt-2">
         {draft.length === 0 ? (
@@ -2079,8 +3096,24 @@ export function EidosFileSortPopover({
             )}
           />
         ) : null}
+        {sheet && <div className="mobile-add-sort">{addSort}</div>}
+        {sheet && sortableDraft.length > 1 && (
+          <p className="mobile-sort-tip">
+            {t("Drag to reorder. Tap a field to replace it.")}
+          </p>
+        )}
       </div>
-      {error ? (
+      {error && sheet ? (
+        <div className="mobile-sort-error">
+          <details>
+            <summary>{t("Save failed. Your draft is still here.")}</summary>
+            <p role="alert">{error}</p>
+          </details>
+          <button type="button" disabled={pending} onClick={() => reset(value)}>
+            {t("Discard changes")}
+          </button>
+        </div>
+      ) : error ? (
         <div className="mt-3 flex items-start justify-between gap-2">
           <p
             className="min-w-0 break-words text-xs text-destructive"
@@ -2100,44 +3133,26 @@ export function EidosFileSortPopover({
         </div>
       ) : null}
       <div className="eidos-query-footer mt-3 flex items-center justify-between">
-        <QueryFieldAddMenu
-          sort
-          empty={false}
-          canAddGroup={false}
-          fields={availableFields
-            .filter(
-              (field) =>
-                !draft.some((item) => item.field === eidosFileFieldKey(field))
-            )
-            .sort(
-              (a, b) =>
-                Number(isOptionalEidosFileSystemField(a)) -
-                Number(isOptionalEidosFileSystemField(b))
-            )}
-          fieldGroup={(field) =>
-            isOptionalEidosFileSystemField(field) ? t("System") : ""
-          }
-          onAddRule={(field) =>
-            update(
-              (current) => [
-                ...current,
-                { field: eidosFileFieldKey(field), direction: "asc" },
-              ],
-              { immediate: true }
-            )
-          }
-        />
-        {draft.length ? (
-          <Button
+        {sheet ? (
+          <QueryCount count={mobileContext?.resultCount} />
+        ) : (
+          <>
+            {addSort}
+            {clearSort}
+          </>
+        )}
+        {interactionMode === "mobile" && !embedded && (
+          <button
             type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1.5 text-xs text-muted-foreground"
-            onClick={() => update([], { immediate: true })}
+            className="mobile-query-done"
+            disabled={pending}
+            onClick={async () => {
+              if (await persistence.finish()) setOpen(false)
+            }}
           >
-            {t("Clear")}
-          </Button>
-        ) : null}
+            {t(error ? "Retry save" : "Done")}
+          </button>
+        )}
       </div>
     </fieldset>
   )
@@ -2156,6 +3171,7 @@ export function EidosFileSortPopover({
     <Popover
       open={open}
       onOpenChange={(nextOpen) => {
+        if (!nextOpen && sheet && (pending || error)) return
         if (!nextOpen) flush()
         setOpen(nextOpen)
       }}
@@ -2165,13 +3181,18 @@ export function EidosFileSortPopover({
           type="button"
           variant={value.length ? "secondary" : "ghost"}
           size="sm"
+          ref={triggerRef}
           data-eidos-file-query-sort-trigger
           className="eidos-file-workbar-action h-7 gap-1 px-2 text-xs"
           aria-label={t("Sort Eidos File rows")}
           title={t("Sort")}
           disabled={disabled || availableFields.length === 0}
         >
-          <ArrowUpDown className="h-3.5 w-3.5" />
+          {interactionMode === "mobile" ? (
+            <ArrowDownAZ size={18} />
+          ) : (
+            <ArrowUpDown className="h-3.5 w-3.5" />
+          )}
           <span className="eidos-file-workbar-action-label">{t("Sort")}</span>
           {value.length ? (
             <span className="text-[10px] text-muted-foreground">
@@ -2184,6 +3205,15 @@ export function EidosFileSortPopover({
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        mobileHeader={
+          sheet ? (
+            <MobileQueryHeader
+              title={t("Sort")}
+              context={mobileContext}
+              clear={clearSort}
+            />
+          ) : undefined
+        }
         data-eidos-file-sort-popover
         aria-label={t("Sort")}
         align="end"

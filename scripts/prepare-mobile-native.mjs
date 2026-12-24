@@ -64,8 +64,12 @@ if (
   await fs.writeFile(path.join(source, ".eidos-patch"), stamp)
 }
 // Mirror exactly so deleted/moved sources and their fingerprints cannot linger.
-// Build outputs live in the repository target directory, outside this mirror.
-await fs.rm(workspace, { recursive: true, force: true })
+// Cargo builds inside this platform's mirror. Keep only its incremental cache.
+await fs.mkdir(workspace, { recursive: true })
+for (const name of await fs.readdir(workspace)) {
+  if (name !== "target")
+    await fs.rm(path.join(workspace, name), { recursive: true, force: true })
+}
 const copy = async (relative) => {
   await fs.cp(path.join(root, relative), path.join(workspace, relative), {
     recursive: true,

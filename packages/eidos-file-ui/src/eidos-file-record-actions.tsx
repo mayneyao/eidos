@@ -1,6 +1,10 @@
 import { editorMenuKeyDown, editorMenuPointerMove } from "./ui/menu-navigation"
 import {
   cloneElement,
+  useCallback,
+  useContext,
+  type PointerEvent,
+  type ReactNode,
   useEffect,
   useId,
   useRef,
@@ -8,8 +12,20 @@ import {
   type HTMLAttributes,
   type ReactElement,
 } from "react"
-import { Copy, PanelRightOpen, Trash2, Zap } from "lucide-react"
-import type { EidosFileRow } from "@eidos.space/eidos-file"
+import { Dialog } from "radix-ui"
+import {
+  Copy,
+  ChevronRight,
+  Pencil,
+  PanelRightOpen,
+  Trash2,
+  Zap,
+  MoreHorizontal,
+  X,
+} from "lucide-react"
+import { MobileDraftContext } from "./mobile-draft-context"
+import { isEidosFileFieldWritable } from "./eidos-file-field-visibility"
+import type { EidosFileFieldInfo, EidosFileRow } from "@eidos.space/eidos-file"
 
 import { useEidosFileUI, type EidosFileUIHost } from "./context"
 import {
@@ -66,6 +82,225 @@ export function eidosFileRecordActions({
       run: onDelete,
     },
   ]
+}
+
+export function useMobileRecordHold(
+  rowId: unknown,
+  scope: unknown,
+  onHold: () => void
+) {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const origin = useRef<{ x: number; y: number } | null>(null)
+  const consumed = useRef(false)
+  const cancel = useCallback(() => {
+    clearTimeout(timer.current)
+    timer.current = undefined
+    origin.current = null
+  }, [])
+  useEffect(() => cancel, [cancel, rowId, scope])
+  const show = () => {
+    cancel()
+    consumed.current = true
+    onHold()
+  }
+  return {
+    consumed,
+    cancel,
+    show,
+    start(event: PointerEvent<HTMLElement>) {
+      cancel()
+      consumed.current = false
+      if (
+        !event.isPrimary ||
+        event.pointerType === "mouse" ||
+        event.button !== 0
+      )
+        return
+      origin.current = { x: event.clientX, y: event.clientY }
+      timer.current = setTimeout(show, 500)
+    },
+    move(event: PointerEvent<HTMLElement>) {
+      const point = origin.current
+      if (
+        point &&
+        (Math.abs(event.clientX - point.x) >= 6 ||
+          Math.abs(event.clientY - point.y) >= 6)
+      )
+        cancel()
+    },
+  }
+}
+
+export function MobileRecordActions({
+  children,
+  row,
+  duplicate,
+  title,
+  onOpen,
+  onDelete,
+  onError,
+}: {
+  children?: ReactNode
+  row: EidosFileRow
+  duplicate?: {
+    fields: EidosFileFieldInfo[]
+    loadRecord(id: string): Promise<EidosFileRow | null>
+  }
+  title: string
+  onOpen?: (row: EidosFileRow) => void
+  onDelete?: (row: EidosFileRow) => void
+  onError?: (error: unknown) => void
+}) {
+  const { themeName, translate: t } = useEidosFileUI()
+  const draft = useContext(MobileDraftContext)
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const request = useRef(0)
+  useEffect(
+    () => () => {
+      request.current++
+    },
+    [row._id]
+  )
+  const changeOpen = (next: boolean) => {
+    request.current++
+    setLoading(false)
+    setOpen(next)
+  }
+  const hold = useMobileRecordHold(row._id, open, () => changeOpen(true))
+  const canDuplicate = duplicate && draft && typeof row._id === "string"
+  const copy = async () => {
+    if (!canDuplicate || loading) return
+    const token = ++request.current
+    setLoading(true)
+    try {
+      // Feed pages are projected. Read the entire record before preparing an unsaved copy.
+      const full = await duplicate.loadRecord(String(row._id))
+      if (token !== request.current) return
+      if (!full) throw new Error(t("Unavailable record"))
+      const values: EidosFileRow = {}
+      for (const field of duplicate.fields) {
+        if (!isEidosFileFieldWritable(field)) continue
+        const key = field.tableColumnName
+        if (Object.hasOwn(full, key)) values[key] = full[key]
+        if (
+          field.type === "relation" &&
+          Object.hasOwn(full, key + "__display")
+        ) {
+          values[key + "__display"] = full[key + "__display"]
+        }
+      }
+      changeOpen(false)
+      draft.open(values)
+    } catch (error) {
+      if (token !== request.current) return
+      changeOpen(false)
+      onError?.(error)
+    }
+  }
+  const actions = eidosFileRecordActions({
+    rowId: row._id,
+    canDelete: Boolean(onDelete),
+    translate: t,
+    onOpen: () => onOpen?.(row),
+    onDelete: () => onDelete?.(row),
+    onCopyId(id) {
+      if (!navigator.clipboard) {
+        onError?.(new Error("Clipboard access is unavailable"))
+        return
+      }
+      void navigator.clipboard.writeText(id).catch((error) => onError?.(error))
+    },
+  })
+  return (
+    <Dialog.Root open={open} onOpenChange={changeOpen}>
+      {children && (
+        <button
+          type="button"
+          onPointerDown={hold.start}
+          onPointerMove={hold.move}
+          onPointerUp={hold.cancel}
+          onPointerCancel={hold.cancel}
+          onContextMenu={(event) => {
+            event.preventDefault()
+            hold.show()
+          }}
+          onClick={(event) => {
+            if (event.detail !== 0 && hold.consumed.current) return
+            onOpen?.(row)
+          }}
+        >
+          {children}
+        </button>
+      )}
+      <Dialog.Trigger asChild>
+        <button
+          type="button"
+          className="mobile-record-actions"
+          aria-label={t("Actions for {record}", { record: title })}
+        >
+          <MoreHorizontal size={20} />
+        </button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="eidos-mobile-cell-backdrop eidos-mobile-fields-backdrop" />
+        <Dialog.Content
+          data-eidos-file-root=""
+          data-theme={themeName}
+          className="eidos-file-root eidos-mobile-cell-sheet eidos-mobile-calendar-menu"
+          data-record-operations={canDuplicate || undefined}
+          aria-busy={loading}
+          aria-describedby={undefined}
+        >
+          <div className="eidos-mobile-sheet-handle" aria-hidden="true" />
+          <header>
+            <Dialog.Title>
+              {canDuplicate ? t("Record actions") : title}
+            </Dialog.Title>
+            <Dialog.Close aria-label={t("Close")}>
+              <X size={20} />
+            </Dialog.Close>
+          </header>
+          {actions.map((action) => {
+            const edit = action.id === "core/open-record"
+            if (action.disabled || (edit && !onOpen)) return null
+            if (canDuplicate && action.id === "core/copy-record-id") {
+              return (
+                <button
+                  type="button"
+                  key="duplicate"
+                  disabled={loading}
+                  onClick={() => void copy()}
+                >
+                  <Copy />
+                  {t("Duplicate record")}
+                  <ChevronRight />
+                </button>
+              )
+            }
+            return (
+              <Dialog.Close key={action.id} asChild>
+                <button
+                  type="button"
+                  className={
+                    action.group === "destructive"
+                      ? "text-destructive"
+                      : undefined
+                  }
+                  disabled={loading}
+                  onClick={action.run}
+                >
+                  {canDuplicate && edit ? <Pencil /> : action.icon}
+                  {canDuplicate && edit ? t("Edit record") : action.title}
+                  {canDuplicate && <ChevronRight />}
+                </button>
+              </Dialog.Close>
+            )
+          })}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
 }
 
 export function EidosFileRecordContextMenu({

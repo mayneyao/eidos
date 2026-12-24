@@ -4,6 +4,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import {
   decodeEidosFileValues,
+  encodeEidosFileValues,
   encodeEidosFileAttachmentPaths,
   type FileEntry,
 } from "@eidos.space/eidos-file"
@@ -31,6 +32,47 @@ describe("EidosFileRecordAttachmentEditor", () => {
     container.remove()
   })
 
+  it("keeps a single mobile image preview separate from removal", async () => {
+    const onChange = vi.fn(async (_value: string | null) => undefined)
+    const render = async (paths: string[]) => {
+      await act(async () =>
+        root.render(
+          <EidosFileUIProvider interactionMode="mobile">
+            <EidosFileRecordAttachmentEditor
+              value={encodeEidosFileValues(
+                paths.map((uri, index) => ({
+                  id: `0198c6b9-c9a3-7cb9-82d0-dfb39d51c45${index}`,
+                  name: uri.slice(7),
+                  size: "42",
+                  mediaType: "image/png",
+                  uri,
+                }))
+              )}
+              disabled={false}
+              onChange={onChange}
+            />
+          </EidosFileUIProvider>
+        )
+      )
+    }
+    await render(["assets/cover.png"])
+    expect(
+      container.querySelectorAll("[data-eidos-file-entry-cover]")
+    ).toHaveLength(1)
+    expect(container.textContent).toContain("cover.png")
+    const remove = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Remove cover.png"]'
+    )
+    expect(remove).not.toBeNull()
+    await act(async () => remove!.click())
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(null)
+    await render(["assets/cover.png", "assets/second.png"])
+    expect(container.querySelector("[data-eidos-file-entry-cover]")).toBeNull()
+    expect(container.querySelectorAll('[aria-label^="Remove "]')).toHaveLength(
+      2
+    )
+  })
+
   it("separates the mobile photo and document import requests", async () => {
     const onImportFiles = vi.fn(async () => [])
     await act(async () =>
@@ -53,6 +95,47 @@ describe("EidosFileRecordAttachmentEditor", () => {
       })
     }
     expect(onImportFiles.mock.calls).toEqual([[{ imagesOnly: true }], []])
+    expect(container.textContent).not.toContain("Take photo")
+  })
+
+  it("imports a camera image only after a successful mobile capture", async () => {
+    const photo = decodeEidosFileValues(
+      encodeEidosFileAttachmentPaths(["assets/photo.jpg"])
+    )[0]!
+    const capturePhoto = vi.fn(async () => [photo]).mockResolvedValueOnce([])
+    const onChange = vi.fn(async (_value: string | null) => undefined)
+    const onImportFiles = vi.fn(async () => [])
+    const render = async (readOnly: boolean) =>
+      act(async () =>
+        root.render(
+          <EidosFileUIProvider
+            interactionMode="mobile"
+            capturePhoto={capturePhoto}
+          >
+            <EidosFileRecordAttachmentEditor
+              value={null}
+              disabled={false}
+              readOnly={readOnly}
+              onChange={onChange}
+              onImportFiles={onImportFiles}
+            />
+          </EidosFileUIProvider>
+        )
+      )
+    await render(false)
+    const button = () =>
+      Array.from(container.querySelectorAll("button")).find(
+        (item) => item.textContent === "Take photo"
+      )!
+    await act(async () => button().click())
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => button().click())
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      encodeEidosFileValues([photo])
+    )
+    expect(onImportFiles).not.toHaveBeenCalled()
+    await render(true)
+    expect(button().disabled).toBe(true)
   })
 
   it("imports and removes Space files without a modal editor", async () => {

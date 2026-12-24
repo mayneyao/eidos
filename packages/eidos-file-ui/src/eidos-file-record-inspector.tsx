@@ -1,5 +1,6 @@
 import {
   lazy,
+  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -55,7 +56,13 @@ import {
   useEidosFileCreationContext,
 } from "./eidos-file-temporal-defaults"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
+import { EidosFileRecordCover } from "./eidos-file-record-card"
+import { isEidosFileRecordCoverField } from "./eidos-file-record-card-layout"
+import { MobileRecordActions } from "./eidos-file-record-actions"
 import { useMobileBack } from "./mobile-back"
+import { MobileRecordFocus } from "./mobile-record-focus"
+import { MobileDerivedDetail } from "./mobile-derived-detail"
+import { MobileSystemDetail } from "./mobile-system-field"
 import { EidosFileMobileCellEditor } from "./eidos-file-mobile-cell-editor"
 import { EidosFileEntrySurface } from "./eidos-file-entry-surface"
 import { cn } from "./lib/cn"
@@ -73,6 +80,9 @@ import {
 } from "./eidos-file-field-visibility"
 import {
   eidosFileRecordFieldText,
+  mobileFieldDateText,
+  mobileRecordDate,
+  spaceMobileDate,
   recordDisplayText,
   eidosFileRecordTitle,
 } from "./eidos-file-record-format"
@@ -122,7 +132,7 @@ function RecordChoiceValue({
   )
 }
 
-function MobileRecordValue({
+export function MobileRecordValue({
   field,
   row,
 }: {
@@ -138,6 +148,26 @@ function MobileRecordValue({
   const value = row[field.tableColumnName]
   if (value === null || value === undefined || value === "")
     return <span className="text-muted-foreground/80">{t("Empty")}</span>
+  if (field.type === "datetime")
+    return (
+      <span>
+        {mobileFieldDateText(value, field.type, timeZone, calendarTimeZoneData)}
+      </span>
+    )
+  if (field.type === "file") {
+    const files = decodeEidosFileValues(value)
+    if (files.length)
+      return (
+        <>
+          <span className="min-w-0 truncate">{files[0].name}</span>
+          {files.length > 1 && (
+            <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-xs">
+              +{files.length - 1}
+            </span>
+          )}
+        </>
+      )
+  }
   if (field.type === "select" || field.type === "multi-select")
     return <RecordChoiceValue field={field} value={value} />
   if (field.type === "checkbox")
@@ -156,10 +186,107 @@ function MobileRecordValue({
         ) : null}
       </span>
     )
+  const date = field.type === "date" ? mobileRecordDate(value, locale) : null
   return (
     <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-      {recordDisplayText(row, field, t, locale, timeZone, calendarTimeZoneData)}
+      {(date ? spaceMobileDate(date, locale) : null) ??
+        recordDisplayText(
+          row,
+          field,
+          t,
+          locale,
+          timeZone,
+          calendarTimeZoneData
+        )}
     </span>
+  )
+}
+
+function mobileFieldSlice(
+  row: EidosFileRow,
+  field: EidosFileFieldInfo
+): EidosFileRow {
+  const slice: EidosFileRow = { _id: row._id }
+  if (Object.hasOwn(row, field.tableColumnName))
+    slice[field.tableColumnName] = row[field.tableColumnName]
+  const displayColumn = `${field.tableColumnName}__display`
+  if (Object.hasOwn(row, displayColumn))
+    slice[displayColumn] = row[displayColumn]
+  if (field.id) {
+    const idDisplayColumn = `${field.id}__display`
+    if (Object.hasOwn(row, idDisplayColumn))
+      slice[idDisplayColumn] = row[idDisplayColumn]
+  }
+  return slice
+}
+
+const MemoMobileRecordValue = memo(
+  MobileRecordValue,
+  (previous, next) =>
+    previous.field === next.field &&
+    previous.row._id === next.row._id &&
+    previous.row[previous.field.tableColumnName] ===
+      next.row[next.field.tableColumnName] &&
+    Object.hasOwn(previous.row, previous.field.tableColumnName) ===
+      Object.hasOwn(next.row, next.field.tableColumnName) &&
+    previous.row[`${previous.field.tableColumnName}__display`] ===
+      next.row[`${next.field.tableColumnName}__display`] &&
+    (!previous.field.id ||
+      previous.row[`${previous.field.id}__display`] ===
+        next.row[`${next.field.id}__display`])
+)
+
+const MemoMobileRecordPropertyEditor = memo(
+  EidosFileRecordFieldEditor,
+  (previous, next) =>
+    previous.field === next.field &&
+    previous.row._id === next.row._id &&
+    previous.row[previous.field.tableColumnName] ===
+      next.row[next.field.tableColumnName] &&
+    Object.hasOwn(previous.row, previous.field.tableColumnName) ===
+      Object.hasOwn(next.row, next.field.tableColumnName) &&
+    previous.isNewRecord === next.isNewRecord &&
+    previous.placeholder === next.placeholder &&
+    previous.disabled === next.disabled &&
+    previous.readOnly === next.readOnly &&
+    previous.onChange === next.onChange
+)
+
+function MobileRecordPropertyEditor({
+  field,
+  row,
+  isNewRecord,
+  placeholder,
+  disabled,
+  readOnly,
+  onEdit,
+}: {
+  field: EidosFileFieldInfo
+  row: EidosFileRow
+  isNewRecord?: boolean
+  placeholder?: string
+  disabled: boolean
+  readOnly?: boolean
+  onEdit: (
+    field: EidosFileFieldInfo,
+    value: EidosFileSqlPrimitive
+  ) => Promise<void>
+}) {
+  const onChange = useCallback(
+    (value: EidosFileSqlPrimitive) => onEdit(field, value),
+    [field, onEdit]
+  )
+  return (
+    <MemoMobileRecordPropertyEditor
+      field={field}
+      row={row}
+      isNewRecord={isNewRecord}
+      appearance="record-property"
+      placeholder={placeholder}
+      disabled={disabled}
+      readOnly={readOnly}
+      onChange={onChange}
+    />
   )
 }
 
@@ -526,6 +653,7 @@ export interface EidosFileRecordInspectorProps {
   variant?: "panel" | "page"
   contentField?: EidosFileFieldInfo | null
   onClose?: () => void
+  recordPosition?: string
   onPreviousRecord?: () => void | Promise<void>
   onNextRecord?: () => void | Promise<void>
   onOpenInTab?: (row: EidosFileRow) => void
@@ -568,6 +696,7 @@ export function EidosFileRecordInspector({
   variant: requestedVariant = "panel",
   contentField,
   onClose,
+  recordPosition,
   onPreviousRecord,
   onNextRecord,
   onOpenInTab,
@@ -672,9 +801,15 @@ export function EidosFileRecordInspector({
   const propertyRowsId = useId()
   const propertiesRef = useRef<HTMLDivElement>(null)
   const [expandedProperties, setExpandedProperties] = useState(false)
-  const [mobileField, setMobileField] = useState<EidosFileFieldInfo | null>(
-    null
-  )
+  const [mobileEditor, setMobileEditor] = useState<{
+    field: EidosFileFieldInfo
+    fullPage: boolean
+  } | null>(null)
+  const [focusId, setFocusId] = useState<string>()
+  const focusField = focusId
+    ? recordFields.find((f) => f.id === focusId)
+    : undefined
+  const mobileField = mobileEditor?.field
   const [currentRow, setCurrentRow] = useState(() => ({
     ...newRecordDefaults.current?.values,
     ...row,
@@ -698,6 +833,8 @@ export function EidosFileRecordInspector({
     if (sessionRowIdRef.current !== rowId) {
       editGenerationRef.current += 1
       sessionRowIdRef.current = rowId
+      setFocusId(undefined)
+      setMobileEditor(null)
       savingRef.current = false
       setSavingField(null)
       updateFailedEdit(null)
@@ -774,6 +911,14 @@ export function EidosFileRecordInspector({
     }))
     await persistFieldEdit(previousRow, field, value)
   }
+
+  const editFieldRef = useRef(editField)
+  editFieldRef.current = editField
+  const editFieldStable = useCallback(
+    (field: EidosFileFieldInfo, value: EidosFileSqlPrimitive) =>
+      editFieldRef.current(field, value),
+    []
+  )
 
   const retryFailedEdit = async () => {
     const failed = failedEditRef.current
@@ -903,14 +1048,16 @@ export function EidosFileRecordInspector({
         (fieldOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER)
     )
   }
-  const compactProperties = metadataFields
-    .filter(
-      (field) =>
-        !hiddenFieldIds.has(field.id) &&
-        field.valueKind !== "system" &&
-        field.systemRole == null
-    )
-    .slice(0, 3)
+  const visibleProperties = metadataFields.filter(
+    (field) =>
+      !hiddenFieldIds.has(field.id) &&
+      field.valueKind !== "system" &&
+      field.systemRole == null
+  )
+  const compactProperties =
+    isMobile && visibleProperties.length <= 5
+      ? visibleProperties
+      : visibleProperties.slice(0, 3)
   const primaryProperties = new Set(compactProperties.map((field) => field.id))
   const hiddenPropertyCount =
     allMetadataFields.length - hiddenFieldIds.size - primaryProperties.size
@@ -919,7 +1066,7 @@ export function EidosFileRecordInspector({
   }, [hiddenPropertyScope])
   useEffect(() => {
     setExpandedProperties(false)
-    setMobileField(null)
+    setMobileEditor(null)
   }, [currentRowId])
   const contentValue = contentField
     ? typeof currentRow[contentField.tableColumnName] === "string"
@@ -937,6 +1084,22 @@ export function EidosFileRecordInspector({
   const contentDisplayMode = directWysiwygContent ? "edit" : contentMode
   const contentEditorOwnsScroll =
     contentDisplayMode === "edit" && !directWysiwygContent
+  const mobileCover =
+    isMobile && !contentEditorOwnsScroll
+      ? metadataFields.find((field) => {
+          if (
+            hiddenFieldIds.has(field.id) ||
+            !isEidosFileRecordCoverField(field)
+          )
+            return false
+          const value = currentRow[field.tableColumnName]
+          return field.type === "file"
+            ? decodeEidosFileValues(value)[0]
+                ?.mediaType.toLowerCase()
+                .startsWith("image/")
+            : Boolean(value)
+        })
+      : undefined
   const contentIdentity = `${currentRowId}:${contentField?.id ?? ""}`
   const contentIdentityRef = useRef(contentIdentity)
   const savedContentRef = useRef(contentValue)
@@ -1142,10 +1305,16 @@ export function EidosFileRecordInspector({
     )
     .map((field) => {
       const fieldWritable = editable && isEidosFileFieldWritable(field)
+      const expandable =
+        isMobile &&
+        fieldWritable &&
+        ["text", "number", "integer", "url", "checkbox", "rating"].includes(
+          field.type
+        )
       const hasFiles =
         field.type === "file" &&
         decodeEidosFileValues(currentRow[field.tableColumnName]).length > 0
-      const FieldTypeIcon = eidosFileFieldTypeIcon(field.type)
+      const FieldTypeIcon = eidosFileFieldTypeIcon(field.type, interactionMode)
       const canManageField =
         !isMobile &&
         Boolean(
@@ -1160,7 +1329,10 @@ export function EidosFileRecordInspector({
               | undefined
           )?.alterSchema !== false
         )
-      const label = eidosFileFieldDisplayName(field)
+      const label =
+        isMobile && field.valueKind === "system"
+          ? t(eidosFileFieldDisplayName(field))
+          : eidosFileFieldDisplayName(field)
       const icon = FieldTypeIcon ? (
         <FieldTypeIcon
           aria-hidden="true"
@@ -1182,7 +1354,33 @@ export function EidosFileRecordInspector({
                 : "grid-cols-[120px_minmax(0,1fr)] gap-y-1 px-4 py-0.5 @min-[480px]/eidos-file-record-panel:grid-cols-[160px_minmax(0,1fr)]")
           )}
         >
-          {isMobile ? (
+          {isMobile && fieldManagement && !isNewRecord ? (
+            <button
+              type="button"
+              className="eidos-file-record-field-label flex min-w-0 items-center min-h-11"
+              disabled={editorDisabled || propertyReadOnly}
+              aria-label={t("View {field}", { field: label })}
+              data-focus-field={field.type}
+              onClick={() => setFocusId(field.id)}
+            >
+              {icon}
+              <span className="truncate">{label}</span>
+            </button>
+          ) : expandable ||
+            (isMobile &&
+              fieldWritable &&
+              (field.type === "date" || field.type === "datetime")) ? (
+            <button
+              type="button"
+              className="eidos-file-record-field-label flex min-w-0 items-center min-h-11"
+              disabled={editorDisabled || propertyReadOnly}
+              onClick={() => setMobileEditor({ field, fullPage: true })}
+              aria-label={t("Edit {field}", { field: label })}
+            >
+              {icon}
+              <span className="truncate">{label}</span>
+            </button>
+          ) : isMobile ? (
             <p className="eidos-file-record-field-label flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
               {icon}
               <span className="truncate">{label}</span>
@@ -1203,32 +1401,47 @@ export function EidosFileRecordInspector({
             />
           )}
           {isMobile ? (
-            fieldWritable &&
-            ["text", "number", "integer", "url", "checkbox", "rating"].includes(
-              field.type
-            ) ? (
-              <EidosFileRecordFieldEditor
+            expandable ? (
+              <MobileRecordPropertyEditor
                 field={field}
-                row={currentRow}
+                row={mobileFieldSlice(currentRow, field)}
                 isNewRecord={isNewRecord && !loading}
-                appearance="record-property"
                 placeholder={t("Empty")}
-                disabled={editorDisabled}
+                disabled={
+                  editorDisabled ||
+                  (propertyReadOnly &&
+                    (field.type === "checkbox" || field.type === "rating"))
+                }
                 readOnly={propertyReadOnly}
-                onChange={(value) => editField(field, value)}
+                onEdit={editFieldStable}
               />
-            ) : fieldWritable ? (
+            ) : fieldWritable ||
+              field.valueKind === "system" ||
+              (fieldManagement &&
+                (field.type === "formula" || field.type === "lookup")) ? (
               <button
                 className="eidos-mobile-record-value min-h-11 min-w-0 w-full rounded text-left text-base focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 disabled={editorDisabled}
-                aria-label={field.name}
-                onClick={() => setMobileField(field)}
+                aria-label={label}
+                onClick={() =>
+                  setMobileEditor({
+                    field,
+                    fullPage:
+                      field.type !== "date" &&
+                      field.type !== "datetime" &&
+                      !(
+                        field.type === "relation" &&
+                        field.property?.multiple === false
+                      ),
+                  })
+                }
               >
-                <MobileRecordValue field={field} row={currentRow} />
+                <MemoMobileRecordValue field={field} row={currentRow} />
+                <ChevronRight size={16} aria-hidden="true" />
               </button>
             ) : (
               <div className="eidos-mobile-record-value min-w-0 text-base">
-                <MobileRecordValue field={field} row={currentRow} />
+                <MemoMobileRecordValue field={field} row={currentRow} />
               </div>
             )
           ) : fieldWritable && field.type === "file" ? (
@@ -1463,36 +1676,93 @@ export function EidosFileRecordInspector({
       aria-label={t("Record details for {title}", { title })}
       aria-busy={loading || savingField !== null ? "true" : undefined}
     >
-      {mobileField && (
-        <EidosFileMobileCellEditor
-          field={mobileField}
+      {focusField && fieldManagement && !mobileField && (
+        <MobileRecordFocus
+          key={focusField.id}
+          field={focusField}
+          cover={mobileCover}
           row={currentRow}
-          onCreateOptions={
-            onFieldUpdate && !editorDisabled
-              ? async (options) => {
-                  const property = {
-                    ...mobileField.property,
-                    options: options.map(
-                      ({ value: _value, ...option }) => option
-                    ),
-                  }
-                  await onFieldUpdate(mobileField, { property })
-                }
+          title={title}
+          fields={allMetadataFields}
+          onSelectField={setFocusId}
+          management={fieldManagement}
+          writable={editable && isEidosFileFieldWritable(focusField)}
+          onClose={() => setFocusId(undefined)}
+          onAllFields={() => {
+            setRevealedPropertiesFor(hiddenPropertyScope)
+            setExpandedProperties(true)
+            setFocusId(undefined)
+          }}
+          onFieldUpdate={onFieldUpdate}
+          onOpen={
+            (editable && isEidosFileFieldWritable(focusField)) ||
+            focusField.valueKind === "system" ||
+            focusField.type === "lookup" ||
+            focusField.type === "formula"
+              ? () => setMobileEditor({ field: focusField, fullPage: true })
               : undefined
           }
-          onClose={() => setMobileField(null)}
-          onSave={async (value) => {
-            await editField(mobileField, value)
-            if (failedEditRef.current)
-              throw new Error(failedEditRef.current.message)
-          }}
-          onSearchRelation={onSearchRelation}
-          onImportFiles={onImportFiles}
-          onImportDroppedFiles={onImportDroppedFiles}
         />
       )}
+      {fieldManagement &&
+      (mobileField?.type === "formula" || mobileField?.type === "lookup") ? (
+        <MobileDerivedDetail
+          onEditSource={
+            editable && !editorDisabled && !propertyReadOnly
+              ? (field) => setMobileEditor({ field, fullPage: true })
+              : undefined
+          }
+          onFieldUpdate={onFieldUpdate}
+          field={mobileField}
+          management={fieldManagement}
+          recordTitle={title}
+          row={currentRow}
+          onClose={() => setMobileEditor(null)}
+        />
+      ) : mobileField?.valueKind === "system" ? (
+        <MobileSystemDetail
+          field={mobileField}
+          recordTitle={title}
+          row={currentRow}
+          management={fieldManagement}
+          onClose={() => setMobileEditor(null)}
+        />
+      ) : (
+        mobileField && (
+          <EidosFileMobileCellEditor
+            field={mobileField}
+            recordTitle={mobileEditor?.fullPage ? title : undefined}
+            quickSelect={
+              !mobileEditor?.fullPage && mobileField.type === "relation"
+            }
+            row={currentRow}
+            onCreateOptions={
+              onFieldUpdate && !editorDisabled
+                ? async (options) => {
+                    const property = {
+                      ...mobileField.property,
+                      options: options.map(
+                        ({ value: _value, ...option }) => option
+                      ),
+                    }
+                    await onFieldUpdate(mobileField, { property })
+                  }
+                : undefined
+            }
+            onClose={() => setMobileEditor(null)}
+            onSave={async (value) => {
+              await editField(mobileField, value)
+              if (failedEditRef.current)
+                throw new Error(failedEditRef.current.message)
+            }}
+            onSearchRelation={onSearchRelation}
+            onImportFiles={onImportFiles}
+            onImportDroppedFiles={onImportDroppedFiles}
+          />
+        )
+      )}
       {isMobile ? (
-        <header className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
+        <header className="mobile-record-header">
           {onClose ? (
             <Button
               variant="ghost"
@@ -1501,14 +1771,24 @@ export function EidosFileRecordInspector({
               disabled={savingField !== null}
               onClick={() => void closeRecord()}
             >
-              <ChevronLeft className="h-5 w-5" />
+              <ArrowLeft className="h-5 w-5" />
             </Button>
           ) : null}
-          <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-            {t("Record details")}
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+            {fieldManagement?.table.table.name || t("Record details")}
           </span>
           {loadStatus}
-          {recordNavigationButtons}
+          {!isNewRecord &&
+            !loading &&
+            !loadError &&
+            typeof currentRow._id === "string" &&
+            currentRow._id.length > 0 && (
+              <MobileRecordActions
+                row={currentRow}
+                title={title === "Empty" ? t("Untitled") : title}
+                onError={onError}
+              />
+            )}
         </header>
       ) : variant === "page" ? (
         <header className="shrink-0 bg-background">
@@ -1747,6 +2027,16 @@ export function EidosFileRecordInspector({
                 : "pb-20"
             )}
           >
+            {mobileCover && (
+              <div className="mobile-record-cover">
+                <EidosFileRecordCover
+                  field={mobileCover}
+                  row={currentRow}
+                  compact={false}
+                  fitContent={false}
+                />
+              </div>
+            )}
             {isMobile ? (
               <div
                 className="eidos-mobile-record-heading"
@@ -1787,27 +2077,33 @@ export function EidosFileRecordInspector({
                   {isMobile ? null : propertiesFooter}
                   {emptyProperties}
                 </div>
-                {isMobile && hiddenPropertyCount > 0 ? (
-                  <button
-                    type="button"
-                    className="eidos-mobile-record-disclosure"
-                    aria-expanded={expandedProperties}
-                    onClick={() => setExpandedProperties((value) => !value)}
-                  >
-                    {expandedProperties
-                      ? t("Collapse properties")
-                      : t("Show all properties ({count})", {
-                          count: metadataFields.length,
-                        })}
-                    <ChevronDown
-                      className={cn(
-                        "h-4 w-4",
-                        expandedProperties && "rotate-180"
-                      )}
-                    />
-                  </button>
-                ) : null}
-                {isMobile ? propertiesFooter : null}
+                {isMobile && (
+                  <div className="mobile-record-disclosures">
+                    {hiddenPropertyCount > 0 ? (
+                      <button
+                        type="button"
+                        className="eidos-mobile-record-disclosure"
+                        aria-expanded={expandedProperties}
+                        aria-controls={propertyRowsId}
+                        onClick={() => setExpandedProperties((value) => !value)}
+                      >
+                        {expandedProperties
+                          ? t("Collapse properties")
+                          : t("More fields")}
+                        <span className="mobile-more-count">
+                          {hiddenPropertyCount}
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4",
+                            expandedProperties && "rotate-180"
+                          )}
+                        />
+                      </button>
+                    ) : null}
+                    {propertiesFooter}
+                  </div>
+                )}
               </div>
             ) : null}
             {contentField ? (
@@ -1818,6 +2114,11 @@ export function EidosFileRecordInspector({
                 )}
                 data-eidos-file-record-content=""
               >
+                {isMobile && directWysiwygContent && (
+                  <p className="mobile-content-label" aria-hidden="true">
+                    {eidosFileFieldDisplayName(contentField)}
+                  </p>
+                )}
                 <MarkdownContentEditor
                   focusRequestToken={
                     contentIdentityRef.current === contentIdentity
@@ -1881,6 +2182,29 @@ export function EidosFileRecordInspector({
             </div>
           ) : null}
         </ScrollArea>
+      )}
+      {isMobile && (onNextRecord || onPreviousRecord) && (
+        <footer className="mobile-record-footer">
+          <button
+            type="button"
+            aria-label={t("Previous record")}
+            disabled={!onPreviousRecord || recordNavigationDisabled}
+            onClick={() => void navigateRecord(onPreviousRecord)}
+          >
+            <ChevronLeft size={16} />
+            {t("Previous (record)")}
+          </button>
+          {recordPosition && <span>{recordPosition}</span>}
+          <button
+            type="button"
+            aria-label={t("Next record")}
+            disabled={!onNextRecord || recordNavigationDisabled}
+            onClick={() => void navigateRecord(onNextRecord)}
+          >
+            {t("Next (record)")}
+            <ChevronRight size={16} />
+          </button>
+        </footer>
       )}
     </Root>
   )

@@ -32,9 +32,10 @@ class AppLanguageUiTest {
                     MaterialTheme { SyncScreen(AppState(), model) }
                 }
             }
-            compose.onNodeWithText("Custom server").assertIsDisplayed()
-            compose.onNodeWithText("Connect to your own Graft server without an Eidos account").assertIsDisplayed()
-            compose.onNodeWithText("Custom server").performClick()
+            // Entry is in the unpaired root list (custom-server row at the bottom).
+            compose.onNodeWithText("Custom server").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Connect to your own Graft server without an Eidos account").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Custom server").performScrollTo().performClick()
             compose.onNodeWithText("Custom server").assertIsDisplayed()
             compose.onNodeWithText("Server address").assertIsDisplayed()
             compose.onNodeWithText("Server access key").assertIsDisplayed()
@@ -42,11 +43,11 @@ class AppLanguageUiTest {
             compose.runOnUiThread { AppLanguage.set(context, "zh") }
             compose.onNodeWithText("浏览服务器 Space").assertIsDisplayed()
             compose.onNodeWithContentDescription("返回同步").performClick()
-            compose.onNodeWithText("自定义服务器").assertIsDisplayed()
-            compose.onNodeWithText("连接自建 Graft 服务器，无需 Eidos 账号").assertIsDisplayed()
+            compose.onNodeWithText("自定义服务器").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("连接自建 Graft 服务器，无需 Eidos 账号").performScrollTo().assertIsDisplayed()
             compose.runOnUiThread { AppLanguage.set(context, "en") }
-            compose.onNodeWithText("Custom server").assertIsDisplayed()
-            compose.onNodeWithText("Connect to your own Graft server without an Eidos account").assertIsDisplayed()
+            compose.onNodeWithText("Custom server").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Connect to your own Graft server without an Eidos account").performScrollTo().assertIsDisplayed()
         } finally {
             compose.runOnUiThread { model.viewModelScope.cancel(); AppLanguage.set(context, original) }
         }

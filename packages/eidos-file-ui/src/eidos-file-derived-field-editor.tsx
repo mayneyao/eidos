@@ -33,7 +33,7 @@ import {
   SelectValue,
 } from "./ui/primitives"
 
-const AGGREGATES: Array<{
+export const AGGREGATES: Array<{
   value: EidosFileLookupAggregate
   label: string
 }> = [
@@ -259,6 +259,27 @@ export function EidosFileFormulaEditorPopover({
   )
 }
 
+export function lookupTargetFields(
+  tables: readonly EidosFileTableSnapshot[],
+  targetTableId: string | undefined,
+  field?: EidosFileFieldInfo | null
+) {
+  const targets =
+    tables
+      .find((table) => table.table.id === targetTableId)
+      ?.fields.filter(
+        (candidate) =>
+          !candidate.isHidden &&
+          (!candidate.isDerived || candidate.type === "lookup") &&
+          !(
+            field &&
+            candidate.tableName === field.tableName &&
+            candidate.tableColumnName === field.tableColumnName
+          )
+      ) ?? []
+  return targets
+}
+
 export function EidosFileLookupEditorPopover({
   field,
   fields,
@@ -314,19 +335,7 @@ export function EidosFileLookupEditorPopover({
     typeof selectedRelation?.property?.targetTableId === "string"
       ? selectedRelation.property.targetTableId
       : undefined
-  const targets =
-    tables
-      .find((table) => table.table.id === targetTableId)
-      ?.fields.filter(
-        (candidate) =>
-          !candidate.isHidden &&
-          (!candidate.isDerived || candidate.type === "lookup") &&
-          !(
-            field &&
-            candidate.tableName === field.tableName &&
-            candidate.tableColumnName === field.tableColumnName
-          )
-      ) ?? []
+  const targets = lookupTargetFields(tables, targetTableId, field)
   const selectedTarget =
     targets.find((candidate) => candidate.id === targetField) ??
     targets.find(isEidosFileRecordLabelField) ??

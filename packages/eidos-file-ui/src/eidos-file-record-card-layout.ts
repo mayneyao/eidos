@@ -1,6 +1,7 @@
 import type {
   EidosFileFieldInfo,
   EidosFileRow,
+  EidosFileTableSnapshot,
   EidosFileRowPageProjection,
   EidosFileViewInfo,
 } from "@eidos.space/eidos-file"
@@ -20,6 +21,29 @@ import {
   orderedEidosFileViewFields,
 } from "./eidos-file-field-visibility"
 import { orderedEidosFileFields } from "./eidos-file-view-layout"
+
+/** Keep the mobile projection in sync with the visible summary. */
+export function mobileRecordSummary(
+  table: EidosFileTableSnapshot,
+  view: EidosFileViewInfo
+) {
+  const visible = orderedEidosFileFields(table.fields, view)
+  const configured = view.properties?.coverField
+  const secondary = visible.filter(
+    (field) =>
+      !isEidosFileRecordLabelField(field) &&
+      field.id !== table.table.contentFieldId
+  )
+  return {
+    cover: visible.find(
+      (field) =>
+        (configured == null || configured === eidosFileFieldKey(field)) &&
+        isEidosFileRecordCoverField(field)
+    ),
+    detail: secondary.find((field) => field.type === "text"),
+    status: secondary.find((field) => field.type === "select"),
+  }
+}
 
 export interface EidosFileRecordCardFieldLayout {
   field: EidosFileFieldInfo

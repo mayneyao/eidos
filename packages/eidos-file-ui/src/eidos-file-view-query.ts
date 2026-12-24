@@ -1,4 +1,6 @@
+import { eidosFileFieldKey } from "./eidos-file-field-visibility"
 import type {
+  EidosFileFieldInfo,
   EidosFileFilterGroup,
   EidosFileRowQuery,
   EidosFileTableSnapshot,
@@ -36,6 +38,21 @@ export function eidosFileViewRowQuery(
   }
 }
 
+/** Match the current mobile view when paging through records from a flat result. */
+export function mobileRecordNavigationQuery(
+  table: Pick<EidosFileTableSnapshot, "fields" | "viewRowOrderVersion">,
+  view: EidosFileViewInfo | undefined,
+  search: string
+) {
+  if (view && !["grid", "gallery", "feed"].includes(view.type)) return
+  const query = eidosFileViewRowQuery(view, search, {
+    manualOrder: table.viewRowOrderVersion === 1,
+  })
+  return view?.type === "feed"
+    ? eidosFileFeedRowQuery(table.fields, query)
+    : query
+}
+
 /** Adds a Kanban group constraint without changing the saved view filter. */
 export function eidosFileViewGroupFilter(
   current: EidosFileFilterGroup | null | undefined,
@@ -52,5 +69,28 @@ export function eidosFileViewGroupFilter(
     type: "group",
     conjunction: "and",
     children: current ? [current, groupRule] : [groupRule],
+  }
+}
+
+export function eidosFileFeedCreatedField(
+  fields: readonly EidosFileFieldInfo[]
+): EidosFileFieldInfo | null {
+  return (
+    fields.find((field) => field.systemRole === "created-time") ??
+    fields.find((field) => field.type === "created-time") ??
+    null
+  )
+}
+
+export function eidosFileFeedRowQuery(
+  fields: readonly EidosFileFieldInfo[],
+  query: EidosFileRowQuery
+): EidosFileRowQuery {
+  if (query.sorts?.length) return query
+  const created = eidosFileFeedCreatedField(fields)
+  if (!created) return query
+  return {
+    ...query,
+    sorts: [{ field: eidosFileFieldKey(created), direction: "desc" }],
   }
 }

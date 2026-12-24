@@ -11,21 +11,17 @@ the desktop host's captured-target, revision and read-token checks.
 ## Using plugins
 
 Android: **当前文件夹操作 → 插件**. iOS: **Space 操作 → 插件**.
-Use **插件市场 → 浏览** (iOS: **浏览插件市场**) to load the registry, or the toolbar's
-import button to select a `.eidos-plugin`. Review its permissions and install it;
-installation enables it in the Space where you started. The installed
-list works offline. Tap a plugin in either list to read its repository README in
-a WebView. Markdown images and links resolve relative to the repository; links
-open in the system browser. Previously loaded READMEs remain available offline.
-For installed plugins, use the row's **管理** button to review permissions, open
-tools, or uninstall. Refresh the market to compare versions and install updates.
-Discover and search share the verified catalog. The app bundles verification
-results for published archives, keyed by plugin ID, version, SHA-256, and release
-URL. Matching catalog entries can appear after the registry request. Changed or
-new releases go through the current installer's package checks before appearing.
-If the validator changes, the Web build automatically discards the old cached
-results. If a download fails during verification, retry from Discover. Both
-install buttons recheck the selected archive before permission review.
+Open **发现** to search the catalog, or **已安装 → 导入插件包** to select
+a local `.eidos-plugin`. Select a result for details and **使用说明** for its
+README. Review permissions and file defaults before enabling the plugin in
+the current Space. Manage installed plugins offline from **已安装**. Use
+**查看打开方式** to find supported file extensions. Refresh the market to
+compare versions and install updates.
+Discover and search read `plugins.mobile-v1.registry.json` from eidos-space/registry.
+Publishers declare `mobile` on each release in `plugins.registry.json`. The registry
+generator includes only releases marked true. Browsing needs one catalog request.
+Installation verifies the archive digest, identity, version, and supported host
+capabilities before permission review.
 
 Dashboard 0.2.0 is hidden in Discover because its editor requires the desktop
 resource embedding API. The local import path continues to check package and
@@ -96,14 +92,72 @@ pnpm --filter @eidos.space/android-editor typecheck
 pnpm --filter @eidos.space/ios-editor typecheck
 ```
 
-Download the registry's published archives into a temporary directory alongside
-`registry.json`. To refresh the bundled verification results, run the generator
-with that directory and exercise the native installation checks on both apps.
+Save the full registry as `registry.json` alongside the published archives and
+the generated `plugins.mobile-v1.registry.json` in the fixture directory.
+To preview a catalog before publication, set `EIDOS_MOBILE_REGISTRY_PREVIEW` to
+the absolute path of the generated mobile JSON during local builds. The apps
+use this preview in place of the network catalog. Leave the variable unset for releases.
+
+### Bundled offline catalog snapshot
+
+`registry/plugins.mobile-v1.registry.json` in this package is the shared
+snapshot both apps bundle as their editor-asset catalog, so Discover works
+offline and before the network catalog is published. It is a verbatim copy
+of the generated file from the `eidos-space/registry` checkout: 8 entries at
+the time of writing (Canvas 0.5.7, Markdown Title Sync 0.2.0, GPX Viewer
+0.2.0, Smart Actions 0.4.2, Map 0.3.0, Markmap 0.4.0, Chart 0.4.1,
+Journals 0.5.3), all `mobile: true`, `preview: false`, with asset names
+`<id>-<version>.eidos-plugin`, `tag` `v<version>`, 64-hex SHA-256 digests and
+HTTPS GitHub Release URLs derived from the `eidos-space/*` repo. No entry
+was excluded: nothing is insecure, local-path based, a theme, or malformed.
+Install-time checks still verify the downloaded archive digest, identity,
+version and declared capabilities before permission review.
+
+To refresh:
+
+1. In the registry checkout, declare `mobile: true` per release in
+   `plugins.registry.json`, then run `node scripts/mobile-registry.mjs`
+   (regenerates the catalog; refuses themes and duplicate ids) and
+   `node scripts/mobile-registry.mjs --check`.
+2. Validate the result against `schemas/plugins.schema.json` and the native
+   rules: `schemaVersion` 1, unique ids, asset/tag/version consistency,
+   lowercase 64-hex digests, no `http://`, localhost or local paths, and
+   icon/screenshot paths that are SVG path data or relative image paths.
+3. Copy the generated file to
+   `packages/mobile-plugin-host/registry/plugins.mobile-v1.registry.json`
+   and confirm it is byte-identical (e.g. matching SHA-256) unless an entry
+   was deliberately excluded, in which case record why here.
+
+Publishing gap: the generated mobile catalog is not yet published upstream
+(it is unmerged in the registry checkout, so the
+`raw.githubusercontent.com/eidos-space/registry/main/...` URL the apps fetch
+does not serve it yet). The bundled snapshot bridges that gap; refresh it
+as above until the upstream file ships, then the network catalog and the
+snapshot should agree. Two known upstream defects ride along in the
+verbatim copy: four entries' free-text `compatibility` still says "Android
+and iOS are unsupported" (stale desktop prose; `mobile: true` is the
+authoritative opt-in and the mobile apps do not parse that text), and the
+public release assets/screenshots were only checked structurally here, not
+downloaded — their digests are enforced at install time.
+
+For iOS simulator UI tests, build a Debug app with the preview catalog and
+use an isolated simulator with no installed plugins. Pass the following
+environment variables to `xcodebuild test` for the corresponding scenarios.
+
+- `TEST_RUNNER_EIDOS_MARKET_PREVIEW=1` enables search and recovery tests.
+  Copy the generated mobile catalog to `/tmp/eidos-mobile-plugin-fixtures/`
+  for the recovery test, or set `TEST_RUNNER_EIDOS_PLUGIN_FIXTURES`.
+- `TEST_RUNNER_EIDOS_MARKET_LIFECYCLE=1` installs Canvas from its GitHub
+  release, checks opening instructions, toggles enablement, and uninstalls it.
+- `TEST_RUNNER_EIDOS_MARKET_IMPORT=1` exercises the system picker. Place an
+  invalid `Invalid-Sample.eidos-plugin` and the Canvas 0.5.7 release archive
+  in the app's Documents directory. Add Canvas 0.5.6 and set
+  `TEST_RUNNER_EIDOS_MARKET_UPDATE=1` to verify an in-place upgrade as well.
+
 The smoke script separately checks archive hashes and runs the published modules
 in Chromium with a real SQLite Runtime:
 
 ```sh
-node packages/mobile-plugin-host/scripts/generate-market-index.mjs /path/to/fixtures
 node scripts/run-electron-node.mjs packages/mobile-plugin-host/scripts/smoke.mjs /path/to/fixtures
 ```
 

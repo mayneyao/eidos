@@ -1879,9 +1879,20 @@ export class GraftClient {
       if (id === ancestor) return true
       if (visited.has(id)) continue
       visited.add(id)
-      const details = record(
-        await this.runSdk(root, "commitDetails", [id], options)
-      )
+      let details: Record<string, unknown>
+      try {
+        details = record(
+          await this.runSdk(root, "commitDetails", [id], options)
+        )
+      } catch (error) {
+        if (
+          options.signal?.aborted ||
+          (error instanceof Error && error.name === "AbortError")
+        ) {
+          throw error
+        }
+        continue
+      }
       const parents = stringArray(details.parents)
       const parent = stringValue(details.parent)
       for (const next of parents.length ? parents : parent ? [parent] : []) {

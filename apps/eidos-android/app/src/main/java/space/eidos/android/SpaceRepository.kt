@@ -6,6 +6,9 @@ import android.provider.OpenableColumns
 import android.util.AtomicFile
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -26,6 +29,7 @@ data class SpaceFile(
     val directory: Boolean,
     val modified: Long,
     val bytes: Long,
+    val recordCount: Int? = null,
 ) {
     val markdown
         get() = name.endsWith(".md", true) || name.endsWith(".markdown", true)
@@ -103,9 +107,10 @@ data class SearchMatch(
     val tableId: String? = null,
     val tableName: String? = null,
     val preview: String? = null,
+    val rowId: String? = null,
 ) {
     val key
-        get() = JSONArray(listOf(file.path, tableId)).toString()
+        get() = JSONArray(listOf(file.path, tableId, rowId)).toString()
 }
 
 data class SearchResults(val matches: List<SearchMatch>, val skipped: List<String>)
@@ -164,6 +169,7 @@ class SpaceRepository(
     // cannot add an incomplete write/import to the next Graft checkpoint.
     private val staging = File(context.filesDir, "staging/$spaceId").apply { mkdirs() }
     private val local = LocalFiles(root, staging, storageSpace)
+    private val trashStorage = TrashStorage(root, File(context.filesDir, "trash-$spaceId"))
     private val drafts =
         File(context.filesDir, if (spaceId == "personal") "drafts" else "drafts-$spaceId").apply {
             mkdirs()
@@ -258,6 +264,34 @@ class SpaceRepository(
         mime to target.readBytes()
     }
 
+    // Publish reads the saved file, never the editor's recovery draft.
+    internal suspend fun publishSnapshot(path: String): TextDocument = io {
+        val file = local.resolve(path)
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+        val limit = 4096
+        val prefix = StringBuilder(limit + 1)
+        java.security.DigestInputStream(file.inputStream(), hash).bufferedReader().use { reader ->
+            val buffer = CharArray(8192)
+            while (true) {
+                val read = reader.read(buffer)
+                if (read < 0) break
+                prefix.append(buffer, 0, minOf(read, limit + 1 - prefix.length))
+            }
+        }
+        if (prefix.length > limit) {
+            prefix.setLength(if (prefix[limit - 1].isHighSurrogate()) limit - 1 else limit)
+            prefix.append('…')
+        }
+        val digest = hash.digest().joinToString("") { "%02x".format(it) }
+        TextDocument(path, prefix.toString(), digest)
+    }
+
+    internal suspend fun verifyPublication(snapshot: TextDocument) = io {
+        check(local.digest(local.resolve(snapshot.path)) == snapshot.digest) {
+            tr("文件已更改，请重新预览。")
+        }
+    }
+
     internal suspend fun publishFile(
         file: SpaceFile,
         session: PublishSession,
@@ -335,12 +369,34 @@ class SpaceRepository(
 
     suspend fun graftStatus(): GraftState = io { graftState(NativeGraft.call(root.path, "status")) }
 
+    internal suspend fun fileVersions(path: String, cursor: String?): FileVersions = io {
+        if (!root.resolve(".graft").exists()) return@io FileVersions()
+        val page = NativeGraft.call(root.path, "pathHistory", JSONObject().put("path", path).put("cursor", cursor))
+        val commits = page.getJSONArray("commits")
+        FileVersions(
+            (0 until commits.length()).map { i ->
+                val entry = commits.getJSONObject(i)
+                FileVersion(entry.getString("id"), entry.getString("message"), entry.getLong("timestamp_ms"), entry.getString("change"))
+            },
+            if (page.getBoolean("has_more")) page.getString("next_cursor") else null,
+        )
+    }
+
+    internal suspend fun versionText(path: String, revision: String): String? = io {
+        val content = NativeGraft.call(root.path, "pathContent", JSONObject().put("path", path).put("revision", revision))
+        if (content.getString("state") == "utf8") content.getString("content") else null
+    }
+
     suspend fun localVersions(): List<LocalVersion> = io {
         if (!root.resolve(".graft").exists()) return@io emptyList()
         val commits = NativeGraft.call(root.path, "history").getJSONArray("commits")
         (0 until commits.length()).map { index ->
             val commit = commits.getJSONObject(index)
-            LocalVersion(commit.getString("id"), commit.optString("message", tr("本地版本")))
+            LocalVersion(
+                commit.getString("id"),
+                commit.optString("message"),
+                commit.optLong("timestamp_ms").takeIf { it > 0 },
+            )
         }
     }
 
@@ -400,11 +456,61 @@ class SpaceRepository(
         mergeReviewLocked()
     }
 
+    private fun copyRemoteNote(review: MergeReview, path: String): String {
+        val file = review.files.single { it.path == path }
+        require(!file.resolved && file.hasOurs && file.hasTheirs)
+        val source = local.resolve(path)
+        require(source == File(root, path) && source.extension.lowercase() in setOf("md", "markdown", "txt"))
+        // Re-read with the merge token. Never persist a preview message or a truncated version.
+        val before = NativeGraft.call(root.path, "mergeStatus")
+        val versions = compareMergeLocked(review, path)
+        require(versions.canKeepBoth)
+        val bytes = versions.theirs.toByteArray(Charsets.UTF_8)
+        storageSpace.requireBytes(staging, bytes.size.toLong())
+        val suffix = tr("远端副本")
+        val reserved = review.files.mapTo(mutableSetOf()) { it.path }
+        for (index in 1..999) {
+            val number = if (index == 1) "" else " $index"
+            val name = local.validName("${source.nameWithoutExtension} ($suffix$number).${source.extension}")
+            val target = File(source.parentFile, name)
+            if (target.relativeTo(root).invariantSeparatorsPath in reserved) continue
+            // CREATE_NEW reserves the name without replacing another note, even on a race.
+            val channel = try {
+                FileChannel.open(target.toPath(), StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW)
+            } catch (_: java.nio.file.FileAlreadyExistsException) {
+                continue
+            }
+            try {
+                channel.use {
+                    val buffer = ByteBuffer.wrap(bytes)
+                    while (buffer.hasRemaining()) it.write(buffer)
+                    it.force(true)
+                }
+            } catch (failure: Exception) {
+                target.delete()
+                throw failure
+            }
+            // The new note changes the working tree token. Only accept the refreshed token
+            // for the exact same merge, conflict set and version contents.
+            val after = NativeGraft.call(root.path, "mergeStatus")
+            val updated = checkNotNull(mergeReviewLocked())
+            check(before.getString("state_token") == review.token &&
+                after.getString("state_token") == updated.token &&
+                listOf("orig_head", "merge_head", "policy_token").all { before.getString(it) == after.getString(it) } &&
+                updated.copy(token = review.token) == review &&
+                compareMergeLocked(updated, path) == versions) { tr("操作失败，请重试") }
+            return updated.token
+        }
+        error(tr("名称已存在"))
+    }
+
     suspend fun chooseMerge(review: MergeReview, path: String, side: String): MergeReview? = io {
+        val token = if (side == "both") copyRemoteNote(review, path) else review.token
         NativeGraft.call(
             root.path,
             "chooseMergePath",
-            JSONObject().put("stateToken", review.token).put("path", path).put("side", side),
+            JSONObject().put("stateToken", token).put("path", path)
+                .put("side", if (side == "both") "ours" else side),
         )
         mergeReviewLocked()
     }
@@ -420,6 +526,11 @@ class SpaceRepository(
     }
 
     suspend fun compareMerge(review: MergeReview, path: String): MergeComparison = io {
+        compareMergeLocked(review, path)
+    }
+
+    private fun compareMergeLocked(review: MergeReview, path: String): MergeComparison {
+        var complete = true
         fun read(side: String): String {
             val content =
                 NativeGraft.call(
@@ -431,6 +542,7 @@ class SpaceRepository(
                             .put("side", side),
                     )
                     .getJSONObject("content")
+            if (content.getString("state") != "utf8") complete = false
             return when (content.getString("state")) {
                 "utf8" -> content.getString("content")
                 "absent" -> tr("此版本中没有这个文件")
@@ -438,7 +550,9 @@ class SpaceRepository(
                 else -> tr("此文件不支持文本预览")
             }
         }
-        MergeComparison(path, read("ours"), read("theirs"))
+        val ours = read("ours")
+        val theirs = read("theirs")
+        return MergeComparison(path, ours, theirs, complete)
     }
 
     private fun authorize(profile: SyncProfile, cancellationId: String? = null) {
@@ -593,29 +707,60 @@ class SpaceRepository(
         io {
             fun hasDrafts(directory: File): Boolean =
                 if (!directory.exists()) false else directory.listFiles()?.isNotEmpty() ?: true
-            fun safe() = allowed() &&
-                !hasDrafts(drafts) && !hasDrafts(File(context.filesDir, "record-drafts")) &&
-                SpaceCatalog(context).peerRemoteSpace(connection.fingerprint, spaceId) == remoteSpace &&
-                PeerConnection.load(context, spaceId)?.let { it.fingerprint == connection.fingerprint && it.token == connection.token } == true
-            if (!root.resolve(".graft").isDirectory || !safe()) return@io "skipped"
+            fun skipReason(): String? = when {
+                !allowed() -> "skipped:editor_open"
+                hasDrafts(drafts) || hasDrafts(File(context.filesDir, "record-drafts")) -> "skipped:drafts"
+                SpaceCatalog(context).peerRemoteSpace(connection.fingerprint, spaceId) != remoteSpace -> "skipped:peer_changed"
+                PeerConnection.load(context, spaceId)?.let { it.fingerprint == connection.fingerprint && it.token == connection.token } != true -> "skipped:peer_changed"
+                else -> null
+            }
+            if (!root.resolve(".graft").isDirectory) return@io "skipped:not_ready"
+            skipReason()?.let { return@io it }
             NativeRuntime.close()
             connection.tunnel().use { tunnel ->
                 NativeGraft.cancellable { id ->
                     NativeGraft.call(root.path, "peerConfigure", JSONObject().put("url", tunnel.remoteUrl).put("token", connection.token), id)
                     val checked = NativeGraft.call(root.path, "peerAutoCheck", cancellationId = id)
-                    if (checked.optString("outcome") != "ready") return@cancellable "skipped"
-                    val remote = connection.call("/updates", timeoutMillis = 10_000)
-                    if (remote.optInt("protocol") != 1 || remote.optString("space") != remoteSpace || remote.isNull("head"))
-                        return@cancellable "skipped"
+                    val checkOutcome = checked.optString("outcome")
+                    if (checkOutcome != "ready") {
+                        return@cancellable mapPeerAutoCheckOutcome(
+                            checkOutcome,
+                            if (checked.isNull("reason")) null else checked.optString("reason"),
+                        )
+                    }
+                    val remote =
+                        try {
+                            connection.call("/updates", timeoutMillis = 10_000)
+                        } catch (error: Exception) {
+                            if (error is CancellationException) throw error
+                            val msg = error.message.orEmpty()
+                            if (msg.contains("(404)") || msg.contains("Not Found", ignoreCase = true)) {
+                                return@cancellable "skipped:old_gateway"
+                            }
+                            throw classifyPeerError(error)
+                        }
+                    if (remote.optInt("protocol") != 1) return@cancellable "skipped:old_gateway"
+                    if (remote.optString("space") != remoteSpace) return@cancellable "skipped:peer_changed"
+                    if (remote.isNull("head")) return@cancellable "skipped:not_ready"
                     val expectedHead = checked.getString("expectedHead")
                     val targetHead = remote.getString("head")
                     if (targetHead == expectedHead) return@cancellable "unchanged"
                     NativeGraft.call(root.path, "peerFetch", cancellationId = id)
                     currentCoroutineContext().ensureActive()
-                    if (!safe()) return@cancellable "skipped"
-                    NativeGraft.call(root.path, "peerAutoApply", JSONObject()
-                        .put("expectedHead", expectedHead)
-                        .put("expectedTarget", targetHead), id).getString("outcome")
+                    skipReason()?.let { return@cancellable it }
+                    val applied =
+                        NativeGraft.call(
+                            root.path,
+                            "peerAutoApply",
+                            JSONObject()
+                                .put("expectedHead", expectedHead)
+                                .put("expectedTarget", targetHead),
+                            id,
+                        )
+                    mapPeerAutoApplyOutcome(
+                        applied.optString("outcome"),
+                        if (applied.isNull("reason")) null else applied.optString("reason"),
+                    )
                 }
             }
         }
@@ -625,6 +770,8 @@ class SpaceRepository(
         connection: PeerConnection,
         transfer: (Long, Long) -> Unit = { _, _ -> },
         graftTransfer: (JSONObject) -> Unit = {},
+        allowPublish: Boolean = true,
+        spaceName: String? = null,
         progress: (String) -> Unit,
     ) =
         connection.cancellable {
@@ -656,12 +803,16 @@ class SpaceRepository(
                                     cancellationId = cancellationId,
                                 )
                             hasHead = check.optBoolean("hasHead", false)
-                            needsPublish = check.optBoolean("needsPublish", hasHead)
+                            needsPublish =
+                                shouldPublishPeerChanges(
+                                    allowPublish,
+                                    check.optBoolean("needsPublish", hasHead),
+                                )
                             localClean = check.optBoolean("clean", false)
                             localHead = check.optString("currentHead", "")
                             peerHead = check.optString("peerHead", "")
                             if (needsPublish) {
-                                progress(tr("保存本地版本"))
+                                progress(tr(PeerSyncStage.CHECKPOINTING.label))
                                 NativeGraft.call(
                                     root.path,
                                     "checkpoint",
@@ -671,15 +822,47 @@ class SpaceRepository(
                         }
                         if (needsPublish) {
                             if (peerHead.length == 64) {
-                                runCatching {
-                                    connection.call(
-                                        "/incoming/seed",
-                                        JSONObject().put("baseHead", peerHead),
-                                        timeoutMillis = 10_000,
+                                val seedResult =
+                                    runCatching {
+                                        connection.call(
+                                            "/incoming/seed",
+                                            JSONObject().put("baseHead", peerHead),
+                                            timeoutMillis = 10_000,
+                                        )
+                                    }.getOrElse { seedError ->
+                                        if (seedError is CancellationException) throw seedError
+                                        // Older desktops without /incoming/seed return 404 and older
+                                        // builds swallow seed refusal as {seeded:false}; a transport
+                                        // failure here must not fall through to a blind full upload.
+                                        throw classifyPeerError(seedError)
+                                    }
+                                val seedReason =
+                                    extractPeerSeedReason(
+                                        seedResult.isNull("reason"),
+                                        seedResult.optString("reason"),
                                     )
+                                val decision =
+                                    peerSeedDecision(
+                                        seedResult.opt("seeded") as? Boolean,
+                                        seedResult.optBoolean("alreadySeeded", false),
+                                        seedReason,
+                                        {
+                                            try {
+                                                connection.readIncomingMainRef(timeoutMillis = 10_000)
+                                            } catch (probeError: Exception) {
+                                                if (probeError is CancellationException) throw probeError
+                                                throw classifyPeerError(probeError)
+                                            }
+                                        },
+                                    )
+                                if (decision is PeerSeedDecision.Refused) {
+                                    check(false) { peerSeedRejectedMessage(decision.reason) }
                                 }
+                                // Baseline confirmed on the desktop (newly seeded or already present);
+                                // nothing is cached locally and peerPublish still relies on
+                                // Graft's non-fast-forward guard.
                             }
-                            progress("发送本机版本")
+                            progress(PeerSyncStage.UPLOADING.label)
                             try {
                                 NativeGraft.call(
                                     root.path,
@@ -696,22 +879,34 @@ class SpaceRepository(
                                 if (error !is CancellationException && tunnel.hadRemoteConnectFailure) {
                                     throw PeerEndpointUnreachableException(error)
                                 }
-                                throw error
+                                throw classifyPeerError(error, tunnel.sentBytes)
                             }
                         }
                         currentCoroutineContext().ensureActive()
-                        progress(tr("电脑正在合并版本"))
+                        progress(tr(PeerSyncStage.MERGING.label))
                         val prepared =
-                            connection.call("/sync", JSONObject().put("incoming", needsPublish))
+                            runCatching {
+                                connection.call("/sync", JSONObject().put("incoming", needsPublish))
+                            }.getOrElse { syncError ->
+                                if (syncError is CancellationException) throw syncError
+                                throw classifyPeerError(syncError)
+                            }
                         check(prepared.optInt("protocol") == 2) { tr("请更新电脑端后再同步。本机文件已保留。") }
+                        val serverSpaceName =
+                            if (prepared.isNull("spaceName")) null
+                            else prepared.optString("spaceName").takeIf { it.isNotBlank() }
+                        val resolvedSpaceName =
+                            serverSpaceName
+                                ?: spaceName?.takeIf { it.isNotBlank() }
+                                ?: SpaceCatalog(context).spaces().firstOrNull { it.id == spaceId }?.name
                         check(prepared.optString("state") == "ready") {
-                            tr("双方版本已保留。请到电脑的「同步」处理冲突，完成后回到手机点击「同步」。")
+                            peerConflictReviewMessage(connection.name, resolvedSpaceName)
                         }
                         val remoteHead = prepared.optString("head", "")
                         if (!needsPublish && localClean && localHead.isNotEmpty() && remoteHead == localHead) {
                             return@cancellable
                         }
-                        progress("获取清单")
+                        progress(PeerSyncStage.PLANNING_DOWNLOAD.label)
                         try {
                             NativeGraft.call(root.path, "peerFetch", cancellationId = cancellationId)
                         } catch (error: Exception) {
@@ -721,7 +916,7 @@ class SpaceRepository(
                             throw error
                         }
                         currentCoroutineContext().ensureActive()
-                        progress("写入文件")
+                        progress(PeerSyncStage.APPLYING.label)
                         val outcome =
                             NativeGraft.call(
                                 root.path,
@@ -729,7 +924,7 @@ class SpaceRepository(
                                 cancellationId = cancellationId,
                             )
                         check(outcome.getString("outcome") != "needs_merge") {
-                            tr("电脑版本有新变化，本机文件已保留。请重新同步；如仍有冲突，请到电脑处理。")
+                            peerNeedsMergeMessage(connection.name, resolvedSpaceName)
                         }
                     }
                 }
@@ -739,7 +934,7 @@ class SpaceRepository(
     // Sync copies files without interpreting their Eidos contents. Opening a
     // document is responsible for checking format and host capabilities.
     internal suspend fun finalizePeerDownload(progress: (String) -> Unit = {}): Unit = io {
-        progress("正在完成下载")
+        progress(PeerSyncStage.FINALIZING.label)
         root
             .walkTopDown()
             .onEnter {
@@ -809,6 +1004,37 @@ class SpaceRepository(
             throw error
         }
 
+    // Reuse counts supplied by the editor, without opening databases while scrolling.
+    // Keep a bounded, local hint from the Runtime. No file contents or paths are persisted.
+    private val recordCounts by lazy {
+        val cache = android.util.LruCache<String, Int>(32)
+        val saved = runCatching { JSONObject(preferences.getString("library.counts", "{}") ?: "{}") }.getOrNull()
+        saved?.keys()?.forEach { key ->
+            val count = saved.optInt(key, -1)
+            if (count >= 0) cache.put(key, count)
+        }
+        cache
+    }
+
+    private fun countKey(file: File): String? {
+        if (!file.name.endsWith(".eidos", ignoreCase = true) || !file.isFile) return null
+        // A sidecar can contain a newer revision than the main file.
+        if (File(file.path + "-wal").length() > 0 || File(file.path + "-journal").length() > 0) return null
+        val stat = try { android.system.Os.stat(file.path) } catch (_: android.system.ErrnoException) { return null }
+        return "${stat.st_ino}:${stat.st_size}:${stat.st_mtim.tv_sec}:${stat.st_mtim.tv_nsec}:${stat.st_ctim.tv_sec}:${stat.st_ctim.tv_nsec}"
+    }
+
+    suspend fun rememberRecordCount(path: String, count: Int) = io {
+        if (count >= 0) cacheRecordCount(local.resolve(path), count)
+    }
+
+    private fun cacheRecordCount(file: File, count: Int) {
+        val key = countKey(file) ?: return
+        if (recordCounts.put(key, count) != count) {
+            preferences.edit().putString("library.counts", JSONObject(recordCounts.snapshot()).toString()).apply()
+        }
+    }
+
     private fun entry(file: File) =
         SpaceFile(
             file.relativeTo(root).invariantSeparatorsPath,
@@ -816,6 +1042,7 @@ class SpaceRepository(
             file.isDirectory,
             file.lastModified(),
             file.length(),
+            countKey(file)?.let { recordCounts.get(it) },
         )
 
     private fun visible(file: File) =
@@ -823,6 +1050,29 @@ class SpaceRepository(
             !file.name.startsWith('.') &&
             !file.name.endsWith("-wal") &&
             !file.name.endsWith("-shm")
+
+    // Count only visible rows on demand. Avoid materializing large directory listings.
+    suspend fun visibleChildCount(folder: String): Int? = io {
+        try {
+            Files.newDirectoryStream(local.resolve(folder).toPath()).use { entries ->
+                var count = 0
+                var scanned = 0
+                for (path in entries) {
+                    if (++scanned > 2000) return@io null
+                    if (visible(path.toFile())) count++
+                }
+                count
+            }
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: java.nio.file.DirectoryIteratorException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
 
     suspend fun files(folder: String): List<SpaceFile> = io { listFolder(folder) }
 
@@ -912,6 +1162,11 @@ class SpaceRepository(
         entry(file)
     }
 
+    suspend fun rememberOpened(path: String) = io {
+        val file = local.resolve(path)
+        if (file.isFile && visible(file)) remember(path)
+    }
+
     private fun remember(path: String) {
         val previous = JSONArray(preferences.getString("recent", "[]"))
         val paths =
@@ -940,62 +1195,47 @@ class SpaceRepository(
                     ) {
                         matches.add(SearchMatch(item, query))
                     }
-                    if (!item.eidos) continue
+                    if (!item.eidos || matches.size >= 100) continue
                     val schema =
                         NativeRuntime.call(local.resolve(item.path).path, "searchSchema")
                             .getJSONArray("objects")
                     val objects = (0 until schema.length()).map(schema::getJSONObject)
-                    for (table in objects.filter { it.optString("object") == "table" }) {
+                    val searchableTables = objects.filter { it.optString("object") == "table" }
+                    for (table in searchableTables) {
                         coroutine.ensureActive()
                         if (matches.size >= 100) break
                         val tableId = table.getString("id")
-                        val fields =
-                            objects
-                                .filter {
-                                    it.optString("object") == "field" &&
-                                        it.optString("tableId") == tableId &&
-                                        it.isNull("systemRole")
-                                }
-                                .map { it.getString("id") }
-                        val rows =
-                            NativeRuntime.call(
-                                    file.path,
-                                    "searchRows",
-                                    JSONObject()
-                                        .put("tableId", tableId)
-                                        .put("limit", 1)
-                                        .put(
-                                            "query",
-                                            JSONObject()
-                                                .put(
-                                                    "search",
-                                                    JSONObject()
-                                                        .put("text", query)
-                                                        .put("fields", JSONArray(fields)),
-                                                ),
-                                        )
-                                        .put(
-                                            "projection",
-                                            JSONObject()
-                                                .put(
-                                                    "fields",
-                                                    JSONArray().put(table.getString("labelFieldId")),
-                                                )
-                                                .put("resolveRelations", JSONArray()),
-                                        ),
+                        val seen = mutableSetOf<String>()
+                        val batches = table.getJSONArray("searchFieldBatches")
+                        for (index in 0 until batches.length()) {
+                            coroutine.ensureActive()
+                            if (matches.size >= 100) break
+                            val search = JSONObject().put("text", query).put("fields", batches.getJSONArray(index))
+                            val projection = JSONObject()
+                                .put("fields", JSONArray().put(table.getString("labelFieldId")))
+                                .put("resolveRelations", JSONArray())
+                            // A record can match more than one field batch. Include room for
+                            // duplicates, but never fetch beyond the global result budget.
+                            val request = JSONObject()
+                                .put("tableId", tableId)
+                                .put("limit", 100 - matches.size + seen.size)
+                                .put("query", JSONObject().put("search", search))
+                                .put("projection", projection)
+                            val rows = NativeRuntime.call(file.path, "searchRows", request).getJSONArray("rows")
+                            for (rowIndex in 0 until rows.length()) {
+                                if (matches.size >= 100) break
+                                val row = rows.getJSONObject(rowIndex)
+                                val rowId = row.getString("id")
+                                if (!seen.add(rowId)) continue
+                                val label = row.getJSONArray("values").opt(0)
+                                matches.add(
+                                    SearchMatch(
+                                        item, query, tableId, table.getString("name").takeIf { searchableTables.size > 1 },
+                                        label?.takeUnless { it == JSONObject.NULL }?.toString(),
+                                        rowId,
+                                    )
                                 )
-                                .getJSONArray("rows")
-                        if (rows.length() > 0) {
-                            val label = rows.getJSONObject(0).getJSONArray("values").opt(0)
-                            matches.add(
-                                SearchMatch(
-                                    item,
-                                    query,
-                                    tableId,
-                                    table.getString("name"),
-                                    label?.takeUnless { it == JSONObject.NULL }?.toString(),
-                                )
-                            )
+                            }
                         }
                     }
                 } catch (error: kotlinx.coroutines.CancellationException) {
@@ -1277,7 +1517,98 @@ class SpaceRepository(
         createEntry(folder, name, kind)
     }
 
-    suspend fun trash(path: String) = io {
+    suspend fun duplicateFile(path: String): String = io {
+        val folder = path.substringBeforeLast('/', "")
+        // Validate every path component, including links, before touching the runtime.
+        val source = local.moveTarget(path, folder)
+        require(source.isFile && visible(source)) { tr("文件暂时不可用") }
+        val draft = draftFile(path).baseFile
+        check(!draft.exists() && !File(draft.path + ".bak").exists()) { tr("请先保存未完成的文本草稿") }
+        val database = source.extension.equals("eidos", true)
+        val sidecars = listOf("-wal", "-shm", "-journal")
+        if (database) {
+            NativeRuntime.close()
+            check(sidecars.none { File(source.path + it).length() > 0 }) { tr("文件暂时不可用") }
+        }
+        val suffix = source.extension.let { if (it.isEmpty()) "" else ".$it" }
+        val stem = source.name.removeSuffix(suffix)
+        var index = 2
+        var target: File
+        do {
+            val name = local.validName("$stem (${index++})$suffix")
+            target = File(source.parentFile, name)
+        } while (target.exists() || Files.isSymbolicLink(target.toPath()) ||
+            (database && sidecars.any { File(target.path + it).exists() }))
+        storageSpace.requireBytes(staging, source.length())
+        val temp = File.createTempFile(".copy-", ".tmp", staging)
+        try {
+            source.inputStream().use { input ->
+                FileOutputStream(temp).use { output ->
+                    input.copyTo(output)
+                    output.fd.sync()
+                }
+            }
+            Files.move(temp.toPath(), target.toPath())
+            countKey(source)?.let { recordCounts.get(it) }?.let { cacheRecordCount(target, it) }
+            target.relativeTo(root).invariantSeparatorsPath
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /**
+     * File-level unsynced evidence for [path] from one Graft status snapshot,
+     * taken before the file moves. Returns null when Graft cannot prove the
+     * state for this path: uninitialized, missing/incomplete per-path lists,
+     * a path diagnostic, an active merge, or local commits ahead of the
+     * recorded remote head. Space-level dirty is never treated as file state;
+     * a path absent from a complete changed list is proven false only when
+     * there is no ahead/merge/non-clean signal.
+     */
+    private fun trashUnsynced(path: String, directory: Boolean): Boolean? {
+        if (!File(root, ".graft").exists()) return null
+        val result = runCatching { NativeGraft.call(root.path, "status") }.getOrNull() ?: return null
+        val status = result.optJSONObject("status") ?: return null
+        fun pathsOf(key: String): Set<String>? {
+            if (!status.has(key)) return null
+            val array = status.optJSONArray(key) ?: return null
+            val values = mutableSetOf<String>()
+            for (index in 0 until array.length()) {
+                val item = array.opt(index) ?: return null
+                when (item) {
+                    is String -> values.add(item.trim())
+                    is JSONObject -> values.add(item.optString("path").trim())
+                    else -> return null
+                }
+            }
+            return values
+        }
+        val changed =
+            listOf("paths", "staged_changes", "unstaged_changes", "conflicted_changes", "staged", "unstaged", "conflicted")
+                .mapNotNull { pathsOf(it) }
+        val diagnostics = pathsOf("path_diagnostics") ?: return null
+        val listsComplete =
+            status.has("counts") && status.has("paths") &&
+                listOf("unstaged", "staged", "conflicted").all { status.has(it) }
+        val ahead =
+            status.optJSONObject("upstream_status")?.optInt("ahead", 0)
+                ?: status.optInt("ahead", 0)
+        val indeterminate =
+            runCatching { NativeGraft.call(root.path, "mergeStatus") }
+                .getOrNull()?.optString("state") != "none" ||
+                ahead > 0 ||
+                status.has("has_conflicts") && status.optBoolean("has_conflicts")
+        return trashUnsyncedEvidence(
+            path,
+            directory,
+            changed.flatten().toSet(),
+            diagnostics,
+            listsComplete,
+            indeterminate,
+        )
+    }
+
+    suspend fun trash(path: String): TrashEntry = io {
         val source = local.resolve(path)
         require(path.isNotBlank() && source.exists() && visible(source)) { tr("文件暂时不可用") }
         val children =
@@ -1287,13 +1618,14 @@ class SpaceRepository(
             draftFile(entry(it).path).baseFile.exists() ||
                 File(draftFile(entry(it).path).baseFile.path + ".bak").exists()
         }) { tr("请先保存未完成的文本草稿") }
+        val unsynced = trashUnsynced(path, source.isDirectory)
         if (children.any { it.extension.equals("eidos", true) }) {
             check(File(context.filesDir, "record-drafts").listFiles().orEmpty().none { it.isFile }) {
                 tr("请先保存未完成的记录草稿")
             }
             NativeRuntime.close()
         }
-        local.trash(path, File(context.filesDir, "trash-$spaceId"))
+        val trashed = trashStorage.trash(path, unsynced)
         val retainedFavorites = readFavorites().filter { it.path != path && !it.path.startsWith("$path/") }
         val favorites = JSONArray(retainedFavorites.map {
             JSONObject().put("path", it.path).put("name", it.name).put("tableId", it.tableId)
@@ -1301,7 +1633,27 @@ class SpaceRepository(
         check(preferences.edit().putString("personal.favorites", favorites.toString()).commit()) {
             tr("无法保存收藏状态")
         }
+        trashed
     }
+
+    suspend fun trashEntries(): List<TrashEntry> = io { trashStorage.entries() }
+
+    suspend fun trashRestoreName(entry: TrashEntry): String = io { trashStorage.alternativeName(entry) }
+
+    suspend fun restoreTrash(id: String, keepBoth: Boolean): String? = io {
+        if (trashStorage.payloadContainsEidos(id)) {
+            check(File(context.filesDir, "record-drafts").listFiles().orEmpty().none { it.isFile }) {
+                tr("请先保存未完成的记录草稿")
+            }
+            NativeRuntime.close()
+        }
+        val restored = trashStorage.restore(id, keepBoth)
+        restored
+    }
+
+    suspend fun deleteTrash(id: String): Unit = io { trashStorage.delete(id) }
+
+    suspend fun emptyTrash(expectedIds: Set<String>): Unit = io { trashStorage.empty(expectedIds) }
 
     suspend fun rename(path: String, name: String): String = io { renameLocked(path, name, true) }
 

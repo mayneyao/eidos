@@ -12,6 +12,12 @@ import path from "node:path"
 import { Readable, Transform } from "node:stream"
 import { PeerTransferTracker } from "./peer-transfer"
 import type { PeerTransferDetail } from "../../shared/contracts"
+import {
+  transitionPeerActivity,
+  type PeerActivitySnapshot,
+  type PeerSyncActivityState,
+  type PeerTransferDirection,
+} from "../../shared/peer-sync-state"
 import { pipeline } from "node:stream/promises"
 import { createRequire } from "node:module"
 import QRCode from "qrcode"
@@ -63,11 +69,7 @@ export type PeerStatus = {
   devices: { id: string; name: string; lastSeenAt?: number }[]
   deviceName?: string
   error?: string
-  activity?: {
-    device?: string
-    state: "syncing" | "completed" | "review" | "failed"
-    updatedAt: number
-  }
+  activity?: PeerActivitySnapshot
 }
 
 export class PeerService {
@@ -104,25 +106,13 @@ export class PeerService {
   private seeded = false
   private exportedHead: string | null = null
   private remote = ""
-  private readonly remoteHandler = createGraftRemoteHandler<{
-    backend: PeerObjectStore
-    local: boolean
-  }>({
-    authorize: ({ action, adapterContext }) => {
-      if (
-        action === "write" &&
-        !adapterContext.local &&
-        adapterContext.backend === this.store
-      )
-        throw new GraftProtocolError(
-          403,
-          "reviewed_history_read_only",
-          "Reviewed history is read-only; publish to the device incoming remote"
-        )
-    },
-    backend: ({ adapterContext }) => adapterContext.backend,
-    limits: { maxRequestBytes: 256 * 1024 * 1024 },
-  })
+  private readonly maxRequestBytes: number
+  private readonly remoteHandler: ReturnType<
+    typeof createGraftRemoteHandler<{
+      backend: PeerObjectStore
+      local: boolean
+    }>
+  >
   // Versioned export cache repairs older caches seeded with unrelated tracking refs.
   private get exportDirectory() {
     return path.join(this.directory, "export-v2")
@@ -143,8 +133,34 @@ export class PeerService {
     ) => void = () => {},
     // Main-process copy follows the Settings language; keys are the English source strings.
     private readonly translate: (message: string) => string = (message) =>
-      message
+      message,
+    options: { maxRequestBytes?: number } = {}
   ) {
+    this.maxRequestBytes = options.maxRequestBytes ?? 256 * 1024 * 1024
+    this.remoteHandler = createGraftRemoteHandler<{
+      backend: PeerObjectStore
+      local: boolean
+    }>({
+      authorize: ({ action, adapterContext }) => {
+        if (
+          action === "write" &&
+          !adapterContext.local &&
+          adapterContext.backend === this.store
+        )
+          throw new GraftProtocolError(
+            403,
+            "reviewed_history_read_only",
+            "Reviewed history is read-only; publish to the device incoming remote"
+          )
+      },
+      backend: ({ adapterContext }) => adapterContext.backend,
+      limits: {
+        maxRequestBytes: this.maxRequestBytes,
+        ...(options.maxRequestBytes !== undefined
+          ? { multipartPartBytes: this.maxRequestBytes }
+          : {}),
+      },
+    })
     this.directory = path.join(
       userData,
       "peer-sync",
@@ -492,7 +508,8 @@ export class PeerService {
     if (!store) {
       store = new PeerObjectStore(
         path.join(this.directory, "incoming", id),
-        this.store
+        this.store,
+        { maxObjectBytes: this.maxRequestBytes }
       )
       this.incomingStores.set(id, store)
     }
@@ -662,7 +679,7 @@ export class PeerService {
         this.invitation = undefined
         const spaceId = this.session.canonical.id
         const known =
-          typeof existingToken === "string"
+          typeof existingToken === "string" && existingToken
             ? this.host.tokenHashes.get(digest(existingToken))
             : undefined
         const token = known ? String(existingToken) : secret()
@@ -697,17 +714,15 @@ export class PeerService {
       (device && url.pathname !== "/spaces" && !this.allows(device))
     )
       return json(401, { error: "Device is not authorized" })
+    const transferDirection: PeerTransferDirection =
+      url.pathname === "/sync"
+        ? "merging"
+        : url.pathname.startsWith("/peer/incoming")
+          ? "receiving"
+          : "sending"
     const transfer =
       device && this.session && !local && url.pathname !== "/spaces"
-        ? this.transferDetails.begin(
-            device.id,
-            device.name,
-            url.pathname === "/sync"
-              ? "merging"
-              : url.pathname.startsWith("/peer/incoming")
-                ? "receiving"
-                : "sending"
-          )
+        ? this.transferDetails.begin(device.id, device.name, transferDirection)
         : undefined
     if (transfer) {
       const finish = () =>
@@ -732,18 +747,19 @@ export class PeerService {
         const count = (this.transfers.get(name) ?? 1) - 1
         if (count) this.transfers.set(name, count)
         else this.transfers.delete(name)
-        if (
-          this.activity?.state !== "review" &&
-          this.activity?.state !== "failed"
-        )
-          this.activity = {
+        const nextState: PeerSyncActivityState =
+          response.writableFinished && response.statusCode < 400
+            ? "completed"
+            : "failed"
+        this.activity = transitionPeerActivity(
+          this.activity,
+          {
             device: name,
-            state:
-              response.writableFinished && response.statusCode < 400
-                ? "completed"
-                : "failed",
+            state: nextState,
             updatedAt: Date.now(),
-          }
+          },
+          { fromTransferFinish: true }
+        )
       }
       response.once("finish", finish)
       response.once("close", finish)
@@ -788,24 +804,32 @@ export class PeerService {
           this.seeded &&
           (await this.session.getSyncMergeStatus()).state === "merging"
         ) {
-          this.activity = {
+          const spaceName = path.basename(this.session.canonical.root)
+          this.activity = transitionPeerActivity(this.activity, {
             device: device?.name,
+            spaceName,
             state: "review",
             updatedAt: Date.now(),
-          }
-          return json(200, { state: "needs_review", protocol: 2 })
+          })
+          return json(200, {
+            state: "needs_review",
+            protocol: 2,
+            space: this.session.canonical.id,
+            spaceName,
+            ...(device ? { device: device.name } : {}),
+          })
         }
-        this.activity = {
+        this.activity = transitionPeerActivity(this.activity, {
           device: device?.name,
           state: "syncing",
           updatedAt: Date.now(),
-        }
+        })
         await this.synchronize(publish ? device!.id : undefined)
-        this.activity = {
+        this.activity = transitionPeerActivity(this.activity, {
           ...this.activity,
           state: "completed",
           updatedAt: Date.now(),
-        }
+        })
         return json(200, {
           state: "ready",
           protocol: 2,
@@ -817,21 +841,29 @@ export class PeerService {
             ? error.message
             : "Device histories require review"
         )
-        this.activity = {
+        this.activity = transitionPeerActivity(this.activity, {
           device: device?.name,
           state: "failed",
           updatedAt: Date.now(),
-        }
+        })
         if (
           (await this.session.getSyncMergeStatus().catch(() => undefined))
             ?.state === "merging"
         ) {
-          this.activity = {
+          const spaceName = path.basename(this.session.canonical.root)
+          this.activity = transitionPeerActivity(this.activity, {
             device: device?.name,
+            spaceName,
             state: "review",
             updatedAt: Date.now(),
-          }
-          return json(200, { state: "needs_review", protocol: 2 })
+          })
+          return json(200, {
+            state: "needs_review",
+            protocol: 2,
+            space: this.session.canonical.id,
+            spaceName,
+            ...(device ? { device: device.name } : {}),
+          })
         }
         return json(409, {
           error:
@@ -884,20 +916,39 @@ export class PeerService {
           return json(400, { error: "Invalid base head" })
         const store = this.incomingStore(device.id)
         if (store.head("refs/heads/main")) {
-          return json(200, { seeded: false })
+          return json(200, {
+            seeded: false,
+            alreadySeeded: true,
+            reason: "already_seeded",
+          })
         }
+        if (!this.seeded)
+          return json(200, {
+            seeded: false,
+            alreadySeeded: false,
+            reason: "not_reviewed",
+          })
         const exportedHead = this.readExportedMainHead()
         const reviewed =
-          this.seeded &&
           Boolean(exportedHead) &&
           (baseHead === exportedHead ||
             (await this.session.isReviewedCommit(baseHead, exportedHead)))
-        if (!reviewed) return json(200, { seeded: false })
+        if (!reviewed)
+          return json(200, {
+            seeded: false,
+            alreadySeeded: false,
+            reason: "base_not_exported",
+          })
         const seeded = await store.putIfAbsent(
           "refs/heads/main",
           new TextEncoder().encode(`${baseHead}\n`)
         )
-        return json(200, { seeded })
+        return json(
+          200,
+          seeded
+            ? { seeded: true, alreadySeeded: false, reason: "seeded" }
+            : { seeded: false, alreadySeeded: true, reason: "already_seeded" }
+        )
       } catch {
         return json(400, { error: "Invalid incoming seed request" })
       }

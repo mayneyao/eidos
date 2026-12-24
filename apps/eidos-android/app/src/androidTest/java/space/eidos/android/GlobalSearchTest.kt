@@ -15,6 +15,75 @@ import org.junit.Test
 class GlobalSearchTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    private fun web(view: android.view.View): android.webkit.WebView? {
+        if (view is android.webkit.WebView) return view
+        if (view is android.view.ViewGroup)
+            for (i in 0 until view.childCount) web(view.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    private fun verifyRecord(title: String) {
+        var opened = false
+        compose.waitUntil(20_000) {
+            compose.runOnUiThread {
+                web(compose.activity.window.decorView)?.evaluateJavascript(
+                    "document.querySelector('[data-mobile-record-page] h1 textarea')?.value === '$title'"
+                ) { opened = it == "true" }
+            }
+            opened
+        }
+    }
+
+    @Test
+    fun sameTableMatchesOpenTheChosenRecord(): Unit = runBlocking {
+        val app = compose.activity.application
+        val id = "global-directory-${UUID.randomUUID()}"
+        val repository = SpaceRepository(app, id)
+        val root = File(app.filesDir, "spaces/$id")
+        var model: EidosModel? = null
+        try {
+            val dir = repository.create("", "城市漫游", "folder")
+            val path = repository.create(dir, "独立书店", "eidos")
+            val page = repository.loadEidos(path)
+            val label = checkNotNull(page.table).labelFieldId
+            val titles = listOf("先锋书店", "山外书店", "方所书店")
+            for (name in titles) {
+                repository.mutate(repository.loadEidos(path), null, mapOf(label to name))
+            }
+            val before = File(root,path).readBytes()
+            val matches = repository.search("书店").matches
+            assertEquals(4, matches.size)
+            assertEquals(4, matches.map { it.key }.distinct().size)
+            assertEquals(titles.toSet(), matches.mapNotNull { it.preview }.toSet())
+            assertArrayEquals(before, File(root,path).readBytes())
+            compose.runOnUiThread {
+                val instance = EidosModel(app,repository)
+                model = instance
+                compose.activity.setContent { EidosApp(instance) }
+            }
+            compose.waitUntil(15000) { model?.state?.value?.busy == false }
+            compose.onNodeWithContentDescription("搜索").performClick()
+            compose.onNodeWithText("搜索文件、Markdown 和数据记录").performTextInput("书店")
+            compose.onNodeWithText("书店").performImeAction()
+            compose.waitUntil(15000) { model?.state?.value?.matches?.size == 4 }
+            compose.waitForIdle()
+            val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+            val bitmap = automation.takeScreenshot()
+            File(app.getExternalFilesDir(null),"library-search.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+            bitmap.recycle()
+            compose.onNodeWithText("山外书店").performClick()
+            verifyRecord("山外书店")
+            assertEquals(matches.first { it.preview == "山外书店" }.rowId,model!!.state.value.webRowId)
+        } finally {
+            compose.runOnUiThread {
+                compose.activity.setContent {}
+                model?.viewModelScope?.cancel()
+            }
+            runBlocking { repository.close() }
+            root.deleteRecursively()
+        }
+    }
+
     @Test
     fun searchesRecordContentsWithoutWritingAndOpensMatchingTable(): Unit = runBlocking {
         val app = compose.activity.application
@@ -60,6 +129,9 @@ class GlobalSearchTest {
             }
             assertEquals(page.table.id, model!!.state.value.webTableId)
             assertEquals("needle", model!!.state.value.webQuery)
+            verifyRecord("原生搜索结果")
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil(15000) { compose.onAllNodesWithContentDescription("返回文件").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithContentDescription("返回文件").performClick()
             compose.waitUntil(15_000) {
                 model?.state?.value?.webFile == null && model?.state?.value?.busy == false
@@ -77,7 +149,9 @@ class GlobalSearchTest {
             compose.onNodeWithText("no-matching-result").performImeAction()
             compose.onNodeWithText("no-matching-result").assertExists()
             compose.onNodeWithTag("global-search-sheet").assertIsDisplayed()
-            compose.onNodeWithContentDescription("清空搜索").performClick()
+            compose.onNodeWithText("清空搜索").performScrollTo().performClick()
+            compose.waitUntil(15_000) { model?.state?.value?.searching == false }
+            compose.onNodeWithText("搜索当前 Space").assertIsDisplayed()
             compose.onNodeWithText("搜索文件、Markdown 和数据记录").performTextInput("needle")
             compose.waitUntil(15_000) { model?.state?.value?.searching == false }
             compose

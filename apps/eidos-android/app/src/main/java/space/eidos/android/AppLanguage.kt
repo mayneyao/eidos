@@ -2,22 +2,12 @@ package space.eidos.android
 
 import android.content.Context
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.util.Locale
 
@@ -87,24 +77,12 @@ internal fun tr(source: String, vararg arguments: Any?): String =
         arguments.getOrNull(match.groupValues[1].toInt())?.toString() ?: match.value
     }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun LanguageSheet(selected: String, select: (String) -> Unit, close: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.selectableGroup().padding(bottom = 24.dp)) {
-            Text(tr("语言"), Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+    LibrarySheet(tr("语言"), close) {
+        Column(Modifier.selectableGroup()) {
             AppLanguage.choices.forEach { choice ->
-                Row(
-                    Modifier.fillMaxWidth().selectable(selected == choice, role = Role.RadioButton) { select(choice) }
-                        .padding(horizontal = 24.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected == choice, onClick = null)
-                    Text(
-                        AppLanguage.label(choice),
-                        Modifier.padding(start = 12.dp),
-                    )
-                }
+                SettingsChoice(AppLanguage.label(choice), selected == choice) { select(choice) }
             }
         }
     }

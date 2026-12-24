@@ -1,3 +1,5 @@
+import { MobilePropertyColors } from "./mobile-property-colors"
+import { MobilePropertySegments } from "./mobile-property-segments"
 import { useEffect, useId, useRef, useState } from "react"
 
 import { useEidosFileUI } from "./context"
@@ -21,11 +23,13 @@ export function EidosFileNumberPropertiesEditor({
   disabled,
   onChange,
   className,
+  segmented,
 }: {
   property: EidosFileNumberProperty
   disabled: boolean
   onChange: (property: EidosFileNumberProperty) => Promise<void> | void
   className?: string
+  segmented?: boolean
 }) {
   const { translate: t } = useEidosFileUI()
   const [property, setProperty] = useState(sourceProperty)
@@ -76,25 +80,41 @@ export function EidosFileNumberPropertiesEditor({
   return (
     <section className={cn("eidos-number-settings grid gap-0.5", className)}>
       <h3 className="sr-only">{t("Number display")}</h3>
-      <label className="eidos-field-property-row text-xs">
-        <span className="eidos-field-property-label">{t("Format")}</span>
-        <Select
+      {segmented ? (
+        <MobilePropertySegments
+          label={t("Format")}
+          choices={
+            [
+              ["number", t("Number")],
+              ["percent", t("Percent")],
+              ["currency", t("Currency")],
+            ] as const
+          }
           value={property.format}
           disabled={disabled}
-          onValueChange={(format) =>
-            update({ format: format as EidosFileNumberProperty["format"] })
-          }
-        >
-          <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="number">{t("Number")}</SelectItem>
-            <SelectItem value="percent">{t("Percent")}</SelectItem>
-            <SelectItem value="currency">{t("Currency")}</SelectItem>
-          </SelectContent>
-        </Select>
-      </label>
+          onChange={(format) => update({ format })}
+        />
+      ) : (
+        <label className="eidos-field-property-row text-xs">
+          <span className="eidos-field-property-label">{t("Format")}</span>
+          <Select
+            value={property.format}
+            disabled={disabled}
+            onValueChange={(format) =>
+              update({ format: format as EidosFileNumberProperty["format"] })
+            }
+          >
+            <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="number">{t("Number")}</SelectItem>
+              <SelectItem value="percent">{t("Percent")}</SelectItem>
+              <SelectItem value="currency">{t("Currency")}</SelectItem>
+            </SelectContent>
+          </Select>
+        </label>
+      )}
       <div className="eidos-field-property-row text-xs">
         <span className="eidos-field-property-label">{t("Show as")}</span>
         <div
@@ -153,14 +173,25 @@ export function EidosFileNumberPropertiesEditor({
               }}
             />
           </label>
-          <label className="eidos-field-property-row text-xs">
-            <span className="eidos-field-property-label">{t("Bar color")}</span>
-            <EidosFileOptionColorSelect
+          {segmented ? (
+            <MobilePropertyColors
+              label={t("Bar color")}
               value={property.color}
               disabled={disabled}
-              onValueChange={(color) => update({ color })}
+              onChange={(color) => update({ color })}
             />
-          </label>
+          ) : (
+            <label className="eidos-field-property-row text-xs">
+              <span className="eidos-field-property-label">
+                {t("Bar color")}
+              </span>
+              <EidosFileOptionColorSelect
+                value={property.color}
+                disabled={disabled}
+                onValueChange={(color) => update({ color })}
+              />
+            </label>
+          )}
           <div className="eidos-field-property-row text-xs">
             <div className="eidos-field-property-label flex items-center gap-1">
               <label htmlFor={showNumberId}>{t("Show number")}</label>

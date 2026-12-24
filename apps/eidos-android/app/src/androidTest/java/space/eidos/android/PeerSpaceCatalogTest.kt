@@ -43,8 +43,14 @@ class PeerSpaceCatalogTest {
             catalog.recordPeerSync(fresh.id)
             assertNotNull(SpaceCatalog(context).peerLocalSpaces().first { it.id == fresh.id }.lastSynced)
             assertEquals(4, catalog.spaces().size)
+            catalog.setAutoReceive(fresh.id, false)
+            val reopened = SpaceCatalog(context)
+            val preferences = reopened.peerLocalSpaces().associate { it.id to it.autoReceive }
+            assertEquals(mapOf(old.id to true, fresh.id to false, another.id to true), preferences)
+            assertEquals("new-history", reopened.peerRemoteSpace("device", fresh.id))
             catalog.select(old.id)
             catalog.removeLocal(fresh.id)
+            assertTrue(reopened.autoReceive(fresh.id))
             assertFalse(SpaceCatalog(context).spaces().any { it.id == fresh.id })
             assertFalse(catalog.peerLocalSpaces().any { it.id == fresh.id })
             assertNotEquals(fresh.id, catalog.getOrCreatePeerSpace("device", "new-history", "Mac").id)
@@ -56,6 +62,8 @@ class PeerSpaceCatalogTest {
             app.deleteSharedPreferences(prefix + "peer-spaces")
             app.deleteSharedPreferences(prefix + "peer-sync-times")
             app.deleteSharedPreferences(prefix + "peer-downloads")
+            app.deleteSharedPreferences(prefix + "peer-auto-receive")
+            app.deleteSharedPreferences(prefix + "peer-download-warnings")
         }
     }
 }

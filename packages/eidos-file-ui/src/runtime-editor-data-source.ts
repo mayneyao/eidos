@@ -3620,6 +3620,13 @@ export class EidosRuntimeEditorDataSource implements EidosFileEditorDataSource {
     }
   }
 
+  async previewRowCount(tableId: string, query: EidosFileRowQuery) {
+    this.assertTable(tableId)
+    return this.countRows(tableId, this.runtimeQuery(tableId, query), {
+      calendar: this.executionCalendar(query),
+    })
+  }
+
   private async countRows(
     tableId: string,
     query: RowQuery,

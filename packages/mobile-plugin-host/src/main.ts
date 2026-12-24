@@ -146,6 +146,7 @@ class Workbench {
     this.notice.setAttribute("role", "status")
   }
   private clear(title: string) {
+    this.notice.classList.remove("page-loading")
     root.classList.remove("file-view", "plugin-manager")
     this.generation++
     for (const instance of this.instances) instance.dispose()
@@ -276,6 +277,7 @@ class Workbench {
   }
   async openPage(launch: PluginLaunch) {
     this.clear("")
+    this.notice.classList.add("page-loading")
     root.querySelector("h1")?.remove()
     root.classList.add("file-view")
     this.notice.textContent = mobileText("正在打开…")
@@ -300,6 +302,7 @@ class Workbench {
         view,
         route,
         ready: () => {
+          this.notice.classList.remove("page-loading")
           this.notice.textContent = ""
         },
         notify: (message) => {

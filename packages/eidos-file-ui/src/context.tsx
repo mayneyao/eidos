@@ -5,6 +5,7 @@ export { useEidosFileUI } from "./eidos-file-ui-context"
 import type { RecordFieldManagement } from "./eidos-file-record-field-context"
 import type {
   AssetLease,
+  FileEntry,
   HostServiceCapabilities,
   HostServices,
   HostSessionState,
@@ -100,6 +101,7 @@ export interface EidosFileRelationRecordTarget {
 
 /** Host-native Markdown editor rendered inside a record content page. */
 export interface EidosFileMarkdownEditorRequest {
+  mobileDraftShortcuts?: boolean
   focusRequestToken?: number
   cacheKey: string
   content: string
@@ -167,6 +169,8 @@ export interface EidosFileUIHost {
   openRelationRecord?: (
     target: EidosFileRelationRecordTarget
   ) => void | Promise<void>
+  /** Capture a photo through the host and import it into the current document. */
+  capturePhoto?: () => Promise<FileEntry[]>
   assetSession?: EidosFileUIAssetSession
   assetPresenter?: AssetPresenter<ReactNode>
   /** Host catalog field whose empty File value represents a directory. */
@@ -230,6 +234,7 @@ export function EidosFileUIProvider({
   activateMarkdownLink,
   openRelationRecord,
   assetSession,
+  capturePhoto,
   assetPresenter,
   directoryCoverFieldId,
   contentImageBaseUrl,
@@ -275,6 +280,7 @@ export function EidosFileUIProvider({
     activateMarkdownLink ?? parent.activateMarkdownLink
   const resolvedOpenRelationRecord =
     openRelationRecord ?? parent.openRelationRecord
+  const resolvedCapturePhoto = capturePhoto ?? parent.capturePhoto
   const resolvedAssetSession = assetSession ?? parent.assetSession
   const resolvedAssetPresenter = assetPresenter ?? parent.assetPresenter
   const resolvedDirectoryCoverFieldId =
@@ -328,6 +334,7 @@ export function EidosFileUIProvider({
       ...(resolvedOpenRelationRecord
         ? { openRelationRecord: resolvedOpenRelationRecord }
         : {}),
+      ...(resolvedCapturePhoto ? { capturePhoto: resolvedCapturePhoto } : {}),
       ...(resolvedAssetSession ? { assetSession: resolvedAssetSession } : {}),
       ...(resolvedAssetPresenter
         ? { assetPresenter: resolvedAssetPresenter }
@@ -371,6 +378,7 @@ export function EidosFileUIProvider({
       resolvedAssetPresenter,
       resolvedDirectoryCoverFieldId,
       resolvedAssetSession,
+      resolvedCapturePhoto,
       resolvedContentImageBaseUrl,
       resolvedRenderMarkdownHtml,
       resolvedResolveMarkdownImageUrl,

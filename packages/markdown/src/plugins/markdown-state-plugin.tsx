@@ -1,14 +1,18 @@
-import { useCallback, useEffect } from "react"
+import { useCallback, useEffect, useRef, type MutableRefObject } from "react"
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext"
 import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin"
 import type { Transformer } from "@lexical/markdown"
 import {
+  COMPOSITION_END_TAG,
   COMMAND_PRIORITY_HIGH,
+  CUT_TAG,
   KEY_DOWN_COMMAND,
+  PASTE_TAG,
   type EditorState,
   type LexicalEditor,
 } from "lexical"
 
+import type { DocumentSession } from "../core/document-session"
 import type { MarkdownProfileCodec } from "../profile-system/profile-api"
 import { useMarkdownShortcuts } from "../shortcuts/shortcut-context"
 import type { EfmInputProfile } from "../types"
@@ -21,6 +25,24 @@ import {
 
 const EXTERNAL_MARKDOWN_TAG = "eidos-markdown-editor:external"
 
+/** Idle window for deferred plain-typing emission (opt-in hosts only). */
+export const MARKDOWN_DEFER_IDLE_MS = 90
+/** Hard bound from the first deferred change to its emission. */
+export const MARKDOWN_DEFER_MAX_MS = 220
+
+type PendingMarkdown = {
+  editorState: EditorState
+}
+
+type MarkdownStateLatest = {
+  editor: LexicalEditor
+  session: DocumentSession
+  transformers: readonly Transformer[]
+  codec: MarkdownProfileCodec
+  onMarkdownChange(markdown: string): void
+  onError(error: Error): void
+}
+
 function readMarkdown(
   editor: LexicalEditor,
   editorState: EditorState,
@@ -30,6 +52,22 @@ function readMarkdown(
   return documentStateWithoutPendingTail(editor, editorState).read(() =>
     codec.export(transformers)
   )
+}
+
+function commitEditorState(
+  latest: MarkdownStateLatest,
+  editorState: EditorState,
+  useSourceRange: boolean
+): void {
+  const nextCanonical = readMarkdown(
+    latest.editor,
+    editorState,
+    latest.transformers,
+    latest.codec
+  )
+  const result = latest.session.commitCanonical(nextCanonical, useSourceRange)
+  if (result.error) latest.onError(result.error)
+  if (result.markdown !== null) latest.onMarkdownChange(result.markdown)
 }
 
 export function MarkdownStatePlugin({
@@ -43,6 +81,7 @@ export function MarkdownStatePlugin({
   syntaxFeatures,
   transformers,
   codec,
+  flushMarkdownRef,
 }: {
   markdown: string
   readOnly: boolean
@@ -54,11 +93,90 @@ export function MarkdownStatePlugin({
   syntaxFeatures: ReadonlySet<string>
   transformers: readonly Transformer[]
   codec: MarkdownProfileCodec
+  flushMarkdownRef?: MutableRefObject<(() => void) | null>
 }) {
   const [editor] = useLexicalComposerContext()
   const { matches } = useMarkdownShortcuts()
-  const { session, activeDrafts, externalMarkdownConflict } =
-    useEfmSourceBlockContext()
+  const {
+    session,
+    activeDrafts,
+    externalMarkdownConflict,
+    setMarkdownFlusher,
+  } = useEfmSourceBlockContext()
+  const deferEnabled = flushMarkdownRef !== undefined
+  const latestRef = useRef<MarkdownStateLatest>({
+    editor,
+    session,
+    transformers,
+    codec,
+    onMarkdownChange,
+    onError,
+  })
+  latestRef.current = {
+    editor,
+    session,
+    transformers,
+    codec,
+    onMarkdownChange,
+    onError,
+  }
+  const pendingRef = useRef<PendingMarkdown | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const firstPendingAtRef = useRef<number | null>(null)
+
+  const cancelPending = useCallback(() => {
+    if (timerRef.current !== null) clearTimeout(timerRef.current)
+    timerRef.current = null
+    pendingRef.current = null
+    firstPendingAtRef.current = null
+  }, [])
+
+  const flushPending = useCallback(() => {
+    const pending = pendingRef.current
+    if (!pending) return
+    cancelPending()
+    commitEditorState(latestRef.current, pending.editorState, false)
+  }, [cancelPending])
+
+  // A pending snapshot is only valid for the document it was taken from:
+  // unmount and external replacement drop it instead of emitting stale text.
+  useEffect(() => cancelPending, [cancelPending])
+
+  useEffect(() => {
+    if (deferEnabled) return
+    flushPending()
+  }, [deferEnabled, flushPending])
+
+  useEffect(() => {
+    if (!flushMarkdownRef) return
+    flushMarkdownRef.current = flushPending
+    return () => {
+      if (flushMarkdownRef.current === flushPending)
+        flushMarkdownRef.current = null
+    }
+  }, [flushMarkdownRef, flushPending])
+
+  useEffect(() => {
+    if (!deferEnabled) return
+    setMarkdownFlusher(flushPending)
+    return () => setMarkdownFlusher(null)
+  }, [deferEnabled, flushPending, setMarkdownFlusher])
+
+  useEffect(() => {
+    if (!deferEnabled) return
+    const onBlur = () => flushPending()
+    const unregisterRoot = editor.registerRootListener((root, previousRoot) => {
+      previousRoot?.removeEventListener("focusout", onBlur)
+      root?.addEventListener("focusout", onBlur)
+    })
+    const root = editor.getRootElement()
+    root?.addEventListener("focusout", onBlur)
+    return () => {
+      unregisterRoot()
+      root?.removeEventListener("focusout", onBlur)
+      editor.getRootElement()?.removeEventListener("focusout", onBlur)
+    }
+  }, [deferEnabled, editor, flushPending])
 
   useEffect(() => editor.setEditable(!readOnly), [editor, readOnly])
 
@@ -73,6 +191,7 @@ export function MarkdownStatePlugin({
     if (observation.newConflict)
       onError(new Error(EXTERNAL_MARKDOWN_CONFLICT_MESSAGE))
     if (observation.importMarkdown === undefined) return
+    cancelPending()
     const nextMarkdown = observation.importMarkdown
     editor.update(
       () => {
@@ -99,25 +218,49 @@ export function MarkdownStatePlugin({
     syntaxFeatures,
     transformers,
     codec,
+    cancelPending,
   ])
 
   const handleChange = useCallback(
     (editorState: EditorState, _editor: LexicalEditor, tags: Set<string>) => {
       if (tags.has(EXTERNAL_MARKDOWN_TAG)) return
-      const nextCanonical = readMarkdown(
-        editor,
-        editorState,
-        transformers,
-        codec
+      const useSourceRange = tags.has(SOURCE_RANGE_COMMIT_TAG)
+      // Only plain typing may defer: untagged updates outside IME
+      // composition. Every tagged update (paste/cut, composition end,
+      // history, source-range, sanitizers, shortcuts) and every change
+      // made while composing commits synchronously, exactly as before.
+      // A synchronous commit supersedes any pending snapshot because its
+      // editor state already contains the deferred text.
+      const deferrable =
+        flushMarkdownRef !== undefined &&
+        !useSourceRange &&
+        !editor.isComposing() &&
+        !tags.has(COMPOSITION_END_TAG) &&
+        !tags.has(PASTE_TAG) &&
+        !tags.has(CUT_TAG) &&
+        tags.size === 0
+      if (!deferrable) {
+        cancelPending()
+        commitEditorState(latestRef.current, editorState, useSourceRange)
+        return
+      }
+      pendingRef.current = { editorState }
+      const now = Date.now()
+      if (firstPendingAtRef.current === null) firstPendingAtRef.current = now
+      if (timerRef.current !== null) clearTimeout(timerRef.current)
+      const delay = Math.max(
+        0,
+        Math.min(
+          MARKDOWN_DEFER_IDLE_MS,
+          MARKDOWN_DEFER_MAX_MS - (now - firstPendingAtRef.current)
+        )
       )
-      const result = session.commitCanonical(
-        nextCanonical,
-        tags.has(SOURCE_RANGE_COMMIT_TAG)
-      )
-      if (result.error) onError(result.error)
-      if (result.markdown !== null) onMarkdownChange(result.markdown)
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+        flushPending()
+      }, delay)
     },
-    [editor, session, onMarkdownChange, onError, transformers, codec]
+    [editor, flushMarkdownRef, cancelPending, flushPending]
   )
 
   useEffect(() => {
@@ -129,6 +272,7 @@ export function MarkdownStatePlugin({
           return false
         }
         event.preventDefault()
+        flushPending()
         const nextCanonical = readMarkdown(
           editor,
           editor.getEditorState(),
@@ -150,6 +294,7 @@ export function MarkdownStatePlugin({
   }, [
     codec,
     editor,
+    flushPending,
     matches,
     onError,
     onSaveRequest,

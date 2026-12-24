@@ -9,6 +9,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
@@ -188,7 +191,9 @@ class MobilePluginUiTest {
             compose.onNodeWithText("已安装").assertExists()
             compose.onNodeWithText("发现").assertExists()
             compose.onNodeWithContentDescription("插件更多操作").performClick()
-            compose.onNodeWithText("导入插件包").assertExists()
+            compose.onNodeWithText("插件操作").assertIsDisplayed()
+            compose.onNodeWithText("检查更新").assertIsDisplayed()
+            compose.onAllNodesWithText("导入插件包").onLast().assertIsDisplayed()
         } finally {
             compose.runOnUiThread {
                 compose.activity.setContent {}

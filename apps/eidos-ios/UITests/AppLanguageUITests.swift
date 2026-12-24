@@ -3,7 +3,7 @@ import XCTest
 final class AppLanguageUITests: XCTestCase {
     func testJapaneseSystemLanguageReachesEmbeddedEditors() {
         verifySystemEditors(
-            region: "ja-JP", actions: "Space の操作", addFile: "ファイルを追加",
+            region: "ja-JP", actions: "設定", addFile: "ファイルを追加",
             table: "新しい .eidos ファイル", record: "新しいレコード",
             back: "戻る", note: "新しいノート", markdown: "Markdown エディタ"
         )
@@ -11,7 +11,7 @@ final class AppLanguageUITests: XCTestCase {
 
     func testKoreanSystemLanguageReachesEmbeddedEditors() {
         verifySystemEditors(
-            region: "ko-KR", actions: "Space 작업", addFile: "파일 추가",
+            region: "ko-KR", actions: "설정", addFile: "파일 추가",
             table: "새 .eidos 파일", record: "새 레코드",
             back: "뒤로", note: "새 노트", markdown: "Markdown 편집기"
         )
@@ -45,7 +45,7 @@ final class AppLanguageUITests: XCTestCase {
     func testJapaneseAndKoreanManualSelectionPersists() {
         let app = XCUIApplication()
         app.launch()
-        let actions = ["Space actions", "Space 操作", "Ações do Space", "Space の操作", "Space 작업"]
+        let actions = ["Settings", "设置", "Configurações", "設定", "설정"]
         let languages = ["Language", "语言", "Idioma", "言語", "언어"]
         func openLanguages() {
             let actionsButton = app.buttons.matching(NSPredicate(format: "label IN %@", actions)).firstMatch
@@ -54,8 +54,8 @@ final class AppLanguageUITests: XCTestCase {
             app.buttons.matching(NSPredicate(format: "label IN %@", languages)).firstMatch.tap()
         }
         for (name, action, done) in [
-            ("日本語", "Space の操作", "完了"),
-            ("한국어", "Space 작업", "완료"),
+            ("日本語", "設定", "完了"),
+            ("한국어", "설정", "완료"),
         ] {
             openLanguages()
             app.buttons[name].tap()
@@ -64,6 +64,7 @@ final class AppLanguageUITests: XCTestCase {
             capture.lifetime = .keepAlways
             add(capture)
             app.buttons[done].tap()
+            app.buttons["settings-back"].tap()
             XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 5))
             app.terminate()
             app.launch()
@@ -78,7 +79,7 @@ final class AppLanguageUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-app-language", "system", "-AppleLanguages", "(pt-BR)"]
         app.launch()
-        XCTAssertTrue(app.buttons["Ações do Space"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Configurações"].waitForExistence(timeout: 10))
         let addFile = app.buttons["Adicionar arquivo"]
         XCTAssertTrue(addFile.waitForExistence(timeout: 10))
         addFile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -95,9 +96,9 @@ final class AppLanguageUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         func openLanguages() {
-            let english = app.buttons["Space actions"]
-            let chinese = app.buttons["Space 操作"]
-            let portuguese = app.buttons["Ações do Space"]
+            let english = app.buttons["Settings"]
+            let chinese = app.buttons["设置"]
+            let portuguese = app.buttons["Configurações"]
             XCTAssertTrue(english.waitForExistence(timeout: 3) || chinese.exists || portuguese.exists)
             (english.exists ? english : chinese.exists ? chinese : portuguese).tap()
             let language = app.buttons["Language"]
@@ -107,10 +108,11 @@ final class AppLanguageUITests: XCTestCase {
         openLanguages()
         app.buttons["English"].tap()
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Space actions"].exists)
+        app.buttons["settings-back"].tap()
+        XCTAssertTrue(app.buttons["Settings"].exists)
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["Space actions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
         openLanguages()
         app.buttons["Português (Brasil)"].tap()
         let settings = XCTAttachment(screenshot: app.screenshot())
@@ -118,14 +120,16 @@ final class AppLanguageUITests: XCTestCase {
         settings.lifetime = .keepAlways
         add(settings)
         app.buttons["Concluído"].tap()
-        XCTAssertTrue(app.buttons["Ações do Space"].exists)
+        app.buttons["settings-back"].tap()
+        XCTAssertTrue(app.buttons["Configurações"].exists)
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["Ações do Space"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Configurações"].waitForExistence(timeout: 5))
         openLanguages()
         app.buttons["中文"].tap()
         app.buttons["完成"].tap()
-        XCTAssertTrue(app.buttons["Space 操作"].exists)
+        app.buttons["settings-back"].tap()
+        XCTAssertTrue(app.buttons["设置"].exists)
         openLanguages()
         app.buttons["跟随系统"].tap()
         let done = app.buttons["Done"]

@@ -1,3 +1,4 @@
+import { MobileOptionButton, MobileDefaultOption } from "./mobile-option-button"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type {
   EidosFileFieldInfo,
@@ -46,6 +47,7 @@ import {
 
 function OptionRow({
   option,
+  mobileEditor,
   disabled,
   allowRename = true,
   onRename,
@@ -53,6 +55,7 @@ function OptionRow({
   onDelete,
 }: {
   option: EidosFileSelectOption
+  mobileEditor?: React.ReactNode
   disabled: boolean
   allowRename?: boolean
   onRename: (value: string) => boolean
@@ -102,98 +105,105 @@ function OptionRow({
       >
         <GripVertical className="h-3 w-3" />
       </button>
-      <Popover>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            className={cn(
-              "flex shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              mobile ? "h-11 w-11" : "h-7 w-7"
-            )}
-            aria-label={t("Change {option} color", { option: option.value })}
-            disabled={disabled}
-          >
-            <span
-              aria-hidden="true"
-              className="size-3.5 rounded-[4px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)]"
-              style={{
-                backgroundColor: eidosFileOptionColor(option.color, theme),
-              }}
-            />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent
-          aria-label={t("Change {option} color", { option: option.value })}
-          align="start"
-          side="right"
-          className={cn("p-2", mobile ? "w-[220px]" : "w-44")}
-        >
-          <p className="mb-2 text-[11px] font-medium text-muted-foreground">
-            {t("Color")}
-          </p>
-          <div
-            className={cn(
-              "grid gap-1.5",
-              mobile ? "grid-cols-4" : "grid-cols-6"
-            )}
-          >
-            {EIDOS_FILE_OPTION_COLORS.map((color) => (
+      {mobileEditor ?? (
+        <>
+          <Popover>
+            <PopoverTrigger asChild>
               <button
-                key={color.name}
                 type="button"
                 className={cn(
-                  "rounded-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  mobile ? "h-11 w-11" : "h-5 w-5",
-                  option.color === color.name && "ring-2 ring-foreground"
+                  "flex shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  mobile ? "h-11 w-11" : "h-7 w-7"
                 )}
-                style={{ backgroundColor: color[theme] }}
-                aria-label={t(color.name)}
-                onClick={() => onColor(color.name)}
-              />
-            ))}
-          </div>
-        </PopoverContent>
-      </Popover>
-      <Input
-        value={value}
-        disabled={disabled || !allowRename}
-        className={cn(
-          "h-7 w-0 min-w-0 max-w-full flex-1 truncate rounded-md border-transparent bg-transparent px-1.5 text-xs font-normal shadow-none hover:border-transparent hover:bg-transparent focus-visible:border-transparent focus-visible:bg-background focus-visible:ring-1",
-          !allowRename &&
-            "cursor-default select-none hover:border-transparent focus-visible:ring-0 text-muted-foreground"
-        )}
-        aria-label={t("{option} option value", { option: option.value })}
-        onChange={(event) => setValue(event.target.value)}
-        onBlur={commitName}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return
-          if (event.key === "Enter") {
-            event.preventDefault()
-            event.currentTarget.blur()
-          }
-          if (event.key === "Escape") {
-            skipNameCommitRef.current = true
-            setValue(option.value)
-            event.currentTarget.blur()
-          }
-        }}
-      />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={cn(
-          "shrink-0 text-muted-foreground",
-          mobile
-            ? "h-11 w-11"
-            : "h-6 w-6 opacity-0 group-hover/option:opacity-100 focus-visible:opacity-100"
-        )}
-        aria-label={t("Delete {option}", { option: option.value })}
-        disabled={disabled}
-        onClick={onDelete}
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </Button>
+                aria-label={t("Change {option} color", {
+                  option: option.value,
+                })}
+                disabled={disabled}
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-3.5 rounded-[4px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.08)]"
+                  style={{
+                    backgroundColor: eidosFileOptionColor(option.color, theme),
+                  }}
+                />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              aria-label={t("Change {option} color", { option: option.value })}
+              align="start"
+              side="right"
+              className={cn("p-2", mobile ? "w-[220px]" : "w-44")}
+            >
+              <p className="mb-2 text-[11px] font-medium text-muted-foreground">
+                {t("Color")}
+              </p>
+              <div
+                className={cn(
+                  "grid gap-1.5",
+                  mobile ? "grid-cols-4" : "grid-cols-6"
+                )}
+              >
+                {EIDOS_FILE_OPTION_COLORS.map((color) => (
+                  <button
+                    key={color.name}
+                    type="button"
+                    className={cn(
+                      "rounded-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      mobile ? "h-11 w-11" : "h-5 w-5",
+                      option.color === color.name && "ring-2 ring-foreground"
+                    )}
+                    style={{ backgroundColor: color[theme] }}
+                    aria-label={t(color.name)}
+                    onClick={() => onColor(color.name)}
+                  />
+                ))}
+              </div>
+            </PopoverContent>
+          </Popover>
+          <Input
+            value={value}
+            data-eidos-file-option-color={option.color}
+            disabled={disabled || !allowRename}
+            className={cn(
+              "h-7 w-0 min-w-0 max-w-full flex-1 truncate rounded-md border-transparent bg-transparent px-1.5 text-xs font-normal shadow-none hover:border-transparent hover:bg-transparent focus-visible:border-transparent focus-visible:bg-background focus-visible:ring-1",
+              !allowRename &&
+                "cursor-default select-none hover:border-transparent focus-visible:ring-0 text-muted-foreground"
+            )}
+            aria-label={t("{option} option value", { option: option.value })}
+            onChange={(event) => setValue(event.target.value)}
+            onBlur={commitName}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
+              if (event.key === "Enter") {
+                event.preventDefault()
+                event.currentTarget.blur()
+              }
+              if (event.key === "Escape") {
+                skipNameCommitRef.current = true
+                setValue(option.value)
+                event.currentTarget.blur()
+              }
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn(
+              "shrink-0 text-muted-foreground",
+              mobile
+                ? "h-11 w-11"
+                : "h-6 w-6 opacity-0 group-hover/option:opacity-100 focus-visible:opacity-100"
+            )}
+            aria-label={t("Delete {option}", { option: option.value })}
+            disabled={disabled}
+            onClick={onDelete}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </>
+      )}
     </div>
   )
 }
@@ -204,12 +214,16 @@ function sameOptionValue(left: string, right: string): boolean {
 
 export function EidosFileOptionsEditor({
   options: sourceOptions,
+  mobileDefault,
+  mobileDraft,
   disabled,
   allowRename = true,
   onChange,
   className,
 }: {
   options: EidosFileSelectOption[]
+  mobileDefault?: string | null
+  mobileDraft?: "sheet" | "page"
   disabled: boolean
   allowRename?: boolean
   onChange: (
@@ -262,6 +276,29 @@ export function EidosFileOptionsEditor({
       })
   }
 
+  const mobilePage = mobileDefault !== undefined || Boolean(mobileDraft)
+  const mobileActions = {
+    draft: mobileDraft,
+    options,
+    disabled,
+    allowRename,
+    duplicate: (name: string, target?: EidosFileSelectOption) =>
+      options.some(
+        (item) => item !== target && sameOptionValue(item.value, name)
+      ),
+    onSave: (name: string, color: string, target?: EidosFileSelectOption) => {
+      if (!target) return commit([...options, { value: name, name, color }])
+      commit(
+        options.map((item) =>
+          item === target ? { ...item, name, value: name, color } : item
+        ),
+        name !== target.value ? [{ from: target.value, to: name }] : undefined
+      )
+    },
+    onDelete: (target: EidosFileSelectOption) =>
+      commit(options.filter((item) => item !== target)),
+  }
+
   const addOption = () => {
     const name = newName.trim()
     if (
@@ -306,28 +343,33 @@ export function EidosFileOptionsEditor({
         className
       )}
       data-eidos-file-options-editor=""
+      data-option-page={mobilePage || undefined}
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <h3 className="text-xs font-medium">{t("Options")}</h3>
-        <span className="rounded-full bg-muted px-1.5 text-[10px] leading-4 text-muted-foreground">
-          {options.length}
-        </span>
-        {!creating ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className={cn(
-              "ml-auto shrink-0 rounded-md text-muted-foreground",
-              interactionMode === "mobile" ? "h-8 w-8" : "h-6 w-6"
-            )}
-            aria-label={t("Add option")}
-            disabled={disabled}
-            onClick={() => setCreating(true)}
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </Button>
-        ) : null}
+        {!mobilePage && (
+          <>
+            <span className="rounded-full bg-muted px-1.5 text-[10px] leading-4 text-muted-foreground">
+              {options.length}
+            </span>
+            {!creating ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "ml-auto shrink-0 rounded-md text-muted-foreground",
+                  interactionMode === "mobile" ? "h-8 w-8" : "h-6 w-6"
+                )}
+                aria-label={t("Add option")}
+                disabled={disabled}
+                onClick={() => setCreating(true)}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </Button>
+            ) : null}
+          </>
+        )}
       </div>
       {creating ? (
         <div
@@ -414,6 +456,15 @@ export function EidosFileOptionsEditor({
               {options.map((option) => (
                 <OptionRow
                   key={keyFor(option.value)}
+                  mobileEditor={
+                    mobilePage ? (
+                      <MobileOptionButton
+                        option={option}
+                        isDefault={option.value === mobileDefault}
+                        {...mobileActions}
+                      />
+                    ) : undefined
+                  }
                   option={option}
                   disabled={disabled}
                   allowRename={allowRename}
@@ -463,17 +514,20 @@ export function EidosFileOptionsEditor({
           </p>
         )}
       </div>
+      {mobilePage && <MobileOptionButton {...mobileActions} />}
     </section>
   )
 }
 
 export function EidosFileSelectOptionsEditor({
   field,
+  mobilePage = false,
   disabled,
   allowRename = true,
   onChange,
 }: {
   field: EidosFileFieldInfo
+  mobilePage?: boolean
   disabled: boolean
   allowRename?: boolean
   onChange: (
@@ -541,78 +595,91 @@ export function EidosFileSelectOptionsEditor({
     <div>
       <EidosFileOptionsEditor
         options={options}
-        disabled={disabled}
+        mobileDefault={mobilePage ? defaultOption : undefined}
+        disabled={disabled || (mobilePage && systemReadOnly)}
         allowRename={allowRename && !systemReadOnly}
         onChange={save}
       />
       {field.type === "select" && !systemReadOnly ? (
-        <div className="eidos-field-property-row mt-1 text-xs">
-          <span className="eidos-field-property-label inline-flex items-center gap-1">
-            <span>{t("Default option")}</span>
-            <SettingsInfo
-              description={t("Applied when a new record omits this field.")}
-            />
-          </span>
-          <EidosFileCommandCombobox
-            open={defaultOptionsOpen}
-            onOpenChange={setDefaultOptionsOpen}
-            searchPlaceholder={t("Search options…")}
-            emptyText={t("No results")}
-            contentClassName="w-[var(--radix-popover-trigger-width)] min-w-[220px]"
-            trigger={
-              <button
-                type="button"
-                role="combobox"
-                aria-expanded={defaultOptionsOpen}
-                aria-label={t("Default option for new records")}
-                disabled={disabled}
-                className={cn(
-                  "eidos-field-property-control eidos-field-property-select-trigger flex h-7 w-fit max-w-full min-w-0 flex-none items-center justify-end gap-1 px-1 text-xs shadow-none outline-none",
-                  "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
-                  !selectedDefaultOption && "text-muted-foreground"
-                )}
-              >
-                <span className="min-w-0 truncate">
-                  {selectedDefaultOption ? (
-                    <SelectOptionItem
-                      option={selectedDefaultOption}
-                      className="max-w-[240px]"
-                    />
-                  ) : (
-                    t("No default")
+        mobilePage ? (
+          <MobileDefaultOption
+            options={options}
+            disabled={disabled}
+            value={defaultOption}
+            onChange={selectDefaultOption}
+          />
+        ) : (
+          <div className="eidos-field-property-row mt-1 text-xs">
+            <span className="eidos-field-property-label inline-flex items-center gap-1">
+              <span>{t("Default option")}</span>
+              <SettingsInfo
+                description={t("Applied when a new record omits this field.")}
+              />
+            </span>
+            <EidosFileCommandCombobox
+              open={defaultOptionsOpen}
+              onOpenChange={setDefaultOptionsOpen}
+              searchPlaceholder={t("Search options…")}
+              emptyText={t("No results")}
+              contentClassName="w-[var(--radix-popover-trigger-width)] min-w-[220px]"
+              trigger={
+                <button
+                  type="button"
+                  role="combobox"
+                  aria-expanded={defaultOptionsOpen}
+                  aria-label={t("Default option for new records")}
+                  disabled={disabled}
+                  className={cn(
+                    "eidos-field-property-control eidos-field-property-select-trigger flex h-7 w-fit max-w-full min-w-0 flex-none items-center justify-end gap-1 px-1 text-xs shadow-none outline-none",
+                    "focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+                    !selectedDefaultOption && "text-muted-foreground"
                   )}
-                </span>
-                <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
-              </button>
-            }
-          >
-            <CommandGroup>
-              <CommandItem
-                value={noDefaultValue}
-                onSelect={() => selectDefaultOption(null)}
-                className="text-xs"
-              >
-                <span>{t("No default")}</span>
-                {defaultOption === null ? (
-                  <Check className="ml-auto h-3.5 w-3.5" />
-                ) : null}
-              </CommandItem>
-              {options.map((option) => (
+                >
+                  <span className="min-w-0 truncate">
+                    {selectedDefaultOption ? (
+                      <SelectOptionItem
+                        option={selectedDefaultOption}
+                        className="max-w-[240px]"
+                      />
+                    ) : (
+                      t("No default")
+                    )}
+                  </span>
+                  <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
+                </button>
+              }
+            >
+              <CommandGroup>
                 <CommandItem
-                  key={option.value}
-                  value={option.value}
-                  onSelect={() => selectDefaultOption(option.value)}
+                  value={noDefaultValue}
+                  onSelect={() => selectDefaultOption(null)}
                   className="text-xs"
                 >
-                  <SelectOptionItem option={option} className="max-w-[220px]" />
-                  {option.value === defaultOption ? (
+                  <span>{t("No default")}</span>
+                  {defaultOption === null ? (
                     <Check className="ml-auto h-3.5 w-3.5" />
                   ) : null}
                 </CommandItem>
-              ))}
-            </CommandGroup>
-          </EidosFileCommandCombobox>
-        </div>
+                {options.map((option) => (
+                  <CommandItem
+                    key={option.value}
+                    value={option.value}
+                    onSelect={() => selectDefaultOption(option.value)}
+                    className="text-xs"
+                  >
+                    <SelectOptionItem
+                      option={option}
+                      className="max-w-[220px]"
+                    />
+                    {option.value === defaultOption ? (
+                      <Check className="ml-auto h-3.5 w-3.5" />
+                    ) : null}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </EidosFileCommandCombobox>
+          </div>
+        )
       ) : null}
     </div>
   )
