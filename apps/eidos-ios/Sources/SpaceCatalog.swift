@@ -92,6 +92,45 @@ final class SpaceCatalog {
         try save(next)
     }
 
+    func pendingPeerDownloads(fingerprint: String) -> [SpaceEntry] {
+        let prefix = fingerprint + ":"
+        return (state.peerDownloads ?? [:])
+            .filter { $0.key.hasPrefix(prefix) }
+            .map(\.value)
+    }
+
+    @discardableResult
+    func discardPendingPeerDownloads(fingerprint: String) throws -> [SpaceEntry] {
+        let prefix = fingerprint + ":"
+        let matching = (state.peerDownloads ?? [:]).filter { $0.key.hasPrefix(prefix) }
+        guard !matching.isEmpty else { return [] }
+        var next = state
+        var discarded: [SpaceEntry] = []
+        for (key, entry) in matching {
+            next.peerDownloads?.removeValue(forKey: key)
+            discarded.append(entry)
+        }
+        try save(next)
+        let activeIDs = Set(next.spaces.map(\.id))
+        for entry in discarded where !activeIDs.contains(entry.id) {
+            let dir = root(entry)
+            _ = try? Runtime.call(dir, "graft:close")
+            _ = try? Runtime.call(dir, "close")
+            if let local = try? LocalSpace(root: dir) {
+                try? DeviceSecrets.remove(PeerSync.key(local))
+                try? DraftStore.shared.discardAll(under: local.root)
+                PeerSpaceSyncStatusStore.clear(for: local.root)
+                if FileManager.default.fileExists(atPath: local.privateRoot.path) {
+                    try? FileManager.default.removeItem(at: local.privateRoot)
+                }
+            }
+            if FileManager.default.fileExists(atPath: dir.path) {
+                try? FileManager.default.removeItem(at: dir)
+            }
+        }
+        return discarded
+    }
+
     func prepareCustom(name: String, url: String) throws -> SpaceEntry {
         if state.customSpaces?[url] != nil { throw LocalError.message(tr("此服务器 Space 已下载，请从 Space 列表打开")) }
         if let entry = state.customDownloads?[url] { return entry }
@@ -151,6 +190,7 @@ final class SpaceCatalog {
         try DeviceSecrets.remove(CustomSync.pendingKey(local))
         UserDefaults.standard.removeObject(forKey: "background-sync:" + LocalSpace.storageIdentity(local.root))
         UserDefaults.standard.removeObject(forKey: "background-result:" + entry.id)
+        PeerSpaceSyncStatusStore.clear(for: local.root)
         try DraftStore.shared.discardAll(under: local.root)
         if FileManager.default.fileExists(atPath: local.privateRoot.path) { try FileManager.default.removeItem(at: local.privateRoot) }
         try FileManager.default.removeItem(at: quarantine)

@@ -59,4 +59,32 @@ final class SpaceCatalogTests: XCTestCase {
         XCTAssertEqual(try SpaceCatalog(documents: documents, support: support).selected, original)
         XCTAssertThrowsError(try restored.create("../escape"))
     }
+
+    func testDiscardPendingPeerDownloadsRemovesOrphanedStagingWithoutTouchingCompletedSpaces() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let documents = root.appendingPathComponent("Documents")
+        let support = root.appendingPathComponent("Support")
+        let catalog = try SpaceCatalog(documents: documents, support: support)
+        let fp = String(repeating: "d", count: 64)
+
+        let completedProfile = PeerProfile(url: "https://192.168.1.2:1234", fingerprint: fp, token: "t", name: "Mac", space: "done", spaceName: "Done")
+        let doneEntry = try catalog.preparePeer(completedProfile)
+        try catalog.completePeer(completedProfile, entry: doneEntry)
+        let doneFile = catalog.root(doneEntry).appendingPathComponent("ok.md")
+        try Data("kept".utf8).write(to: doneFile)
+
+        let pendingProfile = PeerProfile(url: "https://192.168.1.2:1234", fingerprint: fp, token: "t", name: "Mac", space: "pending", spaceName: "Pending")
+        let pendingEntry = try catalog.preparePeer(pendingProfile)
+        let pendingDir = catalog.root(pendingEntry)
+        try Data("partial".utf8).write(to: pendingDir.appendingPathComponent("half.md"))
+        XCTAssertEqual(catalog.pendingPeerDownloads(fingerprint: fp), [pendingEntry])
+
+        let discarded = try catalog.discardPendingPeerDownloads(fingerprint: fp)
+        XCTAssertEqual(discarded, [pendingEntry])
+        XCTAssertTrue(catalog.pendingPeerDownloads(fingerprint: fp).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pendingDir.path))
+        XCTAssertTrue(catalog.spaces.contains(doneEntry))
+        XCTAssertEqual(try String(contentsOf: doneFile), "kept")
+    }
 }

@@ -1,5 +1,221 @@
 import Foundation
 
+enum PeerSpaceSyncState: String, Codable, Equatable {
+    case synced
+    case pendingUpload
+    case offlineBackoff
+    case needsAttention
+
+    var wireId: String {
+        switch self {
+        case .synced: return "synced"
+        case .pendingUpload: return "pending_upload"
+        case .offlineBackoff: return "offline_backoff"
+        case .needsAttention: return "needs_attention"
+        }
+    }
+
+    init?(wireId: String) {
+        switch wireId {
+        case "synced": self = .synced
+        case "pending_upload": self = .pendingUpload
+        case "offline_backoff": self = .offlineBackoff
+        case "needs_attention": self = .needsAttention
+        default: return nil
+        }
+    }
+}
+
+enum PeerAttentionReason: String, Codable, Equatable {
+    case revoked
+    case spaceClosed
+    case diverged
+    case peerChanged
+    case incompatibleGateway
+    case seedRefused
+    case payloadTooLarge
+    case other
+
+    var wireId: String {
+        switch self {
+        case .revoked: return "revoked"
+        case .spaceClosed: return "space_closed"
+        case .diverged: return "diverged"
+        case .peerChanged: return "peer_changed"
+        case .incompatibleGateway: return "incompatible_gateway"
+        case .seedRefused: return "seed_refused"
+        case .payloadTooLarge: return "payload_too_large"
+        case .other: return "other"
+        }
+    }
+
+    init?(wireId: String) {
+        switch wireId {
+        case "revoked": self = .revoked
+        case "space_closed": self = .spaceClosed
+        case "diverged": self = .diverged
+        case "peer_changed": self = .peerChanged
+        case "incompatible_gateway": self = .incompatibleGateway
+        case "seed_refused": self = .seedRefused
+        case "payload_too_large": self = .payloadTooLarge
+        case "other": self = .other
+        default: return nil
+        }
+    }
+
+    var isNonTransient: Bool {
+        switch self {
+        case .revoked, .spaceClosed, .diverged, .incompatibleGateway:
+            return true
+        case .peerChanged, .seedRefused, .payloadTooLarge, .other:
+            return false
+        }
+    }
+}
+
+struct PeerSpaceSyncStatus: Codable, Equatable {
+    var lastAttemptAt: Date?
+    var lastSuccessAt: Date?
+    var pendingUpload: Bool
+    var state: PeerSpaceSyncState
+    var attentionReason: PeerAttentionReason?
+    var detail: String?
+    var consecutiveFailures: Int
+    var nextRetryAt: Date?
+
+    func shouldAttemptAutoReceive(now: Date = Date()) -> Bool {
+        if state == .needsAttention, attentionReason?.isNonTransient == true {
+            return false
+        }
+        if let nextRetryAt, nextRetryAt > now {
+            return false
+        }
+        return true
+    }
+}
+
+func peerOfflineBackoffInterval(failures: Int) -> TimeInterval {
+    if let ms = PeerNativeStateMachine.backoffMillis(consecutiveFailures: failures) {
+        return Double(ms) / 1000.0
+    }
+    let schedule: [TimeInterval] = [30, 60, 120, 300, 600]
+    guard failures > 0 else { return 0 }
+    return schedule[min(failures - 1, schedule.count - 1)]
+}
+
+enum PeerSpaceSyncStatusStore {
+    static func key(for root: URL) -> String {
+        "peer-space-status:" + LocalSpace.storageIdentity(root)
+    }
+
+    static func load(for root: URL, defaults: UserDefaults = .standard) -> PeerSpaceSyncStatus? {
+        guard let data = defaults.data(forKey: key(for: root)) else { return nil }
+        return try? JSONDecoder().decode(PeerSpaceSyncStatus.self, from: data)
+    }
+
+    static func save(_ status: PeerSpaceSyncStatus, for root: URL, defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(status) {
+            defaults.set(data, forKey: key(for: root))
+        }
+    }
+
+    static func clear(for root: URL, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key(for: root))
+    }
+
+    @discardableResult
+    static func recordSuccess(for root: URL, now: Date = Date(), defaults: UserDefaults = .standard) -> PeerSpaceSyncStatus {
+        let status = PeerSpaceSyncStatus(
+            lastAttemptAt: now,
+            lastSuccessAt: now,
+            pendingUpload: false,
+            state: .synced,
+            attentionReason: nil,
+            detail: nil,
+            consecutiveFailures: 0,
+            nextRetryAt: nil
+        )
+        save(status, for: root, defaults: defaults)
+        return status
+    }
+
+    @discardableResult
+    static func recordPendingUpload(for root: URL, now: Date = Date(), detail: String? = nil, defaults: UserDefaults = .standard) -> PeerSpaceSyncStatus {
+        let existing = load(for: root, defaults: defaults)
+        let status = PeerSpaceSyncStatus(
+            lastAttemptAt: now,
+            lastSuccessAt: existing?.lastSuccessAt,
+            pendingUpload: true,
+            state: .pendingUpload,
+            attentionReason: nil,
+            detail: detail,
+            consecutiveFailures: 0,
+            nextRetryAt: nil
+        )
+        save(status, for: root, defaults: defaults)
+        return status
+    }
+
+    @discardableResult
+    static func recordOfflineFailure(for root: URL, detail: String? = nil, now: Date = Date(), defaults: UserDefaults = .standard) -> PeerSpaceSyncStatus {
+        let existing = load(for: root, defaults: defaults)
+        let failures = (existing?.consecutiveFailures ?? 0) + 1
+        let delay = peerOfflineBackoffInterval(failures: failures)
+        let status = PeerSpaceSyncStatus(
+            lastAttemptAt: now,
+            lastSuccessAt: existing?.lastSuccessAt,
+            pendingUpload: existing?.pendingUpload ?? false,
+            state: .offlineBackoff,
+            attentionReason: nil,
+            detail: detail,
+            consecutiveFailures: failures,
+            nextRetryAt: now.addingTimeInterval(delay)
+        )
+        save(status, for: root, defaults: defaults)
+        return status
+    }
+
+    @discardableResult
+    static func recordAttention(for root: URL, reason: PeerAttentionReason, detail: String? = nil, now: Date = Date(), defaults: UserDefaults = .standard) -> PeerSpaceSyncStatus {
+        let existing = load(for: root, defaults: defaults)
+        let status = PeerSpaceSyncStatus(
+            lastAttemptAt: now,
+            lastSuccessAt: existing?.lastSuccessAt,
+            pendingUpload: existing?.pendingUpload ?? false,
+            state: .needsAttention,
+            attentionReason: reason,
+            detail: detail,
+            consecutiveFailures: 0,
+            nextRetryAt: nil
+        )
+        save(status, for: root, defaults: defaults)
+        return status
+    }
+
+    static func resetForManualOrRepair(for root: URL, defaults: UserDefaults = .standard) {
+        guard var existing = load(for: root, defaults: defaults) else { return }
+        existing.consecutiveFailures = 0
+        existing.nextRetryAt = nil
+        existing.attentionReason = nil
+        existing.detail = nil
+        existing.state = existing.pendingUpload ? .pendingUpload : .synced
+        save(existing, for: root, defaults: defaults)
+    }
+
+    static func resetDevice(_ fingerprint: String, catalog supplied: SpaceCatalog? = nil, defaults: UserDefaults = .standard) {
+        guard let catalog = supplied ?? (try? SpaceCatalog()) else { return }
+        for entry in catalog.spaces {
+            let root = catalog.root(entry)
+            if catalog.peerSpaceID(for: entry, fingerprint: fingerprint) != nil {
+                resetForManualOrRepair(for: root, defaults: defaults)
+            } else if let space = try? LocalSpace(root: root),
+                      (try? PeerSync.load(space))?.fingerprint == fingerprint {
+                resetForManualOrRepair(for: root, defaults: defaults)
+            }
+        }
+    }
+}
+
 /// Process-local authority only. The IO queue still owns all file replacement.
 final class PeerAutoSyncGate {
     private let lock = NSLock()
@@ -91,6 +307,75 @@ enum PeerAutoSync {
         defer { gate.release(operation) }
         perform(operation, lease: lease)
     }
+    @discardableResult
+    static func applyOutcome(
+        _ outcome: PeerAutoPullOutcome,
+        for root: URL,
+        now: Date = Date(),
+        defaults: UserDefaults = .standard
+    ) -> PeerSpaceSyncStatus? {
+        switch outcome {
+        case .updated, .unchanged:
+            return PeerSpaceSyncStatusStore.recordSuccess(for: root, now: now, defaults: defaults)
+        case .skipped(.drafts), .skipped(.editorOpen), .skipped(.cancelled), .skipped(.notInitialized):
+            return PeerSpaceSyncStatusStore.load(for: root, defaults: defaults)
+        case .skipped(.localChanges):
+            return PeerSpaceSyncStatusStore.recordPendingUpload(
+                for: root,
+                now: now,
+                detail: tr("本机有未上传的更改，请手动同步"),
+                defaults: defaults
+            )
+        case .skipped(.diverged):
+            return PeerSpaceSyncStatusStore.recordAttention(
+                for: root,
+                reason: .diverged,
+                detail: tr("电脑与本机版本已分叉，请手动同步以合并更改"),
+                now: now,
+                defaults: defaults
+            )
+        case .skipped(.peerChanged):
+            return PeerSpaceSyncStatusStore.recordAttention(
+                for: root,
+                reason: .peerChanged,
+                detail: tr("电脑端版本或配对信息已变化，请手动同步"),
+                now: now,
+                defaults: defaults
+            )
+        case .skipped(.incompatibleGateway):
+            return PeerSpaceSyncStatusStore.recordAttention(
+                for: root,
+                reason: .incompatibleGateway,
+                detail: tr("请更新电脑端后再同步"),
+                now: now,
+                defaults: defaults
+            )
+        case .failed(.revoked, let detail):
+            return PeerSpaceSyncStatusStore.recordAttention(
+                for: root,
+                reason: .revoked,
+                detail: detail,
+                now: now,
+                defaults: defaults
+            )
+        case .failed(.spaceClosed, let detail):
+            return PeerSpaceSyncStatusStore.recordAttention(
+                for: root,
+                reason: .spaceClosed,
+                detail: detail,
+                now: now,
+                defaults: defaults
+            )
+        case .failed(.offline, let detail), .failed(.other, let detail):
+            return PeerSpaceSyncStatusStore.recordOfflineFailure(
+                for: root,
+                detail: detail,
+                now: now,
+                defaults: defaults
+            )
+        }
+    }
+
     private static func perform(_ operation: String, lease: Int, priorityRoot: URL? = nil) {
         guard let catalog = try? SpaceCatalog() else { return }
         // Rotate the first candidate so one unavailable/large Space cannot
@@ -107,23 +392,30 @@ enum PeerAutoSync {
                 ordered.insert(active, at: 0)
             }
         }
+        let now = Date()
         for entry in ordered {
             guard gate.allowed(operation, lease), (try? SyncHTTP.checkCancellation(operation)) != nil else { break }
+            let root = catalog.root(entry)
+            if let existingStatus = PeerSpaceSyncStatusStore.load(for: root), !existingStatus.shouldAttemptAutoReceive(now: now) {
+                DispatchQueue.main.async { NotificationCenter.default.post(name: settled, object: root) }
+                continue
+            }
             var updated = false
             defer {
-                if !updated { DispatchQueue.main.async { NotificationCenter.default.post(name: settled, object: catalog.root(entry)) } }
+                if !updated { DispatchQueue.main.async { NotificationCenter.default.post(name: settled, object: root) } }
             }
             do {
-                let space = try LocalSpace(root: catalog.root(entry))
+                let space = try LocalSpace(root: root)
                 guard let profile = try PeerSync.load(space),
                       catalog.peerSpaceID(for: entry, fingerprint: profile.fingerprint) == profile.space else { continue }
-                let result = try PeerSync.pullUpdates(space, profile: profile) { gate.allowed(operation, lease) }
-                if result == "updated" {
+                let outcome = PeerSync.pullUpdatesDetailed(space, profile: profile) { gate.allowed(operation, lease) }
+                applyOutcome(outcome, for: space.root, now: now)
+                if outcome == .updated {
                     updated = true
                     UserDefaults.standard.set(Date(), forKey: "peer-last-sync:" + LocalSpace.storageIdentity(space.root))
                     DispatchQueue.main.async { NotificationCenter.default.post(name: changed, object: space.root) }
                 }
-            } catch { /* Offline, denied, cancelled, old gateway: retry next time. */ }
+            } catch { /* Space could not be opened: skip without blocking other Spaces. */ }
         }
     }
 }
