@@ -37,8 +37,8 @@ export class FileThumbnailCache {
     private readonly options = {
       concurrency: 2,
       queueMax: 64,
-      entriesMax: 128,
-      bytesMax: 16 * 1024 * 1024,
+      entriesMax: 512,
+      bytesMax: 64 * 1024 * 1024,
     }
   ) {}
 
@@ -180,9 +180,9 @@ export class FileThumbnailCache {
 
 // A small compressed file can still expand to hundreds of MB. Only decode
 // known, bounded bitmaps synchronously in the main process.
-function smallRaster(header: Buffer): boolean {
+function smallRaster(header: Buffer, maxPixels = 1_048_576): boolean {
   const fits = (width: number, height: number) =>
-    width > 0 && height > 0 && width * height <= 1_048_576
+    width > 0 && height > 0 && width * height <= maxPixels
   const mediaType = detectRasterMediaType(header)
   switch (mediaType) {
     case "image/png":
@@ -285,6 +285,68 @@ function resizedRasterPng(
             : { height: targetSize }
         )
         .toPNG()
+}
+
+const REMOTE_THUMBNAIL_MAX_BYTES = 16 * 1024 * 1024
+const REMOTE_THUMBNAIL_MAX_PIXELS = 16_777_216
+const REMOTE_THUMBNAIL_CACHE_ENTRIES_MAX = 1024
+const REMOTE_THUMBNAIL_CACHE_BYTES_MAX = 64 * 1024 * 1024
+
+const remoteThumbnailCache = new Map<string, Uint8Array>()
+let remoteThumbnailCachedBytes = 0
+
+function rememberRemoteThumbnail(key: string, bytes: Uint8Array): void {
+  const previous = remoteThumbnailCache.get(key)
+  if (previous) {
+    remoteThumbnailCache.delete(key)
+    remoteThumbnailCachedBytes -= previous.byteLength
+  }
+  if (bytes.byteLength > REMOTE_THUMBNAIL_CACHE_BYTES_MAX) return
+  remoteThumbnailCache.set(key, bytes)
+  remoteThumbnailCachedBytes += bytes.byteLength
+  while (
+    remoteThumbnailCache.size > REMOTE_THUMBNAIL_CACHE_ENTRIES_MAX ||
+    remoteThumbnailCachedBytes > REMOTE_THUMBNAIL_CACHE_BYTES_MAX
+  ) {
+    const oldest = remoteThumbnailCache.entries().next().value
+    if (!oldest) break
+    remoteThumbnailCache.delete(oldest[0])
+    remoteThumbnailCachedBytes -= oldest[1].byteLength
+  }
+}
+
+export async function generateRemoteRasterThumbnailFromBytes(
+  bytes: Uint8Array,
+  targetSize: EidosLiteThumbnailSize = 128,
+  cacheKey?: string
+): Promise<Uint8Array | null> {
+  const fullKey = cacheKey ? `${targetSize}:${cacheKey}` : null
+  if (fullKey) {
+    const cached = remoteThumbnailCache.get(fullKey)
+    if (cached) {
+      remoteThumbnailCache.delete(fullKey)
+      remoteThumbnailCache.set(fullKey, cached)
+      return cached
+    }
+  }
+  if (!bytes.byteLength || bytes.byteLength > REMOTE_THUMBNAIL_MAX_BYTES) {
+    return null
+  }
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (!smallRaster(buffer, REMOTE_THUMBNAIL_MAX_PIXELS)) {
+    return null
+  }
+  try {
+    const { nativeImage } = await import("electron")
+    if (typeof nativeImage?.createFromBuffer !== "function") return null
+    const raster = nativeImage.createFromBuffer(buffer)
+    const png = resizedRasterPng(raster, targetSize)
+    if (!png) return null
+    if (fullKey) rememberRemoteThumbnail(fullKey, png)
+    return png
+  } catch {
+    return null
+  }
 }
 
 export async function generateRasterThumbnailFromBytes(

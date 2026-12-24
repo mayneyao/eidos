@@ -5,7 +5,25 @@ import { runtimeReadTrace } from "../../runtime/read-trace"
 
 import type { GraftSpaceStatus } from "../../shared/contracts"
 import type { GraftClient } from "../graft/graft-client"
+import type * as eidosFileUrlImages from "./eidos-file-url-images"
 import { SpaceSession } from "./space-session"
+
+const { resolveEidosFileRemoteAssetMock } = vi.hoisted(() => ({
+  resolveEidosFileRemoteAssetMock: vi.fn(),
+}))
+
+vi.mock("./eidos-file-url-images", async (importOriginal) => {
+  const actual = await importOriginal<typeof eidosFileUrlImages>()
+  return {
+    ...actual,
+    resolveEidosFileRemoteAsset: (...args: unknown[]) =>
+      resolveEidosFileRemoteAssetMock.getMockImplementation()
+        ? resolveEidosFileRemoteAssetMock(...args)
+        : actual.resolveEidosFileRemoteAsset(
+            ...(args as Parameters<typeof actual.resolveEidosFileRemoteAsset>)
+          ),
+  }
+})
 
 const PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00,
@@ -286,4 +304,120 @@ describe("SpaceSession attachment drafts", () => {
       }
     }
   )
+
+  it("allows remote https attachments with unknown size '0' while keeping strict matching for non-zero sizes", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "lite-remote-size0-"))
+    const userData = await fs.mkdtemp(
+      path.join(os.tmpdir(), "lite-remote-size0-state-")
+    )
+    let session: SpaceSession | undefined
+    try {
+      await fs.writeFile(path.join(root, "data.eidos"), "fixture")
+      session = await SpaceSession.create(root, userData, {
+        graft: graftStub(),
+      })
+      vi.spyOn(session.runtimePool, "relativePathForSession").mockReturnValue(
+        "data.eidos"
+      )
+      resolveEidosFileRemoteAssetMock.mockResolvedValue({
+        bytes: PNG,
+        mediaType: "image/png",
+        size: PNG.byteLength,
+      })
+
+      const unknownSizeEntry = {
+        id: "remote-1",
+        uri: "https://cdn.example.com/photo.png",
+        name: "photo.png",
+        mediaType: "image/png",
+        size: "0",
+      }
+      const callRuntime = vi
+        .spyOn(session, "callRuntime")
+        .mockResolvedValue(unknownSizeEntry as never)
+
+      await expect(
+        session.resolveEidosFileAsset("runtime-1", "remote-1", "preview")
+      ).resolves.toEqual({
+        entry: unknownSizeEntry,
+        resolved: { kind: "network", bytes: PNG },
+      })
+
+      // size "0" must also pass through the thumbnail purpose at size 128.
+      // Use a real decodable 1x1 PNG so a host with a native decoder
+      // generates an actual thumbnail; without one it must downgrade to
+      // the resolved bytes unchanged and without a bytesMediaType.
+      const REAL_PNG = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+        "base64"
+      )
+      resolveEidosFileRemoteAssetMock.mockResolvedValue({
+        bytes: REAL_PNG,
+        mediaType: "image/png",
+        size: REAL_PNG.byteLength,
+      })
+      const thumbnailResult = await session.resolveEidosFileAsset(
+        "runtime-1",
+        "remote-1",
+        "thumbnail",
+        undefined,
+        128
+      )
+      expect(resolveEidosFileRemoteAssetMock).toHaveBeenCalledWith(
+        "https://cdn.example.com/photo.png",
+        "photo.png",
+        "thumbnail"
+      )
+      expect(thumbnailResult.entry).toEqual(unknownSizeEntry)
+      expect(thumbnailResult.resolved.kind).toBe("network")
+      if (thumbnailResult.resolved.kind === "network") {
+        const { bytes, bytesMediaType } = thumbnailResult.resolved
+        expect(bytes.subarray(0, 8)).toEqual(REAL_PNG.subarray(0, 8))
+        if (bytesMediaType === "image/png") {
+          expect(bytes.byteLength).toBeGreaterThan(8)
+          expect(bytes).not.toBe(REAL_PNG)
+        } else {
+          expect(bytesMediaType).toBeUndefined()
+          expect(bytes).toBe(REAL_PNG)
+        }
+      }
+      resolveEidosFileRemoteAssetMock.mockResolvedValue({
+        bytes: PNG,
+        mediaType: "image/png",
+        size: PNG.byteLength,
+      })
+
+      const exactSizeEntry = {
+        ...unknownSizeEntry,
+        id: "remote-2",
+        size: String(PNG.byteLength),
+      }
+      callRuntime.mockResolvedValue(exactSizeEntry as never)
+      await expect(
+        session.resolveEidosFileAsset("runtime-1", "remote-2", "preview")
+      ).resolves.toEqual({
+        entry: exactSizeEntry,
+        resolved: { kind: "network", bytes: PNG },
+      })
+
+      const mismatchedSizeEntry = {
+        ...unknownSizeEntry,
+        id: "remote-3",
+        size: String(PNG.byteLength + 100),
+      }
+      callRuntime.mockResolvedValue(mismatchedSizeEntry as never)
+      await expect(
+        session.resolveEidosFileAsset("runtime-1", "remote-3", "preview")
+      ).rejects.toThrow(
+        "Network attachment size no longer matches its File metadata"
+      )
+    } finally {
+      resolveEidosFileRemoteAssetMock.mockReset()
+      await session?.close().catch(() => undefined)
+      await Promise.all([
+        fs.rm(root, { recursive: true, force: true }),
+        fs.rm(userData, { recursive: true, force: true }),
+      ])
+    }
+  })
 })

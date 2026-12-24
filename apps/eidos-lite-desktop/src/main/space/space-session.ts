@@ -211,7 +211,11 @@ import type {
   FileListOptions,
 } from "@eidos.space/plugin-sdk"
 import type { MediaFilePreviewResult } from "../plugins/document-host"
-import type { FileThumbnailProvider } from "./file-thumbnails"
+import {
+  generateRemoteRasterThumbnailFromBytes,
+  type FileThumbnailProvider,
+} from "./file-thumbnails"
+import type { EidosLiteThumbnailSize } from "../../shared/contracts"
 import type { ExplorerThumbnailRequest } from "../../shared/explorer-media"
 import { readExplorerFileThumbnail } from "./explorer-file-thumbnail"
 import {
@@ -3281,7 +3285,8 @@ export class SpaceSession {
     sessionId: string,
     entryId: string,
     purpose: "thumbnail" | "preview" | "download",
-    thumbnailProvider?: FileThumbnailProvider
+    thumbnailProvider?: FileThumbnailProvider,
+    thumbnailSize?: EidosLiteThumbnailSize
   ): Promise<{ entry: FileEntry; resolved: ResolvedEidosFileAsset }> {
     this.assertRuntimeAvailable()
     const eidosRelativePath = this.runtimePool.relativePathForSession(sessionId)
@@ -3317,10 +3322,27 @@ export class SpaceSession {
           "Network attachment bytes do not match the File media type"
         )
       }
-      if (String(resolved.size) !== entry.size) {
+      if (entry.size !== "0" && String(resolved.size) !== entry.size) {
         throw new Error(
           "Network attachment size no longer matches its File metadata"
         )
+      }
+      if (purpose === "thumbnail" && thumbnailSize) {
+        const thumbnailBytes = await generateRemoteRasterThumbnailFromBytes(
+          resolved.bytes,
+          thumbnailSize,
+          entry.uri
+        )
+        if (thumbnailBytes) {
+          return {
+            entry,
+            resolved: {
+              kind: "network",
+              bytes: thumbnailBytes,
+              bytesMediaType: "image/png",
+            },
+          }
+        }
       }
       return {
         entry,

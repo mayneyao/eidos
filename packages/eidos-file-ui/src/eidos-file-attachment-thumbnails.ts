@@ -37,8 +37,8 @@ export interface EidosFileAttachmentThumbnailManagerOptions {
   entriesMax?: number
 }
 
-const DEFAULT_CACHE_ENTRIES_MAX = 128
-const DEFAULT_CACHE_DECODED_BYTES_MAX = 64 * 1024 * 1024
+const DEFAULT_CACHE_ENTRIES_MAX = 1024
+const DEFAULT_CACHE_DECODED_BYTES_MAX = 128 * 1024 * 1024
 const UNKNOWN_SOURCE_DECODED_BYTES = 4 * 1024 * 1024
 const THUMBNAIL_LOAD_ATTEMPTS_MAX = 2
 

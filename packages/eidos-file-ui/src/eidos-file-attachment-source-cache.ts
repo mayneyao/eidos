@@ -104,10 +104,10 @@ export class EidosFileAttachmentSourceCache {
     options: EidosFileAttachmentSourceCacheOptions = {}
   ) {
     this.size = options.size ?? 512
-    this.entriesMax = Math.max(0, options.entriesMax ?? 256)
+    this.entriesMax = Math.max(0, options.entriesMax ?? 1024)
     this.decodedBytesMax = Math.max(
       0,
-      options.decodedBytesMax ?? 64 * 1024 * 1024
+      options.decodedBytesMax ?? 128 * 1024 * 1024
     )
     this.concurrentLoads = Math.max(
       1,
@@ -392,7 +392,8 @@ export function sharedEidosFileAttachmentSourceCache(
   }
   const cache = new EidosFileAttachmentSourceCache(session, presenter, {
     size,
-    decodedBytesMax: size === 128 ? 16 * 1024 * 1024 : 64 * 1024 * 1024,
+    entriesMax: 1024,
+    decodedBytesMax: size === 128 ? 64 * 1024 * 1024 : 128 * 1024 * 1024,
   })
   bySize.set(size, { cache, scope, revision: session.thumbnailRevision })
   return cache

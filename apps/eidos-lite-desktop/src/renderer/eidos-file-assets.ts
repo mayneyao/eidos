@@ -283,7 +283,7 @@ export const eidosLiteAssetPresenter: AssetPresenter<ReactNode> = {
     // image has no close() and can retain decoded pixels in Chromium's cache.
     if (
       lease.purpose === "thumbnail" &&
-      blob.type === "image/png" &&
+      blob.type.startsWith("image/") &&
       typeof createImageBitmap === "function"
     ) {
       return createImageBitmap(blob).catch(() => loadImageElement(url, altText))
