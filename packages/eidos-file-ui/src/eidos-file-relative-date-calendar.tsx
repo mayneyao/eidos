@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import type { EidosFileCalendarPeriodBounds } from "@eidos.space/eidos-file"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react"
+import { eidosFileResolvedTimeZone } from "./eidos-file-date-time"
 import { useEidosFileUI } from "./context"
 
 const DAY = 86_400_000
@@ -10,11 +11,19 @@ const dateKey = (value: number) => new Date(value).toISOString().slice(0, 10)
 export function EidosFileRelativeDateCalendar({
   bounds,
   today,
+  rolling,
 }: {
   bounds: Pick<EidosFileCalendarPeriodBounds, "startDate" | "endDate">
   today: string
+  rolling?: boolean
 }) {
-  const { locale, weekStartsOnMonday, translate: t } = useEidosFileUI()
+  const {
+    interactionMode,
+    locale,
+    weekStartsOnMonday,
+    timeZone,
+    translate: t,
+  } = useEidosFileUI()
   const [month, setMonth] = useState(bounds.startDate.slice(0, 7))
   useEffect(
     () => setMonth(bounds.startDate.slice(0, 7)),
@@ -25,6 +34,20 @@ export function EidosFileRelativeDateCalendar({
   const gridStart =
     start - ((new Date(start).getUTCDay() - firstWeekday + 7) % 7) * DAY
   const lastDate = dateKey(Date.parse(`${bounds.endDate}T00:00:00.000Z`) - DAY)
+  if (interactionMode === "mobile")
+    return (
+      <div className="mobile-date-preview" data-eidos-file-relative-calendar>
+        <span aria-live="polite">
+          <CalendarDays size={16} />
+          {bounds.startDate}
+          {bounds.startDate !== lastDate && " – " + lastDate}
+        </span>
+        <p>
+          {t("Today")} {today} · {eidosFileResolvedTimeZone(timeZone)}
+        </p>
+        {!rolling && <p>{t("Filter updates with the current date.")}</p>}
+      </div>
+    )
   const moveMonth = (amount: number) => {
     const date = new Date(start)
     date.setUTCMonth(date.getUTCMonth() + amount)

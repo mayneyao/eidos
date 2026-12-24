@@ -2,6 +2,9 @@ import { useLayoutEffect, useRef, useState, type ComponentType } from "react"
 import type { CreateEidosFileFieldInput } from "@eidos.space/eidos-file"
 import {
   Baseline,
+  CircleDot,
+  List,
+  Type,
   CalendarDays,
   CalendarPlus,
   Check,
@@ -57,8 +60,14 @@ const EIDOS_FILE_SYSTEM_FIELD_TYPE_ICONS = {
 
 /** Icon for a creatable or system Field type, undefined for unknown types. */
 export function eidosFileFieldTypeIcon(
-  type: string
+  type: string,
+  interactionMode?: "mobile" | "desktop"
 ): ComponentType<{ className?: string }> | undefined {
+  if (interactionMode === "mobile") {
+    if (type === "text") return Type
+    if (type === "select") return CircleDot
+    if (type === "multi-select") return List
+  }
   return (
     EIDOS_FILE_FIELD_TYPE_ICONS[type as EidosFileCreatableFieldType] ??
     EIDOS_FILE_SYSTEM_FIELD_TYPE_ICONS[
@@ -75,7 +84,8 @@ export function EidosFileFieldTypeIcon({
   type: EidosFileCreatableFieldType
   className?: string
 }) {
-  const Icon = eidosFileFieldTypeIcon(type) ?? Baseline
+  const { interactionMode } = useEidosFileUI()
+  const Icon = eidosFileFieldTypeIcon(type, interactionMode) ?? Baseline
   return (
     <Icon
       aria-hidden="true"

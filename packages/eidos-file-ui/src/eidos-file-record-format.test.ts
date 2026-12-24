@@ -7,8 +7,31 @@ import { describe, expect, it } from "vitest"
 
 import {
   eidosFileRecordFieldText,
+  mobileFieldDateText,
   recordDisplayText,
 } from "./eidos-file-record-format"
+
+describe("mobile field dates", () => {
+  it("keeps date-only values independent of the host zone", () => {
+    expect(
+      mobileFieldDateText("2026-01-01", "date", "America/Los_Angeles")
+    ).toBe("2026/01/01")
+  })
+
+  it("shows the local day and preserves nonzero seconds", () => {
+    expect(
+      mobileFieldDateText("2026-12-31T16:05:00Z", "datetime", "Asia/Shanghai")
+    ).toBe("2027/01/01 00:05")
+    expect(
+      mobileFieldDateText("2026-12-31T16:05:09Z", "datetime", "Asia/Shanghai")
+    ).toBe("2027/01/01 00:05:09")
+  })
+
+  it("keeps invalid timestamps readable and distinguishes missing values", () => {
+    expect(mobileFieldDateText("unavailable", "datetime")).toBe("unavailable")
+    expect(mobileFieldDateText(null, "date")).toBeNull()
+  })
+})
 
 function field(
   type: EidosFileFieldInfo["type"],

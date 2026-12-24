@@ -4,7 +4,14 @@ import type {
   EidosFileFilterRuleValue,
   EidosFileRelationValue,
 } from "@eidos.space/eidos-file"
-import { ChevronsUpDown, LoaderCircle, Search } from "lucide-react"
+import {
+  Check,
+  Link,
+  X,
+  ChevronsUpDown,
+  LoaderCircle,
+  Search,
+} from "lucide-react"
 
 import type { EidosFileEditorDataSource } from "./data-source"
 import { useEidosFileUI } from "./context"
@@ -37,12 +44,13 @@ export function EidosFileQueryRelationFilter({
   multiple: boolean
   onChange: (value: string | string[]) => void
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
+  const mobile = interactionMode === "mobile"
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [options, setOptions] = useState<EidosFileRelationValue[]>([])
   const [titles, setTitles] = useState<Record<string, string>>({})
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(mobile)
   const [error, setError] = useState<string | null>(null)
   const requestRef = useRef(0)
   const selectedIds = useMemo(() => relationIds(value), [value])
@@ -76,7 +84,7 @@ export function EidosFileQueryRelationFilter({
   }, [field, selectedIds, source])
 
   useEffect(() => {
-    if (!open) {
+    if (!open && !mobile) {
       requestRef.current += 1
       setLoading(false)
       return
@@ -115,16 +123,21 @@ export function EidosFileQueryRelationFilter({
       clearTimeout(timer)
       if (requestRef.current === request) requestRef.current += 1
     }
-  }, [field, open, query, source, t])
+  }, [field, open, mobile, query, source, t])
 
   const available = useMemo(
     () => options.filter((option) => !selectedIdSet.has(option.id)),
     [options, selectedIdSet]
   )
-  const choices = useMemo(
-    () => [...selectedValues, ...available],
-    [available, selectedValues]
-  )
+  const choices = useMemo(() => {
+    if (!mobile) return [...selectedValues, ...available]
+    if (query) return options
+    const ids = new Set(options.map((option) => option.id))
+    return [
+      ...options,
+      ...selectedValues.filter((option) => !ids.has(option.id)),
+    ]
+  }, [available, selectedValues, options, mobile, query])
   const {
     activeOption,
     activeOptionId,
@@ -145,6 +158,107 @@ export function EidosFileQueryRelationFilter({
     if (!multiple && !selectedIdSet.has(option.id)) setOpen(false)
   }
 
+  const searchInput = (
+    <Input
+      value={query}
+      autoFocus={!mobile}
+      role="combobox"
+      aria-label={t("Search records for {field}", { field: field.name })}
+      aria-autocomplete="list"
+      aria-expanded={open || mobile}
+      aria-controls={listboxId}
+      aria-activedescendant={activeDescendantId}
+      aria-busy={loading}
+      className="h-8 pl-8 text-xs"
+      placeholder={t(mobile ? "Search relation records" : "Search records")}
+      onChange={(event) => {
+        if (mobile) {
+          setLoading(true)
+          setOptions([])
+        }
+        setQuery(event.target.value)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault()
+          event.stopPropagation()
+          moveActiveOption(event.key === "ArrowDown" ? 1 : -1)
+          return
+        }
+        if (event.key === "Home" || event.key === "End") {
+          event.preventDefault()
+          event.stopPropagation()
+          moveActiveOption(event.key === "Home" ? "first" : "last")
+          return
+        }
+        if (
+          event.key === "Enter" &&
+          !event.nativeEvent.isComposing &&
+          activeOption
+        ) {
+          event.preventDefault()
+          event.stopPropagation()
+          toggle(activeOption)
+        }
+      }}
+    />
+  )
+  if (mobile)
+    return (
+      <div className="mobile-relation-filter">
+        <div className="mobile-relation-search">
+          <Search size={18} />
+          {searchInput}
+          {query && (
+            <button
+              type="button"
+              aria-label={t("Clear search")}
+              onClick={() => {
+                setLoading(true)
+                setOptions([])
+                setQuery("")
+              }}
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+        <div
+          role="listbox"
+          id={listboxId}
+          aria-multiselectable={multiple}
+          aria-label={t("{field} relation records", { field: field.name })}
+        >
+          {choices.map((item, index) => {
+            const selected = selectedIdSet.has(item.id)
+            return (
+              <button
+                key={item.id}
+                id={optionId(index)}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  setActiveOptionId(item.id)
+                  toggle(item)
+                }}
+              >
+                <Link size={18} />
+                <span className="flex-1 truncate">{item.title}</span>
+                {selected && <Check size={18} />}
+              </button>
+            )
+          })}
+        </div>
+        {loading ? (
+          <p role="status">{t("Loading…")}</p>
+        ) : error ? (
+          <p role="alert">{error}</p>
+        ) : !choices.length ? (
+          <p>{t("No records found")}</p>
+        ) : null}
+      </div>
+    )
   const triggerLabel =
     selectedValues.length === 0
       ? t("Choose records")
@@ -171,43 +285,7 @@ export function EidosFileQueryRelationFilter({
       <PopoverContent align="start" className="w-80 p-0">
         <div className="relative border-b p-2">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            autoFocus
-            role="combobox"
-            aria-label={t("Search records for {field}", { field: field.name })}
-            aria-autocomplete="list"
-            aria-expanded={open}
-            aria-controls={listboxId}
-            aria-activedescendant={activeDescendantId}
-            aria-busy={loading}
-            className="h-8 pl-8 text-xs"
-            placeholder={t("Search records")}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault()
-                event.stopPropagation()
-                moveActiveOption(event.key === "ArrowDown" ? 1 : -1)
-                return
-              }
-              if (event.key === "Home" || event.key === "End") {
-                event.preventDefault()
-                event.stopPropagation()
-                moveActiveOption(event.key === "Home" ? "first" : "last")
-                return
-              }
-              if (
-                event.key === "Enter" &&
-                !event.nativeEvent.isComposing &&
-                activeOption
-              ) {
-                event.preventDefault()
-                event.stopPropagation()
-                toggle(activeOption)
-              }
-            }}
-          />
+          {searchInput}
         </div>
         <div
           data-eidos-mobile-option-list=""

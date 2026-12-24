@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act } from "react"
+import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import type { EidosFileFieldInfo } from "@eidos.space/eidos-file"
 import {
@@ -159,6 +159,94 @@ describe("EidosFileRecordRelationEditor", () => {
     ).toBe("true")
     expect(container.querySelector('[role="listbox"]')).not.toBeNull()
   })
+
+  it.each([true, false])(
+    "keeps mobile draft labels across search and previews without selecting (multiple %s)",
+    async (multiple) => {
+      const openRelationRecord = vi.fn()
+      const mobileField = {
+        ...field,
+        property: { ...field.property, multiple },
+      }
+      const ada = { id: ADA_ID, title: "Ada Lovelace" }
+      const grace = { id: GRACE_ID, title: "Grace Hopper" }
+      const search = vi.fn(async (_: EidosFileFieldInfo, query: string) =>
+        query === "Ada" ? [ada] : [ada, grace]
+      )
+      function Harness() {
+        const [owners, setOwners] = useState<string | null>(
+          encodeEidosFileRelationIds([ADA_ID])
+        )
+        return (
+          <EidosFileUIProvider
+            interactionMode="mobile"
+            openRelationRecord={openRelationRecord}
+          >
+            <EidosFileRecordRelationEditor
+              inline
+              disabled={false}
+              row={{
+                _id: "one",
+                owners,
+                owners__display: JSON.stringify([ada]),
+              }}
+              field={mobileField}
+              onSearch={search}
+              onChange={async (ids) => setOwners(ids)}
+            />
+          </EidosFileUIProvider>
+        )
+      }
+      await act(async () => root.render(<Harness />))
+      await act(async () => {
+        await vi.waitFor(() => expect(search).toHaveBeenCalled(), {
+          interval: 5,
+        })
+      })
+      const chips = () =>
+        container.querySelector(".eidos-mobile-selected-options")?.textContent
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>(
+            '[aria-label="Open linked record Grace Hopper"]'
+          )!
+          .click()
+      )
+      expect(openRelationRecord).toHaveBeenCalledWith({
+        title: grace.title,
+        rowId: GRACE_ID,
+        tableId: "people",
+      })
+      expect(chips()).toBe("Ada Lovelace")
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            "[role=option][aria-selected=false]"
+          )!
+          .click()
+      )
+      expect(chips()).toBe(
+        multiple ? "Ada LovelaceGrace Hopper" : "Grace Hopper"
+      )
+      const input = container.querySelector("input")!
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )!.set!.call(input, "Ada")
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+      expect(container.querySelectorAll("[role=option]")).toHaveLength(0)
+      await act(async () => {
+        await vi.waitFor(
+          () => expect(search).toHaveBeenCalledWith(mobileField, "Ada"),
+          { interval: 10 }
+        )
+      })
+      expect(container.querySelectorAll("[role=option]")).toHaveLength(1)
+      expect(chips()).toContain("Grace Hopper")
+    }
+  )
 
   it("opens an already linked record without changing the relation", async () => {
     const openRelationRecord = vi.fn()

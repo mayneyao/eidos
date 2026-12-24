@@ -70,7 +70,7 @@ import {
 } from "./eidos-file-value-editor"
 import { eidosFileSelectOptionsProperty as selectOptionsProperty } from "./eidos-file-field-properties"
 import { defaultConfig } from "./grid-default-config"
-import { EIDOS_FILE_EMPTY_STAT_ICON } from "./header-icons"
+import { EIDOS_FILE_EMPTY_STAT_ICON, mobileHeaderIcons } from "./header-icons"
 import {
   type UndoRedoCommand,
   type UndoRedoEdit,
@@ -344,6 +344,7 @@ export interface EidosFileGridProps {
     ranges: EidosFileRowRange[]
   ) => Promise<EidosFileGridDeleteResult | void> | void
   onViewUpdate?: (changes: UpdateEidosFileViewInput) => Promise<void> | void
+  filterSearch?: string
   filterSource?: EidosFileEditorDataSource
   onError?: (error: unknown) => void
 }
@@ -499,11 +500,16 @@ function viewColumnStats(
 function columnStatHint(
   result: EidosFileColumnStatResult,
   field: EidosFileFieldInfo,
-  locale?: string
+  locale?: string,
+  mobileLabel?: string
 ): string {
-  const label = eidosFileColumnStatLabel(result.type)
-  if (result.value === null) return `${label}: —`
-  if (typeof result.value === "string") return `${label}: ${result.value}`
+  // Keep the result visible even when Glide clips a narrow touch column.
+  const format = (value: string) =>
+    mobileLabel
+      ? `${value} · ${mobileLabel}`
+      : `${eidosFileColumnStatLabel(result.type)}: ${value}`
+  if (result.value === null) return format("—")
+  if (typeof result.value === "string") return format(result.value)
   const percentage =
     result.type === "percent-checked" || result.type === "percent-unchecked"
   const maximumFractionDigits = result.type === "average" || percentage ? 2 : 12
@@ -514,9 +520,9 @@ function columnStatHint(
     (result.type === "min" || result.type === "max") &&
     (field.type === "date" || field.type === "datetime")
   ) {
-    return `${label}: ${value}`
+    return format(value)
   }
-  return `${label}: ${value}${percentage ? "%" : ""}`
+  return format(`${value}${percentage ? "%" : ""}`)
 }
 
 export const EidosFileGrid = memo(function EidosFileGrid({
@@ -565,6 +571,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   onDeleteField,
   onRequestDeleteRows,
   onViewUpdate,
+  filterSearch,
   filterSource,
   onError,
 }: EidosFileGridProps) {
@@ -607,8 +614,26 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   } | null>(null)
   const defaultTheme = useEidosFileGridThemeForElement(themeName, containerRef)
   const theme = useMemo(
-    () => ({ ...defaultTheme, ...gridTheme }),
-    [defaultTheme, gridTheme]
+    () => ({
+      ...defaultTheme,
+      ...(interactionMode === "mobile"
+        ? {
+            mobileTags: true,
+            baseFontStyle: "14px",
+            headerFontStyle: "600 13px",
+            cellHorizontalPadding: 12,
+            ...(themeName === "dark"
+              ? {}
+              : {
+                  bgHeader: "#f3f5fa",
+                  textHeader: "#758198",
+                  borderColor: "#e8ecf4",
+                }),
+          }
+        : {}),
+      ...gridTheme,
+    }),
+    [defaultTheme, gridTheme, interactionMode, themeName]
   )
   const codeFontFamily = useMemo(() => {
     if (typeof document === "undefined") return undefined
@@ -1835,19 +1860,86 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         )
         return {
           ...column,
-          width: columnPixelWidth(widths[fieldId], baseWidth),
+          // Glide reserves the trailing header area for a separate menu click.
+          // On touch the entire header opens the same field sheet.
+          ...(interactionMode === "mobile" ? { hasMenu: false } : {}),
+          width:
+            interactionMode === "mobile" && widths[fieldId] == null
+              ? field.isRecordLabel
+                ? 108
+                : field.type === "select"
+                  ? 84
+                  : field.type === "text"
+                    ? 108
+                    : Math.min(144, baseWidth)
+              : columnPixelWidth(widths[fieldId], baseWidth),
           ...(stat && configured?.type === stat.type
             ? {
                 trailingRowOptions: {
-                  hint: columnStatHint(stat, field, displayLocale),
+                  hint: columnStatHint(
+                    stat,
+                    field,
+                    displayLocale,
+                    interactionMode === "mobile"
+                      ? t(eidosFileColumnStatLabel(stat.type))
+                      : undefined
+                  ),
                   addIcon: EIDOS_FILE_EMPTY_STAT_ICON,
                 },
               }
             : {}),
         }
       }),
-    [columnStatConfigs, columnStatResults, displayLocale, fields, widths]
+    [
+      columnStatConfigs,
+      columnStatResults,
+      t,
+      displayLocale,
+      fields,
+      widths,
+      interactionMode,
+    ]
   )
+  const mobileSortHeader = useMemo<DataEditorProps["drawHeader"]>(() => {
+    if (interactionMode !== "mobile" || !view?.sorts.length) return
+    const priorities = new Map(
+      view.sorts.map((sort, index) => [sort.field, index + 1])
+    )
+    const byColumn = new Map(
+      fields.map((field) => [
+        field.tableColumnName,
+        priorities.get(eidosFileFieldKey(field)),
+      ])
+    )
+    return ({ ctx, column, rect, theme, isSelected }, drawContent) => {
+      const rank = column.id && byColumn.get(column.id)
+      if (!rank || rect.width < 48) return drawContent()
+      const label = String(rank)
+      const end = rect.x + rect.width
+      const iconWidth = column.icon ? Math.ceil(theme.headerIconSize * 1.3) : 0
+      ctx.save()
+      ctx.font = theme.headerFontStyle + " " + theme.fontFamily
+      const afterTitle =
+        rect.x +
+        theme.cellHorizontalPadding +
+        iconWidth +
+        ctx.measureText(column.title).width +
+        5
+      const x = Math.min(afterTitle, end - 8 - label.length * 7)
+      ctx.beginPath()
+      ctx.rect(rect.x, rect.y, x - rect.x - 3, rect.height)
+      ctx.clip()
+      drawContent()
+      ctx.restore()
+      ctx.save()
+      ctx.fillStyle = isSelected ? theme.accentFg : theme.accentColor
+      ctx.font = "600 11px " + theme.fontFamily
+      ctx.textBaseline = "middle"
+      ctx.textAlign = "left"
+      ctx.fillText(label, x, rect.y + rect.height / 2)
+      ctx.restore()
+    }
+  }, [interactionMode, view?.sorts, fields])
   const previewColumns = useMemo(() => {
     if (insertColumnIndex === null) return columns
     const visible = [...columns]
@@ -1879,6 +1971,9 @@ export const EidosFileGrid = memo(function EidosFileGrid({
   const gridConfig = useMemo(
     () => ({
       ...defaultConfig,
+      ...(interactionMode === "mobile"
+        ? { headerIcons: mobileHeaderIcons }
+        : {}),
       trailingRowOptions:
         interactionMode === "mobile"
           ? {
@@ -2001,7 +2096,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         timeZone,
         codeFontFamily,
         calendarTimeZoneData,
-        displayLocale
+        displayLocale,
+        interactionMode === "mobile" ? locale : undefined
       )
       if (
         interactionMode !== "mobile" &&
@@ -2182,6 +2278,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
       codeFontFamily,
       pastePreview,
       displayLocale,
+      locale,
       fields,
       gridWriteLocked,
       onImportFiles,
@@ -4180,7 +4277,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           )
         : null}
       <div
-        className={`relative min-w-0 flex-1 overflow-hidden ${showRowMarkers ? "" : "pl-2"}`}
+        className={`relative min-w-0 flex-1 overflow-hidden ${showRowMarkers || interactionMode === "mobile" ? "" : "pl-2"}`}
         {...(interactionMode === "mobile" ? touchCapture : {})}
         ref={(element) => {
           if (element) element.inert = insertColumnIndex !== null
@@ -4220,6 +4317,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             ref={gridRef}
             theme={theme}
             columns={previewColumns}
+            drawHeader={mobileSortHeader}
             rows={
               pastePreview
                 ? Math.max(
@@ -4228,9 +4326,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                   )
                 : rowCount
             }
+            headerHeight={interactionMode === "mobile" ? 44 : undefined}
             rowHeight={
               interactionMode === "mobile"
-                ? Math.max(48, viewRowHeight(view))
+                ? Math.max(53, viewRowHeight(view))
                 : viewRowHeight(view)
             }
             freezeColumns={freezeColumns}
@@ -4253,7 +4352,7 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             }
             onVisibleRegionChanged={onVisibleRegionChanged}
             onItemHovered={onItemHovered}
-            drawFocusRing={!surfaceVisible}
+            drawFocusRing={interactionMode !== "mobile" && !surfaceVisible}
             customRenderers={EIDOS_FILE_GRID_CUSTOM_RENDERERS}
             provideEditor={provideEditor}
             isOutsideClick={scalarEditor.isOutsideClick}
@@ -4300,7 +4399,10 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             ]}
             fillHandle={!gridWriteLocked}
             gridSelection={
-              insertColumnIndex !== null
+              insertColumnIndex !== null ||
+              (interactionMode === "mobile" &&
+                !searchHighlightRegions.length &&
+                !mobileCell)
                 ? {
                     rows: CompactSelection.empty(),
                     columns: CompactSelection.empty(),
@@ -4336,12 +4438,20 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                         (gridWriteLocked || !isEidosFileFieldWritable(field)))
                     )
                       return
-                    // Every custom cell uses the touch sheet. Standard cells keep
-                    // Glide's in-place editing, including direct checkbox toggles.
+                    // Keep direct checkbox toggles and URL activation in the grid.
                     const cell = getCellContent([columnIndex, rowIndex])
-                    if (cell.kind !== GridCellKind.Custom) return
+                    if (
+                      cell.kind !== GridCellKind.Custom &&
+                      !["text", "integer", "number"].includes(field.type)
+                    )
+                      return
                     if (field.type === "relation" && !onSearchRelation) return
-                    if (cell.readonly && field.type !== "relation") return
+                    if (
+                      "readonly" in cell &&
+                      cell.readonly &&
+                      field.type !== "relation"
+                    )
+                      return
                     event.preventDefault()
                     setMobileCell({ field, row, rowIndex })
                   }
@@ -4361,7 +4471,9 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               // Glide counts the trailing row whenever this callback exists.
               // Keep its footprint during a command; appendRow guards the write.
               interactionMode === "mobile"
-                ? appendRow
+                ? columnStatConfigs.length
+                  ? appendRow
+                  : undefined
                 : gridReadOnly || !canInsertRow
                   ? undefined
                   : appendRow
@@ -4391,6 +4503,19 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             rightElementProps={{ fill: true }}
           />
         </GridSurfaceVisibility.Provider>
+        {interactionMode === "mobile" &&
+          !gridWriteLocked &&
+          rowCount > 0 &&
+          !columnStatConfigs.length &&
+          hasHorizontalScroll &&
+          fields.some(isEidosFileFieldWritable) && (
+            <div
+              className="mobile-grid-hint"
+              style={{ top: 44 + rowCount * Math.max(53, viewRowHeight(view)) }}
+            >
+              {t("Tap a cell to edit. Swipe horizontally for more fields.")}
+            </div>
+          )}
         {canManualRowOrder &&
           showRowMarkers &&
           interactionMode !== "mobile" &&
@@ -4436,6 +4561,34 @@ export const EidosFileGrid = memo(function EidosFileGrid({
               gridWriteLocked || !isEidosFileFieldWritable(mobileCell.field)
             }
             row={mobileCell.row}
+            fields={
+              gridWriteLocked
+                ? []
+                : fields.filter(
+                    (item) =>
+                      isEidosFileFieldWritable(item) &&
+                      (item.type !== "relation" || !!onSearchRelation)
+                  )
+            }
+            onMove={(field, row) => {
+              const column = fields.indexOf(field)
+              const index = mobileCell.rowIndex
+              if (column >= 0 && rowsRef.current.get(index)?._id === row._id) {
+                history.onGridSelectionChange({
+                  rows: CompactSelection.empty(),
+                  columns: CompactSelection.empty(),
+                  current: {
+                    cell: [column, index],
+                    range: { x: column, y: index, width: 1, height: 1 },
+                    rangeStack: [],
+                  },
+                })
+                gridRef.current?.scrollTo(column, index, "horizontal")
+              }
+              setMobileCell((current) =>
+                current === mobileCell ? { ...current, field, row } : current
+              )
+            }}
             onCreateOptions={
               !gridWriteLocked && canAlterSchema && onFieldUpdate
                 ? async (options) => {
@@ -4461,10 +4614,14 @@ export const EidosFileGrid = memo(function EidosFileGrid({
                 mobileCell.field,
                 value
               )
-              rowsRef.current.set(mobileCell.rowIndex, result.row)
+              if (
+                rowsRef.current.get(mobileCell.rowIndex)?._id === result.row._id
+              )
+                rowsRef.current.set(mobileCell.rowIndex, result.row)
               setRowCount(result.rowCount)
               setCacheRevision((current) => current + 1)
               refreshColumnStats()
+              return result.row
             }}
           />
         )}
@@ -4547,6 +4704,14 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           canEditStructure={!gridWriteLocked && canAlterSchema}
           filter={view?.filter ?? null}
           source={filterSource}
+          columnContext={{
+            tableId: table.table.id,
+            label:
+              table.table.name +
+              " · " +
+              (view?.name && view.name !== "Grid" ? view.name : t("Grid")),
+            search: filterSearch,
+          }}
           tables={tables}
           onFilterChange={(filter) => onViewUpdate?.({ filter })}
           statType={fieldStatType}

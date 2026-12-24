@@ -498,6 +498,60 @@ describe("EidosFileRecordCard", () => {
     expect(document.querySelector("[data-eidos-file-record-menu]")).toBeNull()
   })
 
+  it("separates kanban destinations from destructive actions on mobile", async () => {
+    eidosFileUiMocks.useEidosFileUI.mockReturnValue({
+      themeName: "light",
+      interactionMode: "mobile",
+      translate: eidosFileUiMocks.translate,
+    })
+    try {
+      await act(async () =>
+        root.render(
+          <EidosFileRecordCard
+            row={{ _id: "r", title: "Task" }}
+            fields={fields}
+            view={{ ...view, type: "kanban" }}
+            onOpen={() => {}}
+            onDelete={vi.fn()}
+            onMove={vi.fn()}
+            disabledMoveOptionId="todo"
+            moveOptions={[
+              { id: "todo", label: "To do", color: "blue" },
+              { id: "done", label: "Done" },
+            ]}
+          />
+        )
+      )
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>("[data-board-move] button")!
+          .click()
+      )
+      const sheet = document.querySelector(".eidos-mobile-cell-sheet")!
+      expect(
+        sheet.querySelector<HTMLButtonElement>('[aria-current="true"]')
+          ?.disabled
+      ).toBe(true)
+      expect(
+        sheet.querySelector('[data-eidos-file-option-color="blue"]')
+          ?.textContent
+      ).toBe("To do")
+      expect(sheet.textContent).not.toContain("Delete record")
+      await act(async () =>
+        sheet
+          .querySelector<HTMLButtonElement>(".mobile-board-secondary")!
+          .click()
+      )
+      expect(sheet.textContent).toContain("Delete record")
+    } finally {
+      eidosFileUiMocks.useEidosFileUI.mockReturnValue({
+        themeName: "light",
+        interactionMode: "desktop",
+        translate: eidosFileUiMocks.translate,
+      })
+    }
+  })
+
   it("offers mobile card actions and group moves in a bottom sheet", async () => {
     eidosFileUiMocks.useEidosFileUI.mockReturnValue({
       themeName: "light",

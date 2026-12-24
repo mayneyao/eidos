@@ -359,6 +359,49 @@ describe("EidosFileCalendarView", () => {
     expect(open).toHaveBeenCalledWith(rows[1])
   })
 
+  it("jumps to the nearest valid day across leap years without changing the week layout", async () => {
+    contextMocks.interactionMode = "mobile"
+    vi.setSystemTime(new Date(2028, 0, 31, 12))
+    const onLayoutChange = vi.fn()
+    await act(async () => {
+      root.render(
+        <EidosFileCalendarView
+          table={table}
+          view={view}
+          loadRows={calendarLoader([])}
+          onLayoutChange={onLayoutChange}
+        />
+      )
+      await settleCalendarLoad()
+    })
+    const press = async (selector: string) => {
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>(selector)!.click()
+        await settleCalendarLoad()
+      })
+    }
+    const selected = () =>
+      container
+        .querySelector("[data-eidos-file-calendar-day][aria-pressed=true]")
+        ?.getAttribute("data-eidos-file-calendar-day")
+    await press(".mobile-month-trigger")
+    await press('.mobile-month-grid [data-month="2"]')
+    expect(selected()).toBe("2028-02-29")
+    await press(".mobile-calendar-switch")
+    await press(".mobile-month-trigger")
+    await press(".mobile-month-picker header button:last-child")
+    await press(".mobile-month-cancel")
+    expect(selected()).toBe("2028-02-29")
+    await press(".mobile-month-trigger")
+    await press(".mobile-month-picker header button:last-child")
+    await press('.mobile-month-grid [data-month="2"]')
+    expect(selected()).toBe("2029-02-28")
+    expect(
+      container.querySelectorAll("[data-eidos-file-calendar-day]")
+    ).toHaveLength(7)
+    expect(onLayoutChange).toHaveBeenCalledTimes(1)
+  })
+
   it("pages the selected mobile day and anchors week layout to that selection", async () => {
     contextMocks.interactionMode = "mobile"
     const rows = Array.from({ length: 8 }, (_, index) => ({
@@ -390,6 +433,15 @@ describe("EidosFileCalendarView", () => {
     expect(
       agenda.querySelectorAll(".eidos-mobile-calendar-record")
     ).toHaveLength(4)
+    expect(agenda.querySelector("h3")?.textContent).toContain("8 records")
+    expect(
+      container.querySelectorAll(
+        '[data-eidos-file-calendar-day="2026-08-24"] .eidos-mobile-calendar-marker i'
+      )
+    ).toHaveLength(3)
+    expect(
+      container.querySelector(".mobile-calendar-switch")?.textContent
+    ).toBe("Collapse to week")
     await act(async () => {
       Array.from(agenda.querySelectorAll("button"))
         .find((button) => button.textContent === "Load more")!
@@ -400,12 +452,15 @@ describe("EidosFileCalendarView", () => {
       agenda.querySelectorAll(".eidos-mobile-calendar-record")
     ).toHaveLength(8)
     await act(async () => {
-      Array.from(container.querySelectorAll<HTMLButtonElement>("header button"))
-        .find((button) => button.textContent === "Week")!
+      container
+        .querySelector<HTMLButtonElement>(".mobile-calendar-switch")!
         .click()
       await settleCalendarLoad()
     })
     expect(onLayoutChange).toHaveBeenCalledWith("week")
+    expect(
+      container.querySelector(".mobile-calendar-switch")?.textContent
+    ).toBe("Expand to month")
     expect(
       container.querySelectorAll("[data-eidos-file-calendar-day]")
     ).toHaveLength(7)

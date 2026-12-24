@@ -54,3 +54,48 @@ export function useMobileBack(
     }
   }, [interactionMode, Boolean(handler)])
 }
+
+declare global {
+  interface Window {
+    eidosDismissOverlay?: () => void
+  }
+}
+
+export function useMobileOverlay(
+  request: (method: string, params: Record<string, unknown>) => Promise<unknown>
+) {
+  useEffect(() => {
+    // Radix portals mount directly under body. Avoid observing edits inside the grid.
+    const layers = () =>
+      window.document.body.querySelectorAll(
+        ":scope > .eidos-mobile-cell-backdrop, :scope > [data-eidos-mobile-backdrop]"
+      )
+    let depth = 0
+    let fullPage = false
+    const observer = new MutationObserver(() => {
+      // Each full-page editor consumes its own backdrop, including nested pickers.
+      const pages = window.document.body.querySelectorAll(
+        ":scope > [data-choice-page], :scope > [data-mobile-property-route]"
+      )
+      const nextPage = pages.length > 0
+      const next = Math.max(0, layers().length - pages.length)
+      if (next === depth && nextPage === fullPage) return
+      depth = next
+      fullPage = nextPage
+      void request("editor.overlay", { depth, fullPage }).catch(() => {})
+    })
+    observer.observe(window.document.body, { childList: true })
+    window.eidosDismissOverlay = () => {
+      // Never let a late native tap fall through to a record or file Back handler.
+      if (
+        [...layers()].some((node) => node.getAttribute("data-state") === "open")
+      ) {
+        handleMobileBack()
+      }
+    }
+    return () => {
+      observer.disconnect()
+      delete window.eidosDismissOverlay
+    }
+  }, [request])
+}

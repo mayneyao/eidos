@@ -7,6 +7,7 @@ import type {
 } from "@eidos.space/eidos-file"
 import type { EidosFileEditorDataSource } from "./data-source"
 import { EidosFileUIProvider } from "./context"
+import { MobileRecordSearch } from "./mobile-toolbar"
 import { MobileViewSettings } from "./mobile-view-settings"
 import { useMobilePlugins } from "./mobile-plugins"
 
@@ -87,6 +88,7 @@ it("edits plugin configuration inside the one mobile settings sheet and preserve
     return (
       <EidosFileUIProvider interactionMode="mobile" locale="zh">
         <MobileViewSettings
+          search={<MobileRecordSearch value="" onChange={vi.fn()} />}
           source={{ updateView } as unknown as EidosFileEditorDataSource}
           table={table}
           tables={[table]}
@@ -102,6 +104,16 @@ it("edits plugin configuration inside the one mobile settings sheet and preserve
   const root = createRoot(host)
   try {
     await act(async () => root.render(<Harness />))
+    const actions = host.querySelectorAll(".mobile-query-bar > button")
+    expect(actions).toHaveLength(4)
+    expect(actions[0]?.getAttribute("aria-label")).toBe("搜索记录")
+    expect(
+      actions[1]?.hasAttribute("data-eidos-file-query-filter-trigger")
+    ).toBe(true)
+    expect(actions[2]?.hasAttribute("data-eidos-file-query-sort-trigger")).toBe(
+      true
+    )
+    expect(actions[3]?.getAttribute("aria-label")).toBe("管理字段")
     await act(async () =>
       host.querySelector<HTMLButtonElement>('[aria-label="视图设置"]')!.click()
     )

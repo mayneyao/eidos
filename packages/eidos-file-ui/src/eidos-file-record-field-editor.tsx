@@ -11,11 +11,22 @@ import type {
   EidosFileSqlPrimitive,
 } from "@eidos.space/eidos-file"
 import {
+  assertInt64Decimal,
   decodeEidosFileMultiSelectValues,
   encodeEidosFileMultiSelectValues,
   projectEidosFileCalendarInstant,
 } from "@eidos.space/eidos-file"
-import { Check, ChevronDown, ExternalLink, Plus, Star, X } from "lucide-react"
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Link2,
+  ExternalLink,
+  Plus,
+  Star,
+  X,
+} from "lucide-react"
 
 import { useEidosFileUI } from "./context"
 import { getEidosFileUIFormattingLocale } from "./i18n"
@@ -37,7 +48,12 @@ import {
 import { Textarea } from "./ui/primitives"
 import { SelectOptionItem } from "./ui/select-option-item"
 
-import { eidosFileSelectOptions } from "./eidos-file-field-properties"
+import {
+  eidosFileSelectOptions,
+  formatEidosFileNumber,
+  eidosFileNumberProperty,
+  eidosFileOptionColor,
+} from "./eidos-file-field-properties"
 import { cn } from "./lib/cn"
 import { useEidosFileAutosizedText } from "./eidos-file-text-height"
 import { eidosFileUrlIsActivatable } from "./eidos-file-url-activation"
@@ -63,6 +79,16 @@ function dateTimeInputValue(
   )
 }
 
+function mobileIntegerValue(draft: string) {
+  if (!draft) return null
+  if (!/^[+-]?\d+$/.test(draft)) return undefined
+  try {
+    return assertInt64Decimal(BigInt(draft).toString())
+  } catch {
+    return undefined
+  }
+}
+
 function sanitizeNumericDraft(value: string, allowDecimal: boolean): string {
   const compact = value.replace(/\s+/g, "")
   const negative = compact.startsWith("-")
@@ -81,7 +107,12 @@ type FieldEditorProps = {
   /** A new unsaved record whose absent keys are omitted create inputs, not unloaded projections. */
   isNewRecord?: boolean
   placeholder?: string
-  appearance?: "field" | "record-title" | "record-property" | "compact"
+  appearance?:
+    | "field"
+    | "record-title"
+    | "record-property"
+    | "compact"
+    | "mobile-page"
   disabled: boolean
   /** Serialize commits without dimming the record or removing input focus. */
   readOnly?: boolean
@@ -89,6 +120,7 @@ type FieldEditorProps = {
   /** The host creates the catalog option and selects it for this record. */
   onCreateOption?: (name: string) => Promise<void>
   onEnter?: () => void
+  onIntegerError?: (invalid: boolean) => void
   commitRef?: MutableRefObject<((explicit?: boolean) => boolean) | null>
 }
 
@@ -132,6 +164,7 @@ function FieldEditorControl({
   onCreateOption,
   onEnter,
   commitRef,
+  onIntegerError,
   initialDraft,
   overlay,
 }: FieldEditorProps & InlineOptions & { inspector?: boolean }) {
@@ -144,6 +177,7 @@ function FieldEditorControl({
     translate: t,
     calendarTimeZoneData,
   } = useEidosFileUI()
+  const mobilePage = appearance === "mobile-page"
   const mobileTitle =
     appearance === "record-title" && interactionMode === "mobile"
   const [focused, setFocused] = useState(false)
@@ -192,6 +226,12 @@ function FieldEditorControl({
     }
     return initialDraft
   })
+  const integerPage = mobilePage && field.type === "integer"
+  const integerValue = integerPage ? mobileIntegerValue(draft) : null
+  const invalidInteger = integerValue === undefined
+  useLayoutEffect(() => {
+    onIntegerError?.(invalidInteger)
+  }, [invalidInteger, onIntegerError])
   useEidosFilePendingEdit(
     draft !== savedDraft ||
       Boolean(datetimeError || numberError || urlError || optionError) ||
@@ -258,6 +298,11 @@ function FieldEditorControl({
         )
       return true
     }
+    if (integerPage) {
+      if (integerValue === undefined) return false
+      void onChange(integerValue)
+      return true
+    }
     let next: EidosFileSqlPrimitive = draft.trim().length > 0 ? draft : null
     if (
       field.type === "text" ||
@@ -321,6 +366,8 @@ function FieldEditorControl({
     return true
   }
   const commitOnBlur = (event: React.FocusEvent<HTMLElement>) => {
+    // Full-page editors keep the raw input until the explicit Done action.
+    if (mobilePage) return
     if (
       overlay &&
       event.relatedTarget instanceof Element &&
@@ -397,6 +444,10 @@ function FieldEditorControl({
     )
       return (
         <div
+          data-can-clear={
+            (appearance === "record-property" && field.nullable !== false) ||
+            undefined
+          }
           className={
             inspector
               ? "flex min-h-[34px] items-center gap-1"
@@ -1001,6 +1052,7 @@ function FieldEditorControl({
         aria-label={field.name}
         placeholder={placeholder}
         aria-invalid={
+          invalidInteger ||
           (field.type === "datetime" && Boolean(datetimeError)) ||
           ((field.type === "number" ||
             field.type === "integer" ||
@@ -1022,13 +1074,17 @@ function FieldEditorControl({
             : appearance === "record-property"
               ? "h-11 min-w-0 w-full rounded-none border-0 px-0 text-base shadow-none placeholder:text-muted-foreground/80 focus-visible:ring-0"
               : "h-8 text-xs",
-          field.type === "url" ? "pr-9" : "",
+          field.type === "url" && appearance !== "record-property"
+            ? "pr-9"
+            : "",
         ].join(" ")}
         onFocus={inspector ? () => setFocused(true) : undefined}
         onChange={(event) => {
           const next =
             field.type === "integer"
-              ? sanitizeNumericDraft(event.target.value, false)
+              ? mobilePage
+                ? event.target.value
+                : sanitizeNumericDraft(event.target.value, false)
               : field.type === "number"
                 ? sanitizeNumericDraft(event.target.value, true)
                 : event.target.value
@@ -1081,6 +1137,33 @@ function FieldEditorControl({
         }}
       />
     )
+    if (mobilePage && field.type === "url") {
+      return (
+        <MobileUrlInput draft={draft} disabled={writeLocked}>
+          {input}
+        </MobileUrlInput>
+      )
+    }
+    if (mobilePage && (field.type === "number" || field.type === "integer")) {
+      return (
+        <div className="mobile-scalar">
+          <span>
+            {field.type === "integer" ? t("Integer") : t("Raw value")}
+          </span>
+          {input}
+          {numberError && <p role="alert">{numberError}</p>}
+          <MobileNumberTools
+            field={field}
+            draft={draft}
+            disabled={writeLocked}
+            update={(next) => {
+              setDraft(next)
+              setNumberError(null)
+            }}
+          />
+        </div>
+      )
+    }
     if (field.type === "url") {
       return (
         <div className="min-w-0">
@@ -1142,8 +1225,22 @@ function FieldEditorControl({
       field.type === "rating"
     ) {
       return (
-        <div className="min-w-0">
+        <div
+          className={cn(
+            "min-w-0",
+            appearance === "record-property" &&
+              field.type === "number" &&
+              "mobile-inline-number"
+          )}
+        >
           {input}
+          {appearance === "record-property" &&
+            field.type === "number" &&
+            !numberError &&
+            draft !== "" &&
+            Number.isFinite(Number(draft)) && (
+              <MobileNumberPreview field={field} draft={draft} />
+            )}
           {numberError ? (
             <p
               role={inspector ? "alert" : undefined}
@@ -1159,4 +1256,166 @@ function FieldEditorControl({
   }
 
   return null
+}
+
+export function MobileNumberPreview({
+  field,
+  draft,
+}: {
+  field: EidosFileFieldInfo
+  draft: string
+}) {
+  const { translate: t, themeName, locale } = useEidosFileUI()
+  const integer = field.type === "integer"
+  const value = Number(draft)
+  const property = eidosFileNumberProperty(field)
+  const valid = draft !== "" && Number.isFinite(value)
+  const formatted = integer
+    ? draft
+    : valid
+      ? formatEidosFileNumber(
+          value,
+          field,
+          getEidosFileUIFormattingLocale(locale)
+        )
+      : ""
+  return (
+    <output>
+      {valid && !integer && property.showAs === "bar" && (
+        <span className="mobile-number-track">
+          <span
+            style={{
+              width:
+                Math.max(0, Math.min(1, value / property.divideBy)) * 100 + "%",
+              backgroundColor: eidosFileOptionColor(property.color, themeName),
+            }}
+          />
+        </span>
+      )}
+      {!valid
+        ? t("Empty")
+        : integer || property.showAs !== "bar" || property.showNumber
+          ? formatted
+          : null}
+    </output>
+  )
+}
+
+function MobileNumberTools({
+  field,
+  draft,
+  disabled,
+  update,
+}: {
+  field: EidosFileFieldInfo
+  draft: string
+  disabled: boolean
+  update(value: string): void
+}) {
+  const { translate: t } = useEidosFileUI()
+  const integer = field.type === "integer"
+  const value = Number(draft)
+  const valid =
+    draft !== "" &&
+    (integer ? mobileIntegerValue(draft) !== undefined : Number.isFinite(value))
+  const step = (delta: number) => {
+    if (integer) {
+      update(String(BigInt(draft || "0") + BigInt(delta)))
+    } else {
+      const next = value + delta
+      if (!Number.isFinite(next)) return
+      // Preserve the typed decimal places when stepping by a whole unit.
+      const places = draft.split(".")[1]?.length ?? 0
+      update(
+        places > 0 && places <= 15 && !/e/i.test(draft)
+          ? next.toFixed(places)
+          : String(next)
+      )
+    }
+  }
+  return (
+    <>
+      <div className="mobile-number-actions">
+        <button
+          disabled={disabled}
+          onClick={() =>
+            update(draft.startsWith("-") ? draft.slice(1) : "-" + draft)
+          }
+        >
+          ±
+        </button>
+        <button
+          disabled={disabled || (!!draft && !valid)}
+          onClick={() => step(-1)}
+        >
+          − 1
+        </button>
+        <button
+          disabled={disabled || (!!draft && !valid)}
+          onClick={() => step(1)}
+        >
+          ＋ 1
+        </button>
+      </div>
+      <span>{t("Display value")}</span>
+      <MobileNumberPreview field={field} draft={draft} />
+      <p>
+        {integer
+          ? t("Whole numbers only.")
+          : t("Formatted using the field settings.")}
+      </p>
+    </>
+  )
+}
+
+function MobileUrlInput({
+  draft,
+  disabled,
+  children,
+}: {
+  draft: string
+  disabled: boolean
+  children: React.ReactNode
+}) {
+  const { translate: t, activateUrl } = useEidosFileUI()
+  const [status, setStatus] = useState("")
+  useEffect(() => setStatus(""), [draft])
+  return (
+    <div className="mobile-scalar">
+      <span>{t("URL")}</span>
+      {children}
+      {activateUrl && (
+        <button
+          disabled={disabled || !eidosFileUrlIsActivatable(draft)}
+          onClick={async () => {
+            try {
+              await activateUrl(draft)
+            } catch {
+              setStatus(t("Could not open URL. Try again."))
+            }
+          }}
+        >
+          <Link2 size={18} />
+          {t("Open URL")}
+          <ChevronRight size={16} />
+        </button>
+      )}
+      <button
+        disabled={disabled || !draft}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(draft)
+            setStatus(t("Copied"))
+          } catch {
+            setStatus(t("Copy failed"))
+          }
+        }}
+      >
+        <Copy size={18} />
+        {t("Copy address")}
+        <ChevronRight size={16} />
+      </button>
+      {status && <p role="status">{status}</p>}
+    </div>
+  )
 }

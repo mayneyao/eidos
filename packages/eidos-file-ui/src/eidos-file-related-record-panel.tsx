@@ -12,7 +12,7 @@ import type {
   RecordNeighbors,
 } from "@eidos.space/eidos-file"
 
-import type { EidosFileRelationRecordTarget } from "./context"
+import { useEidosFileUI, type EidosFileRelationRecordTarget } from "./context"
 import type { EidosFileEditorDataSource } from "./data-source"
 import { useEidosFileCalendarExecution } from "./eidos-file-calendar-context"
 import {
@@ -125,6 +125,7 @@ export function EidosFileRelatedRecordPanel({
   // Key results by query value, row and revision so old neighbors cannot be used
   // while a new lookup is pending. Equivalent host renders do not restart reads.
   const calendar = useEidosFileCalendarExecution()
+  const mobile = useEidosFileUI().interactionMode === "mobile"
   const queryKey = JSON.stringify(
     query && !query.calendar && calendar ? { ...query, calendar } : query
   )
@@ -140,6 +141,7 @@ export function EidosFileRelatedRecordPanel({
     key: string
     source: EidosFileEditorDataSource
     result: RecordNeighbors
+    position?: string
   } | null>(null)
   const onNavigateRef = useRef(onNavigate)
   onNavigateRef.current = onNavigate
@@ -156,7 +158,39 @@ export function EidosFileRelatedRecordPanel({
           target.rowId,
           JSON.parse(queryKey) as EidosFileRowQuery
         )
-        if (active) setNavigation({ key: navigationKey, source, result })
+        if (!active) return
+        setNavigation({ key: navigationKey, source, result })
+        // A missing position must never disable the Runtime's next/previous actions.
+        if (mobile && result.found && source.getRowIndex) {
+          const query = JSON.parse(queryKey) as EidosFileRowQuery
+          try {
+            const index = await source.getRowIndex(
+              table.table.id,
+              target.rowId,
+              query
+            )
+            if (!active || index === null) return
+            const page = await source.getPage(
+              table.table.id,
+              index,
+              1,
+              query,
+              undefined,
+              undefined,
+              { columns: [], includeRelationDisplays: false }
+            )
+            if (active && page.rows[0]?._id === target.rowId) {
+              setNavigation({
+                key: navigationKey,
+                source,
+                result,
+                position: index + 1 + " / " + page.total,
+              })
+            }
+          } catch {
+            // Optional position is not supported by every host.
+          }
+        }
       } catch (error) {
         if (active) {
           setNavigation(null)
@@ -174,6 +208,7 @@ export function EidosFileRelatedRecordPanel({
     queryKey,
     navigationKey,
     canNavigate,
+    mobile,
   ])
   const neighbors =
     canNavigate &&
@@ -222,6 +257,7 @@ export function EidosFileRelatedRecordPanel({
       preserveContentWhileLoading={inspectorHasCompleteRow}
       loadError={inspectorLoadError}
       onRetryLoad={retryInspectorRow}
+      recordPosition={neighbors ? navigation?.position : undefined}
       onPreviousRecord={
         neighbors?.previousId
           ? () => onNavigateRef.current?.(neighbors.previousId!)
@@ -259,6 +295,11 @@ export function EidosFileRelatedRecordPanel({
               )
               if (updated) setRecordFields(updated.fields)
               onSnapshot?.(snapshot)
+              if (
+                mobile &&
+                (field.type === "formula" || field.type === "lookup")
+              )
+                retryInspectorRow()
             }
           : undefined
       }

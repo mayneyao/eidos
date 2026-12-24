@@ -1,3 +1,4 @@
+import { SelectOptionItem } from "./ui/select-option-item"
 import {
   memo,
   useCallback,
@@ -23,6 +24,8 @@ import {
   decodeEidosFileMultiSelectValues,
 } from "@eidos.space/eidos-file"
 import {
+  CalendarDays,
+  ChevronDown,
   Check,
   Eye,
   FileText,
@@ -46,7 +49,10 @@ import {
 } from "./eidos-file-entry-surface"
 import { cn } from "./lib/cn"
 import { Button } from "./ui/primitives"
-import { EidosFileRecordContextMenu } from "./eidos-file-record-actions"
+import {
+  EidosFileRecordContextMenu,
+  useMobileRecordHold,
+} from "./eidos-file-record-actions"
 import { useEidosFileUndo } from "./eidos-file-undo-scope"
 import {
   DropdownMenu,
@@ -67,11 +73,14 @@ import { eidosFileFieldDisplayName } from "./eidos-file-field-visibility"
 import {
   createEidosFileRecordCardLayout,
   layoutForCoverRow,
+  isEidosFileRecordCoverField,
   selectEidosFileRecordCardFields,
   type EidosFileRecordCardFieldLayout,
   type EidosFileRecordCardLayout,
 } from "./eidos-file-record-card-layout"
 import {
+  mobileRecordDate,
+  spaceMobileDate,
   recordDisplayText,
   eidosFileRecordTitle,
 } from "./eidos-file-record-format"
@@ -92,7 +101,7 @@ function isCardInteractiveTarget(target: EventTarget | null): boolean {
   )
 }
 
-function EidosFileRecordCover({
+export function EidosFileRecordCover({
   row,
   field,
   compact,
@@ -161,6 +170,7 @@ function EidosFileRecordCover({
 }
 
 function CardFieldValue({
+  mobile,
   layout,
   row,
   theme,
@@ -171,6 +181,7 @@ function CardFieldValue({
   cardWidth,
   compact,
 }: {
+  mobile: boolean
   layout: EidosFileRecordCardFieldLayout
   row: EidosFileRow
   theme: "dark" | "light"
@@ -207,6 +218,7 @@ function CardFieldValue({
     const option = optionByValue?.get(rawValue)
     return (
       <span
+        data-eidos-file-option-color={option?.color ?? "default"}
         className="max-w-full truncate rounded px-1.5 py-0.5 text-xs leading-4 text-foreground"
         style={{
           backgroundColor: eidosFileOptionColor(
@@ -233,6 +245,7 @@ function CardFieldValue({
           return (
             <span
               key={id}
+              data-eidos-file-option-color={option?.color ?? "default"}
               className="max-w-28 truncate rounded px-1.5 py-0.5 text-xs leading-4 text-foreground"
               style={{
                 backgroundColor: eidosFileOptionColor(
@@ -270,14 +283,18 @@ function CardFieldValue({
     )
   }
 
-  const text = recordDisplayText(
-    row,
-    field,
-    translate,
-    locale,
-    timeZone,
-    calendarTimeZoneData
-  )
+  const text =
+    (mobile && field.type === "date"
+      ? mobileRecordDate(value, locale)
+      : null) ??
+    recordDisplayText(
+      row,
+      field,
+      translate,
+      locale,
+      timeZone,
+      calendarTimeZoneData
+    )
   const displayText = text === "Empty" ? translate("Empty") : text
   const textLayout =
     cardWidth && cardWidth > 0
@@ -364,7 +381,12 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
   onDeleteRowIds?: (row: EidosFileRow, rowIds: readonly string[]) => void
   batchDeleteLimit?: number
   actionScope?: object
-  moveOptions?: Array<{ id: string; label: string; disabled?: boolean }>
+  moveOptions?: Array<{
+    id: string
+    label: string
+    disabled?: boolean
+    color?: string
+  }>
   disabledMoveOptionId?: string
   moveDisabled?: boolean
   onMove?: (row: EidosFileRow, targetId: string) => void
@@ -387,10 +409,9 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
     directoryCoverFieldId,
   } = useEidosFileUI()
   const mobile = interactionMode === "mobile"
+  const mobileBoard = mobile && view.type === "kanban"
   const layout =
-    !mobile &&
-    view.type === "kanban" &&
-    view.properties?.collapseEmptyCovers !== false
+    view.type === "kanban" && view.properties?.collapseEmptyCovers !== false
       ? layoutForCoverRow(baseLayout, [row], directoryCoverFieldId)
       : baseLayout
   const undo = useEidosFileUndo()
@@ -411,9 +432,33 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
   const quietKanbanSurface = view.type === "kanban"
   const uniformFields =
     !mobileGallery && (view.type === "gallery" || fixedHeight !== undefined)
-  const visibleFields = uniformFields
+  const shownFields = uniformFields
     ? layout.fields.slice(0, layout.fieldLimit)
     : selectEidosFileRecordCardFields(layout, row)
+  const autoCover =
+    mobileBoard && view.properties?.coverField == null
+      ? shownFields.find(
+          ({ field }) =>
+            isEidosFileRecordCoverField(field) &&
+            (field.type !== "file" ||
+              decodeEidosFileValues(
+                row[field.tableColumnName]
+              )[0]?.mediaType.startsWith("image/"))
+        )?.field
+      : undefined
+  const cover = layout.coverField ?? autoCover
+  const boardDate = mobileBoard
+    ? shownFields.find(
+        ({ field }) => field.type === "date" && row[field.tableColumnName]
+      )?.field
+    : undefined
+  const boardMove = mobileBoard && !!onMove && !!moveOptions?.length
+  const visibleFields =
+    autoCover || boardDate
+      ? shownFields.filter(
+          ({ field }) => field !== autoCover && field !== boardDate
+        )
+      : shownFields
   const title = eidosFileRecordTitle(row, fields)
   const directoryName =
     view.type === "gallery" &&
@@ -429,11 +474,17 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
         : null,
     [cardWidth, compact, title, mobileGallery]
   )
+  const [showSecondary, setShowSecondary] = useState(false)
   const [actionsOpen, setActionsOpen] = useState(false)
   useEffect(() => setActionsOpen(false), [actionScope])
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null)
   const suppressPointerOpenRef = useRef(false)
   const galleryDragStartedRef = useRef(false)
+  const hold = useMobileRecordHold(row._id, actionScope, () => {
+    suppressPointerOpenRef.current = true
+    setShowSecondary(false)
+    setActionsOpen(true)
+  })
   const openFromCard = useCallback(
     (event: ReactMouseEvent<HTMLElement>) => {
       if (
@@ -688,6 +739,8 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
       aria-setsize={role === "listitem" ? setSize : undefined}
       data-eidos-file-row-id={String(row._id)}
       data-eidos-file-card-surface={quietKanbanSurface ? "quiet" : "outlined"}
+      data-mobile-board-card={mobileBoard || undefined}
+      data-board-move={boardMove || undefined}
       data-mobile-gallery-card={mobileGallery ? "true" : undefined}
       role={role}
       tabIndex={galleryOrder.enabled ? 0 : undefined}
@@ -699,29 +752,52 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
       }
       onClick={openFromCard}
       onDragStart={galleryDragEvents.onDragStart}
+      onContextMenu={
+        mobileGallery
+          ? (event) => {
+              if (isCardInteractiveTarget(event.target)) return
+              event.preventDefault()
+              if (!suppressPointerOpenRef.current || !pointerStartRef.current)
+                hold.show()
+            }
+          : undefined
+      }
       onPointerDown={(event) => {
         trackPointerStart(event)
+        if (mobileGallery && !isCardInteractiveTarget(event.target))
+          hold.start(event)
         galleryDragEvents.onPointerDown(event)
       }}
       onKeyDown={(event) => {
         galleryOrder.onKeyDown(event)
         if (!event.defaultPrevented) galleryOrder.listeners?.onKeyDown?.(event)
       }}
-      onPointerMove={trackPointerMove}
+      onPointerMove={(event) => {
+        trackPointerMove(event)
+        if (suppressPointerOpenRef.current) hold.cancel()
+      }}
       onPointerUp={() => {
+        hold.cancel()
         pointerStartRef.current = null
       }}
       onPointerCancel={() => {
+        hold.cancel()
         pointerStartRef.current = null
         suppressPointerOpenRef.current = false
       }}
     >
-      {layout.coverField ? (
+      {cover ? (
         <EidosFileRecordCover
           row={row}
-          field={layout.coverField}
+          field={cover}
           compact={compact}
-          fitContent={layout.fitContent}
+          fitContent={
+            mobileGallery &&
+            view.properties?.coverFit == null &&
+            view.properties?.fitContent == null
+              ? false
+              : layout.fitContent
+          }
           directoryName={directoryName}
         />
       ) : null}
@@ -744,9 +820,19 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
               aria-label={t("More actions for {title}", { title })}
               className="min-h-11 min-w-11"
               variant="ghost"
-              onClick={() => setActionsOpen(true)}
+              onClick={() => {
+                setShowSecondary(false)
+                setActionsOpen(true)
+              }}
             >
-              <MoreHorizontal />
+              {boardMove ? (
+                <>
+                  {t("Move card")}
+                  <ChevronDown size={14} />
+                </>
+              ) : (
+                <MoreHorizontal />
+              )}
             </Button>
           ) : (
             <>
@@ -864,7 +950,10 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
           <h3
             className={cn(
               "line-clamp-3 min-w-0 flex-1 break-words text-sm font-medium leading-5",
-              mobile && (!layout.coverField || mobileGallery) && "pr-12"
+              mobile &&
+                !boardMove &&
+                (!cover || mobileGallery || mobileBoard) &&
+                "pr-12"
             )}
             style={
               titleLayout
@@ -884,6 +973,16 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
             {visibleFields.map((fieldLayout) => (
               <div
                 data-eidos-file-card-field
+                data-gallery-select={
+                  (mobileGallery && fieldLayout.field.type === "select") ||
+                  undefined
+                }
+                data-board-subtitle={
+                  (mobileBoard &&
+                    visibleFields.length === 1 &&
+                    fieldLayout.field.type === "text") ||
+                  undefined
+                }
                 key={fieldLayout.field.tableColumnName}
                 className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-2 text-xs"
               >
@@ -902,6 +1001,7 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
                   )}
                 >
                   <CardFieldValue
+                    mobile={mobile}
                     layout={fieldLayout}
                     row={row}
                     theme={theme}
@@ -918,6 +1018,27 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
           </div>
         ) : null}
       </div>
+      {mobileBoard && (boardDate || boardMove) && (
+        <div className="mobile-board-footer">
+          {boardDate && (
+            <span aria-label={eidosFileFieldDisplayName(boardDate)}>
+              <CalendarDays size={15} />
+              {spaceMobileDate(
+                mobileRecordDate(row[boardDate.tableColumnName], locale) ??
+                  recordDisplayText(
+                    row,
+                    boardDate,
+                    t,
+                    locale,
+                    timeZone,
+                    calendarTimeZoneData
+                  ),
+                locale
+              )}
+            </span>
+          )}
+        </div>
+      )}
       {orderControls}
     </article>
   )
@@ -935,24 +1056,51 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
               className="eidos-file-root eidos-mobile-cell-sheet eidos-mobile-calendar-menu"
               aria-describedby={undefined}
             >
+              <div className="eidos-mobile-sheet-handle" aria-hidden="true" />
               <header>
-                <Dialog.Title>{title}</Dialog.Title>
+                <Dialog.Title>
+                  {boardMove && !showSecondary ? t("Move to") + " · " : ""}
+                  {title}
+                </Dialog.Title>
+                {boardMove && (
+                  <button
+                    className="mobile-board-secondary"
+                    aria-label={
+                      showSecondary
+                        ? t("Move to")
+                        : t("More actions for {title}", { title })
+                    }
+                    onClick={() => setShowSecondary(!showSecondary)}
+                  >
+                    {showSecondary ? (
+                      <MoveRight size={19} />
+                    ) : (
+                      <MoreHorizontal size={20} />
+                    )}
+                  </button>
+                )}
                 <Dialog.Close aria-label={t("Close")}>×</Dialog.Close>
               </header>
-              <button
-                onClick={() => {
-                  setActionsOpen(false)
-                  onOpen(row)
-                }}
-              >
-                {t("Open details")}
-              </button>
-              {onMove && moveOptions?.length ? (
+              {(!boardMove || showSecondary) && (
+                <button
+                  onClick={() => {
+                    setActionsOpen(false)
+                    onOpen(row)
+                  }}
+                >
+                  {t("Open details")}
+                </button>
+              )}
+              {!showSecondary && onMove && moveOptions?.length ? (
                 <>
-                  <p>{t("Move to")}</p>
+                  {!boardMove && <p>{t("Move to")}</p>}
                   {moveOptions.map((option) => (
                     <button
                       key={option.id}
+                      className={boardMove ? "mobile-board-target" : undefined}
+                      aria-current={
+                        option.id === disabledMoveOptionId || undefined
+                      }
                       disabled={
                         moveDisabled ||
                         option.disabled ||
@@ -963,12 +1111,28 @@ export const EidosFileRecordCard = memo(function EidosFileRecordCard({
                         onMove(row, option.id)
                       }}
                     >
-                      {option.label}
+                      {boardMove ? (
+                        <>
+                          <span className="mobile-record-status">
+                            <SelectOptionItem
+                              option={{
+                                name: option.label,
+                                color: option.color ?? "default",
+                              }}
+                            />
+                          </span>
+                          {option.id === disabledMoveOptionId && (
+                            <Check size={18} />
+                          )}
+                        </>
+                      ) : (
+                        option.label
+                      )}
                     </button>
                   ))}
                 </>
               ) : null}
-              {onDelete && (
+              {onDelete && (!boardMove || showSecondary) && (
                 <button
                   className="text-destructive"
                   onClick={() => {

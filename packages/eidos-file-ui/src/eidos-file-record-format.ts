@@ -13,7 +13,10 @@ import {
 
 import { formatEidosFileNumber } from "./eidos-file-field-properties"
 import { isEidosFileRecordLabelField } from "./eidos-file-field-visibility"
-import { eidosFileDateTimeText } from "./eidos-file-date-time"
+import {
+  eidosFileDateTimeText,
+  eidosFileResolvedTimeZone,
+} from "./eidos-file-date-time"
 
 function scalarText(value: EidosFileRowValue | undefined): string {
   if (value === null || value === undefined || value === "") return "Empty"
@@ -39,6 +42,61 @@ function dateText(
   return dateOnly
     ? parsed.toLocaleDateString()
     : parsed.toLocaleString(undefined, timeZone ? { timeZone } : undefined)
+}
+
+/** Keep the full calendar day in field previews, including nonzero seconds. */
+export function mobileFieldDateText(
+  raw: EidosFileRowValue | undefined,
+  type: "date" | "datetime",
+  timeZone?: string,
+  calendarTimeZoneData?: string | null
+) {
+  if (typeof raw !== "string" || !raw) return null
+  if (type === "date") return raw.replace(/^(\d{4})-(\d\d)-(\d\d)$/, "$1/$2/$3")
+  const date = new Date(raw)
+  if (!Number.isFinite(date.getTime())) return raw
+  return eidosFileDateTimeText(
+    date,
+    eidosFileResolvedTimeZone(timeZone),
+    calendarTimeZoneData
+  ).replace(
+    /^(\d{4})-(\d\d)-(\d\d) (\d\d:\d\d):(\d\d)$/,
+    (_, year, month, day, time, seconds) =>
+      `${year}/${month}/${day} ${time}${seconds === "00" ? "" : ":" + seconds}`
+  )
+}
+
+export function spaceMobileDate(label: string, locale?: string) {
+  return locale?.startsWith("zh")
+    ? label.replace(/(年|月)(?=\d)/g, "$1 ").replace(/(\d)(年|月|日)/g, "$1 $2")
+    : label
+}
+
+// The grid can request the same date hundreds of times during a drag.
+const mobileDateFormats = new Map<string, Intl.DateTimeFormat>()
+
+/** A date-only value has no time zone. Keep the year for dates outside this year. */
+export function mobileRecordDate(
+  value: EidosFileRowValue | undefined,
+  locale: string
+) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return null
+  const day = new Date(value + "T00:00:00Z")
+  if (!Number.isFinite(day.getTime())) return null
+  const includeYear = day.getUTCFullYear() !== new Date().getFullYear()
+  const key = locale + (includeYear ? ":year" : ":short")
+  let formatter = mobileDateFormats.get(key)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale || undefined, {
+      timeZone: "UTC",
+      year: includeYear ? "numeric" : undefined,
+      month: "short",
+      day: "numeric",
+    })
+    mobileDateFormats.set(key, formatter)
+  }
+  return formatter.format(day)
 }
 
 export function eidosFileLookupListElementType(

@@ -1,4 +1,5 @@
 import React, { act } from "react"
+import { mobileListRenderers } from "./mobile-record-list"
 import { ViewRowSelection } from "./view-row-selection"
 import { createRoot, type Root } from "react-dom/client"
 import type {
@@ -33,6 +34,7 @@ import { EidosFileSearchNavigationProvider } from "./eidos-file-search-navigatio
 import {
   eidosFileViewGroupFilter,
   eidosFileViewRowQuery,
+  mobileRecordNavigationQuery,
 } from "./eidos-file-view-query"
 import { EidosFileUIProvider } from "./context"
 import type { EidosFileEditorDataSource } from "./data-source"
@@ -140,6 +142,54 @@ describe("EidosFileEditorView registry", () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+  })
+
+  it("keeps mobile rows mounted and inert until the latest sort resolves", async () => {
+    const page = {
+      tableId: "tasks",
+      offset: 0,
+      limit: 150,
+      total: 1,
+      rows: [{ _id: "one" }],
+    }
+    let resolveSort!: (value: typeof page) => void
+    const getPage = vi
+      .fn()
+      .mockResolvedValueOnce(page)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSort = resolve
+          })
+      )
+    const data = { ...source, getPage }
+    const render = (direction: "asc" | "desc") =>
+      act(async () =>
+        root.render(
+          <EidosFileEditorView
+            source={data}
+            table={table}
+            view={{
+              ...view,
+              type: "grid",
+              sorts: [{ field: "due", direction }],
+            }}
+            renderers={mobileListRenderers}
+          />
+        )
+      )
+    await render("asc")
+    const list = container.querySelector<HTMLElement>(".mobile-record-list")!
+    const rows = list.querySelector("[role=list]")
+    expect(rows).not.toBeNull()
+    await render("desc")
+    expect(container.querySelector("[role=list]")).toBe(rows)
+    expect(list.inert).toBe(true)
+    expect(list.getAttribute("aria-busy")).toBe("true")
+    expect(container.querySelector(".mobile-list-loading")).toBeNull()
+    await act(async () => resolveSort({ ...page, total: 0, rows: [] }))
+    expect(list.inert).toBe(false)
+    expect(list.querySelector(".mobile-list-empty")).not.toBeNull()
   })
 
   it("locates unique requested IDs in view order and skips filtered records", async () => {
@@ -658,6 +708,20 @@ describe("EidosFileEditorView registry", () => {
 })
 
 describe("Eidos File view query helpers", () => {
+  it("pages gallery records with the same search, filter and order as the cards", () => {
+    const gallery = { ...view, type: "gallery" }
+    const ordered = { ...table, viewRowOrderVersion: 1 as const }
+    expect(mobileRecordNavigationQuery(ordered, gallery, " open ")).toEqual({
+      search: "open",
+      filter: view.filter,
+      sorts: view.sorts,
+    })
+    expect(
+      mobileRecordNavigationQuery(ordered, { ...gallery, sorts: [] }, "")
+    ).toEqual({ filter: view.filter, manualOrderViewId: view.id })
+    expect(mobileRecordNavigationQuery(ordered, view, "")).toBeUndefined()
+  })
+
   it("combines transient search with saved filter and sort metadata", () => {
     expect(eidosFileViewRowQuery(view, " release ")).toEqual({
       search: "release",

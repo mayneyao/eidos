@@ -1,3 +1,7 @@
+import { eidosFileFeedCreatedField } from "./eidos-file-view-query"
+import { SummaryValue } from "./mobile-summary-value"
+import { EidosFileRecordCover } from "./eidos-file-record-card"
+import { mobileRecordSummary } from "./eidos-file-record-card-layout"
 import type { EidosFileRecordFocus } from "./eidos-file-record-focus"
 import {
   memo,
@@ -17,7 +21,7 @@ import type {
   EidosFileTableSnapshot,
   EidosFileViewInfo,
 } from "@eidos.space/eidos-file"
-import { ChevronDown, LoaderCircle } from "lucide-react"
+import { ChevronDown, Clock3, LoaderCircle, Text } from "lucide-react"
 
 import { useEidosFileUI } from "./context"
 import { cn } from "./lib/cn"
@@ -35,7 +39,10 @@ import {
   eidosFileRecordTitle,
 } from "./eidos-file-record-format"
 
-import { EidosFileRecordContextMenu } from "./eidos-file-record-actions"
+import {
+  EidosFileRecordContextMenu,
+  MobileRecordActions,
+} from "./eidos-file-record-actions"
 import { EidosFileRecordDeleteDialog } from "./eidos-file-record-delete-dialog"
 
 const FEED_PAGE_SIZE = 30
@@ -52,22 +59,18 @@ function isFeedInteractiveTarget(target: EventTarget | null): boolean {
 }
 
 /** Feed orders by the Record's created-time system Field. */
-export function eidosFileFeedCreatedField(
-  fields: readonly EidosFileFieldInfo[]
-): EidosFileFieldInfo | null {
-  return (
-    fields.find((field) => field.systemRole === "created-time") ??
-    fields.find((field) => field.type === "created-time") ??
-    null
-  )
-}
+export { eidosFileFeedCreatedField } from "./eidos-file-view-query"
 
 export function eidosFileFeedProjection(
-  table: EidosFileTableSnapshot
+  table: EidosFileTableSnapshot,
+  mobileView?: EidosFileViewInfo
 ): EidosFileRowPageProjection {
   const labelField = table.fields.find(isEidosFileRecordLabelField)
   const candidates = [
     labelField,
+    ...(mobileView
+      ? Object.values(mobileRecordSummary(table, mobileView))
+      : []),
     eidosFileContentField(table),
     eidosFileFeedCreatedField(table.fields),
   ]
@@ -100,6 +103,7 @@ function EidosFileFeedEntry({
   fields,
   focused,
   onOpen,
+  loadRecord,
   onDelete,
   onError,
 }: {
@@ -108,15 +112,24 @@ function EidosFileFeedEntry({
   positionInSet: number
   setSize: number
   fields: {
+    cover?: EidosFileFieldInfo
+    detail?: EidosFileFieldInfo
+    status?: EidosFileFieldInfo
     date: EidosFileFieldInfo | null
     content: EidosFileFieldInfo | null
   }
   focused: boolean
   onOpen?: (row: EidosFileRow) => void
+  loadRecord?: (id: string) => Promise<EidosFileRow | null>
   onDelete?: (row: EidosFileRow) => void
   onError?: (error: unknown) => void
 }) {
-  const { timeZone, translate: t, calendarTimeZoneData } = useEidosFileUI()
+  const {
+    timeZone,
+    translate: t,
+    calendarTimeZoneData,
+    interactionMode,
+  } = useEidosFileUI()
   const title = eidosFileRecordTitle(row, table.fields)
   const dateRaw = feedDateValue(row, fields.date)
   const dateText = fields.date
@@ -184,9 +197,28 @@ function EidosFileFeedEntry({
             {title === "Empty" ? t("Untitled") : title}
           </h2>
           {displayDate && dateRaw ? (
-            <EidosFileRelativeTime value={dateRaw} title={displayDate} />
+            interactionMode === "mobile" ? (
+              <span className="mobile-feed-time">
+                <Clock3 aria-hidden size={14} />
+                <EidosFileRelativeTime value={dateRaw} title={displayDate} />
+              </span>
+            ) : (
+              <EidosFileRelativeTime value={dateRaw} title={displayDate} />
+            )
           ) : null}
         </div>
+        {interactionMode === "mobile" && (
+          <MobileRecordActions
+            row={row}
+            duplicate={
+              loadRecord ? { fields: table.fields, loadRecord } : undefined
+            }
+            title={title === "Empty" ? t("Untitled") : title}
+            onOpen={onOpen}
+            onDelete={onDelete}
+            onError={onError}
+          />
+        )}
         {contentMarkdown ? (
           <div className="mt-2">
             <div
@@ -226,6 +258,35 @@ function EidosFileFeedEntry({
             ) : null}
           </div>
         ) : null}
+        {fields.cover &&
+        row[fields.cover.tableColumnName] &&
+        row[fields.cover.tableColumnName] !== "[]" ? (
+          <EidosFileRecordCover
+            row={row}
+            field={fields.cover}
+            compact={false}
+            fitContent={false}
+          />
+        ) : null}
+        {(!!(fields.detail && row[fields.detail.tableColumnName]) ||
+          !!(fields.status && row[fields.status.tableColumnName])) && (
+          <footer className="mobile-feed-summary">
+            {fields.detail && !!row[fields.detail.tableColumnName] && (
+              <span
+                className="mobile-feed-detail"
+                aria-label={fields.detail.name}
+              >
+                <Text aria-hidden size={14} />
+                <SummaryValue field={fields.detail} row={row} />
+              </span>
+            )}
+            {fields.status && !!row[fields.status.tableColumnName] && (
+              <span className="mobile-record-status">
+                <SummaryValue field={fields.status} row={row} />
+              </span>
+            )}
+          </footer>
+        )}
       </article>
     </EidosFileRecordContextMenu>
   )
@@ -240,6 +301,7 @@ export const EidosFileFeedView = memo(function EidosFileFeedView({
   searchResultIndex = null,
   recordFocus,
   loadPage,
+  loadRecord,
   onOpenRecord,
   onDeleteRow,
   onRowCountChange,
@@ -258,6 +320,7 @@ export const EidosFileFeedView = memo(function EidosFileFeedView({
     totalHint?: number,
     cursor?: string
   ) => Promise<EidosFileRowPage>
+  loadRecord?: (id: string) => Promise<EidosFileRow | null>
   onOpenRecord?: (row: EidosFileRow) => void
   onDeleteRow?: (row: EidosFileRow) => Promise<void>
   undoableDelete?: boolean
@@ -265,7 +328,7 @@ export const EidosFileFeedView = memo(function EidosFileFeedView({
   onError?: (error: unknown) => void
   sidePanel?: ReactNode
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
   const [deleteRow, setDeleteRow] = useState<EidosFileRow | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const generationRef = useRef(0)
@@ -280,10 +343,11 @@ export const EidosFileFeedView = memo(function EidosFileFeedView({
 
   const fields = useMemo(
     () => ({
+      ...(interactionMode === "mobile" ? mobileRecordSummary(table, view) : {}),
       date: eidosFileFeedCreatedField(table.fields),
       content: eidosFileContentField(table),
     }),
-    [table]
+    [table, view, interactionMode]
   )
 
   const requestPage = useCallback(
@@ -443,6 +507,7 @@ export const EidosFileFeedView = memo(function EidosFileFeedView({
                   fields={fields}
                   focused={focusedRowId === String(row._id)}
                   onOpen={onOpenRecord}
+                  loadRecord={!disabled ? loadRecord : undefined}
                   onDelete={!disabled && onDeleteRow ? setDeleteRow : undefined}
                   onError={onError}
                 />

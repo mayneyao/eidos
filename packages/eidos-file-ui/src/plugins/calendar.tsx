@@ -10,6 +10,7 @@ import type {
 } from "@eidos.space/eidos-file"
 import { CalendarDays } from "lucide-react"
 
+import { mobileRecordSummary } from "../eidos-file-record-card-layout"
 import { useEidosFileUI } from "../context"
 import { eidosFileInstantFromWallDate } from "../eidos-file-date-time"
 import {
@@ -116,7 +117,7 @@ export function eidosFileCalendarRangeFilter(
 
 function EidosFileCalendarRenderer(props: EidosFileViewRendererProps) {
   const creationContext = useEidosFileCreationContext()
-  const { timeZone, calendarTimeZoneData } = useEidosFileUI()
+  const { timeZone, calendarTimeZoneData, interactionMode } = useEidosFileUI()
   const {
     source,
     table,
@@ -128,6 +129,13 @@ function EidosFileCalendarRenderer(props: EidosFileViewRendererProps) {
     onDeleteRow,
     onError,
   } = props
+  const summary = useMemo(
+    () =>
+      interactionMode === "mobile" && view
+        ? mobileRecordSummary(table, view)
+        : undefined,
+    [table, view, interactionMode]
+  )
   const labelField = table.fields.find((field) => field.isRecordLabel)
   const loadRows = useCallback(
     async (
@@ -149,6 +157,9 @@ function EidosFileCalendarRenderer(props: EidosFileViewRendererProps) {
         columns: [
           eidosFileFieldKey(field),
           ...(labelField ? [eidosFileFieldKey(labelField)] : []),
+          ...Object.values(summary ?? {}).flatMap((item) =>
+            item ? [eidosFileFieldKey(item)] : []
+          ),
         ],
         includeRecordLabel: true,
       }
@@ -167,7 +178,15 @@ function EidosFileCalendarRenderer(props: EidosFileViewRendererProps) {
         nextCursor: page.nextCursor ?? null,
       }
     },
-    [labelField, query, source, table.table.id, timeZone, calendarTimeZoneData]
+    [
+      summary,
+      labelField,
+      query,
+      source,
+      table.table.id,
+      timeZone,
+      calendarTimeZoneData,
+    ]
   )
   const loadDayTotals = useCallback(
     async (field: EidosFileFieldInfo, range: EidosFileCalendarRange) => {

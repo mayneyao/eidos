@@ -42,6 +42,7 @@ import type { EidosFileAttachmentCell } from "./eidos-file-attachment-cell"
 import type { EidosFileRelationCell } from "./eidos-file-relation-cell"
 import type { EidosFileUrlImageCell } from "./eidos-file-url-image-cell"
 import {
+  mobileRecordDate,
   eidosFileLookupListElementType,
   eidosFileLookupListText,
 } from "./eidos-file-record-format"
@@ -147,7 +148,8 @@ export function eidosFileValueToGridCell(
   timeZone?: string,
   codeFontFamily?: string,
   calendarTimeZoneData?: string | null,
-  locale?: string
+  locale?: string,
+  mobileLocale?: string
 ): GridCell {
   if (field.type === "lookup" && field.storageCodec === "json_array") {
     const elementType = eidosFileLookupListElementType(field)
@@ -162,7 +164,8 @@ export function eidosFileValueToGridCell(
         timeZone,
         codeFontFamily,
         calendarTimeZoneData,
-        locale
+        locale,
+        mobileLocale
       )
       return { ...cell, allowOverlay: false }
     }
@@ -177,7 +180,8 @@ export function eidosFileValueToGridCell(
         timeZone,
         codeFontFamily,
         calendarTimeZoneData,
-        locale
+        locale,
+        mobileLocale
       )
       return { ...cell, allowOverlay: false }
     }
@@ -240,7 +244,8 @@ export function eidosFileValueToGridCell(
       timeZone,
       codeFontFamily,
       calendarTimeZoneData,
-      locale
+      locale,
+      mobileLocale
     )
     return { ...cell, allowOverlay: false }
   }
@@ -338,6 +343,8 @@ export function eidosFileValueToGridCell(
   ) {
     const date = dateValue(value)
     const dateOnly = field.type === "date"
+    const shortDate =
+      dateOnly && mobileLocale ? mobileRecordDate(value, mobileLocale) : null
     const outsideProfile =
       date &&
       !dateOnly &&
@@ -356,20 +363,23 @@ export function eidosFileValueToGridCell(
       allowOverlay: !cellReadonly,
       readonly: cellReadonly,
       copyData: typeof value === "string" ? value : "",
-      themeOverride: {
-        fontFamily: codeFontFamily ?? EIDOS_FILE_GRID_MONO_FONT_FAMILY,
-      },
+      themeOverride: shortDate
+        ? undefined
+        : {
+            fontFamily: codeFontFamily ?? EIDOS_FILE_GRID_MONO_FONT_FAMILY,
+          },
       data: {
         kind: "date-picker-cell",
         date,
         displayDate: date
-          ? formatEidosFileGridDate(
+          ? (shortDate ??
+            formatEidosFileGridDate(
               date,
               dateOnly ? "date" : "datetime-local",
               timeZone,
               calendarTimeZoneData,
               locale
-            )
+            ))
           : "",
         format: dateOnly ? "date" : "datetime-local",
         ...(locale ? { locale } : {}),

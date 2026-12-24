@@ -26,6 +26,7 @@ import {
 } from "./eidos-file-virtual-scroll"
 
 const contextMocks = vi.hoisted(() => ({
+  mobile: false,
   assetSession: undefined as EidosFileUIHost["assetSession"],
   assetPresenter: undefined as EidosFileUIHost["assetPresenter"],
   translate: (message: string, values: Record<string, string | number> = {}) =>
@@ -39,6 +40,7 @@ vi.mock("./context", async (importOriginal) => ({
   ...(await importOriginal<typeof EidosFileUIContext>()),
   useEidosFileUI: () => ({
     themeName: "light",
+    interactionMode: contextMocks.mobile ? "mobile" : "desktop",
     translate: contextMocks.translate,
     assetSession: contextMocks.assetSession,
     assetPresenter: contextMocks.assetPresenter,
@@ -198,6 +200,7 @@ describe("EidosFileGalleryView", () => {
   const scrollTo = vi.fn()
 
   beforeEach(() => {
+    contextMocks.mobile = false
     contextMocks.assetSession = undefined
     contextMocks.assetPresenter = undefined
     scrollIntoView.mockReset()
@@ -244,6 +247,44 @@ describe("EidosFileGalleryView", () => {
     container.remove()
     await new Promise((resolve) => setTimeout(resolve, 200))
     vi.unstubAllGlobals()
+  })
+
+  it("keeps mobile gallery records loaded across repeated size switches", async () => {
+    contextMocks.mobile = true
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get: () => 360,
+    })
+    const loadPage = vi.fn(async () => ({
+      tableId: "tasks",
+      offset: 0,
+      limit: 100,
+      total: 2,
+      rows: [
+        { _id: "first", title: "First" },
+        { _id: "next", title: "Next" },
+      ],
+    }))
+    await act(async () =>
+      root.render(
+        <EidosFileGalleryView table={table} view={view} loadPage={loadPage} />
+      )
+    )
+    const gallery = () =>
+      container.querySelector<HTMLElement>("[data-mobile-gallery]")!
+    const size = container.querySelector<HTMLButtonElement>(
+      ".mobile-gallery-size"
+    )!
+    const initial = gallery().dataset.eidosFileColumnCount
+    expect(Number(initial)).toBeGreaterThan(1)
+    for (const columns of ["1", initial, "1", initial]) {
+      await act(async () => size.click())
+      expect(gallery().dataset.eidosFileColumnCount).toBe(columns)
+      expect(gallery().scrollTop).toBe(0)
+      expect(gallery().textContent).toContain("First")
+      expect(gallery().textContent).toContain("Next")
+    }
+    expect(loadPage).toHaveBeenCalledTimes(1)
   })
 
   it("leaves record creation to the shared toolbar, including for legacy onAddRow callers", async () => {

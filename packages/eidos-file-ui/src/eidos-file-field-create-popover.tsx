@@ -38,6 +38,7 @@ import { cn } from "./lib/cn"
 import { useEidosFilePendingEdit } from "./use-pending-edit"
 import { isEidosFileRecordLabelField } from "./eidos-file-field-visibility"
 import {
+  EidosFileFieldTypeIcon,
   EidosFileFieldTypePicker,
   EIDOS_FILE_FIELD_TYPE_OPTIONS,
   type EidosFileCreatableFieldType,
@@ -121,6 +122,8 @@ export interface EidosFileFieldCreatePopoverProps {
   description?: string
   open: boolean
   embedded?: boolean
+  configureType?: EidosFileCreatableFieldType
+  onChooseType?: (type: EidosFileCreatableFieldType) => void
   onOpenChange: (open: boolean) => void
   table: EidosFileTableSnapshot
   tables: EidosFileTableSnapshot[]
@@ -140,6 +143,8 @@ export function EidosFileFieldCreatePopover({
   description,
   open,
   embedded = false,
+  configureType,
+  onChooseType,
   onOpenChange,
   table,
   tables,
@@ -197,16 +202,24 @@ export function EidosFileFieldCreatePopover({
           ).filter((type) => type !== "relation" && type !== "lookup"),
     [allowedTypes, supportsRelations]
   )
-  const initialFieldType = availableTypes?.includes("text")
-    ? "text"
-    : (availableTypes?.[0] ?? "text")
+  const initialFieldType =
+    configureType ??
+    (availableTypes?.includes("text")
+      ? "text"
+      : (availableTypes?.[0] ?? "text"))
 
   // The host can publish a new table snapshot while the form is open.
   useLayoutEffect(() => {
     if (!open) return
-    setConfiguring(false)
-    setName("")
-    setNameIsAutomatic(false)
+    setConfiguring(Boolean(configureType))
+    const option = EIDOS_FILE_FIELD_TYPE_OPTIONS.find(
+      (item) => item.value === configureType
+    )
+    const automatic = Boolean(mobile && onChooseType && option)
+    setName(
+      automatic && option ? nextFieldName(t(option.label), table.fields) : ""
+    )
+    setNameIsAutomatic(automatic)
     setFieldType(initialFieldType)
     setOptions([])
     setTemporalDefault(null)
@@ -214,7 +227,7 @@ export function EidosFileFieldCreatePopover({
     setTargetTableId("")
     setMultiple(true)
     setFormula("")
-    setEditingFormula(false)
+    setEditingFormula(automatic && configureType === "formula")
     setFormulaDisplayType("text")
     setFormulaValid(false)
     setLookupRelationField("")
@@ -222,7 +235,7 @@ export function EidosFileFieldCreatePopover({
     setLookupAggregate("first")
     setSubmitting(false)
     setError(null)
-  }, [initialFieldType, open, table.table.id])
+  }, [configureType, initialFieldType, open, table.table.id])
 
   useEffect(() => {
     if (!mobile || !open) return
@@ -273,16 +286,20 @@ export function EidosFileFieldCreatePopover({
       })
     }
     resize()
+    // WKWebView can resize the layout viewport after the keyboard has
+    // already resized the visual viewport. Drop the interim inset then.
+    window.addEventListener("resize", resize)
     viewport.addEventListener("resize", resize)
     viewport.addEventListener("scroll", resize)
     return () => {
+      window.removeEventListener("resize", resize)
       viewport.removeEventListener("resize", resize)
       viewport.removeEventListener("scroll", resize)
       cancelAnimationFrame(frame)
       sheet.style.removeProperty("--field-create-bottom-inset")
       sheet.style.removeProperty("--field-create-viewport-height")
     }
-  }, [mobile, open, editingFormula, formulaPage])
+  }, [mobile, open, configuring, editingFormula, formulaPage])
 
   const columnName = useMemo(
     () => columnNameFor(name.trim() || "field", table.fields),
@@ -486,6 +503,7 @@ export function EidosFileFieldCreatePopover({
       <form
         ref={formRef}
         className={mobile ? "eidos-mobile-field-create-form" : undefined}
+        data-create-type={mobile ? fieldType : undefined}
         onSubmit={(event) => void submit(event)}
       >
         <div
@@ -498,7 +516,7 @@ export function EidosFileFieldCreatePopover({
           <FieldCreateSettingRow
             description={t("Used as the field name in tables and forms.")}
             htmlFor={nameId}
-            label={t("Name")}
+            label={mobile ? t("Field name") : t("Name")}
             name="name"
           >
             <Input
@@ -508,7 +526,10 @@ export function EidosFileFieldCreatePopover({
               value={name}
               autoFocus={!mobile}
               disabled={busy}
-              placeholder={t("Status")}
+              placeholder={mobile ? t("Field name") : t("Status")}
+              onFocus={(event) => {
+                if (mobile && nameIsAutomatic) event.currentTarget.select()
+              }}
               className="eidos-field-property-control h-7 min-w-0 text-right text-xs"
               onChange={(event) => {
                 setName(event.target.value)
@@ -565,6 +586,9 @@ export function EidosFileFieldCreatePopover({
             {fieldType === "select" || fieldType === "multi-select" ? (
               <EidosFileOptionsEditor
                 options={options}
+                mobileDraft={
+                  mobile ? (onChooseType ? "sheet" : "page") : undefined
+                }
                 disabled={busy}
                 onChange={setOptions}
                 className="border-t-0 pt-0"
@@ -849,9 +873,11 @@ export function EidosFileFieldCreatePopover({
       }}
       availableTypes={availableTypes}
       autoFocus={!mobile}
+      typeOnly={mobile && !!onChooseType}
       busy={busy}
       error={nameConflict ? conflictMessage : error}
       onChoose={(type, suggestedName) => {
+        if (mobile && onChooseType) return onChooseType(type)
         const fieldName =
           name.trim() || nextFieldName(suggestedName, table.fields)
         if (type === "formula" && onChooseFormula) {
@@ -910,11 +936,30 @@ export function EidosFileFieldCreatePopover({
   )
 }
 
+const mobileFirstTypes: readonly EidosFileCreatableFieldType[] = [
+  "text",
+  "number",
+  "select",
+  "multi-select",
+  "date",
+  "relation",
+  "file",
+]
+const mobileTypeOptions = [
+  ...mobileFirstTypes.flatMap((type) =>
+    EIDOS_FILE_FIELD_TYPE_OPTIONS.filter((option) => option.value === type)
+  ),
+  ...EIDOS_FILE_FIELD_TYPE_OPTIONS.filter(
+    (option) => !mobileFirstTypes.includes(option.value)
+  ),
+]
+
 export function EidosFileFieldCreatePicker({
   name,
   setName,
   availableTypes,
   autoFocus = true,
+  typeOnly = false,
   busy,
   error,
   onChoose,
@@ -923,48 +968,56 @@ export function EidosFileFieldCreatePicker({
   setName(value: string): void
   availableTypes?: readonly EidosFileCreatableFieldType[]
   autoFocus?: boolean
+  typeOnly?: boolean
   busy: boolean
   error: string | null
   onChoose(type: EidosFileCreatableFieldType, name: string): void
 }) {
   const { translate: t } = useEidosFileUI()
   return (
-    <div className="grid">
-      <Input
-        className="eidos-field-create-name-input h-9 rounded-none border-0 border-b px-2 shadow-none focus-visible:ring-0"
-        autoFocus={autoFocus}
-        aria-label={t("Name")}
-        placeholder={t("Field name")}
-        value={name}
-        disabled={busy}
-        onChange={(event) => setName(event.target.value)}
-      />
+    <div className="grid" data-type-only={typeOnly || undefined}>
+      {!typeOnly && (
+        <Input
+          className="eidos-field-create-name-input h-9 rounded-none border-0 border-b px-2 shadow-none focus-visible:ring-0"
+          autoFocus={autoFocus}
+          aria-label={t("Name")}
+          placeholder={t("Field name")}
+          value={name}
+          disabled={busy}
+          onChange={(event) => setName(event.target.value)}
+        />
+      )}
       <div
         className="grid grid-cols-2 gap-0.5 overflow-y-auto p-1 max-h-[min(55vh,22rem)]"
         role="group"
         aria-label={t("Type")}
       >
-        {EIDOS_FILE_FIELD_TYPE_OPTIONS.filter(
-          ({ value }) => !availableTypes || availableTypes.includes(value)
-        ).map(({ value, label, icon: Icon }) => (
-          <Button
-            type="button"
-            key={value}
-            variant="ghost"
-            disabled={busy}
-            className="eidos-editor-label h-7 min-w-0 justify-start gap-2 px-1.5 font-normal hover:bg-editor-hover"
-            data-eidos-file-field-type={value}
-            onClick={() =>
-              onChoose(
-                value,
-                name.trim() || (value === "lookup" ? t("Lookup") : t(label))
-              )
-            }
-          >
-            <Icon className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate">{t(label)}</span>
-          </Button>
-        ))}
+        {(typeOnly ? mobileTypeOptions : EIDOS_FILE_FIELD_TYPE_OPTIONS)
+          .filter(
+            ({ value }) => !availableTypes || availableTypes.includes(value)
+          )
+          .map(({ value, label }) => (
+            <Button
+              type="button"
+              key={value}
+              variant="ghost"
+              disabled={busy}
+              className="eidos-editor-label h-7 min-w-0 justify-start gap-2 px-1.5 font-normal hover:bg-editor-hover"
+              data-eidos-file-field-type={value}
+              onClick={() =>
+                onChoose(
+                  value,
+                  name.trim() || (value === "lookup" ? t("Lookup") : t(label))
+                )
+              }
+            >
+              <EidosFileFieldTypeIcon
+                type={value}
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+              <span className="truncate">{t(label)}</span>
+            </Button>
+          ))}
       </div>
       {error && (
         <p role="alert" className="px-3 pb-2 text-xs text-destructive">

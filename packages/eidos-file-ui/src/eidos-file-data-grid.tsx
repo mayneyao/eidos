@@ -775,6 +775,7 @@ export function EidosFileDataGrid({
         onImportDroppedFiles={onImportDroppedFiles}
         onRequestDeleteRows={onDeleteRows ? deleteRows : undefined}
         onViewUpdate={view ? updateView : undefined}
+        filterSearch={search.trim()}
         filterSource={source}
         onError={onError}
       />

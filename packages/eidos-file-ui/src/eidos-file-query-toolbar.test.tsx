@@ -9,7 +9,10 @@ import { EidosFileUIProvider } from "./context"
 import type { EidosFileEditorDataSource } from "./data-source"
 import {
   EidosFileFieldFilterEditor,
+  MobileColumnCondition,
+  EidosFileFilterPopover,
   EidosFileQueryToolbar,
+  EidosFileSortPopover,
 } from "./eidos-file-query-toolbar"
 
 ;(
@@ -1157,6 +1160,352 @@ describe("shared EidosFileQueryToolbar", () => {
     expect(button("Retry")).toBeUndefined()
   })
 
+  it("keeps a new mobile condition local until confirmation and preserves the saved rule on Back", async () => {
+    const rule = {
+      type: "rule" as const,
+      field: fields[0].id,
+      operator: "equals" as const,
+      value: "Task",
+    }
+    const trigger = React.createRef<HTMLButtonElement>()
+    const previewRowCount = vi.fn().mockResolvedValue(4)
+    const source = { previewRowCount } as unknown as EidosFileEditorDataSource
+    act(() => {
+      root.render(
+        <EidosFileUIProvider interactionMode="mobile">
+          <EidosFileFilterPopover
+            triggerRef={trigger}
+            source={source}
+            mobileContext={{
+              label: "Tasks · List",
+              resultCount: 3,
+              tableId: "tasks",
+            }}
+            fields={fields}
+            value={{ type: "group", conjunction: "and", children: [rule] }}
+            onChange={onFilterChange}
+          />
+        </EidosFileUIProvider>
+      )
+    })
+    await act(async () => trigger.current!.click())
+    expect(document.querySelector(".mobile-query-count")?.textContent).toBe(
+      "3 matches"
+    )
+    await act(async () => button("Any match")!.click())
+    expect(onFilterChange).toHaveBeenCalledWith({
+      type: "group",
+      conjunction: "or",
+      children: [rule],
+    })
+    expect(
+      document.querySelector(".mobile-condition-text")?.textContent
+    ).toContain("Task")
+    await act(async () => button("Add condition")!.click())
+    await act(async () =>
+      document.querySelector<HTMLElement>("[cmdk-item]")!.click()
+    )
+    expect(button("Apply condition")?.disabled).toBe(true)
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>(
+          '[data-mobile-page] [aria-label="Back"]'
+        )!
+        .click()
+    )
+    expect(document.querySelectorAll(".mobile-condition")).toHaveLength(1)
+    expect(onFilterChange).toHaveBeenCalledTimes(1)
+    await act(async () => button("Add group")!.click())
+    expect(button("Apply group")?.disabled).toBe(true)
+    expect(
+      document.querySelector(".mobile-condition-path")?.textContent
+    ).toContain("Group 2")
+    await act(async () => button("Add condition")!.click())
+    await act(async () =>
+      document.querySelector<HTMLElement>("[cmdk-item]")!.click()
+    )
+    const input = document.querySelector<HTMLInputElement>(
+      '.mobile-condition-body input[aria-label="Value"]'
+    )!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(input, "Book")
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => {
+      await vi.waitFor(() => expect(previewRowCount).toHaveBeenCalled())
+    })
+    expect(previewRowCount).toHaveBeenLastCalledWith(
+      "tasks",
+      expect.objectContaining({
+        filter: {
+          type: "group",
+          conjunction: "or",
+          children: [
+            rule,
+            {
+              type: "group",
+              conjunction: "and",
+              children: [{ ...rule, value: "Book" }],
+            },
+          ],
+        },
+      })
+    )
+    await act(async () => button("Apply condition")!.click())
+    expect(onFilterChange).toHaveBeenCalledTimes(1)
+    await act(async () => button("Apply group")!.click())
+    expect(onFilterChange).toHaveBeenLastCalledWith({
+      type: "group",
+      conjunction: "or",
+      children: [
+        rule,
+        {
+          type: "group",
+          conjunction: "and",
+          children: [{ ...rule, value: "Book" }],
+        },
+      ],
+    })
+  })
+
+  it("offers direct mobile checkbox choices without assuming nullable records", async () => {
+    const field = { ...fields[0], type: "checkbox" as const, nullable: false }
+    const trigger = React.createRef<HTMLButtonElement>()
+    act(() =>
+      root.render(
+        <EidosFileUIProvider interactionMode="mobile">
+          <EidosFileFilterPopover
+            fields={[field]}
+            triggerRef={trigger}
+            mobileContext={{ label: "Tasks · List" }}
+            value={null}
+            onChange={onFilterChange}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+    await act(async () => trigger.current!.click())
+    await act(async () =>
+      document.querySelector<HTMLElement>("[cmdk-item]")!.click()
+    )
+    expect(
+      document.querySelectorAll(".mobile-filter-options button")
+    ).toHaveLength(2)
+    await act(async () => button("Unchecked")!.click())
+    expect(button("Unchecked")?.getAttribute("aria-pressed")).toBe("true")
+    expect(onFilterChange).not.toHaveBeenCalled()
+    await act(async () => button("Apply condition")!.click())
+    expect(onFilterChange).toHaveBeenCalledWith({
+      type: "group",
+      conjunction: "and",
+      children: [
+        { type: "rule", field: field.id, operator: "equals", value: false },
+      ],
+    })
+  })
+
+  it("edits a rolling calendar window on mobile without writing an intermediate range", async () => {
+    const previewRowCount = vi.fn(async () => 0)
+    const source = { previewRowCount } as unknown as EidosFileEditorDataSource
+    const rule = {
+      type: "rule" as const,
+      field: fields[3].id,
+      operator: "is-in-calendar-period" as const,
+      value: { unit: "week" as const, offset: 0 as const },
+    }
+    const trigger = React.createRef<HTMLButtonElement>()
+    act(() =>
+      root.render(
+        <EidosFileUIProvider
+          interactionMode="mobile"
+          timeZone="Asia/Shanghai"
+          weekStartsOnMonday={false}
+          calendarWindowVersion={1}
+          calendarTimeZoneData="2026f"
+          calendarPeriodTimeZoneData={["2026f"]}
+        >
+          <EidosFileFilterPopover
+            triggerRef={trigger}
+            source={source}
+            mobileContext={{
+              label: "Tasks · List",
+              tableId: "tasks",
+              search: "book",
+            }}
+            fields={fields}
+            value={{ type: "group", conjunction: "and", children: [rule] }}
+            onChange={onFilterChange}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+    await act(async () => trigger.current!.click())
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>(".mobile-condition button")!
+        .click()
+    )
+    await act(async () => button("next week")!.click())
+    await act(async () => {
+      await vi.waitFor(() => expect(previewRowCount).toHaveBeenCalled())
+    })
+    expect(previewRowCount).toHaveBeenCalledWith("tasks", {
+      calendar: {
+        timeZone: "Asia/Shanghai",
+        weekStartsOn: 0,
+        timeZoneData: "2026f",
+      },
+      filter: {
+        type: "group",
+        conjunction: "and",
+        children: [{ ...rule, value: { unit: "week", offset: 1 } }],
+      },
+      search: "book",
+    })
+    expect(
+      document.querySelector(".mobile-condition-page .mobile-query-count")
+        ?.textContent
+    ).toBe("0 matches")
+    expect(document.querySelector('[aria-label="Increase count"]')).toBeNull()
+    expect(onFilterChange).not.toHaveBeenCalled()
+    await act(async () => button("Whole calendar period")!.click())
+    const relative = Array.from(
+      document.body.querySelectorAll<HTMLElement>('[role="option"]')
+    ).find((option) => option.textContent?.trim() === "Is relative to today")
+    await act(async () => relative!.click())
+    await act(async () => button("day")!.click())
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Increase count"]')!
+        .click()
+    )
+    expect(document.querySelector(".mobile-date-preview")?.textContent).toMatch(
+      /\d{4}-\d{2}-\d{2}/
+    )
+    expect(onFilterChange).not.toHaveBeenCalled()
+    await act(async () => button("Apply condition")!.click())
+    expect(onFilterChange).toHaveBeenCalledWith({
+      type: "group",
+      conjunction: "and",
+      children: [
+        {
+          ...rule,
+          operator: "is-in-calendar-window",
+          value: { direction: "next", count: 8, unit: "day" },
+        },
+      ],
+    })
+  })
+
+  it("keeps used fields visible and prevents duplicate mobile sorts", async () => {
+    const first = { field: fields[1].id, direction: "desc" as const }
+    await act(async () => {
+      root.render(
+        <EidosFileUIProvider interactionMode="mobile">
+          <EidosFileSortPopover
+            mobileContext={{ label: "Bookshops · List" }}
+            fields={fields}
+            value={[first]}
+            onChange={onSortsChange}
+          />
+        </EidosFileUIProvider>
+      )
+    })
+    await act(async () =>
+      document
+        .querySelector<HTMLElement>("[data-eidos-file-query-sort-trigger]")!
+        .click()
+    )
+    await act(async () => button("Add sort")!.click())
+    const picker = document.querySelector(".mobile-sort-picker")!
+    expect(picker.textContent).toContain("Data fields")
+    expect(picker.textContent).toContain("Computed and related")
+    const used = picker.querySelector<HTMLElement>(
+      '[cmdk-item][aria-disabled="true"]'
+    )!
+    expect(used.textContent).toContain("Priority")
+    expect(used.textContent).toContain("Already used")
+    const search = picker.querySelector<HTMLInputElement>("[cmdk-input]")!
+    expect(search.placeholder).toBe("Search fields")
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(search, "Priority")
+      search.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(picker.querySelectorAll("[cmdk-item]")).toHaveLength(1)
+    expect(picker.querySelector("[cmdk-item]")).toBe(used)
+    await act(async () => used.click())
+    await act(async () =>
+      picker
+        .querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!
+        .click()
+    )
+    expect(search.value).toBe("")
+    expect(document.activeElement).toBe(search)
+    expect(onSortsChange).not.toHaveBeenCalled()
+    await act(async () =>
+      picker
+        .querySelector<HTMLElement>('[cmdk-item][data-disabled="false"]')!
+        .click()
+    )
+    expect(
+      document.querySelectorAll("[data-eidos-file-sortable-sort]")
+    ).toHaveLength(2)
+    await act(async () => button("Done")!.click())
+    expect(onSortsChange).toHaveBeenLastCalledWith([
+      first,
+      { field: fields[0].id, direction: "asc" },
+    ])
+  })
+
+  it("closes the mobile sort sheet only after Done saves the draft", async () => {
+    act(() => {
+      root.render(
+        <EidosFileUIProvider interactionMode="mobile">
+          <EidosFileSortPopover
+            mobileContext={{ label: "Bookshops · List", resultCount: 0 }}
+            fields={fields}
+            value={[{ field: fields[1].id, direction: "desc" }]}
+            onChange={onSortsChange}
+          />
+        </EidosFileUIProvider>
+      )
+    })
+    const click = async (selector: string) => {
+      const action = document.querySelector<HTMLButtonElement>(selector)
+      expect(action).not.toBeNull()
+      await act(async () => action!.click())
+    }
+    await click("[data-eidos-file-query-sort-trigger]")
+    expect(document.querySelector(".mobile-query-header p")?.textContent).toBe(
+      "Bookshops · List"
+    )
+    expect(document.querySelector(".mobile-query-count")?.textContent).toBe(
+      "0 matches"
+    )
+    expect(
+      document.querySelector("[data-eidos-file-sortable-sort] > button span")
+        ?.textContent
+    ).toBe("1")
+    onSortsChange
+      .mockRejectedValueOnce(new Error("Save failed"))
+      .mockRejectedValueOnce(new Error("Retry failed"))
+    await act(async () => button("Clear")!.click())
+    await click(".mobile-query-done")
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      "Retry failed"
+    )
+    await click(".mobile-query-done")
+    expect(onSortsChange).toHaveBeenLastCalledWith([])
+    expect(document.querySelector(".mobile-query-done")).toBeNull()
+  })
+
   it("keeps the sort workspace open when clearing persisted sorts fails", async () => {
     act(() => {
       root.render(
@@ -1213,6 +1562,72 @@ describe("EidosFileFieldFilterEditor", () => {
       ],
     },
   }
+
+  it("previews a column draft with search and preserves an OR group through confirmation and retry", async () => {
+    const group: EidosFileFilterGroup = {
+      type: "group",
+      conjunction: "or",
+      children: [
+        { type: "rule", field: fields[1].id, operator: "equals", value: 2 },
+        { type: "rule", field: fields[1].id, operator: "equals", value: 3 },
+      ],
+    }
+    const previewRowCount = vi.fn().mockResolvedValue(2)
+    const source = { previewRowCount } as unknown as EidosFileEditorDataSource
+    const change = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Save failed"))
+      .mockResolvedValue(undefined)
+    const close = vi.fn()
+    act(() =>
+      root.render(
+        <EidosFileUIProvider interactionMode="mobile">
+          <MobileColumnCondition
+            field={extension}
+            value={group}
+            disabled={false}
+            context={{
+              tableId: extension.tableId,
+              label: "Tasks · Grid",
+              search: "task",
+            }}
+            source={source}
+            onChange={change}
+            onClose={close}
+            onPendingChange={onPendingChange}
+          />
+        </EidosFileUIProvider>
+      )
+    )
+    await act(async () => button("png")!.click())
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 240))
+    })
+    const expected = {
+      type: "group",
+      conjunction: "and",
+      children: [
+        group,
+        expect.objectContaining({ field: extension.id, value: "png" }),
+      ],
+    }
+    expect(previewRowCount).toHaveBeenCalledWith(
+      extension.tableId,
+      expect.objectContaining({ search: "task", filter: expected })
+    )
+    expect(document.querySelector(".mobile-query-count")?.textContent).toBe(
+      "2 matches"
+    )
+    expect(change).not.toHaveBeenCalled()
+    await act(async () => button("Apply condition")!.click())
+    expect(close).not.toHaveBeenCalled()
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(
+      "Save failed"
+    )
+    await act(async () => button("Apply condition")!.click())
+    expect(change).toHaveBeenLastCalledWith(expected)
+    expect(close).toHaveBeenCalledTimes(1)
+  })
 
   const renderEditor = (
     value: EidosFileFilterGroup | null = null,

@@ -164,6 +164,7 @@ export interface EidosFileFormulaComposerProps {
   columnName: string
   formula: string
   displayType: EidosFileFormulaResultType
+  propertyPage?: boolean
   editorRef?: RefObject<EidosFileFormulaInputRef>
   onFormulaChange: (formula: string) => void
   onDisplayTypeChange: (displayType: EidosFileFormulaResultType) => void
@@ -183,6 +184,7 @@ export function EidosFileFormulaComposer({
   columnName,
   formula,
   displayType,
+  propertyPage = false,
   editorRef: externalEditorRef,
   onFormulaChange,
   onDisplayTypeChange,
@@ -240,7 +242,8 @@ export function EidosFileFormulaComposer({
     : -1
   const ReferenceIcon =
     selectedCompletion?.kind === "field"
-      ? (eidosFileFieldTypeIcon(selectedCompletion.info) ?? Variable)
+      ? (eidosFileFieldTypeIcon(selectedCompletion.info, interactionMode) ??
+        Variable)
       : FunctionSquare
 
   useEffect(() => {
@@ -341,6 +344,123 @@ export function EidosFileFormulaComposer({
     setSelectedReferenceId(completion.id)
   }
 
+  if (mobile && propertyPage) {
+    const numeric = new Set(
+      fields
+        .filter((f) => ["number", "integer", "rating"].includes(f.type))
+        .map((f) => f.name)
+    )
+    const refs = completions
+      .filter((c) => c.kind === "field")
+      .sort(
+        (a, b) => Number(numeric.has(b.label)) - Number(numeric.has(a.label))
+      )
+    return (
+      <div className="mobile-inline-formula">
+        <div className="mobile-property-setting">
+          <strong>{t("Formula expression")}</strong>
+          <EidosFileFormulaInput
+            ref={editorRef}
+            value={formula}
+            completions={completions}
+            disabled={disabled}
+            onChange={onFormulaChange}
+            placeholder={t("Enter a Formula expression")}
+          />
+        </div>
+        <div className="mobile-formula-keys">
+          {refs.slice(0, 2).map((c) => (
+            <button
+              type="button"
+              disabled={disabled}
+              key={c.id}
+              title={c.insert}
+              className="mobile-formula-reference"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => insertCompletion(c)}
+            >
+              {c.insert}
+            </button>
+          ))}
+          {["+", "*", "()"].map((key) => (
+            <button
+              key={key}
+              type="button"
+              disabled={disabled}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() =>
+                editorRef.current?.insertText(key, key === "()" ? -1 : 0)
+              }
+            >
+              {key}
+            </button>
+          ))}
+        </div>
+        <p className="mobile-property-hint">
+          {t("Quote field names. Preview uses the current record.")}
+        </p>
+        <div
+          className="mobile-property-preview"
+          role="status"
+          data-eidos-file-formula-status={status}
+        >
+          <strong>{t("Record preview")}</strong>
+          <div>
+            {status === "checking" ? (
+              t("Checking against this Eidos File…")
+            ) : status === "error" ? (
+              <details>
+                <summary>{t("Formula needs correction")}</summary>
+                {error}
+              </details>
+            ) : status === "valid" ? (
+              preview?.samples[0] ? (
+                displayValue(preview.samples[0].value)
+              ) : (
+                t("Formula is valid.")
+              )
+            ) : (
+              t("Enter a Formula expression")
+            )}
+          </div>
+        </div>
+        <label className="mobile-property-info">
+          <span>{t("Display as")}</span>
+          <select
+            disabled={disabled}
+            value={displayType}
+            onChange={(e) =>
+              onDisplayTypeChange(e.target.value as EidosFileFormulaResultType)
+            }
+          >
+            {DISPLAY_TYPES.map((o) => (
+              <option key={o.value} value={o.value}>
+                {t(o.label)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <select
+          aria-label={t("Fields and functions")}
+          disabled={disabled}
+          value=""
+          onChange={(e) => {
+            const option = completions.find((c) => c.id === e.target.value)
+            if (option) insertCompletion(option)
+          }}
+        >
+          <option value="" disabled>
+            {t("Fields and functions")}
+          </option>
+          {completions.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </div>
+    )
+  }
   return (
     <div
       className="eidos-file-formula-composer min-h-0"
@@ -539,7 +659,10 @@ export function EidosFileFormulaComposer({
               matches.map((completion, index) => {
                 const Icon =
                   completion.kind === "field"
-                    ? (eidosFileFieldTypeIcon(completion.info) ?? Variable)
+                    ? (eidosFileFieldTypeIcon(
+                        completion.info,
+                        interactionMode
+                      ) ?? Variable)
                     : FunctionSquare
                 return (
                   <button

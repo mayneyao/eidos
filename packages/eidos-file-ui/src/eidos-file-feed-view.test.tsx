@@ -227,6 +227,39 @@ describe("EidosFileFeedView field resolution", () => {
     expect(eidosFileFeedCreatedField(table.fields)?.id).toBe(CREATED_ID)
   })
 
+  it("projects a visible mobile cover when no specific cover is configured", () => {
+    const file = {
+      ...table.fields[0]!,
+      id: "0198c72d-82b5-7000-8000-000000000007",
+      type: "file" as const,
+      tableColumnName: "photo",
+      isRecordLabel: false,
+    }
+    const status = {
+      ...file,
+      id: "0198c72d-82b5-7000-8000-000000000008",
+      type: "select" as const,
+      tableColumnName: "status",
+    }
+    const withPhoto = { ...table, fields: [...table.fields, file, status] }
+    expect(eidosFileFeedProjection(withPhoto, view).columns).toContain("status")
+    expect(
+      eidosFileFeedProjection(withPhoto, { ...view, hiddenFields: [status.id] })
+        .columns
+    ).not.toContain("status")
+    const mobileView = { ...view, properties: { coverField: null } }
+    expect(eidosFileFeedProjection(withPhoto).columns).not.toContain("photo")
+    expect(eidosFileFeedProjection(withPhoto, mobileView).columns).toContain(
+      "photo"
+    )
+    expect(
+      eidosFileFeedProjection(withPhoto, {
+        ...mobileView,
+        hiddenFields: [file.id],
+      }).columns
+    ).not.toContain("photo")
+  })
+
   it("projects the Record Label, Content Field, and created time", () => {
     const projection = eidosFileFeedProjection(table)
     expect(projection.columns).toEqual(["title", "notes", "_created_at"])

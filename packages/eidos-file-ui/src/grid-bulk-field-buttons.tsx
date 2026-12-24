@@ -20,7 +20,7 @@ export function GridBulkFieldButtons({
   disabled: boolean
   onEdit(field: EidosFileFieldInfo, anchor: DOMRect): void
 }) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
   const clip = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLDivElement>(null)
   const more = useRef<HTMLButtonElement>(null)
@@ -50,7 +50,7 @@ export function GridBulkFieldButtons({
     <div ref={clip} className="relative min-w-0 overflow-hidden border-l pl-1">
       <div ref={row} className="flex w-max items-center gap-0.5">
         {fields.map((field, index) => {
-          const Icon = eidosFileFieldTypeIcon(field.type)
+          const Icon = eidosFileFieldTypeIcon(field.type, interactionMode)
           return (
             <Button
               key={field.id}
@@ -100,7 +100,7 @@ export function GridBulkFieldButtons({
           }}
         >
           {fields.slice(visible).map((field) => {
-            const Icon = eidosFileFieldTypeIcon(field.type)
+            const Icon = eidosFileFieldTypeIcon(field.type, interactionMode)
             return (
               <DropdownMenuItem
                 key={field.id}

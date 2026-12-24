@@ -1,3 +1,11 @@
+import {
+  eidosFileOptionColor,
+  eidosFileSelectOptions,
+} from "./eidos-file-field-properties"
+import { SummaryValue } from "./mobile-summary-value"
+import { useMobileDraftDefaults } from "./mobile-draft-context"
+import { mobileRecordSummary } from "./eidos-file-record-card-layout"
+import { EidosFileRecordCover } from "./eidos-file-record-card"
 import type { EidosFileRecordFocus } from "./eidos-file-record-focus"
 import {
   projectEidosFileCalendarInstant,
@@ -23,18 +31,15 @@ import type {
 } from "@eidos.space/eidos-file"
 import {
   CalendarDays,
+  CalendarPlus,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Copy,
   LoaderCircle,
-  MoreHorizontal,
-  PanelRightOpen,
   Plus,
-  Trash2,
-  X,
 } from "lucide-react"
-import { Dialog } from "radix-ui"
 
+import { Dialog } from "radix-ui"
 import { useEidosFileUI } from "./context"
 import { getEidosFileUIFormattingLocale } from "./i18n"
 import {
@@ -51,12 +56,18 @@ import {
 import { EidosFileRecordDeleteDialog } from "./eidos-file-record-delete-dialog"
 import { EidosFileRecordInspector } from "./eidos-file-record-inspector"
 import { eidosFileRecordNeighbors } from "./eidos-file-record-navigation"
-import { eidosFileRecordTitle } from "./eidos-file-record-format"
+import {
+  eidosFileRecordTitle,
+  spaceMobileDate,
+} from "./eidos-file-record-format"
 import { orderedEidosFileFields } from "./eidos-file-view-layout"
 import { cn } from "./lib/cn"
 import { useEidosFileRecordInspectorRow } from "./use-eidos-file-record-inspector-row"
 import { useEidosFileScrollKeys } from "./use-eidos-file-scroll-keys"
-import { EidosFileRecordContextMenu } from "./eidos-file-record-actions"
+import {
+  EidosFileRecordContextMenu,
+  MobileRecordActions,
+} from "./eidos-file-record-actions"
 import { Button } from "./ui/primitives"
 
 export interface EidosFileCalendarRange {
@@ -306,6 +317,123 @@ function shiftCalendarAnchor(
   return next
 }
 
+function mobileDateLabel(
+  date: Date,
+  locale: string | undefined,
+  options: Intl.DateTimeFormatOptions
+) {
+  return spaceMobileDate(date.toLocaleDateString(locale, options), locale)
+}
+
+function MobileCalendarMonth({
+  anchor,
+  selected,
+  locale,
+  onPick,
+}: {
+  anchor: Date
+  selected: Date
+  locale: string | undefined
+  onPick: (date: Date) => void
+}) {
+  const { translate: t, themeName } = useEidosFileUI()
+  const [open, setOpen] = useState(false)
+  const [year, setYear] = useState(anchor.getFullYear())
+  const label = mobileDateLabel(anchor, locale, {
+    year: "numeric",
+    month: "long",
+  })
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setYear(anchor.getFullYear())
+        setOpen(next)
+      }}
+    >
+      <Dialog.Trigger asChild>
+        <button
+          type="button"
+          className="mobile-month-trigger"
+          aria-label={label}
+        >
+          <span>{label}</span>
+          <ChevronDown size={16} />
+        </button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="eidos-mobile-cell-backdrop eidos-mobile-fields-backdrop" />
+        <Dialog.Content
+          data-eidos-file-root=""
+          data-theme={themeName}
+          className="eidos-file-root eidos-mobile-cell-sheet mobile-month-picker"
+          aria-describedby={undefined}
+        >
+          <div className="eidos-mobile-sheet-handle" aria-hidden="true" />
+          <header>
+            <button
+              type="button"
+              aria-label={t("Previous calendar year")}
+              disabled={year <= 100}
+              onClick={() => setYear(year - 1)}
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <Dialog.Title aria-live="polite">
+              {new Date(year, 0, 1).toLocaleDateString(locale, {
+                year: "numeric",
+              })}
+            </Dialog.Title>
+            <button
+              type="button"
+              aria-label={t("Next calendar year")}
+              disabled={year >= 9999}
+              onClick={() => setYear(year + 1)}
+            >
+              <ChevronRight size={18} />
+            </button>
+          </header>
+          <div className="mobile-month-grid">
+            {Array.from({ length: 12 }, (_, month) => {
+              const date = new Date(year, month, 1)
+              return (
+                <button
+                  type="button"
+                  key={month}
+                  data-month={month + 1}
+                  aria-label={date.toLocaleDateString(locale, {
+                    month: "long",
+                    year: "numeric",
+                  })}
+                  aria-pressed={
+                    year === anchor.getFullYear() && month === anchor.getMonth()
+                  }
+                  onClick={() => {
+                    const lastDay = new Date(year, month + 1, 0).getDate()
+                    onPick(
+                      new Date(
+                        year,
+                        month,
+                        Math.min(selected.getDate(), lastDay)
+                      )
+                    )
+                    setOpen(false)
+                  }}
+                >
+                  {date.toLocaleDateString(locale, { month: "short" })}
+                </button>
+              )
+            })}
+          </div>
+          <Dialog.Close className="mobile-month-cancel">
+            {t("Cancel")}
+          </Dialog.Close>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
 function calendarPeriodLabel(
   anchorDate: Date,
   layout: EidosFileCalendarLayout,
@@ -432,13 +560,31 @@ export function EidosFileCalendarView({
   const {
     timeZone,
     locale,
-    themeName,
     interactionMode,
+    themeName,
     translate: t,
     weekStartsOnMonday = true,
     calendarTimeZoneData,
   } = useEidosFileUI()
   const mobile = interactionMode === "mobile"
+  const { cover, detail, status } = mobile
+    ? mobileRecordSummary(table, view)
+    : {}
+  const markerColors = useMemo(
+    () =>
+      new Map(
+        status
+          ? eidosFileSelectOptions(status).map(
+              (option) =>
+                [
+                  option.value,
+                  eidosFileOptionColor(option.color, themeName),
+                ] as const
+            )
+          : []
+      ),
+    [status, themeName]
+  )
   const dateFields = useMemo(
     () => eidosFileCalendarDateFields(table.fields),
     [table.fields]
@@ -463,6 +609,17 @@ export function EidosFileCalendarView({
   const [selectedDate, setSelectedDate] = useState(() =>
     eidosFileWallDate(new Date(), timeZone, calendarTimeZoneData)
   )
+  const draftValues = (day: Date) => {
+    if (!dateField) return {}
+    const value = eidosFileCalendarCreateValue(
+      dateField,
+      day,
+      timeZone,
+      calendarTimeZoneData
+    )
+    return value === undefined ? {} : { [dateField.tableColumnName]: value }
+  }
+  const draftHost = useMobileDraftDefaults(() => draftValues(selectedDate))
   const [dayPages, setDayPages] = useState<
     Map<string, EidosFileCalendarDayPage>
   >(() => new Map())
@@ -811,6 +968,10 @@ export function EidosFileCalendarView({
     const dayKey = localDateKey(day)
     setCreatingDay(dayKey)
     try {
+      if (mobile && draftHost) {
+        draftHost.open(draftValues(day))
+        return
+      }
       const result = await onAddRow(dateField, day)
       if (
         eidosFileCalendarRowDateKey(
@@ -828,14 +989,6 @@ export function EidosFileCalendarView({
     } finally {
       setCreatingDay(null)
     }
-  }
-
-  const copyRecordId = (id: string) => {
-    if (!navigator.clipboard) {
-      onError?.(new Error("Clipboard access is unavailable"))
-      return
-    }
-    void navigator.clipboard.writeText(id).catch((error) => onError?.(error))
   }
 
   const deleteRecord = async (row: EidosFileRow) => {
@@ -884,7 +1037,7 @@ export function EidosFileCalendarView({
   const weekdayLabels = Array.from({ length: 7 }, (_, index) => {
     const firstWeekday = new Date(2026, 0, (weekStartsOnMonday ? 5 : 4) + index)
     return new Intl.DateTimeFormat(displayLocale, {
-      weekday: "short",
+      weekday: mobile && locale.startsWith("zh") ? "narrow" : "short",
     }).format(firstWeekday)
   })
   const previousPeriodLabel =
@@ -1029,72 +1182,42 @@ export function EidosFileCalendarView({
           }
           className="eidos-mobile-calendar-record"
         >
-          <button type="button" onClick={() => openInspectorRow(row)}>
-            {timeLabel && (
-              <time dateTime={String(row[dateField.tableColumnName])}>
-                {timeLabel}
-              </time>
+          <MobileRecordActions
+            row={row}
+            title={title === "Empty" ? t("Untitled") : title}
+            onOpen={openInspectorRow}
+            onDelete={onDeleteRow && !disabled ? setDeleteRow : undefined}
+            onError={onError}
+          >
+            {cover && (
+              <span className="mobile-record-thumb">
+                <EidosFileRecordCover
+                  row={row}
+                  field={cover}
+                  compact
+                  fitContent={false}
+                />
+              </span>
             )}
-            <span>{title === "Empty" ? t("Untitled") : title}</span>
-          </button>
-          <Dialog.Root>
-            <Dialog.Trigger asChild>
-              <button
-                type="button"
-                aria-label={t("Actions for {record}", { record: title })}
-              >
-                <MoreHorizontal size={20} />
-              </button>
-            </Dialog.Trigger>
-            <Dialog.Portal>
-              <Dialog.Overlay className="eidos-mobile-cell-backdrop eidos-mobile-fields-backdrop" />
-              <Dialog.Content
-                data-eidos-file-root=""
-                data-theme={themeName}
-                className="eidos-file-root eidos-mobile-cell-sheet eidos-mobile-calendar-menu"
-                aria-describedby={undefined}
-              >
-                <div className="eidos-mobile-sheet-handle" aria-hidden="true" />
-                <header>
-                  <Dialog.Title>
-                    {title === "Empty" ? t("Untitled") : title}
-                  </Dialog.Title>
-                  <Dialog.Close asChild>
-                    <button type="button" aria-label={t("Close")}>
-                      <X size={20} />
-                    </button>
-                  </Dialog.Close>
-                </header>
-                <Dialog.Close asChild>
-                  <button type="button" onClick={() => openInspectorRow(row)}>
-                    <PanelRightOpen size={18} />
-                    {t("Open record")}
-                  </button>
-                </Dialog.Close>
-                <Dialog.Close asChild>
-                  <button
-                    type="button"
-                    onClick={() => copyRecordId(String(row._id))}
-                  >
-                    <Copy size={18} />
-                    {t("Copy record ID")}
-                  </button>
-                </Dialog.Close>
-                {onDeleteRow && !disabled && (
-                  <Dialog.Close asChild>
-                    <button
-                      type="button"
-                      className="text-destructive"
-                      onClick={() => setDeleteRow(row)}
-                    >
-                      <Trash2 size={18} />
-                      {t("Delete record")}
-                    </button>
-                  </Dialog.Close>
+            <span className="mobile-agenda-copy">
+              <strong>{title === "Empty" ? t("Untitled") : title}</strong>
+              <span className="mobile-agenda-detail">
+                {detail && !!row[detail.tableColumnName] && (
+                  <SummaryValue field={detail} row={row} />
                 )}
-              </Dialog.Content>
-            </Dialog.Portal>
-          </Dialog.Root>
+                {timeLabel && (
+                  <time dateTime={String(row[dateField.tableColumnName])}>
+                    {timeLabel}
+                  </time>
+                )}
+              </span>
+            </span>
+            {status && !!row[status.tableColumnName] && (
+              <span className="mobile-record-status">
+                <SummaryValue field={status} row={row} />
+              </span>
+            )}
+          </MobileRecordActions>
         </div>
       )
     return (
@@ -1150,39 +1273,51 @@ export function EidosFileCalendarView({
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-10 shrink-0 items-center gap-3 border-b px-3">
           <h2 className="min-w-0 truncate text-sm font-semibold tabular-nums">
-            {mobile
-              ? `${anchorDate.getFullYear()}/${anchorDate.getMonth() + 1}`
-              : calendarPeriodLabel(
-                  anchorDate,
-                  layout,
-                  range,
-                  displayLocale,
-                  mobile
-                )}
+            {mobile ? (
+              <MobileCalendarMonth
+                anchor={layout === "week" ? selectedDate : anchorDate}
+                selected={selectedDate}
+                locale={displayLocale}
+                onPick={(day) => {
+                  setAnchorDate(day)
+                  setSelectedDate(day)
+                }}
+              />
+            ) : (
+              calendarPeriodLabel(
+                anchorDate,
+                layout,
+                range,
+                displayLocale,
+                mobile
+              )
+            )}
           </h2>
-          <div
-            className="ml-auto flex shrink-0 items-center rounded-md border border-border/70 p-0.5"
-            role="group"
-            aria-label={t("Calendar layout")}
-          >
-            {(["month", "week"] as const).map((candidate) => (
-              <button
-                key={candidate}
-                type="button"
-                className={cn(
-                  "h-6 rounded px-2 text-[11px] font-medium text-muted-foreground outline-hidden focus-visible:ring-1 focus-visible:ring-ring",
-                  layout === candidate
-                    ? "bg-accent text-accent-foreground"
-                    : "hover:bg-editor-hover hover:text-foreground"
-                )}
-                aria-pressed={layout === candidate}
-                disabled={disabled}
-                onClick={() => changeLayout(candidate)}
-              >
-                {t(candidate === "month" ? "Month" : "Week")}
-              </button>
-            ))}
-          </div>
+          {!mobile && (
+            <div
+              className="ml-auto flex shrink-0 items-center rounded-md border border-border/70 p-0.5"
+              role="group"
+              aria-label={t("Calendar layout")}
+            >
+              {(["month", "week"] as const).map((candidate) => (
+                <button
+                  key={candidate}
+                  type="button"
+                  className={cn(
+                    "h-6 rounded px-2 text-[11px] font-medium text-muted-foreground outline-hidden focus-visible:ring-1 focus-visible:ring-ring",
+                    layout === candidate
+                      ? "bg-accent text-accent-foreground"
+                      : "hover:bg-editor-hover hover:text-foreground"
+                  )}
+                  aria-pressed={layout === candidate}
+                  disabled={disabled}
+                  onClick={() => changeLayout(candidate)}
+                >
+                  {t(candidate === "month" ? "Month" : "Week")}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex shrink-0 items-center gap-0.5">
             <Button
               type="button"
@@ -1255,7 +1390,8 @@ export function EidosFileCalendarView({
               >
                 {days.map((day) => {
                   const key = localDateKey(day)
-                  const total = dayPages.get(key)?.total ?? 0
+                  const page = dayPages.get(key)
+                  const total = page?.total ?? 0
                   return (
                     <button
                       key={key}
@@ -1276,23 +1412,53 @@ export function EidosFileCalendarView({
                         className="eidos-mobile-calendar-marker"
                         aria-hidden="true"
                       >
-                        {total > 0 ? "•" : ""}
+                        {Array.from({ length: Math.min(total, 3) }, (_, i) => {
+                          const row = page?.rows[i]
+                          const color =
+                            status && row
+                              ? markerColors.get(
+                                  String(row[status.tableColumnName])
+                                )
+                              : undefined
+                          return (
+                            <i key={i} style={{ backgroundColor: color }} />
+                          )
+                        })}
                       </span>
                     </button>
                   )
                 })}
               </div>
+              <button
+                type="button"
+                className="mobile-calendar-switch"
+                disabled={disabled}
+                onClick={() =>
+                  changeLayout(layout === "month" ? "week" : "month")
+                }
+              >
+                {t(layout === "month" ? "Collapse to week" : "Expand to month")}
+              </button>
               <section
                 className="eidos-mobile-calendar-agenda"
                 aria-label={t("Selected day records")}
               >
                 <header>
                   <h3>
-                    {selectedDate.toLocaleDateString(locale, {
+                    {mobileDateLabel(selectedDate, displayLocale, {
                       month: "long",
                       day: "numeric",
-                      weekday: "short",
                     })}
+                    <span>
+                      {selectedDate.toLocaleDateString(displayLocale, {
+                        weekday: "short",
+                      })}
+                    </span>
+                    {selectedPage && (
+                      <span>
+                        · {t("{count} records", { count: selectedPage.total })}
+                      </span>
+                    )}
                   </h3>
                   {canCreateOnDay(selectedKey) && (
                     <Button
@@ -1310,9 +1476,8 @@ export function EidosFileCalendarView({
                           className="animate-spin motion-reduce:animate-none"
                         />
                       ) : (
-                        <Plus size={18} />
+                        <CalendarPlus size={19} />
                       )}
-                      {t("New record")}
                     </Button>
                   )}
                 </header>

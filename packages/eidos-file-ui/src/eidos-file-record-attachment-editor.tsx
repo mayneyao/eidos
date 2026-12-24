@@ -5,7 +5,15 @@ import {
   type EidosFileRow,
   type FileEntry,
 } from "@eidos.space/eidos-file"
-import { ImagePlus, LoaderCircle, Plus, X } from "lucide-react"
+import {
+  Camera,
+  ChevronRight,
+  Folder,
+  ImageIcon,
+  LoaderCircle,
+  Plus,
+  X,
+} from "lucide-react"
 
 import { useEidosFileUI } from "./context"
 import { EidosFileEntrySurface } from "./eidos-file-entry-surface"
@@ -20,6 +28,8 @@ export function EidosFileRecordAttachmentEditor({
   value,
   disabled,
   readOnly = false,
+  fullPage = false,
+  onImportingChange,
   onChange,
   onImportFiles,
   onImportDroppedFiles,
@@ -28,6 +38,8 @@ export function EidosFileRecordAttachmentEditor({
   value: EidosFileRow[string]
   disabled: boolean
   readOnly?: boolean
+  fullPage?: boolean
+  onImportingChange?: (pending: boolean) => void
   onChange: (value: string | null) => Promise<void>
   onImportFiles?: (options?: { imagesOnly?: boolean }) => Promise<FileEntry[]>
   onImportDroppedFiles?: (
@@ -36,9 +48,27 @@ export function EidosFileRecordAttachmentEditor({
   ) => Promise<FileEntry[]>
   onError?: (error: unknown) => void
 }) {
-  const { assetSession, translate: t, interactionMode } = useEidosFileUI()
+  const {
+    assetSession,
+    translate: t,
+    interactionMode,
+    capturePhoto,
+  } = useEidosFileUI()
   const entries = decodeEidosFileValues(value)
-  const [importing, setImporting] = useState(false)
+  const singleImage =
+    interactionMode === "mobile" &&
+    !fullPage &&
+    entries.length === 1 &&
+    entries[0]?.mediaType.toLowerCase().startsWith("image/")
+  const [importing, setImportState] = useState(false)
+  const setImporting = (pending: boolean) => {
+    setImportState(pending)
+    onImportingChange?.(pending)
+  }
+  // A desktop write lock is transient. Keep actions bright while the
+  // acquisition and commit handlers still reject writes.
+  const actionsDisabled =
+    disabled || importing || (interactionMode === "mobile" && readOnly)
   const [dragging, setDragging] = useState(false)
 
   const commit = async (next: FileEntry[]) => {
@@ -57,15 +87,11 @@ export function EidosFileRecordAttachmentEditor({
     ])
   }
 
-  const chooseFiles = async (imagesOnly = false) => {
-    if (disabled || readOnly || importing || !onImportFiles) return
+  const chooseFiles = async (pick: () => Promise<FileEntry[]>) => {
+    if (disabled || readOnly || importing) return
     setImporting(true)
     try {
-      await append(
-        await (imagesOnly
-          ? onImportFiles({ imagesOnly: true })
-          : onImportFiles())
-      )
+      await append(await pick())
     } catch (error) {
       onError?.(error)
     } finally {
@@ -75,6 +101,7 @@ export function EidosFileRecordAttachmentEditor({
 
   return (
     <div
+      data-attachment-page={fullPage || undefined}
       className={cn(
         "grid gap-1.5 rounded-md border border-transparent p-1 transition-colors",
         dragging && "border-primary/40 bg-accent/50"
@@ -120,12 +147,35 @@ export function EidosFileRecordAttachmentEditor({
       {entries.length > 0 ? (
         <div className="grid gap-1">
           {entries.map((entry, index) => (
-            <div key={entry.id} className="group/file flex min-w-0 gap-1">
-              <EidosFileEntrySurface
-                entry={entry}
-                compact
-                className="min-w-0 flex-1"
-              />
+            <div
+              key={entry.id}
+              data-attachment-row={
+                fullPage
+                  ? entry.mediaType.startsWith("image/")
+                    ? "image"
+                    : "file"
+                  : undefined
+              }
+              className={
+                singleImage
+                  ? "mobile-attachment-preview"
+                  : "group/file flex min-w-0 gap-1"
+              }
+            >
+              {singleImage ? (
+                <>
+                  <EidosFileEntrySurface entry={entry} presentation="cover" />
+                  <span className="mobile-attachment-name">{entry.name}</span>
+                </>
+              ) : (
+                <EidosFileEntrySurface
+                  entry={entry}
+                  compact
+                  fitContent={!fullPage}
+                  showActions={!fullPage}
+                  className="min-w-0 flex-1"
+                />
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -137,7 +187,7 @@ export function EidosFileRecordAttachmentEditor({
                     : "h-7 w-7 opacity-0 group-hover/file:opacity-100 focus-visible:opacity-100"
                 )}
                 aria-label={t("Remove {file}", { file: entry.name })}
-                disabled={disabled || importing}
+                disabled={actionsDisabled}
                 onClick={() =>
                   void commit(
                     entries.filter(
@@ -157,18 +207,45 @@ export function EidosFileRecordAttachmentEditor({
         </p>
       )}
       {onImportFiles || eidosFileRemoteAssetAcquisitionAllowed(assetSession) ? (
-        <div className="flex flex-wrap items-start gap-1">
+        <div
+          data-mobile-attachment-actions={
+            interactionMode === "mobile" || undefined
+          }
+          className="flex flex-wrap items-start gap-1"
+        >
           {onImportFiles && interactionMode === "mobile" ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               className="h-7 justify-start gap-1.5 px-1.5 text-xs font-normal text-muted-foreground"
-              disabled={disabled || importing}
-              onClick={() => void chooseFiles(true)}
+              disabled={actionsDisabled}
+              onClick={() =>
+                void chooseFiles(() => onImportFiles({ imagesOnly: true }))
+              }
             >
-              <ImagePlus className="h-3.5 w-3.5" />
-              {t("Add from photos")}
+              <ImageIcon aria-hidden="true" />
+              {t(fullPage ? "Choose from photos" : "Add from photos")}
+              <ChevronRight aria-hidden="true" />
+            </Button>
+          ) : null}
+          {onImportFiles && capturePhoto && interactionMode === "mobile" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={actionsDisabled}
+              data-camera-action=""
+              aria-label={fullPage ? t("Take photo") : undefined}
+              onClick={() => void chooseFiles(capturePhoto)}
+            >
+              <Camera aria-hidden="true" />
+              {!fullPage && (
+                <>
+                  {t("Take photo")}
+                  <ChevronRight aria-hidden="true" />
+                </>
+              )}
             </Button>
           ) : null}
           {onImportFiles ? (
@@ -177,26 +254,38 @@ export function EidosFileRecordAttachmentEditor({
               variant="ghost"
               size="sm"
               className="h-7 justify-start gap-1.5 px-1.5 text-xs font-normal text-muted-foreground"
-              disabled={disabled || importing}
-              onClick={() => void chooseFiles()}
+              disabled={actionsDisabled}
+              onClick={() => void chooseFiles(onImportFiles)}
             >
               {importing ? (
                 <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+              ) : interactionMode === "mobile" ? (
+                <Folder aria-hidden="true" />
               ) : (
                 <Plus className="h-3.5 w-3.5" />
               )}
-              {importing ? t("Importing…") : t("Add files")}
+              {importing
+                ? t("Importing…")
+                : t(fullPage ? "Choose files" : "Add files")}
+              {interactionMode === "mobile" && (
+                <ChevronRight aria-hidden="true" />
+              )}
             </Button>
           ) : null}
           <EidosFileRemoteAttachmentControl
             className="min-w-0 flex-1"
-            disabled={disabled || importing}
+            disabled={actionsDisabled}
             readOnly={readOnly}
             onAcquired={(entry) => append([entry])}
             onError={onError}
           />
         </div>
       ) : null}
+      {fullPage && !readOnly && (
+        <p className="mobile-attachment-hint">
+          {t("Removing an attachment only unlinks it from this record.")}
+        </p>
+      )}
     </div>
   )
 }

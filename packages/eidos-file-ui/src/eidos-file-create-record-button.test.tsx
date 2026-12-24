@@ -209,7 +209,7 @@ it("captures the clicked View, suppresses a stale completion, and allows failure
     error = vi.fn()
   try {
     const result = await f.source.insertRow(f.table.table.id, {})
-    let finish!: (result: EidosFileRowMutationResult) => void
+    let finish!: (value: typeof result) => void
     const insert = vi.spyOn(f.source, "insertRow").mockImplementationOnce(
       () =>
         new Promise((resolve) => {

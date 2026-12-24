@@ -6,6 +6,9 @@
   "type": "module",
   "exports": {
     ".": "./src/client.ts",
+    "./mobile-markdown-options": "./src/mobile-markdown-options.ts",
+    "./markdown-autosave": "./src/markdown-autosave.ts",
+    "./ui-provider": "./src/ui-provider.tsx",
     "./record-content": "./src/record-content.tsx",
     "./record-view": "./src/record-view.tsx"
   },

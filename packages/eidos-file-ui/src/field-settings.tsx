@@ -14,7 +14,8 @@ export function FieldChoiceLabel({
 }: {
   field: Pick<EidosFileFieldInfo, "name" | "type">
 }) {
-  const Icon = eidosFileFieldTypeIcon(field.type)
+  const { interactionMode } = useEidosFileUI()
+  const Icon = eidosFileFieldTypeIcon(field.type, interactionMode)
   return (
     <span className="flex min-w-0 items-center gap-2">
       {Icon ? (

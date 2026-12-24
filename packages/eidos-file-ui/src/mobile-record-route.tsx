@@ -1,6 +1,20 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import { createPortal } from "react-dom"
-import { useEidosFileUI } from "./context"
+import { Dialog } from "radix-ui"
+import type { EidosFileTableSnapshot } from "@eidos.space/eidos-file"
+import type { EidosFileEditorDataSource } from "./data-source"
+import { EidosFileRelatedRecordPanel } from "./eidos-file-related-record-panel"
+import {
+  EidosFileUIProvider,
+  useEidosFileUI,
+  type EidosFileRelationRecordTarget,
+} from "./context"
 
 export interface MobileRecordRoute {
   file: string
@@ -35,7 +49,8 @@ export function parseMobileRecordUrl(
 export function useMobileRecordRoute(
   file: string,
   notify: (active: boolean) => Promise<unknown>,
-  onError: (error: unknown) => void
+  onError: (error: unknown) => void,
+  creating = false
 ) {
   const [route, setRoute] = useState(() =>
     parseMobileRecordUrl(location.hash, file)
@@ -54,11 +69,10 @@ export function useMobileRecordRoute(
       window.removeEventListener("hashchange", read)
     }
   }, [file])
-  useEffect(() => {
-    void notifyRef
-      .current(Boolean(route))
-      .catch((error) => errorRef.current(error))
-  }, [Boolean(route)])
+  const active = Boolean(route) || creating
+  useLayoutEffect(() => {
+    void notifyRef.current(active).catch((error) => errorRef.current(error))
+  }, [active])
   return {
     route,
     open: (tableId: string, rowId: string) => {
@@ -79,8 +93,22 @@ export function useMobileRecordRoute(
   }
 }
 
-export function MobileRecordPage({ children }: { children: ReactNode }) {
-  const { themeName } = useEidosFileUI()
+export function MobileRecordPage({
+  children,
+  source,
+  tables,
+}: {
+  children: ReactNode
+  source?: EidosFileEditorDataSource
+  tables?: readonly EidosFileTableSnapshot[]
+}) {
+  const { themeName, translate: t } = useEidosFileUI()
+  const [preview, setPreview] = useState<EidosFileRelationRecordTarget | null>(
+    null
+  )
+  const targetTable =
+    preview && tables?.find((table) => table.table.id === preview.tableId)
+  const close = () => setPreview(null)
   return createPortal(
     <div
       data-eidos-file-root=""
@@ -88,7 +116,53 @@ export function MobileRecordPage({ children }: { children: ReactNode }) {
       data-mobile-record-page=""
       className="fixed inset-0 z-[100] bg-background text-foreground"
     >
-      {children}
+      <EidosFileUIProvider
+        openRelationRecord={source?.getRow && tables ? setPreview : undefined}
+      >
+        {children}
+      </EidosFileUIProvider>
+      {source && preview && (
+        <Dialog.Root
+          open
+          onOpenChange={(open) => {
+            if (!open) close()
+          }}
+        >
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-[10012]" />
+            <Dialog.Content
+              className="eidos-file-root mobile-relation-preview"
+              data-eidos-file-root=""
+              data-theme={themeName}
+              aria-describedby={undefined}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault()
+                if (event.currentTarget instanceof HTMLElement)
+                  event.currentTarget.focus()
+              }}
+            >
+              <Dialog.Title className="sr-only">{preview.title}</Dialog.Title>
+              {targetTable ? (
+                <EidosFileRelatedRecordPanel
+                  key={preview.rowId}
+                  source={source}
+                  table={targetTable}
+                  tables={tables}
+                  target={preview}
+                  disabled
+                  presentation="page"
+                  onClose={close}
+                />
+              ) : (
+                <div className="p-4">
+                  <Dialog.Close>{t("Back")}</Dialog.Close>
+                  <p>{t("Unavailable record")}</p>
+                </div>
+              )}
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
     </div>,
     document.body
   )

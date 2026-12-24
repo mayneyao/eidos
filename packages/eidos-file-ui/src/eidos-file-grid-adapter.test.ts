@@ -316,6 +316,34 @@ describe("Eidos File Grid adapter", () => {
     }
   )
 
+  it("keeps mobile dates compact without changing copy and edit values", () => {
+    const year = new Date().getFullYear()
+    for (const y of [year, year - 1]) {
+      const raw = `${y}-12-18`
+      const date = field("date")
+      const cell = eidosFileValueToGridCell(
+        date,
+        raw,
+        false,
+        undefined,
+        undefined,
+        false,
+        "America/Los_Angeles",
+        undefined,
+        undefined,
+        undefined,
+        "zh"
+      )
+      expect(cell).toMatchObject({
+        kind: GridCellKind.Custom,
+        copyData: raw,
+        data: { displayDate: y === year ? "12月18日" : `${y}年12月18日` },
+      })
+      if (cell.kind === GridCellKind.Custom)
+        expect(gridCellToEidosFileValue(date, cell)).toBe(raw)
+    }
+  })
+
   it("reuses the rich date and rating cells from the existing table", () => {
     expect(eidosFileValueToGridCell(field("rating"), 4)).toMatchObject({
       kind: GridCellKind.Custom,

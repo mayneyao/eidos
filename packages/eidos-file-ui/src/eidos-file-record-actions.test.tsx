@@ -3,7 +3,11 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, it, vi } from "vitest"
 import { EidosFileUIProvider } from "./context"
-import { EidosFileRecordContextMenu } from "./eidos-file-record-actions"
+import { MobileDraftContext } from "./mobile-draft-context"
+import {
+  EidosFileRecordContextMenu,
+  MobileRecordActions,
+} from "./eidos-file-record-actions"
 import { EidosFileTableActionsContext } from "./table-actions"
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -244,4 +248,43 @@ it("freezes all selected IDs and withholds actions that only understand a single
   await open()
   await render({})
   expect(document.querySelector("[data-eidos-file-record-menu]")).toBeNull()
+})
+
+it("ignores a pending duplicate after the record menu closes", async () => {
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  cleanup = () => {
+    act(() => root.unmount())
+    host.remove()
+  }
+  const open = vi.fn()
+  let finish!: (value: { _id: string }) => void
+  const pending = new Promise<{ _id: string }>((resolve) => {
+    finish = resolve
+  })
+  const loadRecord = vi.fn(() => pending)
+  await act(async () =>
+    root.render(
+      <MobileDraftContext.Provider
+        value={{ defaults: { current: null }, open }}
+      >
+        <MobileRecordActions
+          title="Book"
+          row={{ _id: "book" }}
+          duplicate={{ fields: [], loadRecord }}
+        />
+      </MobileDraftContext.Provider>
+    )
+  )
+  const click = (selector: string) =>
+    act(async () => {
+      document.querySelector<HTMLButtonElement>(selector)!.click()
+    })
+  await click(".mobile-record-actions")
+  await click("[data-record-operations] > button")
+  expect(loadRecord).toHaveBeenCalledWith("book")
+  await click("[data-record-operations] header button")
+  await act(async () => finish({ _id: "book" }))
+  expect(open).not.toHaveBeenCalled()
 })

@@ -43,3 +43,24 @@ export const makeHeaderIcons = (size: number): SpriteMap => {
   }
 }
 export const headerIcons = makeHeaderIcons(24)
+
+/** Mobile field picker and canvas headers use the same text and choice glyphs. */
+export const mobileHeaderIcons: SpriteMap = {
+  ...headerIcons,
+  text: ({ bgColor }) =>
+    mobileHeaderGlyph(bgColor, "M4 7V4H20V7 M12 4V20 M8 20H16"),
+  select: ({ bgColor }) =>
+    mobileHeaderGlyph(
+      bgColor,
+      "M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12 M13 12A1 1 0 1 1 11 12A1 1 0 1 1 13 12"
+    ),
+  "multi-select": ({ bgColor }) =>
+    mobileHeaderGlyph(
+      bgColor,
+      "M3 5H3.01 M8 5H21 M3 12H3.01 M8 12H21 M3 19H3.01 M8 19H21"
+    ),
+}
+
+function mobileHeaderGlyph(color: string, path: string) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`
+}

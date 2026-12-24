@@ -788,7 +788,11 @@ describe("EidosFileGrid", () => {
       })
       const preventDefault = vi.fn()
       expect(mocks.props?.trailingRowOptions?.hint).toBe("")
-      expect(mocks.props?.onRowAppended).toBeTypeOf("function")
+      // Without column statistics, the mobile FAB is the only insertion control.
+      expect(mocks.props?.onRowAppended).toBeUndefined()
+      expect(mocks.props?.rowHeight).toBe(53)
+      expect(mocks.props?.headerHeight).toBe(44)
+      expect(mocks.props?.columns[0]?.hasMenu).toBe(false)
       await act(async () => {
         mocks.props!.onCellClicked!([0, 0], {
           preventDefault,
@@ -797,6 +801,9 @@ describe("EidosFileGrid", () => {
         >[1])
       })
       const needsSheet = [
+        "text",
+        "number",
+        "integer",
         "date",
         "datetime",
         "rating",
@@ -908,7 +915,14 @@ describe("EidosFileGrid", () => {
           touch("touchstart", 30, 30)
           touch("touchend", 32, 31)
         })
-        const custom = ["date", "datetime", "select"].includes(type)
+        const custom = [
+          "text",
+          "integer",
+          "number",
+          "date",
+          "datetime",
+          "select",
+        ].includes(type)
         expect(
           document.querySelector(".eidos-mobile-cell-sheet") !== null
         ).toBe(custom)
@@ -4327,13 +4341,17 @@ describe("EidosFileGrid", () => {
         },
       ])
       expect(mocks.props?.columns[0].trailingRowOptions?.hint).toBe(
-        "Count non-null: 250"
+        interactionMode === "mobile"
+          ? "250 · Count non-null"
+          : "Count non-null: 250"
       )
       expect(mocks.props?.columns[0].trailingRowOptions?.addIcon).toBe(
         "eidos-file-empty-stat"
       )
       expect(mocks.props?.columns[1].trailingRowOptions?.hint).toBe(
-        "Count distinct: 40"
+        interactionMode === "mobile"
+          ? "40 · Count distinct"
+          : "Count distinct: 40"
       )
       expect(mocks.props?.columns[1].trailingRowOptions?.addIcon).toBe(
         "eidos-file-empty-stat"

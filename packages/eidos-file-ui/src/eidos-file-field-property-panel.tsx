@@ -1,3 +1,4 @@
+import { MobilePropertySegments } from "./mobile-property-segments"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import type {
   EidosFileFieldInfo,
@@ -63,6 +64,7 @@ type EidosFileFieldPropertyPanelProps = {
   field: EidosFileFieldInfo
   tables?: readonly EidosFileTableSnapshot[]
   disabled: boolean
+  deferName?: boolean
   onClose: () => void
   onUpdate: (
     field: EidosFileFieldInfo,
@@ -77,6 +79,7 @@ type EidosFileFieldPropertyPanelProps = {
 export function useEidosFileFieldPropertyControls({
   field,
   tables = [],
+  deferName = false,
   disabled,
   onUpdate,
   onEditFormula,
@@ -85,12 +88,13 @@ export function useEidosFileFieldPropertyControls({
   EidosFileFieldPropertyPanelProps,
   | "field"
   | "tables"
+  | "deferName"
   | "disabled"
   | "onUpdate"
   | "onEditFormula"
   | "onEditLookup"
 >) {
-  const { translate: t } = useEidosFileUI()
+  const { translate: t, interactionMode } = useEidosFileUI()
   useEidosFilePendingEdit(true)
   const [name, setName] = useState(field.name)
   const [pendingType, setPendingType] =
@@ -162,7 +166,10 @@ export function useEidosFileFieldPropertyControls({
     (candidate) => candidate.id === lookupTargetId
   )
   const isRecordLabel = isEidosFileRecordLabelField(field)
-  const FieldTypeIcon = eidosFileFieldTypeIcon(field.type)
+  const FieldTypeIcon = eidosFileFieldTypeIcon(
+    field.type,
+    deferName ? undefined : interactionMode
+  )
   const fieldTypeLabel =
     eidosFileFieldTypeLabel(field.type) ?? field.type.replace(/-/g, " ")
 
@@ -264,6 +271,11 @@ export function useEidosFileFieldPropertyControls({
     await update(changes)
   }
 
+  const cancelType = () => {
+    setPendingType(null)
+    setTypeImpact(null)
+    setError(null)
+  }
   const applyType = async () => {
     if (!pendingType || pendingType === field.type) return
     setApplyingType(true)
@@ -289,14 +301,16 @@ export function useEidosFileFieldPropertyControls({
   const nameControl = (
     <>
       <label className="eidos-field-property-row text-xs" htmlFor={nameId}>
-        <span className="eidos-field-property-label">{t("Name")}</span>
+        <span className="eidos-field-property-label">
+          {t(deferName ? "Field name" : "Name")}
+        </span>
         <Input
           id={nameId}
           value={name}
           disabled={busy || nameReadOnly}
           className="eidos-field-property-control h-7 text-xs"
           onChange={(event) => setName(event.target.value)}
-          onBlur={saveName}
+          onBlur={deferName ? undefined : saveName}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return
             if (event.key === "Enter") {
@@ -314,116 +328,129 @@ export function useEidosFileFieldPropertyControls({
       </label>
     </>
   )
-  const typeControl = (
-    <>
-      <label className="eidos-field-property-row text-xs">
-        <span className="eidos-field-property-label">
-          {t(mutable ? "Change type" : "Type")}
-        </span>
-        {mutable ? (
-          <Select
-            value={pendingType ?? field.type}
-            disabled={busy || applyingType}
-            onValueChange={(type) => {
-              setError(null)
-              setTypeImpact(null)
-              setPendingType(type as MutableEidosFileFieldType)
-            }}
-          >
-            <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {mutableTypeOptions.map((option) => (
-                <SelectItem
-                  key={option.value}
-                  value={option.value}
-                  data-eidos-file-field-type={option.value}
-                >
-                  <span className="flex items-center gap-2">
-                    <EidosFileFieldTypeIcon
-                      type={option.value}
-                      className="size-4 shrink-0 text-muted-foreground"
-                    />
-                    <span>{t(option.label)}</span>
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : (
-          <div className="flex h-7 items-center gap-2 px-1 text-muted-foreground">
-            {FieldTypeIcon ? (
-              <FieldTypeIcon
-                aria-hidden="true"
-                data-eidos-file-field-type-icon={field.type}
-                className="size-4 shrink-0"
-              />
-            ) : null}
-            <span className="truncate">{t(fieldTypeLabel)}</span>
-          </div>
-        )}
-      </label>
-      {pendingType && pendingType !== field.type ? (
-        <div className="grid gap-2 rounded bg-muted/25 p-2">
-          {typeImpact?.valueChanges.find(
-            (change) => change.code === "null-to-false"
-          ) ? (
-            <p className="text-xs font-medium" role="status">
-              {t("{count} empty cells in this column will become unchecked.", {
-                count: typeImpact.valueChanges.find(
-                  (change) => change.code === "null-to-false"
-                )!.rows,
-              })}
-            </p>
-          ) : null}
-          <p className="text-[11px] leading-4 text-muted-foreground">
-            {conversionMayChangeValues
-              ? t(
-                  "Some values may be shortened or changed. If conversion fails, no data is changed."
-                )
-              : t(
-                  "Existing values will be converted in place. If a value does not fit, the field remains unchanged."
-                )}
-          </p>
-          <div className="flex justify-end gap-1.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 text-xs"
+  const typeControl =
+    deferName && !mutable ? (
+      <div className="mobile-property-info">
+        <span>{t("Field type")}</span>
+        <strong>
+          {field.type === "file"
+            ? t("Attachment")
+            : field.type === "lookup"
+              ? t("Lookup summary")
+              : t(fieldTypeLabel)}
+        </strong>
+      </div>
+    ) : (
+      <>
+        <label className="eidos-field-property-row text-xs">
+          <span className="eidos-field-property-label">
+            {deferName && FieldTypeIcon && <FieldTypeIcon className="size-4" />}
+            {t(deferName ? "Field type" : mutable ? "Change type" : "Type")}
+          </span>
+          {mutable ? (
+            <Select
+              value={pendingType ?? field.type}
               disabled={busy || applyingType}
-              onClick={() => {
-                setPendingType(null)
-                setTypeImpact(null)
+              onValueChange={(type) => {
                 setError(null)
+                setTypeImpact(null)
+                setPendingType(type as MutableEidosFileFieldType)
               }}
             >
-              {t("Cancel")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 text-xs"
-              disabled={busy || applyingType}
-              onClick={() => void applyType()}
-            >
-              {applyingType
-                ? t("Converting…")
-                : typeImpact?.classification === "explicit-lossy" ||
-                    (pendingType !== "checkbox" && conversionMayChangeValues)
-                  ? t("Convert anyway")
-                  : t("Apply type")}
-            </Button>
+              <SelectTrigger className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {mutableTypeOptions.map((option) => (
+                  <SelectItem
+                    key={option.value}
+                    value={option.value}
+                    data-eidos-file-field-type={option.value}
+                  >
+                    <span className="flex items-center gap-2">
+                      <EidosFileFieldTypeIcon
+                        type={option.value}
+                        className="size-4 shrink-0 text-muted-foreground"
+                      />
+                      <span>{t(option.label)}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <div className="flex h-7 items-center gap-2 px-1 text-muted-foreground">
+              {FieldTypeIcon ? (
+                <FieldTypeIcon
+                  aria-hidden="true"
+                  data-eidos-file-field-type-icon={field.type}
+                  className="size-4 shrink-0"
+                />
+              ) : null}
+              <span className="truncate">{t(fieldTypeLabel)}</span>
+            </div>
+          )}
+        </label>
+        {!deferName && pendingType && pendingType !== field.type ? (
+          <div className="grid gap-2 rounded bg-muted/25 p-2">
+            {typeImpact?.valueChanges.find(
+              (change) => change.code === "null-to-false"
+            ) ? (
+              <p className="text-xs font-medium" role="status">
+                {t(
+                  "{count} empty cells in this column will become unchecked.",
+                  {
+                    count: typeImpact.valueChanges.find(
+                      (change) => change.code === "null-to-false"
+                    )!.rows,
+                  }
+                )}
+              </p>
+            ) : null}
+            <p className="text-[11px] leading-4 text-muted-foreground">
+              {conversionMayChangeValues
+                ? t(
+                    "Some values may be shortened or changed. If conversion fails, no data is changed."
+                  )
+                : t(
+                    "Existing values will be converted in place. If a value does not fit, the field remains unchanged."
+                  )}
+            </p>
+            <div className="flex justify-end gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={busy || applyingType}
+                onClick={cancelType}
+              >
+                {t("Cancel")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={busy || applyingType}
+                onClick={() => void applyType()}
+              >
+                {applyingType
+                  ? t("Converting…")
+                  : typeImpact?.classification === "explicit-lossy" ||
+                      (pendingType !== "checkbox" && conversionMayChangeValues)
+                    ? t("Convert anyway")
+                    : t("Apply type")}
+              </Button>
+            </div>
           </div>
-        </div>
-      ) : null}
-    </>
-  )
+        ) : null}
+      </>
+    )
   const optionsControl = (
     <>
       {field.type === "select" || field.type === "multi-select" ? (
         <EidosFileSelectOptionsEditor
+          mobilePage={deferName}
           field={field}
           disabled={busy}
           onChange={saveOptionsProperty}
@@ -431,6 +458,21 @@ export function useEidosFileFieldPropertyControls({
       ) : null}
     </>
   )
+  const changeUrlDisplay = (value: string) => {
+    const property = { ...(field.property ?? {}) }
+    const previousDisplay = property.display
+    const display: Record<string, unknown> =
+      typeof previousDisplay === "object" &&
+      previousDisplay !== null &&
+      !Array.isArray(previousDisplay)
+        ? { ...previousDisplay }
+        : {}
+    if (value === "image") display.kind = "image"
+    else delete display.kind
+    if (Object.keys(display).length > 0) property.display = display
+    else delete property.display
+    void saveProperty(property).catch(() => undefined)
+  }
   const settingsControl = (
     <>
       {(field.type === "date" || field.type === "datetime") &&
@@ -441,68 +483,99 @@ export function useEidosFileFieldPropertyControls({
           table.table.id === field.tableId &&
           table.temporalDefaultsVersion === 1
       ) ? (
-        <EidosFileTemporalDefaultEditor
-          type={field.type}
-          value={field.property?.defaultValue === "now" ? "now" : null}
-          disabled={busy}
-          onChange={(value) => {
-            void saveProperty({
-              ...(field.property ?? {}),
-              defaultValue: value,
-            }).catch(() => undefined)
-          }}
-        />
+        deferName ? (
+          <>
+            <MobilePropertySegments
+              label={t("New record default")}
+              choices={
+                [
+                  ["none", t("None")],
+                  ["now", t(field.type === "date" ? "Today" : "Current time")],
+                ] as const
+              }
+              value={field.property?.defaultValue === "now" ? "now" : "none"}
+              disabled={busy}
+              onChange={(value) =>
+                void saveProperty({
+                  ...field.property,
+                  defaultValue: value === "now" ? "now" : null,
+                }).catch(() => undefined)
+              }
+            />
+            <p className="mobile-property-hint">
+              {field.property?.defaultValue === "now"
+                ? t(
+                    "Filled when a record is created. You can edit or clear it."
+                  )
+                : t("New records have no default value for this field.")}
+            </p>
+          </>
+        ) : (
+          <EidosFileTemporalDefaultEditor
+            type={field.type}
+            value={field.property?.defaultValue === "now" ? "now" : null}
+            disabled={busy}
+            onChange={(value) => {
+              void saveProperty({
+                ...(field.property ?? {}),
+                defaultValue: value,
+              }).catch(() => undefined)
+            }}
+          />
+        )
       ) : null}
       {field.type === "number" ? (
         <EidosFileNumberPropertiesEditor
+          segmented={deferName}
           property={numberProperty}
           disabled={busy}
           onChange={saveProperty}
         />
       ) : null}
       {eidosFileFieldDisplaysUrl(field) ? (
-        <div className="eidos-field-property-row">
-          <span className="eidos-field-property-label flex items-center gap-1">
-            {t("Display as")}
-            {urlDisplaysImage ? (
-              <SettingsInfo
-                description={t(
-                  "Images load when visible, if allowed by this app."
-                )}
-              />
-            ) : null}
-          </span>
-          <Select
-            value={urlDisplaysImage ? "image" : "link"}
+        deferName ? (
+          <MobilePropertySegments
+            label={t("Show as")}
+            choices={
+              [
+                ["link", t("Link")],
+                ["image", t("Image")],
+              ] as const
+            }
             disabled={busy}
-            onValueChange={(value) => {
-              const property = { ...(field.property ?? {}) }
-              const previousDisplay = property.display
-              const display: Record<string, unknown> =
-                typeof previousDisplay === "object" &&
-                previousDisplay !== null &&
-                !Array.isArray(previousDisplay)
-                  ? { ...previousDisplay }
-                  : {}
-              if (value === "image") display.kind = "image"
-              else delete display.kind
-              if (Object.keys(display).length > 0) property.display = display
-              else delete property.display
-              void saveProperty(property).catch(() => undefined)
-            }}
-          >
-            <SelectTrigger
-              className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs"
-              aria-label={t("Display as")}
+            value={urlDisplaysImage ? "image" : "link"}
+            onChange={changeUrlDisplay}
+          />
+        ) : (
+          <div className="eidos-field-property-row">
+            <span className="eidos-field-property-label flex items-center gap-1">
+              {t("Display as")}
+              {urlDisplaysImage ? (
+                <SettingsInfo
+                  description={t(
+                    "Images load when visible, if allowed by this app."
+                  )}
+                />
+              ) : null}
+            </span>
+            <Select
+              value={urlDisplaysImage ? "image" : "link"}
+              disabled={busy}
+              onValueChange={changeUrlDisplay}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="link">{t("Link")}</SelectItem>
-              <SelectItem value="image">{t("Image")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+              <SelectTrigger
+                className="eidos-field-property-control eidos-field-property-select-trigger h-7 w-fit max-w-full flex-none justify-end text-xs"
+                aria-label={t("Display as")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="link">{t("Link")}</SelectItem>
+                <SelectItem value="image">{t("Image")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )
       ) : null}
       {field.type === "formula" && onEditFormula ? (
         <section className="eidos-field-property-row text-xs">
@@ -573,7 +646,7 @@ export function useEidosFileFieldPropertyControls({
           </dl>
         </section>
       ) : null}
-      {field.type === "relation" ? (
+      {field.type === "relation" && !deferName ? (
         <section className="grid gap-1" data-eidos-file-relation-summary>
           <div className="eidos-field-property-row text-[11px] leading-4">
             <span className="eidos-field-property-label">
@@ -597,6 +670,13 @@ export function useEidosFileFieldPropertyControls({
     </>
   )
   return {
+    name,
+    nameReadOnly,
+    pendingType,
+    applyType,
+    cancelType,
+    typeImpact,
+    applyingType,
     nameControl,
     typeControl,
     optionsControl,
