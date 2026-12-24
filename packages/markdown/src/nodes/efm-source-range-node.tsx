@@ -145,6 +145,7 @@ function SourceRangeEditor({
     clearSourceRangeCommit,
     codeHighlightTokenizer,
     externalMarkdownConflict,
+    flushMarkdown,
     getAcceptedMarkdown,
     onError,
     queueSourceRangeCommit,
@@ -232,6 +233,7 @@ function SourceRangeEditor({
 
   const cancel = () => {
     clearSourceRangeCommit()
+    flushMarkdown()
     const acceptedMarkdown = getAcceptedMarkdown()
     editor.update(
       () => {
@@ -271,6 +273,7 @@ function SourceRangeEditor({
       cancel()
       return
     }
+    flushMarkdown()
     const acceptedMarkdown = getAcceptedMarkdown()
     const expectedSource = data.expectedSource ?? data.source
     if (

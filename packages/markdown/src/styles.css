@@ -1974,26 +1974,55 @@ button.eme-efm-image-placeholder:not(:disabled) {
   border: 0;
   cursor: pointer;
 }
-/* Opt-in touch toolbar. The host owns viewport resizing around the software keyboard. */
+/*
+ * One compact keyboard-edge strip. The dock is pinned to the visual
+ * viewport bottom by the plugin (which offsets it above the software
+ * keyboard); the panel stacks directly above the strip when open, so the
+ * strip itself never moves. Hosts using `mobileDraftShortcuts` keep the
+ * strip visible before focus (`.eme-mobile-shortcuts` is a legacy alias
+ * of the same strip, kept for host selectors/tests).
+ */
 .eme-mobile-dock {
+  --eme-mobile-accent: var(
+    --primary,
+    var(--eme-ring, light-dark(oklch(0.43 0.09 255), oklch(0.76 0.08 255)))
+  );
+  --eme-mobile-accent-soft: color-mix(
+    in srgb,
+    var(--eme-mobile-accent) 14%,
+    transparent
+  );
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
   z-index: 40;
-  padding-bottom: env(safe-area-inset-bottom);
-  background: var(--background, Canvas);
-  color: var(--foreground, CanvasText);
-  border-top: 1px solid var(--border, GrayText);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--background, var(--eme-background, Canvas));
+  color: var(--foreground, var(--eme-foreground, CanvasText));
+  border-top: 1px solid var(--border, var(--eme-border, GrayText));
 }
-.eme-mobile-toolbar {
+.eme-mobile-toolbar,
+.eme-mobile-shortcuts {
   display: flex;
-  padding: 2px 6px;
+  align-items: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 4px 6px;
 }
+/*
+ * The strip stays mounted in both states: with `mobileDraftShortcuts` it
+ * offers the direct actions before focus and the same actions (plus
+ * indent/outdent) after focus; without it, hosts hide the dock until the
+ * editor is focused. One strip, no swap, so enabling/disabling a panel
+ * or focusing the editor never shifts the strip itself.
+ */
 .eme-mobile-tools {
   display: flex;
   flex: 1;
   min-width: 0;
+  align-items: center;
+  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -2005,49 +2034,61 @@ button.eme-efm-image-placeholder:not(:disabled) {
   min-width: 44px;
   min-height: 44px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 999px;
   background: transparent;
   color: inherit;
   font: inherit;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.eme-mobile-dock button:disabled {
+  opacity: 0.45;
 }
 .eme-mobile-toolbar button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
+  font-size: 20px;
   padding: 4px;
 }
-.eme-mobile-dock button[aria-pressed="true"],
-.eme-mobile-dock button[aria-expanded="true"],
+.eme-mobile-dock button[aria-pressed="true"] {
+  background: var(--eme-mobile-accent);
+  color: var(--primary-foreground, var(--eme-background, Canvas));
+}
+.eme-mobile-dock button[aria-expanded="true"] {
+  background: var(--eme-mobile-accent-soft);
+  color: var(--eme-mobile-accent);
+}
 .eme-mobile-dock button:active {
-  background: var(--muted, ButtonFace);
+  background: var(--eme-mobile-accent-soft);
 }
 .eme-mobile-dock button:focus-visible {
-  outline: 2px solid var(--ring, Highlight);
+  outline: 2px solid var(--ring, var(--eme-mobile-accent, Highlight));
   outline-offset: -2px;
 }
 .eme-mobile-toolbar .eme-mobile-dismiss {
-  border-left: 1px solid var(--border, GrayText);
+  border-left: 1px solid var(--border, var(--eme-border, GrayText));
   border-radius: 0;
-  margin-left: 4px;
+  margin-left: 2px;
+  padding-left: 10px;
 }
 .eme-mobile-panel {
-  height: min(320px, 44dvh);
+  max-height: min(320px, 44dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px;
-  border-top: 1px solid var(--border, GrayText);
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--border, var(--eme-border, GrayText));
   background: color-mix(
     in srgb,
-    var(--foreground, CanvasText) 3%,
-    var(--background, Canvas)
+    var(--foreground, var(--eme-foreground, CanvasText)) 3%,
+    var(--background, var(--eme-background, Canvas))
   );
 }
 .eme-mobile-panel > p {
   margin: 0 0 12px;
   font-size: 13px;
-  color: var(--muted-foreground, GrayText);
+  font-weight: 600;
+  color: var(--muted-foreground, var(--eme-muted-foreground, GrayText));
 }
 .eme-mobile-panel-grid {
   display: grid;
@@ -2060,13 +2101,25 @@ button.eme-efm-image-placeholder:not(:disabled) {
   gap: 12px;
   min-height: 48px;
   padding: 10px 12px;
-  background: var(--background, Canvas);
+  border-radius: 12px;
+  background: var(--background, var(--eme-background, Canvas));
   text-align: left;
   font-size: 18px;
+}
+.eme-mobile-panel-grid button[aria-pressed="true"] {
+  background: var(--eme-mobile-accent-soft);
+  color: var(--eme-mobile-accent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--eme-mobile-accent) 45%, transparent);
 }
 .eme-mobile-panel-grid button span {
   font-size: 14px;
   line-height: 1.4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .eme-mobile-dock button {
+    transition: none;
+  }
 }
 .eme-editor-shell:has(.eme-mobile-dock) .eme-heading-h1 {
   border-bottom: 0;

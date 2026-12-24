@@ -293,6 +293,7 @@ function MarkdownEditorImplementation({
   onImportFiles,
   resolveImageUrl,
   onError,
+  flushMarkdownRef,
   locale,
   labels,
   placeholder = markdownEditorTranslation(locale)?.placeholder ??
@@ -303,6 +304,7 @@ function MarkdownEditorImplementation({
   focusRequestToken = 0,
   showToolbar = true,
   toolbarMode = "floating",
+  mobileDraftShortcuts,
   selectionAction,
   onDismissKeyboard,
   interactions,
@@ -398,6 +400,7 @@ function MarkdownEditorImplementation({
           {!readOnly && controls.toolbar ? (
             toolbarMode === "mobile" ? (
               <MobileToolbarPlugin
+                draftShortcuts={mobileDraftShortcuts}
                 onImportFiles={onImportFiles}
                 onError={handleError}
                 baseUri={baseUri}
@@ -628,6 +631,7 @@ function MarkdownEditorImplementation({
               markdown={markdown}
               readOnly={readOnly}
               onMarkdownChange={onMarkdownChange}
+              flushMarkdownRef={flushMarkdownRef}
               onSaveRequest={onSaveRequest}
               onError={handleError}
               inputProfile={inputProfile}

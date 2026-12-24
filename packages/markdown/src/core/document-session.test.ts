@@ -111,4 +111,20 @@ describe("DocumentSession", () => {
       externalMarkdownConflict: false,
     })
   })
+
+  it("treats an unchanged prop as no external edit after local typing", () => {
+    const session = new DocumentSession("Original")
+    session.setCanonical("Original")
+    session.observeExternal("Original")
+    expect(session.commitCanonical("Typed").markdown).toBe("Typed")
+    // Host has not echoed the deferred change back yet: same prop value,
+    // even while a source draft is open, must not raise a conflict or
+    // overwrite the accepted local text.
+    expect(session.observeExternal("Original")).toEqual({})
+    const close = session.registerDraft()
+    expect(session.observeExternal("Original")).toEqual({})
+    expect(session.getAcceptedMarkdown()).toBe("Typed")
+    expect(session.getSnapshot().externalMarkdownConflict).toBe(false)
+    close()
+  })
 })

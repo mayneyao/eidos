@@ -1,5 +1,5 @@
 import type { CodeHighlightTokenizer } from "./highlighting/code-highlight-tokenizer"
-import type { ReactNode } from "react"
+import type { MutableRefObject, ReactNode } from "react"
 import type { MarkdownPlugin } from "./plugin-system/plugin-api"
 import type { MarkdownProfile } from "./profile-system/profile-api"
 import type { MarkdownShortcutOverrides } from "./shortcuts/shortcut-registry"
@@ -233,6 +233,17 @@ export interface MarkdownEditorProps {
   /** Canonical Markdown value. Lexical state is never persisted by this package. */
   markdown: string
   onMarkdownChange(markdown: string): void
+  /**
+   * Opt-in deferred `onMarkdownChange` for plain typing. When provided, the
+   * editor registers a synchronous flush here: calling `ref.current?.()`
+   * serializes the current document and emits any pending change immediately
+   * (e.g. before save, leave, or backgrounding). Only ordinary untagged text
+   * changes are deferred (~90ms idle, ~220ms bounded); tagged/command,
+   * IME-composition-end, paste/cut, source-range, history, save-shortcut,
+   * blur, and external-replacement changes still emit synchronously.
+   * Without this ref, every change emits synchronously as before.
+   */
+  flushMarkdownRef?: MutableRefObject<(() => void) | null>
   onSaveRequest?(markdown: string): void | Promise<void>
   onOpenExternalUrl?(url: string): void | Promise<void>
   /** Opens an Obsidian wikilink after the editor has parsed its target. */
@@ -284,6 +295,8 @@ export interface MarkdownEditorProps {
   showToolbar?: boolean
   /** Touch toolbar docked to the host viewport; desktop remains floating. */
   toolbarMode?: "floating" | "mobile"
+  /** Show compact actions before a mobile draft receives focus. */
+  mobileDraftShortcuts?: boolean
   /** Optional host action appended to the desktop text selection toolbar. */
   selectionAction?: {
     label: string

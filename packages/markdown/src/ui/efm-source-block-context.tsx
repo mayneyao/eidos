@@ -1,7 +1,9 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -57,6 +59,10 @@ interface EfmSourceBlockContextValue {
   getAcceptedMarkdown(): string
   queueSourceRangeCommit(commit: EfmSourceRangeCommit): void
   registerDraft(): () => void
+  /** Synchronously emit any deferred Markdown change, if one is pending. */
+  flushMarkdown(): void
+  /** Registered by MarkdownStatePlugin; null clears the flusher. */
+  setMarkdownFlusher(handler: (() => void) | null): void
 }
 
 const EfmSourceBlockContext = createContext<EfmSourceBlockContextValue>({
@@ -82,6 +88,8 @@ const EfmSourceBlockContext = createContext<EfmSourceBlockContextValue>({
   getAcceptedMarkdown: () => "",
   queueSourceRangeCommit: () => undefined,
   registerDraft: () => () => undefined,
+  flushMarkdown: () => undefined,
+  setMarkdownFlusher: () => undefined,
 })
 
 type EfmSourceBlockProviderProps = Omit<
@@ -93,6 +101,8 @@ type EfmSourceBlockProviderProps = Omit<
   | "getAcceptedMarkdown"
   | "queueSourceRangeCommit"
   | "registerDraft"
+  | "flushMarkdown"
+  | "setMarkdownFlusher"
 > & { children: ReactNode; markdown: string }
 
 export function EfmSourceBlockProvider({
@@ -131,6 +141,13 @@ export function EfmSourceBlockProvider({
     queueSourceRangeCommit,
     registerDraft,
   } = session
+  const markdownFlusher = useRef<(() => void) | null>(null)
+  const setMarkdownFlusher = useCallback((handler: (() => void) | null) => {
+    markdownFlusher.current = handler
+  }, [])
+  const flushMarkdown = useCallback(() => {
+    markdownFlusher.current?.()
+  }, [])
   const value = useMemo(
     () => ({
       session,
@@ -160,6 +177,8 @@ export function EfmSourceBlockProvider({
       getAcceptedMarkdown,
       queueSourceRangeCommit,
       registerDraft,
+      flushMarkdown,
+      setMarkdownFlusher,
     }),
     [
       session,
@@ -189,6 +208,8 @@ export function EfmSourceBlockProvider({
       getAcceptedMarkdown,
       queueSourceRangeCommit,
       registerDraft,
+      flushMarkdown,
+      setMarkdownFlusher,
     ]
   )
   return (

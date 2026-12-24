@@ -19,6 +19,15 @@ function lines(value: string): string[] {
   return value.match(/[^\n]*\n|[^\n]+$/gu) ?? []
 }
 
+/** Character offset where line `count` starts, without joining a prefix. */
+function lineOffset(sourceLines: readonly string[], count: number): number {
+  let offset = 0
+  for (let index = 0; index < count; index += 1) {
+    offset += sourceLines[index].length
+  }
+  return offset
+}
+
 function occurrenceIndex(
   value: string,
   search: string,
@@ -80,7 +89,7 @@ function localizedLineEdit(
   const afterEnd = afterLines.length - suffix
   const previous = beforeLines.slice(prefix, beforeEnd).join("")
   const next = afterLines.slice(prefix, afterEnd).join("")
-  const canonicalOffset = beforeLines.slice(0, prefix).join("").length
+  const canonicalOffset = lineOffset(beforeLines, prefix)
   if (!previous.trim()) {
     const followingIndex = beforeLines
       .slice(beforeEnd)
@@ -88,9 +97,7 @@ function localizedLineEdit(
     if (followingIndex < 0) return `${source}${next}`
     const followingLineIndex = beforeEnd + followingIndex
     const following = beforeLines[followingLineIndex]
-    const followingOffset = beforeLines
-      .slice(0, followingLineIndex)
-      .join("").length
+    const followingOffset = lineOffset(beforeLines, followingLineIndex)
     const exactSourceOffset = correspondingOccurrence(
       source,
       canonicalBefore,
@@ -100,16 +107,14 @@ function localizedLineEdit(
     const sourceOffset =
       exactSourceOffset >= 0
         ? exactSourceOffset
-        : sourceLines
-            .slice(
-              0,
-              mapBoundary(
-                alignment(beforeLines, sourceLines),
-                followingLineIndex,
-                "start"
-              )
+        : lineOffset(
+            sourceLines,
+            mapBoundary(
+              alignment(beforeLines, sourceLines),
+              followingLineIndex,
+              "start"
             )
-            .join("").length
+          )
     return `${source.slice(0, sourceOffset)}${next}${source.slice(sourceOffset)}`
   }
   const sourceOffset = correspondingOccurrence(
