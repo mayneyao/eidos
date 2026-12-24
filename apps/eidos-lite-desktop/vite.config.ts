@@ -33,6 +33,9 @@ const piteBuiltinSkillFiles = JSON.parse(
   )
 ) as Record<string, string[]>
 
+// xmeta is canonical in packages/pite/skills/xmeta. The legacy Pi worker
+// reads its bundled copy from skills/<name>, so emit that asset from the
+// shared Pite source instead of a Lite-local duplicate.
 // Pi's provider modules include CommonJS and dynamic imports. Emit a self-contained
 // worker so the desktop package doesn't need a second production node_modules tree.
 function piWorker(): Plugin {
@@ -41,12 +44,10 @@ function piWorker(): Plugin {
     async generateBundle() {
       for (const name of builtins) {
         for (const file of ["SKILL.md", ...builtinSkillFiles[name]]) {
-          const skill = path.join(
-            appRoot,
-            "src/runtime/agent/skills",
-            name,
-            file
-          )
+          const skill =
+            name === "xmeta"
+              ? path.join(piteRoot, "skills", name, file)
+              : path.join(appRoot, "src/runtime/agent/skills", name, file)
           this.addWatchFile(skill)
           this.emitFile({
             type: "asset",
@@ -203,6 +204,22 @@ export default defineConfig(({ mode, command }) => {
       "EIDOS_LITE_GRAFT_SDK_PATH"
     ).EIDOS_LITE_GRAFT_SDK_PATH
     configureDevelopmentGraftSdk(process.env, sdkPath)
+    // Only a launch with no external dev profile/switch may adopt the
+    // `.env*` opt-in; an externally supplied profile never inherits it.
+    if (
+      process.env.EIDOS_LITE_DEV_USER_DATA === undefined &&
+      process.env.EIDOS_LITE_DEV_USE_PI_PROVIDERS === undefined
+    ) {
+      const fileEnv = loadEnv(mode, appRoot, "EIDOS_LITE_DEV_")
+      for (const key of [
+        "EIDOS_LITE_DEV_USER_DATA",
+        "EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS",
+      ] as const) {
+        if (process.env[key] === undefined && fileEnv[key] !== undefined) {
+          process.env[key] = fileEnv[key]
+        }
+      }
+    }
   }
   const defaultEnvironment: EidosLiteEnvironmentName =
     mode === "eidos-production" || mode === "eidos-release"

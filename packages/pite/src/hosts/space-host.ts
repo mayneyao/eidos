@@ -1,4 +1,5 @@
 import type { EidosSchemaImpact } from "../protocol/approvals"
+import type { FileMetaPatch, FileMetaValues } from "@eidos.space/plugin-sdk"
 import type {
   AgentChange,
   AgentQuery,
@@ -21,6 +22,25 @@ export interface SpaceInfo {
   name: string
   readOnly: boolean
   hasLocalHistory: boolean
+  /** Whether the host can read/write native file metadata in the fixed `space.eidos.meta` namespace. */
+  xmeta?: boolean
+}
+
+export interface XmetaField {
+  name: string
+  /** Storage key (`vtabStorageKey ?? physicalName ?? tableColumnName`). */
+  key: string
+  type: string
+  /** Whether the field itself is editable; session write permission is checked separately. */
+  writable: boolean
+  options?: string[]
+  max?: number
+  nullable?: boolean
+}
+
+export interface XmetaSchema {
+  configured: boolean
+  fields: XmetaField[]
 }
 
 export interface SelectedRecordRef {
@@ -144,6 +164,13 @@ export interface SpaceHost {
   undoChangeSet(spaceId: string, changeId: string): Promise<ChangeSet | null>
   listSkills?(spaceId: string): Promise<SkillInfo[]>
   saveSkill?(spaceId: string, change: SkillChange): Promise<SkillInfo[]>
+  readFileMeta?(spaceId: string, path: string): Promise<FileMetaValues>
+  patchFileMeta?(
+    spaceId: string,
+    path: string,
+    patch: FileMetaPatch
+  ): Promise<FileMetaValues>
+  getFileMetaSchema?(spaceId: string): Promise<XmetaSchema>
   getPluginCatalog?(
     spaceId: string
   ): Promise<{ tools: PluginTool[]; skills: SkillInfo[] }>

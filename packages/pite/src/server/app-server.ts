@@ -93,8 +93,24 @@ export class PiteAppServer {
       this.connections.delete(rpc)
     })
 
+    const handle = (
+      method: string,
+      fn: (
+        raw: unknown,
+        ctx: { id: string | number | null; signal: AbortSignal }
+      ) => unknown | Promise<unknown>
+    ) => {
+      rpc.onRequest(method, async (raw, ctx) => {
+        try {
+          return await fn(raw, ctx)
+        } catch (error) {
+          throw mapError(error)
+        }
+      })
+    }
+
     // ---- Lifecycle ----
-    rpc.onRequest("initialize", async (raw): Promise<InitializeResult> => {
+    handle("initialize", async (raw): Promise<InitializeResult> => {
       const params = (raw ?? {}) as Partial<InitializeParams>
       const caps = new Set(params.hostCapabilities ?? [])
       if (caps.has("approval")) {
@@ -122,18 +138,20 @@ export class PiteAppServer {
       }
     })
 
-    rpc.onRequest("server/status", () => this.engine.status())
+    handle("server/status", () => this.engine.status())
 
-    rpc.onRequest("server/shutdown", async () => {
+    handle("server/shutdown", async () => {
       await this.engine.shutdown()
       setImmediate(() => {
-        void Promise.resolve(this.options.onShutdownRequested?.())
+        void Promise.resolve(this.options.onShutdownRequested?.()).catch(
+          () => {}
+        )
       })
       return { ok: true }
     })
 
     // ---- Thread Management ----
-    rpc.onRequest("thread/create", async (raw) => {
+    handle("thread/create", async (raw) => {
       const params = (raw ?? {}) as {
         title?: string
         space?: SpaceBinding
@@ -145,12 +163,13 @@ export class PiteAppServer {
       return { thread }
     })
 
-    rpc.onRequest("thread/open", async (raw) => {
+    handle("thread/open", async (raw) => {
       const { threadId } = assertObj<{ threadId: string }>(raw, "threadId")
+      assertString(threadId, "threadId")
       return this.engine.openThread(threadId)
     })
 
-    rpc.onRequest("thread/list", async (raw) => {
+    handle("thread/list", async (raw) => {
       const params = (raw ?? {}) as {
         spaceId?: string
         archived?: boolean
@@ -160,39 +179,38 @@ export class PiteAppServer {
       return { threads }
     })
 
-    rpc.onRequest("thread/bind", async (raw) => {
+    handle("thread/bind", async (raw) => {
       const params = assertObj<{
         threadId: string
         space?: SpaceBinding | null
       }>(raw, "threadId")
+      assertString(params.threadId, "threadId")
       const thread = await this.engine.bindThread(params.threadId, {
         space: params.space,
       })
       return { thread }
     })
 
-    rpc.onRequest("thread/setPermissions", async (raw) => {
+    handle("thread/setPermissions", async (raw) => {
       const params = assertObj<{
         threadId: string
         space?: SpaceAccessMode
         approvalPolicy?: ApprovalPolicy
       }>(raw, "threadId")
-      try {
-        const thread = await this.engine.setThreadPermissions(params.threadId, {
-          space: params.space,
-          approvalPolicy: params.approvalPolicy,
-        })
-        return { thread }
-      } catch (error) {
-        throw mapError(error)
-      }
+      assertString(params.threadId, "threadId")
+      const thread = await this.engine.setThreadPermissions(params.threadId, {
+        space: params.space,
+        approvalPolicy: params.approvalPolicy,
+      })
+      return { thread }
     })
 
-    rpc.onRequest("thread/archive", async (raw) => {
+    handle("thread/archive", async (raw) => {
       const params = assertObj<{ threadId: string; archived?: boolean }>(
         raw,
         "threadId"
       )
+      assertString(params.threadId, "threadId")
       const thread = await this.engine.archiveThread(
         params.threadId,
         params.archived ?? true
@@ -200,53 +218,60 @@ export class PiteAppServer {
       return { thread }
     })
 
-    rpc.onRequest("thread/delete", async (raw) => {
+    handle("thread/delete", async (raw) => {
       const { threadId } = assertObj<{ threadId: string }>(raw, "threadId")
+      assertString(threadId, "threadId")
       const deleted = await this.engine.deleteThread(threadId)
       return { deleted }
     })
 
     // ---- Turn Execution ----
-    rpc.onRequest("turn/start", async (raw) => {
+    handle("turn/start", async (raw) => {
       const params = assertObj<StartTurnInput & { threadId: string }>(
         raw,
         "threadId"
       )
+      assertString(params.threadId, "threadId")
       if (typeof params.text !== "string") {
         throw new JsonRpcError(
           JSONRPC_ERRORS.INVALID_PARAMS,
           "turn/start requires text"
         )
       }
-      try {
-        const turn = await this.engine.startTurn(params.threadId, params)
-        return { turn }
-      } catch (error) {
-        throw mapError(error)
-      }
+      const turn = await this.engine.startTurn(params.threadId, params)
+      return { turn }
     })
 
-    rpc.onRequest("turn/steer", async (raw) => {
+    handle("turn/steer", async (raw) => {
       const params = assertObj<{
         threadId: string
         text: string
         media?: MediaRef[]
       }>(raw, "threadId")
+      assertString(params.threadId, "threadId")
+      if (typeof params.text !== "string") {
+        throw new JsonRpcError(
+          JSONRPC_ERRORS.INVALID_PARAMS,
+          "turn/steer requires text"
+        )
+      }
       return this.engine.steerTurn(params.threadId, {
         text: params.text,
         media: params.media,
       })
     })
 
-    rpc.onRequest("turn/interrupt", async (raw) => {
+    handle("turn/interrupt", async (raw) => {
       const { threadId } = assertObj<{ threadId: string }>(raw, "threadId")
+      assertString(threadId, "threadId")
       await this.engine.interruptTurn(threadId)
       return { ok: true }
     })
 
     // ---- Blobs (zero base64 on wire) ----
-    rpc.onRequest("blob/register", async (raw) => {
+    handle("blob/register", async (raw) => {
       const params = assertObj<{ path: string; mimeType?: string }>(raw, "path")
+      assertString(params.path, "path")
       const blob = await this.engine.blobStore.registerPath(
         params.path,
         params.mimeType
@@ -254,8 +279,9 @@ export class PiteAppServer {
       return { blob }
     })
 
-    rpc.onRequest("blob/resolve", async (raw) => {
+    handle("blob/resolve", async (raw) => {
       const { blobId } = assertObj<{ blobId: string }>(raw, "blobId")
+      assertString(blobId, "blobId")
       const record = await this.engine.blobStore.resolve(blobId)
       if (!record) {
         throw new JsonRpcError(
@@ -267,44 +293,48 @@ export class PiteAppServer {
     })
 
     // ---- Changes / Undo ----
-    rpc.onRequest("change/get", async (raw) => {
+    handle("change/get", async (raw) => {
       const { threadId, changeId } = assertObj<{
         threadId: string
         changeId: string
       }>(raw, "threadId")
+      assertString(threadId, "threadId")
+      assertString(changeId, "changeId")
       const change = await this.engine.getChangeSet(threadId, changeId)
       return { change }
     })
 
-    rpc.onRequest("change/undo", async (raw) => {
+    handle("change/undo", async (raw) => {
       const { threadId, changeId } = assertObj<{
         threadId: string
         changeId: string
       }>(raw, "threadId")
+      assertString(threadId, "threadId")
+      assertString(changeId, "changeId")
       const change = await this.engine.undoChangeSet(threadId, changeId)
       return { change }
     })
 
     // ---- Models / Auth / Skills / Extensions ----
-    rpc.onRequest("model/list", () => this.engine.listModels())
+    handle("model/list", () => this.engine.listModels())
 
-    rpc.onRequest("model/runJob", async (raw, ctx) => {
+    handle("model/runJob", async (raw, ctx) => {
       const { call } = assertObj<{ call: ModelJobCall }>(raw, "call")
       return this.engine.runModelJob(call, ctx.signal)
     })
 
-    rpc.onRequest("auth/action", async (raw, ctx) => {
+    handle("auth/action", async (raw, ctx) => {
       const { action } = assertObj<{ action: ProviderAction }>(raw, "action")
       return this.engine.runAuthAction(action, ctx.signal)
     })
 
-    rpc.onRequest("skill/list", async (raw) => {
+    handle("skill/list", async (raw) => {
       const params = (raw ?? {}) as { spaceId?: string }
       const skills = await this.engine.manageSkills(undefined, params.spaceId)
       return { skills }
     })
 
-    rpc.onRequest("skill/mutate", async (raw) => {
+    handle("skill/mutate", async (raw) => {
       const { change, spaceId } = assertObj<{
         change: SkillChange
         spaceId?: string
@@ -313,9 +343,9 @@ export class PiteAppServer {
       return { skills }
     })
 
-    rpc.onRequest("extension/list", () => this.engine.manageExtensions())
+    handle("extension/list", () => this.engine.manageExtensions())
 
-    rpc.onRequest("extension/mutate", async (raw) => {
+    handle("extension/mutate", async (raw) => {
       const { action, threadId } = assertObj<{
         action: ExtensionAction
         threadId?: string
@@ -350,6 +380,15 @@ function assertObj<T extends object>(raw: unknown, requiredKey: keyof T): T {
   return raw as T
 }
 
+function assertString(value: unknown, key: string): asserts value is string {
+  if (typeof value !== "string" || !value) {
+    throw new JsonRpcError(
+      JSONRPC_ERRORS.INVALID_PARAMS,
+      `Invalid or missing string parameter: ${key}`
+    )
+  }
+}
+
 function mapError(error: unknown): Error {
   if (error instanceof JsonRpcError) return error
   const msg = error instanceof Error ? error.message : String(error)
@@ -359,7 +398,7 @@ function mapError(error: unknown): Error {
   if (msg.startsWith("PERMISSION_DENIED")) {
     return new JsonRpcError(JSONRPC_ERRORS.PERMISSION_DENIED, msg)
   }
-  if (msg.includes("busy")) {
+  if (msg.includes("busy") || msg.includes("while a turn is running")) {
     return new JsonRpcError(JSONRPC_ERRORS.BUSY, msg)
   }
   if (msg.startsWith("Unknown ")) {

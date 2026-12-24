@@ -140,7 +140,9 @@ class MultiplexedChannelPort extends EventEmitter implements AgentChannelPort {
 
   kill(): void {
     if (this.closed) return
+    const wasStarted = this.started
     this.cleanupListeners()
+    if (!wasStarted || !(this.daemon.isReady?.() ?? true)) return
     void this.daemon
       .request("lite/channel.dispose", { channelKey: this.channelKey })
       .catch(() => {})
@@ -225,6 +227,7 @@ export function createWorkerManager(
     worker.once("exit", () => {
       const owner = agents.get(id)
       if (owner?.worker !== worker) return
+      clearTimeout(owner.historyCleanup)
       router.end(owner)
       agents.delete(id)
       activityStream(sender.id, spaceId).update(channel, null)

@@ -11,7 +11,7 @@ import {
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent"
 import type { PiteHosts } from "../hosts/index"
-import type { EidosReadPrecondition } from "../hosts/space-host"
+import type { EidosReadPrecondition, SpaceInfo } from "../hosts/space-host"
 import type {
   ContextReference,
   Item,
@@ -37,8 +37,11 @@ import { createMediaTools } from "../tools/media-tools"
 import { createPluginTools } from "../tools/plugin-tools"
 import {
   createSpaceTools,
+  resolveXmetaExposure,
   SPACE_READ_TOOLS,
   SPACE_WRITE_TOOLS,
+  XMETA_READ_TOOLS,
+  XMETA_WRITE_TOOLS,
 } from "../tools/space-tools"
 import {
   buildTurnReferencePreamble,
@@ -107,13 +110,14 @@ export interface ThreadRuntimeDeps {
 export class ThreadRuntime {
   private thread: Thread
   private activeTurn?: Turn
+  private activeTurnPromise?: Promise<void>
   private abortController?: AbortController
   private piSession?: AgentSession
   private latestDraft?: PluginDraft
   private pluginRevision = 0
   private steeringQueued = false
-  private queuedInputs: StartTurnInput[] = []
   private lastCompletedTurn?: Turn
+  private disposed = false
 
   constructor(private readonly deps: ThreadRuntimeDeps) {
     this.thread = deps.thread
@@ -131,12 +135,8 @@ export class ThreadRuntime {
     return this.activeTurn
   }
 
-  get queuedCount(): number {
-    return this.queuedInputs.length
-  }
-
   get isActive(): boolean {
-    return this.isBusy || this.queuedInputs.length > 0
+    return this.isBusy
   }
 
   get lastTurn(): Turn | undefined {
@@ -148,9 +148,9 @@ export class ThreadRuntime {
   }
 
   async interrupt(): Promise<void> {
-    this.queuedInputs.length = 0
     this.abortController?.abort()
     await this.piSession?.abort().catch(() => {})
+    await this.activeTurnPromise?.catch(() => {})
   }
 
   async steer(input: {
@@ -200,7 +200,23 @@ export class ThreadRuntime {
       ...(input.references?.length ? { references: input.references } : {}),
       ...(input.media?.length ? { media: input.media } : {}),
     }
-    await this.deps.persistItem(userItem)
+    try {
+      await this.deps.persistItem(userItem)
+    } catch (error) {
+      turn.status = "failed"
+      turn.error = error instanceof Error ? error.message : String(error)
+      turn.completedAt = Date.now()
+      turn.durationMs = turn.completedAt - turn.startedAt
+      this.lastCompletedTurn = { ...turn }
+      this.activeTurn = undefined
+      this.abortController = undefined
+      this.deps.emit({
+        type: "turn/completed",
+        threadId: this.thread.id,
+        turn: { ...turn },
+      })
+      throw error
+    }
     this.deps.emit({
       type: "item/started",
       threadId: this.thread.id,
@@ -213,7 +229,7 @@ export class ThreadRuntime {
     })
 
     // Run turn asynchronously so turn/start returns immediately with the Turn handle
-    void this.executeTurn(turn, input, signal)
+    this.activeTurnPromise = this.executeTurn(turn, input, signal)
     return turn
   }
 
@@ -224,7 +240,9 @@ export class ThreadRuntime {
   ): Promise<void> {
     let usage: ThreadUsageSummary | undefined
     try {
-      if (this.deps.customExecutor) {
+      if (signal.aborted || this.disposed) {
+        turn.status = "interrupted"
+      } else if (this.deps.customExecutor) {
         const res = await this.deps.customExecutor({
           thread: this.thread,
           turn,
@@ -236,10 +254,11 @@ export class ThreadRuntime {
           persistItem: this.deps.persistItem,
         })
         usage = res.usage
+        turn.status = signal.aborted ? "interrupted" : "completed"
       } else {
         usage = await this.executeWithPiSdk(turn, input, signal)
+        turn.status = signal.aborted ? "interrupted" : "completed"
       }
-      turn.status = signal.aborted ? "interrupted" : "completed"
     } catch (error) {
       turn.status = signal.aborted ? "interrupted" : "failed"
       turn.error = error instanceof Error ? error.message : String(error)
@@ -249,18 +268,13 @@ export class ThreadRuntime {
       this.lastCompletedTurn = { ...turn }
       this.activeTurn = undefined
       this.abortController = undefined
+      this.activeTurnPromise = undefined
       this.deps.emit({
         type: "turn/completed",
         threadId: this.thread.id,
         turn: { ...turn },
         ...(usage ? { usage } : {}),
       })
-      if (!signal.aborted) {
-        const next = this.queuedInputs.shift()
-        if (next) {
-          void this.startTurn(next).catch(() => {})
-        }
-      }
     }
   }
 
@@ -303,6 +317,33 @@ export class ThreadRuntime {
       )) &&
       pluginSkillActive(input.text, turnActiveSkill)
 
+    let spaceInfo: SpaceInfo | undefined
+    if (
+      this.thread.space &&
+      this.deps.hosts.space &&
+      this.thread.permissions.space !== "none"
+    ) {
+      try {
+        spaceInfo = await this.deps.hosts.space.getInfo(
+          this.thread.space.spaceId
+        )
+      } catch {
+        spaceInfo = undefined
+      }
+    }
+    const spaceXmeta = spaceInfo?.xmeta === true
+    const spaceReadOnly = spaceInfo?.readOnly === true
+    const xmetaExposure = resolveXmetaExposure({
+      xmeta: spaceXmeta,
+      infoReadOnly: spaceReadOnly,
+      hasReadFileMeta: Boolean(this.deps.hosts.space?.readFileMeta),
+      hasPatchFileMeta: Boolean(this.deps.hosts.space?.patchFileMeta),
+      hasFileMetaSchema: Boolean(this.deps.hosts.space?.getFileMetaSchema),
+      threadReadOnly: this.thread.space?.readOnly === true,
+      access: this.thread.permissions.space,
+    })
+    const xmetaReadPaths = new Set<string>()
+
     const spaceTools =
       this.thread.space && this.deps.hosts.space
         ? createSpaceTools({
@@ -313,6 +354,8 @@ export class ThreadRuntime {
             approvalHost: this.deps.hosts.approval,
             blobStore: this.deps.blobStore,
             access: () => this.thread.permissions.space,
+            spaceReadOnly: () => this.thread.space?.readOnly === true,
+            xmetaReadPaths,
             activeSkill: () => turnActiveSkill,
             dirtyPaths: () => dirtyPaths,
             selections: () => selections,
@@ -366,12 +409,18 @@ export class ThreadRuntime {
     if (this.thread.space && this.deps.hosts.space) {
       if (this.thread.permissions.space !== "none") {
         activeToolNames.push(...SPACE_READ_TOOLS)
+        if (xmetaExposure.query) {
+          activeToolNames.push(...XMETA_READ_TOOLS)
+        }
       }
       if (
         this.thread.permissions.space === "write" ||
         this.thread.permissions.space === "full"
       ) {
         activeToolNames.push(...SPACE_WRITE_TOOLS)
+        if (xmetaExposure.mutate) {
+          activeToolNames.push(...XMETA_WRITE_TOOLS)
+        }
       }
       for (const pt of pluginCatalog.tools) activeToolNames.push(pt.name)
     }
@@ -385,6 +434,7 @@ export class ThreadRuntime {
         space: this.thread.space,
         permissions: this.thread.permissions,
         allowPlugin,
+        xmeta: xmetaExposure.query,
       })
 
     const settingsManager = SettingsManager.inMemory()
@@ -433,6 +483,8 @@ export class ThreadRuntime {
     })
     await resourceLoader.reload()
 
+    if (signal.aborted || this.disposed) return undefined
+
     const { session } = await createAgentSession({
       cwd: sessionDir,
       sessionManager,
@@ -443,6 +495,11 @@ export class ThreadRuntime {
       tools: activeToolNames,
       customTools,
     })
+
+    if (this.disposed) {
+      session.dispose()
+      return undefined
+    }
 
     this.piSession?.dispose()
     this.piSession = session
@@ -456,6 +513,10 @@ export class ThreadRuntime {
 
     const requests = new RequestUsageLog(new Map(), runtime)
     const activeItems = new Map<string, Item>()
+    const pendingPersists: Promise<void>[] = []
+    const persistSafely = (item: Item) => {
+      pendingPersists.push(this.deps.persistItem(item).catch(() => {}))
+    }
     let assistantItemId: string | undefined
     let assistantText = ""
 
@@ -516,7 +577,7 @@ export class ThreadRuntime {
                   : "done",
           }
           activeItems.delete(assistantItemId)
-          void this.deps.persistItem(completed)
+          persistSafely(completed)
           this.deps.emit({
             type: "item/completed",
             threadId: this.thread.id,
@@ -552,7 +613,7 @@ export class ThreadRuntime {
             errText
           )
           activeItems.delete(event.toolCallId)
-          void this.deps.persistItem(finished)
+          persistSafely(finished)
           this.deps.emit({
             type: "item/completed",
             threadId: this.thread.id,
@@ -568,6 +629,7 @@ export class ThreadRuntime {
     signal.addEventListener("abort", onAbort, { once: true })
 
     try {
+      if (signal.aborted || this.disposed) return undefined
       const preamble = buildTurnReferencePreamble(input.references)
       const fullPrompt = preamble
         ? `${preamble}\n\n${expandedSkill.prompt}`
@@ -575,6 +637,7 @@ export class ThreadRuntime {
       const loadedImages = await Promise.all(
         (input.media ?? []).map((ref) => this.deps.blobStore.readForModel(ref))
       )
+      if (signal.aborted || this.disposed) return undefined
       await session.prompt(fullPrompt, {
         expandPromptTemplates: false,
         images: loadedImages,
@@ -593,12 +656,15 @@ export class ThreadRuntime {
     } finally {
       signal.removeEventListener("abort", onAbort)
       unsubscribe()
+      await Promise.allSettled(pendingPersists)
     }
   }
 
   dispose(): void {
-    this.queuedInputs.length = 0
+    this.disposed = true
     this.abortController?.abort()
+    this.activeTurn = undefined
+    this.abortController = undefined
     this.piSession?.dispose()
     this.piSession = undefined
   }

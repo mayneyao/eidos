@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import type {
   AuthInteraction,
   Credential,
@@ -28,6 +28,56 @@ import {
   readCatalog,
   testModel,
 } from "./provider-checks"
+
+// Pi's built-in providers already carry a pi.dev remote-catalog overlay
+// (withRemoteCatalog): persisted in models-store.json, revalidated by ETag
+// after a 4h freshness window, merged over the bundled catalog. Pite only
+// has to ask for a network refresh — once in the background when a runtime
+// is created, and forced when the user refreshes in settings. Failures keep
+// the cached catalog and never block startup or chat.
+const catalogRefreshes = new Map<string, Promise<void>>()
+
+function refreshCatalog(
+  runtime: ModelRuntime,
+  agentDir: string,
+  force: boolean,
+  signal?: AbortSignal
+): Promise<void> {
+  if (process.env.PI_OFFLINE !== undefined || signal?.aborted) {
+    return Promise.resolve()
+  }
+  const prior = catalogRefreshes.get(agentDir)
+  const task = (async () => {
+    if (prior) await prior.catch(() => {})
+    if (signal?.aborted) return
+    if (!force && prior) {
+      try {
+        await runtime.refresh({ allowNetwork: false })
+      } catch {
+        // Keep the cached catalog.
+      }
+      return
+    }
+    const timeout = AbortSignal.timeout(60_000)
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+    try {
+      await runtime.refresh({
+        allowNetwork: true,
+        force,
+        signal: combined,
+      })
+    } catch {
+      // Keep the cached catalog; the next refresh revalidates.
+    }
+  })()
+  catalogRefreshes.set(agentDir, task)
+  void task.finally(() => {
+    if (catalogRefreshes.get(agentDir) === task) {
+      catalogRefreshes.delete(agentDir)
+    }
+  })
+  return task
+}
 
 registerLazyOAuthFlows()
 
@@ -235,7 +285,28 @@ function customConfig(
   return undefined
 }
 
-async function readIgnored(agentDir: string): Promise<Set<string>> {
+export const INHERITED_MODEL_DIR_ENV = "EIDOS_LITE_INHERITED_MODEL_DIR"
+
+/**
+ * The inherited (production) agent dir, only when the daemon explicitly
+ * injected it via the internal env var AND it is among the provider dirs
+ * for this runtime. Never the agent's own dir.
+ */
+export function inheritedModelDir(
+  dirs: readonly string[] | undefined,
+  agentDir: string
+): string | undefined {
+  const raw = process.env[INHERITED_MODEL_DIR_ENV]?.trim()
+  if (!raw) return undefined
+  const target = resolve(raw)
+  if (target === resolve(agentDir)) return undefined
+  if (dirs && !dirs.some((d) => resolve(d) === target)) return undefined
+  return target
+}
+
+async function readIgnoredFrom(
+  agentDir: string
+): Promise<Set<string> | undefined> {
   try {
     const value: unknown = JSON.parse(
       await readFile(join(agentDir, "ignored-providers.json"), "utf8")
@@ -246,10 +317,24 @@ async function readIgnored(agentDir: string): Promise<Set<string>> {
     return new Set<string>(value)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return new Set<string>()
+      return undefined
     }
     throw error
   }
+}
+
+async function readIgnored(
+  agentDir: string,
+  fallbackDir?: string
+): Promise<{ ignored: Set<string>; fromLocal: boolean }> {
+  const local = await readIgnoredFrom(agentDir)
+  if (local) return { ignored: local, fromLocal: true }
+  if (fallbackDir)
+    return {
+      ignored: (await readIgnoredFrom(fallbackDir)) ?? new Set(),
+      fromLocal: false,
+    }
+  return { ignored: new Set(), fromLocal: false }
 }
 
 async function writePreference(agentDir: string, name: string, value: unknown) {
@@ -278,31 +363,54 @@ export async function classifierCatalog(
 
 export function defaultImageModel(
   agentDir: string,
-  images: ReadonlyMap<string, unknown>
+  images: ReadonlyMap<string, unknown>,
+  dirs?: string[]
 ) {
-  return defaultCapabilityModel(agentDir, images, "image")
+  return defaultCapabilityModel(agentDir, images, "image", dirs)
 }
 
 export async function defaultCapabilityModel(
   agentDir: string,
   catalog: ReadonlyMap<string, unknown>,
-  kind: "image" | "classifier" = "image"
+  kind: "image" | "classifier" = "image",
+  dirs?: string[]
 ): Promise<string | undefined> {
-  try {
-    const id: unknown = JSON.parse(
-      await readFile(join(agentDir, kind + "-model.json"), "utf8")
-    )
-    return typeof id === "string" && catalog.has(id) ? id : undefined
-  } catch {
-    return undefined
+  const readId = async (dir: string) => {
+    try {
+      const id: unknown = JSON.parse(
+        await readFile(join(dir, kind + "-model.json"), "utf8")
+      )
+      return { found: true, id }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        return { found: false, id: undefined }
+      return { found: true, id: undefined }
+    }
   }
+  const local = await readId(agentDir)
+  if (local.found)
+    return typeof local.id === "string" && catalog.has(local.id)
+      ? local.id
+      : undefined
+  const inherited = inheritedModelDir(dirs, agentDir)
+  if (!inherited) return undefined
+  const prod = await readId(inherited)
+  return typeof prod.id === "string" && catalog.has(prod.id)
+    ? prod.id
+    : undefined
 }
 
-export async function providerRuntime(agentDir: string, dirs: string[]) {
+export async function providerRuntime(
+  agentDir: string,
+  dirs: string[],
+  options?: { skipBackgroundRefresh?: boolean; signal?: AbortSignal }
+) {
   const file = join(agentDir, "auth.json")
   const local = FileCredentialStore.create(file)
   const sources = new Map<string, FileCredentialStore>()
+  const sourcePaths = new Map<string, string>()
   const metadata = new Map<string, Credential["type"]>()
+  const inheritedDir = inheritedModelDir(dirs, agentDir)
   const roots = [...new Set([...dirs, agentDir])]
   for (const root of new Set([agentDir, ...roots])) {
     const path = join(root, "auth.json")
@@ -311,6 +419,7 @@ export async function providerRuntime(agentDir: string, dirs: string[]) {
     for (const entry of await store.list()) {
       if (!sources.has(entry.providerId)) {
         sources.set(entry.providerId, store)
+        sourcePaths.set(entry.providerId, path)
         metadata.set(entry.providerId, entry.type)
       }
     }
@@ -332,9 +441,14 @@ export async function providerRuntime(agentDir: string, dirs: string[]) {
   })
   runtime.registerNativeProvider(googleWithImages())
   const custom = new Map<string, CustomProviderConfig>()
-  for (const [id, store] of sources) {
-    if (store !== local || !isCustomProviderId(id)) continue
-    const info = customConfig(id, readStoredCredential(id, file))
+  for (const id of sources.keys()) {
+    if (!isCustomProviderId(id)) continue
+    const srcPath = sourcePaths.get(id)
+    const isLocal = srcPath === file
+    const isInherited =
+      inheritedDir !== undefined && srcPath === join(inheritedDir, "auth.json")
+    if (!isLocal && !isInherited) continue
+    const info = customConfig(id, readStoredCredential(id, srcPath!))
     if (!info) continue
     custom.set(id, info)
     runtime.registerProvider(id, {
@@ -360,9 +474,25 @@ export async function providerRuntime(agentDir: string, dirs: string[]) {
     })
   }
   if (custom.size) await runtime.refresh({ allowNetwork: false })
-  const ignored = await readIgnored(agentDir)
-  const isIgnored = (id: string) => ignored.has(id) && sources.get(id) !== local
-  return { runtime, local, sources, custom, ignored, isIgnored }
+  const catalogRefresh = options?.skipBackgroundRefresh
+    ? Promise.resolve()
+    : refreshCatalog(runtime, agentDir, false, options?.signal)
+  const { ignored, fromLocal: ignoredFromLocal } = await readIgnored(
+    agentDir,
+    inheritedDir
+  )
+  const isIgnored = (id: string) => {
+    if (!ignored.has(id)) return false
+    const sourcePath = sourcePaths.get(id)
+    const isProdCredential =
+      inheritedDir !== undefined &&
+      sourcePath === join(inheritedDir, "auth.json")
+    // A prod-fallback ignored list mirrors prod behaviour, where prod's own
+    // credentials are never ignored; only a dev-local list may ignore them.
+    if (isProdCredential && !ignoredFromLocal) return false
+    return sources.get(id) !== local
+  }
+  return { runtime, local, sources, custom, ignored, isIgnored, catalogRefresh }
 }
 
 export async function configureProvider(
@@ -530,7 +660,13 @@ export async function configureProvider(
       local: store,
       ignored,
       isIgnored,
-    } = await providerRuntime(agentDir, providerDirs)
+    } = await providerRuntime(agentDir, providerDirs, {
+      skipBackgroundRefresh: action.type === "refresh",
+      signal: interaction.signal,
+    })
+    if (action.type === "refresh") {
+      await refreshCatalog(runtime, agentDir, true, interaction.signal)
+    }
     const models = runtime.getAvailableSnapshot()
     const classifiers = await classifierCatalog(runtime, () => false)
     const classifierProviders = [...classifiers.values()].map((m) => m.provider)
@@ -628,9 +764,14 @@ export async function configureProvider(
       defaultClassifierModel: await defaultCapabilityModel(
         agentDir,
         classifiers,
-        "classifier"
+        "classifier",
+        providerDirs
       ),
-      defaultImageModel: await defaultImageModel(agentDir, images),
+      defaultImageModel: await defaultImageModel(
+        agentDir,
+        images,
+        providerDirs
+      ),
     }
   } catch {
     return {

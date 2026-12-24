@@ -5,6 +5,9 @@ import path from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import {
   agentPaths,
+  devInheritsProdProviders,
+  inheritedModelDirectory,
+  prodAgentDirectory,
   providerDirectories,
   migrateLegacyPluginsDirectory,
   resolveEidosHome,
@@ -85,6 +88,81 @@ it("prioritizes Pi providers only for opted-in Vite profiles", () => {
     agentPaths(normal.home).agent,
     pi,
   ])
+})
+
+it("reads production providers after local for opted-in isolated Vite profiles", () => {
+  const profile = resolveEidosHome(inputs({ userDataPath: "/tmp/lite" }))
+  const local = agentPaths(profile.home).agent
+  const prod = prodAgentDirectory("/user")
+  const pi = path.join("/user", ".pi", "agent")
+  const optingIn = {
+    VITE_DEV_SERVER_URL: "http://localhost:5179",
+    EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS: "1",
+  }
+  expect(prod).toBe(path.join("/user", ".eidos", "agent"))
+  expect(providerDirectories(profile, "/user", optingIn, false)).toEqual([
+    local,
+    prod,
+    pi,
+  ])
+  expect(devInheritsProdProviders(profile, optingIn, false)).toBe(true)
+  expect(inheritedModelDirectory(profile, "/user", optingIn, false)).toBe(prod)
+  // Custom Pi dir is honoured in the last slot.
+  expect(
+    providerDirectories(
+      profile,
+      "/user",
+      { ...optingIn, PI_CODING_AGENT_DIR: "/custom" },
+      false
+    )
+  ).toEqual([local, prod, "/custom"])
+  // Packaged builds never inherit.
+  expect(providerDirectories(profile, "/user", optingIn, true)).toEqual([local])
+  expect(inheritedModelDirectory(profile, "/user", optingIn, true)).toBe("")
+  // Without the Vite dev server the switch alone does nothing.
+  expect(
+    providerDirectories(
+      profile,
+      "/user",
+      { EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS: "1" },
+      false
+    )
+  ).toEqual([local])
+  expect(
+    inheritedModelDirectory(
+      profile,
+      "/user",
+      { EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS: "1" },
+      false
+    )
+  ).toBe("")
+  // Without the switch the profile stays local-only.
+  expect(
+    providerDirectories(
+      profile,
+      "/user",
+      { VITE_DEV_SERVER_URL: optingIn.VITE_DEV_SERVER_URL },
+      false
+    )
+  ).toEqual([local])
+  // EIDOS_HOME (env source) and the default home never inherit prod.
+  const envHome = { ...profile, source: "env" as const }
+  expect(providerDirectories(envHome, "/user", optingIn, false)).toEqual([
+    local,
+  ])
+  expect(inheritedModelDirectory(envHome, "/user", optingIn, false)).toBe("")
+  const normal = resolveEidosHome(inputs())
+  expect(inheritedModelDirectory(normal, "/user", optingIn, false)).toBe("")
+  // The legacy Pi switch keeps its behaviour when the Eidos switch is absent.
+  const piOnly = {
+    VITE_DEV_SERVER_URL: "http://localhost:5179",
+    EIDOS_LITE_DEV_USE_PI_PROVIDERS: "1",
+  }
+  expect(providerDirectories(profile, "/user", piOnly, false)).toEqual([
+    pi,
+    local,
+  ])
+  expect(inheritedModelDirectory(profile, "/user", piOnly, false)).toBe("")
 })
 
 it("honors an absolute EIDOS_HOME override", () => {

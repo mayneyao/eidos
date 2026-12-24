@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { dirname, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -20,9 +21,23 @@ export function builtinSkillName(
 }
 
 export function bundledSkillDirectory(name: BuiltinSkill) {
-  return dirname(
+  const local = dirname(
     fileURLToPath(new URL("./skills/" + name + "/SKILL.md", import.meta.url))
   )
+  // xmeta has a single source in packages/pite/skills/xmeta and no legacy
+  // Lite copy. Packaged builds emit it under skills/xmeta (see vite.config);
+  // in the source tree, fall back to the shared Pite directory.
+  if (name === "xmeta" && !existsSync(resolve(local, "SKILL.md"))) {
+    return dirname(
+      fileURLToPath(
+        new URL(
+          "../../../../../packages/pite/skills/xmeta/SKILL.md",
+          import.meta.url
+        )
+      )
+    )
+  }
+  return local
 }
 
 export function bundledSkillPath(name: BuiltinSkill, file = "SKILL.md") {

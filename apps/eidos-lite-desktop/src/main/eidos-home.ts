@@ -2,6 +2,39 @@ import path from "node:path"
 import os from "node:os"
 import type { App } from "electron"
 
+export const INHERITED_MODEL_DIR_ENV = "EIDOS_LITE_INHERITED_MODEL_DIR"
+
+export function prodAgentDirectory(userHome: string) {
+  return path.join(userHome, ".eidos", "agent")
+}
+
+// Opt-in only: un-packaged Vite dev, a redirected profile home, and the
+// explicit EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS=1 switch.
+export function devInheritsProdProviders(
+  home: EidosHome,
+  env: NodeJS.ProcessEnv,
+  packaged: boolean
+) {
+  return (
+    !packaged &&
+    home.source === "profile" &&
+    !!env.VITE_DEV_SERVER_URL &&
+    env.EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS === "1"
+  )
+}
+
+// Prod dir when opted in, else "" so external values never leak into utilities.
+export function inheritedModelDirectory(
+  home: EidosHome,
+  userHome: string,
+  env: NodeJS.ProcessEnv,
+  packaged: boolean
+): string {
+  return devInheritsProdProviders(home, env, packaged)
+    ? prodAgentDirectory(userHome)
+    : ""
+}
+
 export function desktopHome(app: Pick<App, "getPath" | "getName">) {
   return resolveEidosHome({
     env: process.env,
@@ -25,6 +58,9 @@ export function providerDirectories(
   const local = agentPaths(home.home).agent
   const pi = env.PI_CODING_AGENT_DIR || path.join(userHome, ".pi", "agent")
   if (home.source === "default") return [local, pi]
+  if (devInheritsProdProviders(home, env, packaged)) {
+    return [local, prodAgentDirectory(userHome), pi]
+  }
   if (
     !packaged &&
     env.VITE_DEV_SERVER_URL &&

@@ -229,6 +229,7 @@ const zh: Record<string, string> = {
     "上下文用量 {percent}% · {used} / {limit} tokens",
   "Automatic compaction enabled": "已开启自动压缩",
   "Work with Eidos tables, views and formulas": "处理 Eidos 表格、视图和公式",
+  "Work with file metadata using xmeta": "使用 xmeta 处理文件元数据",
   "Ran commands": "执行了命令",
   "Ran a command": "执行了命令",
   "Running command": "正在执行命令",

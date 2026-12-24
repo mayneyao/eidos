@@ -19,6 +19,8 @@ import {
   type PiWriteRequest,
   type PiBuildRequest,
   type PiPluginRequest,
+  type PiXmetaMutateRequest,
+  type PiXmetaQueryRequest,
 } from "../../shared/agent/pi"
 import { compileDraft } from "./plugins/agent-plugin"
 import { AgentSkills } from "./agent-skills"
@@ -33,6 +35,11 @@ import {
   organizeAgentFiles,
   writeAgentFile,
 } from "./tools/agent-files"
+import {
+  agentXmetaErrorMessage,
+  mutateAgentFileMeta,
+  queryAgentFileMeta,
+} from "./tools/agent-xmeta"
 import { recordSelections } from "../../shared/agent/agent-references"
 import { agentChangeSet } from "./tools/agent-change-set"
 
@@ -58,6 +65,7 @@ export function registerAgentIpc(
 ) {
   const paths = agentPaths(home.home)
   const permissions = new Map<string, SessionAccess>()
+  const xmetaReadsByTurn = new WeakMap<object, Set<string>>()
   function accessFor(spaceId: string) {
     let access = permissions.get(spaceId)
     if (!access) {
@@ -562,6 +570,8 @@ export function registerAgentIpc(
                   | PiBuildRequest
                   | PiPluginRequest
                   | PiWriteRequest
+                  | PiXmetaQueryRequest
+                  | PiXmetaMutateRequest
                   | EidosChangeRequest
               ) => {
                 const owner = agents.get(id)
@@ -666,6 +676,114 @@ export function registerAgentIpc(
                           .slice(0, 1500)
                       )
                   )
+                  return
+                }
+                if (
+                  data.type === "xmeta-query" ||
+                  data.type === "xmeta-mutate"
+                ) {
+                  const turn = owner.turn
+                  const reply = (result: string) => {
+                    if (agents.get(id) === owner)
+                      worker.postMessage({
+                        type: "space-result",
+                        id: data.id,
+                        result:
+                          turn && turn === owner.turn
+                            ? result
+                            : "Access disabled",
+                      })
+                  }
+                  if (!turn || (turn.delegated && data.type !== "xmeta-query"))
+                    return reply(
+                      data.type === "xmeta-query"
+                        ? "PERMISSION_DENIED: Space read disabled"
+                        : "PERMISSION_DENIED: Space write access required"
+                    )
+                  const sessionReady = () => {
+                    try {
+                      return controller.requireSession(sender) === activeSpace
+                    } catch {
+                      return false
+                    }
+                  }
+                  if (!sessionReady()) return reply("Access disabled")
+                  const queried = () => {
+                    let set = xmetaReadsByTurn.get(turn)
+                    if (!set) {
+                      set = new Set<string>()
+                      xmetaReadsByTurn.set(turn, set)
+                    }
+                    return set
+                  }
+                  if (data.type === "xmeta-query") {
+                    const queryWritable =
+                      turn.write &&
+                      !turn.delegated &&
+                      !data.inspectionOnly &&
+                      !activeSpace.readOnly
+                    void queryAgentFileMeta(
+                      activeSpace,
+                      data,
+                      () =>
+                        agents.get(id) === owner &&
+                        owner.turn === turn &&
+                        sessionReady(),
+                      queryWritable
+                    )
+                      .then((result) => {
+                        if (
+                          agents.get(id) === owner &&
+                          owner.turn === turn &&
+                          !data.inspectionOnly &&
+                          result.path !== undefined &&
+                          sessionReady()
+                        )
+                          queried().add(result.path)
+                        reply(JSON.stringify(result))
+                      })
+                      .catch((error) => reply(agentXmetaErrorMessage(error)))
+                    return
+                  }
+                  if (!turn.write || turn.delegated || activeSpace.readOnly)
+                    return reply(
+                      "PERMISSION_DENIED: Space write access required"
+                    )
+                  void mutateAgentFileMeta(
+                    activeSpace,
+                    data,
+                    queried(),
+                    () =>
+                      agents.get(id) === owner &&
+                      owner.turn === turn &&
+                      turn.write &&
+                      !turn.delegated &&
+                      sessionReady()
+                  )
+                    .then(
+                      async (result) => {
+                        reply(JSON.stringify(result))
+                        if (
+                          agents.get(id) !== owner ||
+                          sender.isDestroyed() ||
+                          !sessionReady()
+                        )
+                          return
+                        const snapshot = await activeSpace.snapshot()
+                        if (
+                          agents.get(id) === owner &&
+                          owner.turn === turn &&
+                          !sender.isDestroyed() &&
+                          controller.sessionFor(sender) === activeSpace
+                        )
+                          sender.send(IPC_CHANNELS.spaceChanged, {
+                            ...snapshot,
+                            materializedPaths: [result.path],
+                          })
+                      },
+                      (error) => reply(agentXmetaErrorMessage(error))
+                    )
+                    .catch((error) => reply(agentXmetaErrorMessage(error)))
                   return
                 }
                 if (
@@ -1047,9 +1165,9 @@ export function registerAgentIpc(
     },
     async close() {
       cancelSettings()
+      manager.stopAll()
       await piteBridge.close()
       await extensions.close()
-      manager.stopAll()
     },
   }
 }

@@ -9,6 +9,7 @@ import {
   Blocks,
   BookOpen,
   PenLine,
+  Tags,
   Link2,
   CircleAlert,
   ChevronRight,
@@ -64,7 +65,9 @@ function SkillRow({
           ? Blocks
           : name === "pite:skill-creator"
             ? PenLine
-            : FileText
+            : name === "pite:xmeta"
+              ? Tags
+              : FileText
   const [expanded, setExpanded] = useState(false)
   const expandable = !!folder || !!source
   const content = (

@@ -1,12 +1,18 @@
 import { randomUUID } from "node:crypto"
 import { matchesGlob, posix } from "node:path"
 import { defineTool } from "@earendil-works/pi-coding-agent"
+import type {
+  FileMetaPatch,
+  FileMetaValue,
+  FileMetaValues,
+} from "@eidos.space/plugin-sdk"
 import { Type } from "typebox"
 import type { ApprovalHost } from "../hosts/approval-host"
 import type {
   EidosReadPrecondition,
   SelectedRecordRef,
   SpaceHost,
+  XmetaSchema,
 } from "../hosts/space-host"
 import { isApprovalAllowed } from "../protocol/approvals"
 import {
@@ -37,6 +43,37 @@ export const SPACE_WRITE_TOOLS = [
   "eidos_mutate",
 ] as const
 
+export const XMETA_READ_TOOLS = ["xmeta_query"] as const
+export const XMETA_WRITE_TOOLS = ["xmeta_mutate"] as const
+
+export interface XmetaExposure {
+  query: boolean
+  mutate: boolean
+}
+
+export function resolveXmetaExposure(input: {
+  xmeta: boolean
+  infoReadOnly: boolean
+  hasReadFileMeta: boolean
+  hasPatchFileMeta: boolean
+  hasFileMetaSchema?: boolean
+  threadReadOnly: boolean
+  access: SpaceAccessMode
+}): XmetaExposure {
+  const query = input.xmeta && input.hasReadFileMeta && input.access !== "none"
+  return {
+    query,
+    mutate: Boolean(
+      query &&
+      input.hasFileMetaSchema === true &&
+      input.hasPatchFileMeta &&
+      !input.infoReadOnly &&
+      !input.threadReadOnly &&
+      (input.access === "write" || input.access === "full")
+    ),
+  }
+}
+
 export interface SpaceToolContext {
   threadId: string
   turnId: string
@@ -45,6 +82,10 @@ export interface SpaceToolContext {
   approvalHost: ApprovalHost
   blobStore: BlobStore
   access: () => SpaceAccessMode
+  /** Whether the bound Space is read-only at the Space/host level. */
+  spaceReadOnly?: () => boolean
+  /** Paths read via xmeta_query in this turn, gating xmeta_mutate. */
+  xmetaReadPaths?: Set<string>
   activeSkill: () => string | undefined
   dirtyPaths: () => readonly string[]
   selections: () => SelectedRecordRef[]
@@ -65,9 +106,169 @@ function assertScopedPath(path = "."): string {
   return value
 }
 
+function assertXmetaFilePath(path: string): string {
+  const value = assertScopedPath(path)
+  if (value === ".") {
+    throw new Error(
+      "XMETA_INVALID_PATH: xmeta tools target a single file, not the Space root"
+    )
+  }
+  if (/\.eidos$/i.test(value)) {
+    throw new Error(
+      "XMETA_INVALID_PATH: Use eidos_query/eidos_mutate for .eidos files"
+    )
+  }
+  return value
+}
+
+function assertFileMetaValue(
+  value: unknown,
+  depth = 0
+): asserts value is FileMetaValue {
+  if (depth > 32)
+    throw new Error("INVALID_PATCH: File metadata value nesting too deep")
+  if (value === null || typeof value === "string" || typeof value === "boolean")
+    return
+  if (typeof value === "number") {
+    if (!Number.isFinite(value))
+      throw new Error("INVALID_PATCH: File metadata numbers must be finite")
+    return
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) assertFileMetaValue(item, depth + 1)
+    return
+  }
+  if (typeof value === "object") {
+    const proto = Object.getPrototypeOf(value)
+    if (proto !== Object.prototype && proto !== null) {
+      throw new Error("INVALID_PATCH: File metadata values must be plain JSON")
+    }
+    for (const item of Object.values(value as Record<string, unknown>)) {
+      assertFileMetaValue(item, depth + 1)
+    }
+    return
+  }
+  throw new Error("INVALID_PATCH: File metadata values must be JSON values")
+}
+
+function assertMetaKey(key: string): void {
+  if (
+    !key ||
+    key.includes("\0") ||
+    Buffer.byteLength(key, "utf8") > 1024 ||
+    key.trim() !== key
+  ) {
+    throw new Error("INVALID_PATCH: Invalid file metadata key")
+  }
+}
+
+function buildFileMetaPatch(
+  set: Record<string, unknown> | undefined,
+  remove: string[] | undefined
+): FileMetaPatch {
+  const patch: FileMetaPatch = {}
+  const setRecord: FileMetaValues = {}
+  if (set !== undefined) {
+    if (typeof set !== "object" || set === null || Array.isArray(set)) {
+      throw new Error("INVALID_PATCH: set must be an object")
+    }
+    for (const [key, value] of Object.entries(set)) {
+      assertMetaKey(key)
+      assertFileMetaValue(value)
+      setRecord[key] = value
+    }
+    if (Object.keys(setRecord).length) patch.set = setRecord
+  }
+  if (remove !== undefined) {
+    if (!Array.isArray(remove)) {
+      throw new Error("INVALID_PATCH: remove must be an array of keys")
+    }
+    const seen = new Set<string>()
+    for (const key of remove) {
+      if (typeof key !== "string") {
+        throw new Error("INVALID_PATCH: remove keys must be strings")
+      }
+      assertMetaKey(key)
+      if (seen.has(key)) {
+        throw new Error("INVALID_PATCH: remove keys must be unique")
+      }
+      seen.add(key)
+      if (Object.hasOwn(setRecord, key)) {
+        throw new Error("INVALID_PATCH: A key cannot be both set and removed")
+      }
+    }
+    if (remove.length) patch.remove = [...remove]
+  }
+  const keyCount = Object.keys(setRecord).length + (patch.remove?.length ?? 0)
+  if (keyCount === 0) {
+    throw new Error("INVALID_PATCH: Provide at least one set or remove entry")
+  }
+  if (keyCount > 1024) {
+    throw new Error("INVALID_PATCH: Too many file metadata keys")
+  }
+  if (Buffer.byteLength(JSON.stringify(patch), "utf8") > 1024 * 1024) {
+    throw new Error("INVALID_PATCH: File metadata patch too large")
+  }
+  return patch
+}
+
+function assertPatchAgainstSchema(
+  patch: FileMetaPatch,
+  schema: XmetaSchema
+): void {
+  if (!schema.configured) {
+    throw new Error(
+      "XMETA_NOT_CONFIGURED: File metadata schema is not configured; writes are disabled"
+    )
+  }
+  const byKey = new Map(schema.fields.map((f) => [f.key, f]))
+  for (const key of Object.keys(patch.set ?? {})) {
+    const field = byKey.get(key)
+    if (!field) throw new Error(`INVALID_PATCH: Unknown field ${key}`)
+    if (!field.writable)
+      throw new Error(`PERMISSION_DENIED: Field ${key} is not writable`)
+  }
+  for (const key of patch.remove ?? []) {
+    const field = byKey.get(key)
+    if (!field) throw new Error(`INVALID_PATCH: Unknown field ${key}`)
+    if (!field.writable)
+      throw new Error(`PERMISSION_DENIED: Field ${key} is not writable`)
+  }
+}
+
 export function createSpaceTools(ctx: SpaceToolContext) {
   const canRead = () => ctx.access() !== "none"
   const canWrite = () => ctx.access() === "write" || ctx.access() === "full"
+  const xmetaReadPaths = ctx.xmetaReadPaths ?? new Set<string>()
+  const xmetaRead = (path: string) => {
+    if (!ctx.spaceHost.readFileMeta) {
+      throw new Error(
+        "XMETA_UNSUPPORTED: This host does not support file metadata"
+      )
+    }
+    return ctx.spaceHost.readFileMeta(ctx.spaceId, path)
+  }
+  const xmetaPatch = (path: string, patch: FileMetaPatch) => {
+    if (!ctx.spaceHost.patchFileMeta) {
+      throw new Error(
+        "XMETA_UNSUPPORTED: This host does not support file metadata"
+      )
+    }
+    return ctx.spaceHost.patchFileMeta(ctx.spaceId, path, patch)
+  }
+  const requireXmetaInfo = async () => {
+    const info = await ctx.spaceHost.getInfo(ctx.spaceId)
+    if (info.xmeta !== true) {
+      throw new Error(
+        "XMETA_UNSUPPORTED: This host does not support file metadata"
+      )
+    }
+    return info
+  }
+  const xmetaSchema = async (): Promise<XmetaSchema | undefined> => {
+    if (!ctx.spaceHost.getFileMetaSchema) return undefined
+    return ctx.spaceHost.getFileMetaSchema(ctx.spaceId)
+  }
 
   return [
     defineTool({
@@ -100,6 +301,122 @@ export function createSpaceTools(ctx: SpaceToolContext) {
             },
           ],
           details: {},
+        }
+      },
+    }),
+
+    defineTool({
+      name: "xmeta_query",
+      label: "Read file metadata",
+      description:
+        "Read the Space file-metadata schema and/or a single file's metadata (fixed space.eidos.meta namespace). Omit path to return only {configured, fields} without granting write access. With path, returns {configured, fields, path, values} for a single existing ordinary visible file. Only a query with a specific path counts toward xmeta_mutate in this turn.",
+      parameters: Type.Object({
+        path: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+      }),
+      execute: async (_id, args) => {
+        const withEffectiveWritable = (
+          schema: XmetaSchema | undefined,
+          info: Awaited<ReturnType<typeof requireXmetaInfo>>
+        ): XmetaSchema => {
+          const base = schema ?? { configured: false, fields: [] }
+          const writableNow =
+            canWrite() && !info.readOnly && !ctx.spaceReadOnly?.()
+          return {
+            configured: base.configured,
+            fields: base.fields.map((f) => ({
+              ...f,
+              writable: f.writable && writableNow,
+            })),
+          }
+        }
+        if (args.path === undefined) {
+          const info = await requireXmetaInfo()
+          if (!canRead())
+            throw new Error("PERMISSION_DENIED: Space read disabled")
+          const schema = await xmetaSchema()
+          if (!canRead())
+            throw new Error("PERMISSION_DENIED: Space read disabled")
+          const body = withEffectiveWritable(schema, info)
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify(body) }],
+            details: { ...body } as Record<string, unknown>,
+          }
+        }
+        const path = assertXmetaFilePath(args.path)
+        const info = await requireXmetaInfo()
+        if (!canRead())
+          throw new Error("PERMISSION_DENIED: Space read disabled")
+        const schema = await xmetaSchema()
+        if (!canRead())
+          throw new Error("PERMISSION_DENIED: Space read disabled")
+        const values = await xmetaRead(path)
+        xmetaReadPaths.add(path)
+        const effective = withEffectiveWritable(schema, info)
+        const body = {
+          configured: effective.configured,
+          fields: effective.fields,
+          path,
+          values,
+        }
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(body) }],
+          details: { ...body } as Record<string, unknown>,
+        }
+      },
+    }),
+
+    defineTool({
+      name: "xmeta_mutate",
+      label: "Patch file metadata",
+      description:
+        "Patch native file metadata (fixed space.eidos.meta namespace) on a single existing ordinary Space file. You must call xmeta_query with the same path earlier in this turn before mutating. Only schema fields with writable=true may be set/removed. Provide set and/or remove; a key cannot be both. Returns the latest metadata after the patch.",
+      executionMode: "sequential",
+      parameters: Type.Object({
+        path: Type.String({ minLength: 1, maxLength: 2048 }),
+        set: Type.Optional(
+          Type.Record(Type.String({ minLength: 1 }), Type.Unknown())
+        ),
+        remove: Type.Optional(
+          Type.Array(Type.String({ minLength: 1 }), { maxItems: 1024 })
+        ),
+      }),
+      execute: async (_id, args) => {
+        const path = assertXmetaFilePath(args.path)
+        const info = await requireXmetaInfo()
+        if (!ctx.spaceHost.patchFileMeta) {
+          throw new Error(
+            "XMETA_UNSUPPORTED: This host does not support file metadata"
+          )
+        }
+        if (!canWrite() || info.readOnly || ctx.spaceReadOnly?.()) {
+          throw new Error("PERMISSION_DENIED: Space write access required")
+        }
+        if (!xmetaReadPaths.has(path)) {
+          throw new Error(
+            "READ_REQUIRED: Read this file's metadata with xmeta_query before xmeta_mutate in the same turn."
+          )
+        }
+        const schema = await xmetaSchema()
+        if (!schema) {
+          throw new Error(
+            "XMETA_UNSUPPORTED: This host does not provide a file metadata schema; writes are disabled"
+          )
+        }
+        if (!canWrite() || info.readOnly || ctx.spaceReadOnly?.()) {
+          throw new Error("PERMISSION_DENIED: Space write access required")
+        }
+        const patch = buildFileMetaPatch(args.set, args.remove)
+        assertPatchAgainstSchema(patch, schema)
+        const values = await xmetaPatch(path, patch)
+        xmetaReadPaths.add(path)
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ path, values }),
+            },
+          ],
+          details: { path, patch, values },
         }
       },
     }),

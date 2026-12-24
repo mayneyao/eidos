@@ -16,8 +16,21 @@ import type {
   SpaceInventory,
 } from "../../shared/agent/pi"
 
-export const inspection = ["read", "ls", "find", "grep", "eidos_query"]
-export const workspace = ["edit", "write", "organize", "eidos_mutate"]
+export const inspection = [
+  "read",
+  "ls",
+  "find",
+  "grep",
+  "eidos_query",
+  "xmeta_query",
+]
+export const workspace = [
+  "edit",
+  "write",
+  "organize",
+  "eidos_mutate",
+  "xmeta_mutate",
+]
 
 function scoped(path = ".") {
   const value = path.replace(/^\.\//, "").replace(/\/$/, "")

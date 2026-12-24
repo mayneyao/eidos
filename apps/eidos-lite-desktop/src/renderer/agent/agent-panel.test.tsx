@@ -2686,6 +2686,9 @@ it("retains drafts across panel switches and ignores updates from another Space"
     expect(host.querySelector(".pi-commands")?.textContent).toContain(
       "/pite:skill-creator"
     )
+    expect(host.querySelector(".pi-commands")?.textContent).toContain(
+      "/pite:xmeta"
+    )
     expect(host.querySelector(".pi-commands")?.textContent).not.toContain(
       "/lite:"
     )

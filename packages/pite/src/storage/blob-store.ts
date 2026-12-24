@@ -22,6 +22,7 @@ export const DEFAULT_MAX_BLOB_BYTES = 16 * 1024 * 1024
 export const DEFAULT_MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024
 
 const BLOB_ID_RE = /^[a-f0-9]{16,64}$/
+const BLOB_FILE_RE = /^[a-f0-9]{16,64}\.[a-z0-9]{1,8}$/
 
 const MIME_TO_EXT: Record<string, string> = {
   "image/png": "png",
@@ -121,12 +122,16 @@ export class BlobStore {
             value &&
             typeof value === "object" &&
             typeof (value as { file?: unknown }).file === "string" &&
+            BLOB_FILE_RE.test((value as { file: string }).file) &&
             typeof (value as { mimeType?: unknown }).mimeType === "string" &&
             typeof (value as { bytes?: unknown }).bytes === "number" &&
+            Number.isSafeInteger((value as { bytes: number }).bytes) &&
+            (value as { bytes: number }).bytes > 0 &&
+            (value as { bytes: number }).bytes <= this.maxBytes &&
             typeof (value as { sha256?: unknown }).sha256 === "string"
           ) {
             const entry = value as Omit<BlobRecord, "path"> & { file: string }
-            next.set(id, entry)
+            next.set(id, { ...entry, blobId: id })
           }
         }
       }
@@ -207,8 +212,14 @@ export class BlobStore {
     return this.enqueue(async () => {
       await this.ensureLoaded()
       const existing = this.index.get(blobId)
+      const existingOk =
+        existing && BLOB_FILE_RE.test(existing.file)
+          ? await lstat(join(this.dir, existing.file))
+              .then((s) => s.isFile() && s.size === existing.bytes)
+              .catch(() => false)
+          : false
       const targetPath = join(this.dir, file)
-      if (!existing) {
+      if (!existingOk) {
         await mkdir(this.dir, { recursive: true, mode: 0o700 })
         const temp = `${targetPath}.${randomUUID()}.tmp`
         try {
@@ -274,7 +285,7 @@ export class BlobStore {
     if (!BLOB_ID_RE.test(blobId)) return null
     await this.ensureLoaded()
     const entry = this.index.get(blobId)
-    if (!entry) return null
+    if (!entry || !BLOB_FILE_RE.test(entry.file)) return null
     const targetPath = join(this.dir, entry.file)
     try {
       const info = await lstat(targetPath)
@@ -319,6 +330,9 @@ export class BlobStore {
         throw new Error(`Image file unavailable or exceeds ${maxBytes} bytes`)
       }
       bytes = await readFile(absolute)
+      if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) {
+        throw new Error(`Image file unavailable or exceeds ${maxBytes} bytes`)
+      }
       const detected = detectRasterMimeType(bytes)
       if (!detected) {
         throw new Error(`Unsupported or invalid image file: ${ref.path}`)
@@ -343,7 +357,9 @@ export class BlobStore {
       const entry = this.index.get(blobId)
       if (!entry) return false
       this.index.delete(blobId)
-      await unlink(join(this.dir, entry.file)).catch(() => {})
+      if (BLOB_FILE_RE.test(entry.file)) {
+        await unlink(join(this.dir, entry.file)).catch(() => {})
+      }
       await this.persistIndex()
       return true
     })

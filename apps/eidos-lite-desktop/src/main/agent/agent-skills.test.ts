@@ -24,6 +24,7 @@ it("keeps disabled Lite skills disabled and lists only Pite commands", async () 
       "pite:plugin",
       "pite:eidos",
       "pite:skill-creator",
+      "pite:xmeta",
     ])
     expect((await store.forTurn("/lite:plugin")).enabled).not.toContain(
       "pite:plugin"
@@ -186,7 +187,7 @@ it("persists skills and resolves only explicitly invoked, enabled instructions",
     ])
     const restored = open()
     expect(await restored.forTurn("hello", undefined, "brief")).toEqual({
-      enabled: ["pite:eidos", "pite:skill-creator", "brief"],
+      enabled: ["pite:eidos", "pite:skill-creator", "pite:xmeta", "brief"],
     })
     expect((await restored.forTurn("/skill:brief notes")).body).toBe(
       "Summarize in three lines."
@@ -224,7 +225,7 @@ it("persists skills and resolves only explicitly invoked, enabled instructions",
       restored.list({ type: "remove", name: "brief", previous: source })
     ).rejects.toThrow("changed")
     await restored.list({ type: "remove", name: "brief", previous: updated })
-    expect(await open().list()).toHaveLength(3)
+    expect(await open().list()).toHaveLength(4)
     const target = join(dir, "external")
     await mkdir(target)
     await writeFile(join(target, "SKILL.md"), source.replace("brief", "eidos"))

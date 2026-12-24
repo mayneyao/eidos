@@ -572,6 +572,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "ls",
       "read",
       ...sessionTools,
+      "xmeta_query",
     ])
     expect(requests[0]).not.toContain("private notes")
     const basePrompt = JSON.parse(requests[0]).messages[0].content
@@ -696,6 +697,8 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "read",
       ...sessionTools,
       "write",
+      "xmeta_mutate",
+      "xmeta_query",
     ])
     const orphan = new PiAgent(dir, dir, (e) => events.push(e))
     for (const worker of [orphan, agent]) {
@@ -737,6 +740,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "ls",
       "read",
       ...sessionTools,
+      "xmeta_query",
     ])
     expect(events).toContainEqual({ type: "stopped" })
     expect(events.at(-1)).toMatchObject({ type: "ready" })
@@ -761,6 +765,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "ls",
       "read",
       ...sessionTools,
+      "xmeta_query",
     ])
     const first = events.at(-1)
     if (first?.type !== "ready") throw Error("Expected built plugin")
@@ -839,6 +844,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "ls",
       "read",
       ...sessionTools,
+      "xmeta_query",
     ])
     expect(events.at(-1)).toMatchObject({
       capabilities: {
@@ -1099,6 +1105,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "ls",
       "read",
       ...sessionTools,
+      "xmeta_query",
     ])
     expect(events.at(-1)).toMatchObject({ type: "ready", skill: "pite:eidos" })
     await agent.run(
@@ -1295,7 +1302,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       JSON.parse(requests.at(-1)!)
         .tools.map((tool: { function: { name: string } }) => tool.function.name)
         .sort()
-    ).toEqual(["eidos_query", "find", "grep", "ls", "read"])
+    ).toEqual(["eidos_query", "find", "grep", "ls", "read", "xmeta_query"])
     const router = new SessionRouter()
     const logs: PiEvent[] = []
     const parentLog: PiEvent[] = []

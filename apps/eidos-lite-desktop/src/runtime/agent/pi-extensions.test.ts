@@ -14,10 +14,11 @@ import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { expect, it, vi } from "vitest"
 import { bundlePiWorker } from "../../../scripts/bundle-pi-worker"
-import { builtins } from "../../shared/agent/agent-skills"
+import { builtins, type BuiltinSkill } from "../../shared/agent/agent-skills"
 import { AgentExtensions } from "../../main/agent/agent-extensions"
 import type { PiEvent } from "../../shared/agent/pi"
 import { trustedExtensions } from "./pi-extensions"
+import { bundledSkillDirectory } from "./pi-skill-references"
 import type * as WorkerModule from "./pite-worker"
 
 it("rejects package sources and links into the Space", async () => {
@@ -153,7 +154,7 @@ it("runs trusted TypeScript commands, events and tools only on Full turns in the
     await mkdir(join(dir, "skills"), { recursive: true })
     for (const name of builtins)
       await cp(
-        resolve("src/runtime/agent/skills", name),
+        bundledSkillDirectory(name as BuiltinSkill),
         join(dir, "skills", name),
         { recursive: true }
       )

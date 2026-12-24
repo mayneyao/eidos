@@ -10,9 +10,11 @@ import type {
   SelectedRecordRef,
   SpaceHost,
   SpaceInfo,
+  XmetaSchema,
 } from "../hosts/space-host"
 import type { ApprovalDecision, ApprovalRequest } from "../protocol/approvals"
 import type { JsonRpcConnection } from "../protocol/jsonrpc"
+import type { FileMetaPatch, FileMetaValues } from "@eidos.space/plugin-sdk"
 import type {
   AgentChange,
   AgentQuery,
@@ -101,6 +103,40 @@ export class RemoteSpaceHost implements SpaceHost {
     return this.rpc.request(
       "host/space.readMedia",
       { spaceId, path },
+      {
+        timeoutMs: DEFAULT_HOST_TIMEOUT_MS,
+      }
+    )
+  }
+
+  readFileMeta(spaceId: string, path: string): Promise<FileMetaValues> {
+    return this.rpc.request<FileMetaValues>(
+      "host/space.readFileMeta",
+      { spaceId, path },
+      {
+        timeoutMs: DEFAULT_HOST_TIMEOUT_MS,
+      }
+    )
+  }
+
+  patchFileMeta(
+    spaceId: string,
+    path: string,
+    patch: FileMetaPatch
+  ): Promise<FileMetaValues> {
+    return this.rpc.request<FileMetaValues>(
+      "host/space.patchFileMeta",
+      { spaceId, path, patch },
+      {
+        timeoutMs: DEFAULT_HOST_TIMEOUT_MS,
+      }
+    )
+  }
+
+  getFileMetaSchema(spaceId: string): Promise<XmetaSchema> {
+    return this.rpc.request<XmetaSchema>(
+      "host/space.getFileMetaSchema",
+      { spaceId },
       {
         timeoutMs: DEFAULT_HOST_TIMEOUT_MS,
       }

@@ -1,20 +1,24 @@
 import { EventEmitter } from "node:events"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   InMemoryTransport,
+  JsonRpcConnection,
   PiteAppServer,
   PiteEngine,
   type ApprovalRequest,
   type Thread,
+  type XmetaSchema,
 } from "@eidos.space/pite"
 import type { PluginError } from "@eidos.space/plugin-runtime/rpc"
-import type { WebContents } from "electron"
+import type { FileMetaPatch, FileMetaValues } from "@eidos.space/plugin-sdk"
+import type { BrowserWindow, WebContents } from "electron"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { attachLiteChannels } from "../../runtime/agent/pite-worker"
 import type { EidosHome } from "../eidos-home"
 import { piteBlobPreviewUrl } from "../space/media-file-preview"
+import { createLiteApprovalHost } from "./hosts/lite-approval-host"
 import { projectPiteNotificationToPiEvent } from "./pite-chat-bridge"
 import {
   closeSharedPiteDaemon,
@@ -25,6 +29,11 @@ import {
 import { pluginModels } from "./plugin-ai"
 import { createWorkerManager, type AgentChannelPort } from "./worker-manager"
 
+const { showMessageBox, forkMock } = vi.hoisted(() => ({
+  showMessageBox: vi.fn(),
+  forkMock: vi.fn(),
+}))
+
 vi.mock("electron", () => ({
   app: {
     isPackaged: false,
@@ -32,11 +41,14 @@ vi.mock("electron", () => ({
     getAppPath: () => "/app",
     getPath: () => "/tmp",
   },
+  dialog: {
+    showMessageBox,
+  },
   shell: {
     openExternal: vi.fn(),
   },
   utilityProcess: {
-    fork: vi.fn(),
+    fork: forkMock,
   },
 }))
 
@@ -412,5 +424,697 @@ describe("PiteDaemon & pluginModels (Phase C multiplexed engine)", () => {
     const afterClose = getSharedPiteDaemon(home)
     expect(afterClose).not.toBe(first)
     await closeSharedPiteDaemon(home)
+  })
+
+  it("recovers cleanly from unexpected daemon exit: rejects in-flight requests, notifies active channels once, and respawns on next request", async () => {
+    let factoryCalls = 0
+    let activeServerTransport: InMemoryTransport | null = null
+    let killCount = 0
+    let hangNextJob = true
+
+    const daemon = new PiteDaemon({
+      home,
+      transportFactory: async () => {
+        factoryCalls++
+        const [clientTransport, serverTransport] =
+          InMemoryTransport.createPair()
+        activeServerTransport = serverTransport
+        const serverRpc = new JsonRpcConnection(serverTransport)
+        serverRpc.onRequest("initialize", () => ({
+          protocolVersion: "0.1",
+          serverInfo: { name: "pite-test", version: "0.1" },
+          capabilities: [],
+          models: [`mock/gen-${factoryCalls}`],
+        }))
+        serverRpc.onRequest("lite/channel.start", () => ({ ok: true }))
+        serverRpc.onRequest("lite/channel.dispose", () => ({ ok: true }))
+        serverRpc.onRequest("model/runJob", () => {
+          if (hangNextJob) {
+            return new Promise(() => {})
+          }
+          return { result: { answers: ["ok"] } }
+        })
+        serverRpc.onRequest("auth/action", () => {
+          if (hangNextJob) {
+            return new Promise(() => {})
+          }
+          return { providers: [] }
+        })
+        return {
+          transport: clientTransport,
+          kill: () => {
+            killCount++
+          },
+        }
+      },
+    })
+
+    const exitEvents: number[] = []
+    daemon.onExit(() => exitEvents.push(Date.now()))
+
+    const firstInit = await daemon.ensureReady()
+    expect(firstInit.models).toEqual(["mock/gen-1"])
+    expect(daemon.isReady()).toBe(true)
+
+    // Start an active chat channel on this daemon
+    const manager = createWorkerManager(home, daemon)
+    const owner = Object.assign(new EventEmitter(), {
+      id: 7,
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    let channelExited = false
+    manager.start(
+      owner as unknown as WebContents,
+      0,
+      "sp-crash",
+      spaceDir,
+      join(rootDir, "sessions"),
+      false,
+      (worker) => {
+        worker.once("exit", () => {
+          channelExited = true
+        })
+      }
+    )
+
+    // Start in-flight plugin-ai and auth/action requests that would otherwise hang
+    const runPluginModel = pluginModels(home, async () => true, daemon)
+    const ac = new AbortController()
+    const inFlightPlugin = runPluginModel(
+      {
+        operation: "classify",
+        input: { text: "hello", labels: ["ok"] },
+      } as never,
+      ac.signal
+    )
+    const inFlightAuth = daemon.request("auth/action", {
+      action: { type: "list" },
+    })
+
+    await new Promise((r) => setTimeout(r, 20))
+
+    // Simulate unexpected crash of the daemon process
+    activeServerTransport!.close()
+
+    await expect(inFlightPlugin).rejects.toMatchObject({
+      code: "IO_ERROR",
+    } satisfies Partial<PluginError>)
+    await expect(inFlightAuth).rejects.toThrow(/closed/i)
+
+    expect(exitEvents).toHaveLength(1)
+    expect(channelExited).toBe(true)
+    expect(daemon.isReady()).toBe(false)
+    expect(manager.agents.size).toBe(0)
+    expect(owner.send).toHaveBeenCalledWith(
+      expect.anything(),
+      "sp-crash",
+      expect.objectContaining({
+        type: "error",
+        message: "Pite process exited",
+        exited: true,
+        channel: 0,
+      })
+    )
+    expect(killCount).toBe(1)
+
+    // Next request cleanly respawns the daemon
+    hangNextJob = false
+    const respawned = await runPluginModel(
+      {
+        operation: "classify",
+        input: { text: "hello", labels: ["ok"] },
+      } as never,
+      ac.signal
+    )
+    expect(respawned).toEqual({ answers: ["ok"] })
+    expect(factoryCalls).toBe(2)
+    expect(daemon.isReady()).toBe(true)
+
+    await daemon.close()
+  })
+
+  it("ignores late exit events from a previous UtilityProcess generation after close and respawn", async () => {
+    const workers: Array<
+      EventEmitter & {
+        postMessage: ReturnType<typeof vi.fn>
+        kill: ReturnType<typeof vi.fn>
+      }
+    > = []
+    forkMock.mockImplementation(() => {
+      const worker = Object.assign(new EventEmitter(), {
+        postMessage: vi.fn((msg: { id?: number; method?: string }) => {
+          if (msg.method === "initialize") {
+            queueMicrotask(() => {
+              worker.emit("message", {
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: {
+                  protocolVersion: "0.1",
+                  serverInfo: { name: "pite-test", version: "0.1" },
+                  capabilities: [],
+                  models: [`mock/worker-${workers.length}`],
+                },
+              })
+            })
+          } else if (msg.method === "server/shutdown") {
+            queueMicrotask(() => {
+              worker.emit("message", {
+                jsonrpc: "2.0",
+                id: msg.id,
+                result: { ok: true },
+              })
+            })
+          }
+        }),
+        kill: vi.fn(),
+      })
+      workers.push(worker)
+      return worker
+    })
+
+    const daemon = new PiteDaemon({ home })
+    const exits: number[] = []
+    daemon.onExit(() => exits.push(1))
+
+    const init1 = await daemon.ensureReady()
+    expect(init1.models).toEqual(["mock/worker-1"])
+    expect(workers).toHaveLength(1)
+
+    await daemon.close()
+    const init2 = await daemon.ensureReady()
+    expect(init2.models).toEqual(["mock/worker-2"])
+    expect(workers).toHaveLength(2)
+
+    // Late exit from the OLD worker must not tear down worker-2 or fire onExit
+    workers[0].emit("exit", 0)
+    expect(exits).toHaveLength(0)
+    expect(daemon.isReady()).toBe(true)
+
+    // Exit from the CURRENT worker fires onExit exactly once
+    workers[1].emit("exit", 1)
+    expect(exits).toHaveLength(1)
+    expect(daemon.isReady()).toBe(false)
+
+    await daemon.close()
+    forkMock.mockReset()
+  })
+
+  it("stamps EIDOS_LITE_INHERITED_MODEL_DIR only for opted-in isolated Vite profiles, clearing external values otherwise", async () => {
+    const envKeys = [
+      "VITE_DEV_SERVER_URL",
+      "EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS",
+      "EIDOS_LITE_INHERITED_MODEL_DIR",
+    ] as const
+    const saved = Object.fromEntries(
+      envKeys.map((key) => [key, process.env[key]])
+    )
+    const forkOptions: Array<{ env?: Record<string, string> }> = []
+    forkMock.mockImplementation(
+      (_modulePath: unknown, _args: unknown, options: unknown) => {
+        forkOptions.push(options as { env?: Record<string, string> })
+        const worker = Object.assign(new EventEmitter(), {
+          postMessage: vi.fn((msg: { id?: number; method?: string }) => {
+            if (msg.method === "initialize") {
+              queueMicrotask(() => {
+                worker.emit("message", {
+                  jsonrpc: "2.0",
+                  id: msg.id,
+                  result: {
+                    protocolVersion: "0.1",
+                    serverInfo: { name: "pite-test", version: "0.1" },
+                    capabilities: [],
+                    models: ["mock/fork-env"],
+                  },
+                })
+              })
+            } else if (msg.method === "server/shutdown") {
+              queueMicrotask(() => {
+                worker.emit("message", {
+                  jsonrpc: "2.0",
+                  id: msg.id,
+                  result: { ok: true },
+                })
+              })
+            }
+          }),
+          kill: vi.fn(),
+        })
+        return worker
+      }
+    )
+    const prod = join(homedir(), ".eidos", "agent")
+    const profileHome = { ...home, source: "profile" as const }
+    try {
+      // Opted-in isolated Vite profile inherits the prod directory, and an
+      // externally supplied same-named env is overridden.
+      process.env.VITE_DEV_SERVER_URL = "http://localhost:5179"
+      process.env.EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS = "1"
+      process.env.EIDOS_LITE_INHERITED_MODEL_DIR = "/attacker/controlled"
+      const optedIn = new PiteDaemon({ home: profileHome })
+      await optedIn.ensureReady()
+      await optedIn.close()
+      expect(forkOptions.at(-1)?.env?.EIDOS_LITE_INHERITED_MODEL_DIR).toBe(prod)
+
+      // Without opt-in the stamp is empty even if the external env is set.
+      delete process.env.EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS
+      const plain = new PiteDaemon({ home: profileHome })
+      await plain.ensureReady()
+      await plain.close()
+      expect(forkOptions.at(-1)?.env?.EIDOS_LITE_INHERITED_MODEL_DIR).toBe("")
+
+      // The env-sourced fixture home never inherits.
+      process.env.EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS = "1"
+      const envSourced = new PiteDaemon({ home })
+      await envSourced.ensureReady()
+      await envSourced.close()
+      expect(forkOptions.at(-1)?.env?.EIDOS_LITE_INHERITED_MODEL_DIR).toBe("")
+    } finally {
+      for (const key of envKeys) {
+        if (saved[key] === undefined) delete process.env[key]
+        else process.env[key] = saved[key]
+      }
+      forkMock.mockReset()
+    }
+  })
+
+  it("forwards host/space.readFileMeta and host/space.patchFileMeta to the attached SpaceHost", async () => {
+    const readCalls: Array<{ spaceId: string; path: string }> = []
+    const patchCalls: Array<{
+      spaceId: string
+      path: string
+      patch: FileMetaPatch
+    }> = []
+    const meta: FileMetaValues = { rating: 3, stale: true }
+    let serverRpc: JsonRpcConnection | null = null
+    const daemon = new PiteDaemon({
+      home,
+      transportFactory: async () => {
+        const [clientTransport, serverTransport] =
+          InMemoryTransport.createPair()
+        serverRpc = new JsonRpcConnection(serverTransport)
+        serverRpc.onRequest("initialize", () => ({
+          protocolVersion: "0.1",
+          serverInfo: { name: "pite-test", version: "0.1" },
+          capabilities: [],
+          models: ["mock/meta"],
+        }))
+        return { transport: clientTransport }
+      },
+      hosts: {
+        space: {
+          async getInfo(spaceId) {
+            return {
+              spaceId,
+              name: "Meta Space",
+              readOnly: false,
+              hasLocalHistory: true,
+            }
+          },
+          listInventory: async () => ({
+            space: "Meta Space",
+            files: [],
+            directories: [],
+          }),
+          grepText: async () => ({ hits: [], stopped: false }),
+          readText: async () => ({
+            content: "",
+            revision: "1",
+            truncated: false,
+          }),
+          readMedia: async () => {
+            throw new Error("unused")
+          },
+          createText: async () => ({ saved: true }),
+          saveText: async () => ({ saved: true, revision: "2" }),
+          organize: async () => ({
+            action: "mkdir",
+            created: [],
+            moves: [],
+            trashed: [],
+            remaining: [],
+          }),
+          queryEidos: async () => {
+            throw new Error("unused")
+          },
+          mutateEidos: async () => {
+            throw new Error("unused")
+          },
+          saveGeneratedImage: async () => ({ path: "assets/x.png" }),
+          getChangeSet: async () => null,
+          undoChangeSet: async () => null,
+          readFileMeta: async (spaceId, path) => {
+            readCalls.push({ spaceId, path })
+            return { ...meta }
+          },
+          patchFileMeta: async (spaceId, path, patch) => {
+            patchCalls.push({ spaceId, path, patch })
+            if (patch.set) Object.assign(meta, patch.set)
+            for (const key of patch.remove ?? []) delete meta[key]
+            return { ...meta }
+          },
+        },
+      },
+    })
+    await daemon.ensureReady()
+    // serverRpc acts as the Pite server sending S -> C reverse requests.
+    await expect(
+      serverRpc!.request("host/space.readFileMeta", {
+        spaceId: "sp-1",
+        path: "notes/a.md",
+      })
+    ).resolves.toEqual({ rating: 3, stale: true })
+    expect(readCalls).toEqual([{ spaceId: "sp-1", path: "notes/a.md" }])
+
+    const patch: FileMetaPatch = { set: { rating: 5 }, remove: ["stale"] }
+    await expect(
+      serverRpc!.request("host/space.patchFileMeta", {
+        spaceId: "sp-1",
+        path: "notes/a.md",
+        patch,
+      })
+    ).resolves.toEqual({ rating: 5 })
+    expect(patchCalls).toEqual([{ spaceId: "sp-1", path: "notes/a.md", patch }])
+
+    // Validation: missing spaceId/path/patch are rejected before delegating.
+    await expect(
+      serverRpc!.request("host/space.readFileMeta", { path: "a.md" })
+    ).rejects.toThrow(/spaceId is required/)
+    await expect(
+      serverRpc!.request("host/space.readFileMeta", { spaceId: "sp-1" })
+    ).rejects.toThrow(/path is required/)
+    await expect(
+      serverRpc!.request("host/space.patchFileMeta", {
+        spaceId: "sp-1",
+        path: "a.md",
+      })
+    ).rejects.toThrow(/patch is required/)
+    expect(readCalls).toHaveLength(1)
+    expect(patchCalls).toHaveLength(1)
+    await daemon.close()
+  })
+
+  it("throws explicit unsupported errors when SpaceHost lacks file-meta methods", async () => {
+    let serverRpc: JsonRpcConnection | null = null
+    const daemon = new PiteDaemon({
+      home,
+      transportFactory: async () => {
+        const [clientTransport, serverTransport] =
+          InMemoryTransport.createPair()
+        serverRpc = new JsonRpcConnection(serverTransport)
+        serverRpc.onRequest("initialize", () => ({
+          protocolVersion: "0.1",
+          serverInfo: { name: "pite-test", version: "0.1" },
+          capabilities: [],
+          models: ["mock/meta"],
+        }))
+        return { transport: clientTransport }
+      },
+      hosts: {
+        space: {
+          async getInfo(spaceId) {
+            return {
+              spaceId,
+              name: "No Meta",
+              readOnly: false,
+              hasLocalHistory: false,
+            }
+          },
+          listInventory: async () => ({
+            space: "No Meta",
+            files: [],
+            directories: [],
+          }),
+          grepText: async () => ({ hits: [], stopped: false }),
+          readText: async () => ({
+            content: "",
+            revision: "1",
+            truncated: false,
+          }),
+          readMedia: async () => {
+            throw new Error("unused")
+          },
+          createText: async () => ({ saved: true }),
+          saveText: async () => ({ saved: true, revision: "2" }),
+          organize: async () => ({
+            action: "mkdir",
+            created: [],
+            moves: [],
+            trashed: [],
+            remaining: [],
+          }),
+          queryEidos: async () => {
+            throw new Error("unused")
+          },
+          mutateEidos: async () => {
+            throw new Error("unused")
+          },
+          saveGeneratedImage: async () => ({ path: "assets/x.png" }),
+          getChangeSet: async () => null,
+          undoChangeSet: async () => null,
+        },
+      },
+    })
+    await daemon.ensureReady()
+    await expect(
+      serverRpc!.request("host/space.readFileMeta", {
+        spaceId: "sp-1",
+        path: "a.md",
+      })
+    ).rejects.toThrow(/readFileMeta unsupported/)
+    await expect(
+      serverRpc!.request("host/space.patchFileMeta", {
+        spaceId: "sp-1",
+        path: "a.md",
+        patch: { set: { x: 1 } },
+      })
+    ).rejects.toThrow(/patchFileMeta unsupported/)
+    await expect(
+      serverRpc!.request("host/space.getFileMetaSchema", {
+        spaceId: "sp-1",
+      })
+    ).rejects.toThrow(/getFileMetaSchema unsupported/)
+    await daemon.close()
+  })
+
+  it("forwards host/space.getFileMetaSchema with only spaceId (ignores any path) to the attached SpaceHost", async () => {
+    const schemaCalls: string[] = []
+    const schema: XmetaSchema = {
+      configured: true,
+      fields: [
+        {
+          name: "Rating",
+          key: "rating",
+          type: "rating",
+          writable: true,
+          max: 5,
+        },
+      ],
+    }
+    let serverRpc: JsonRpcConnection | null = null
+    const daemon = new PiteDaemon({
+      home,
+      transportFactory: async () => {
+        const [clientTransport, serverTransport] =
+          InMemoryTransport.createPair()
+        serverRpc = new JsonRpcConnection(serverTransport)
+        serverRpc.onRequest("initialize", () => ({
+          protocolVersion: "0.1",
+          serverInfo: { name: "pite-test", version: "0.1" },
+          capabilities: [],
+          models: ["mock/meta"],
+        }))
+        return { transport: clientTransport }
+      },
+      hosts: {
+        space: {
+          async getInfo(spaceId) {
+            return {
+              spaceId,
+              name: "Meta Space",
+              readOnly: false,
+              hasLocalHistory: true,
+            }
+          },
+          listInventory: async () => ({
+            space: "Meta Space",
+            files: [],
+            directories: [],
+          }),
+          grepText: async () => ({ hits: [], stopped: false }),
+          readText: async () => ({
+            content: "",
+            revision: "1",
+            truncated: false,
+          }),
+          readMedia: async () => {
+            throw new Error("unused")
+          },
+          createText: async () => ({ saved: true }),
+          saveText: async () => ({ saved: true, revision: "2" }),
+          organize: async () => ({
+            action: "mkdir",
+            created: [],
+            moves: [],
+            trashed: [],
+            remaining: [],
+          }),
+          queryEidos: async () => {
+            throw new Error("unused")
+          },
+          mutateEidos: async () => {
+            throw new Error("unused")
+          },
+          saveGeneratedImage: async () => ({ path: "assets/x.png" }),
+          getChangeSet: async () => null,
+          undoChangeSet: async () => null,
+          getFileMetaSchema: async (spaceId) => {
+            schemaCalls.push(spaceId)
+            return schema
+          },
+        },
+      },
+    })
+    await daemon.ensureReady()
+    await expect(
+      serverRpc!.request("host/space.getFileMetaSchema", {
+        spaceId: "sp-1",
+        path: "notes/must-be-ignored.md",
+      })
+    ).resolves.toEqual(schema)
+    expect(schemaCalls).toEqual(["sp-1"])
+    await expect(
+      serverRpc!.request("host/space.getFileMetaSchema", {})
+    ).rejects.toThrow(/spaceId is required/)
+    expect(schemaCalls).toEqual(["sp-1"])
+    await daemon.close()
+  })
+})
+
+describe("createLiteApprovalHost security guards", () => {
+  beforeEach(() => {
+    showMessageBox.mockReset()
+  })
+
+  const baseReq = (
+    overrides: Partial<ApprovalRequest & { signal?: AbortSignal }> = {}
+  ): ApprovalRequest & { signal?: AbortSignal } => ({
+    requestId: "req-1",
+    threadId: "t-1",
+    track: "space",
+    kind: {
+      type: "space.access_escalation",
+      spaceId: "s-1",
+      targetMode: "full",
+    },
+    title: "Allow full access?",
+    detail: "Detail text",
+    ...overrides,
+  })
+
+  const mockWindow = (destroyed = false) =>
+    ({
+      isDestroyed: () => destroyed,
+    }) as unknown as BrowserWindow
+
+  it("default-denies when Pite is disabled, no window exists, window is destroyed, or signal is aborted", async () => {
+    const disabledHost = createLiteApprovalHost({
+      resolveWindow: () => mockWindow(false),
+      isEnabled: async () => false,
+      mainText: (m) => m,
+    })
+    expect(await disabledHost.requestApproval(baseReq())).toEqual({
+      decision: "deny",
+      note: "Pite is disabled",
+    })
+
+    const noWindowHost = createLiteApprovalHost({
+      resolveWindow: () => undefined,
+      isEnabled: async () => true,
+      mainText: (m) => m,
+    })
+    expect(await noWindowHost.requestApproval(baseReq())).toEqual({
+      decision: "deny",
+      note: "No active window",
+    })
+
+    const destroyedHost = createLiteApprovalHost({
+      resolveWindow: () => mockWindow(true),
+      isEnabled: async () => true,
+      mainText: (m) => m,
+    })
+    expect(await destroyedHost.requestApproval(baseReq())).toEqual({
+      decision: "deny",
+      note: "No active window",
+    })
+
+    const ac = new AbortController()
+    ac.abort()
+    const enabledHost = createLiteApprovalHost({
+      resolveWindow: () => mockWindow(false),
+      isEnabled: async () => true,
+      mainText: (m) => m,
+    })
+    expect(
+      await enabledHost.requestApproval(baseReq({ signal: ac.signal }))
+    ).toEqual({
+      decision: "deny",
+      note: "aborted",
+    })
+    expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it("caps approval detail at 1600 chars and default-denies if disabled/destroyed/aborted during dialog or on error", async () => {
+    let enabled = true
+    let destroyed = false
+    const host = createLiteApprovalHost({
+      resolveWindow: () => ({ isDestroyed: () => destroyed }) as BrowserWindow,
+      isEnabled: async () => enabled,
+      mainText: (m) => m,
+    })
+
+    // 1600-char detail cap + allow_for_scope for escalation
+    showMessageBox.mockResolvedValueOnce({ response: 1 })
+    const longDetail = "x".repeat(3000)
+    const allowed = await host.requestApproval(baseReq({ detail: longDetail }))
+    expect(allowed).toEqual({ decision: "allow_for_scope" })
+    expect(showMessageBox).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        detail: "x".repeat(1600),
+        defaultId: 0,
+        cancelId: 0,
+      })
+    )
+
+    // Disabled mid-dialog -> deny even if user clicked Approve
+    showMessageBox.mockImplementationOnce(async () => {
+      enabled = false
+      return { response: 1 }
+    })
+    expect(await host.requestApproval(baseReq())).toEqual({ decision: "deny" })
+    enabled = true
+
+    // Window destroyed mid-dialog -> deny
+    showMessageBox.mockImplementationOnce(async () => {
+      destroyed = true
+      return { response: 1 }
+    })
+    expect(await host.requestApproval(baseReq())).toEqual({ decision: "deny" })
+    destroyed = false
+
+    // Aborted mid-dialog -> deny
+    const ac = new AbortController()
+    showMessageBox.mockImplementationOnce(async () => {
+      ac.abort()
+      return { response: 1 }
+    })
+    expect(await host.requestApproval(baseReq({ signal: ac.signal }))).toEqual({
+      decision: "deny",
+    })
+
+    // Dialog throws -> default deny
+    showMessageBox.mockRejectedValueOnce(new Error("dialog failed"))
+    expect(await host.requestApproval(baseReq())).toEqual({ decision: "deny" })
   })
 })

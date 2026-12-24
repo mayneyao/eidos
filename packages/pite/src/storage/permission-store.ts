@@ -43,7 +43,6 @@ export class PermissionStore {
 
   private async ensureLoaded(): Promise<void> {
     if (this.loaded) return
-    this.loaded = true
     try {
       const parsed = JSON.parse(
         await readFile(this.file, "utf8")
@@ -63,8 +62,13 @@ export class PermissionStore {
       for (const [id, mode] of Object.entries(parsed.spaceDefaults ?? {})) {
         if (isSpaceMode(mode)) this.spaceDefaults.set(id, mode)
       }
+      this.loaded = true
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.loaded = true
+        return
+      }
+      throw error
     }
   }
 

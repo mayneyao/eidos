@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { PiteEngine } from "../engine/pite-engine"
 import { NodeSpaceHost } from "../hosts/defaults/node-space-host"
 import type { ApprovalDecision, ApprovalRequest } from "../protocol/approvals"
-import { JsonRpcConnection } from "../protocol/jsonrpc"
+import {
+  JSONRPC_ERRORS,
+  JsonRpcConnection,
+  JsonRpcError,
+} from "../protocol/jsonrpc"
 import type { InitializeResult, MediaRef, Thread } from "../protocol/schema"
 import { InMemoryTransport } from "../protocol/transport"
 import { PiteAppServer } from "./app-server"
@@ -296,6 +300,61 @@ describe("PiteAppServer", () => {
     client.close()
     port1.close()
     port2.close()
+    await server.close()
+    await engine.shutdown()
+  })
+
+  it("maps NOT_FOUND, BUSY, and INVALID_PARAMS consistently across RPC endpoints", async () => {
+    const engine = new PiteEngine({
+      homeDir,
+      customModels: async () => ({
+        models: ["mock/m1"],
+        capabilities: {},
+        imageConfigured: false,
+      }),
+      customTurnExecutor: async (ctx) => {
+        await new Promise<void>((resolve) => {
+          ctx.signal.addEventListener("abort", () => resolve(), { once: true })
+        })
+        return {}
+      },
+    })
+    const server = new PiteAppServer(engine)
+    const [clientTransport, serverTransport] = InMemoryTransport.createPair()
+    server.attach(serverTransport)
+    const client = new JsonRpcConnection(clientTransport)
+
+    await client.request("initialize", {})
+
+    // Unknown thread -> NOT_FOUND
+    await expect(
+      client.request("thread/open", { threadId: "missing-thread" })
+    ).rejects.toMatchObject({ code: JSONRPC_ERRORS.NOT_FOUND })
+
+    // Invalid params -> INVALID_PARAMS
+    await expect(
+      client.request("change/get", { threadId: "t1" })
+    ).rejects.toMatchObject({ code: JSONRPC_ERRORS.INVALID_PARAMS })
+
+    const { thread } = await client.request<{ thread: Thread }>(
+      "thread/create",
+      {}
+    )
+    await client.request("turn/start", { threadId: thread.id, text: "busy" })
+
+    // Bind and delete while busy -> BUSY
+    await expect(
+      client.request("thread/bind", { threadId: thread.id, space: null })
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof JsonRpcError && err.code === JSONRPC_ERRORS.BUSY
+    )
+    await expect(
+      client.request("thread/delete", { threadId: thread.id })
+    ).rejects.toMatchObject({ code: JSONRPC_ERRORS.BUSY })
+
+    await client.request("turn/interrupt", { threadId: thread.id })
+    await client.close()
     await server.close()
     await engine.shutdown()
   })

@@ -1,10 +1,11 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it, vi } from "vitest"
 import type { PiEvent } from "../../shared/agent/pi"
 import {
+  builtinSkillName,
   readBundledSkillFile,
   resolveBundledSkillReference,
 } from "./pi-skill-references"
@@ -56,6 +57,28 @@ it("exposes only the active built-in skill's bundled references", async () => {
   await expect(
     readBundledSkillFile("plugin", "references/unknown.md")
   ).rejects.toThrow("Unavailable bundled skill file")
+})
+
+it("ships /pite:xmeta from the shared Pite source", async () => {
+  expect(builtinSkillName("pite:xmeta")).toBe("xmeta")
+  expect(builtinSkillName("/xmeta")).toBeUndefined()
+  const skill = await readBundledSkillFile("xmeta", "SKILL.md")
+  expect(skill).toContain("name: xmeta")
+  expect(skill).toContain("xmeta_query")
+  expect(skill).toContain("xmeta_mutate")
+  await expect(
+    readBundledSkillFile("xmeta", "references/unknown.md")
+  ).rejects.toThrow("Unavailable bundled skill file")
+  // xmeta has no Lite-local copy; the bundled read resolves to the shared
+  // Pite source in the source tree.
+  const shared = await readFile(
+    new URL(
+      "../../../../../packages/pite/skills/xmeta/SKILL.md",
+      import.meta.url
+    ),
+    "utf8"
+  )
+  expect(skill).toBe(shared)
 })
 
 it("reads a bundled reference on demand in Read access and denies it after the skill exits", async () => {

@@ -23,7 +23,9 @@ import type {
   SpaceInventory,
   SpaceOrganizeInput,
   SpaceOrganizeResult,
+  XmetaSchema,
 } from "@eidos.space/pite/client"
+import type { FileMetaPatch, FileMetaValues } from "@eidos.space/plugin-sdk"
 import { shell } from "electron"
 import type { EidosPublishEngine } from "../../publish/publish-engine"
 import type { SpaceSession } from "../../space/space-session"
@@ -37,6 +39,13 @@ import {
   writeAgentFile,
   type AgentReads,
 } from "../tools/agent-files"
+import {
+  XMETA_NAMESPACE,
+  requireExistingMetaFile,
+  validateFileMetaPatch,
+} from "../tools/agent-xmeta"
+
+export { XMETA_NAMESPACE, requireExistingMetaFile }
 
 export interface LiteSpaceHostDeps {
   resolveSession: (spaceId: string) => SpaceSession | undefined
@@ -84,6 +93,15 @@ export function createLiteSpaceHost(deps: LiteSpaceHostDeps): SpaceHost {
     return map
   }
 
+  function requireUnchangedSession(
+    spaceId: string,
+    session: SpaceSession
+  ): void {
+    if (deps.resolveSession(spaceId) !== session) {
+      throw new Error(`Space unavailable: ${spaceId}`)
+    }
+  }
+
   return {
     async getInfo(spaceId: string): Promise<SpaceInfo> {
       const session = requireSession(spaceId)
@@ -92,7 +110,45 @@ export function createLiteSpaceHost(deps: LiteSpaceHostDeps): SpaceHost {
         name: session.canonical.name,
         readOnly: session.readOnly,
         hasLocalHistory: session.hasLocalHistory,
+        xmeta: true,
       }
+    },
+
+    async readFileMeta(
+      spaceId: string,
+      relPath: string
+    ): Promise<FileMetaValues> {
+      const session = requireSession(spaceId)
+      const normalized = await requireExistingMetaFile(session, relPath)
+      requireUnchangedSession(spaceId, session)
+      return session.readFileMeta(normalized, XMETA_NAMESPACE)
+    },
+
+    async getFileMetaSchema(spaceId: string): Promise<XmetaSchema> {
+      const session = requireSession(spaceId)
+      const schema = await session.getAgentFileMetaSchema()
+      requireUnchangedSession(spaceId, session)
+      return schema
+    },
+
+    async patchFileMeta(
+      spaceId: string,
+      relPath: string,
+      patch: FileMetaPatch
+    ): Promise<FileMetaValues> {
+      const session = requireSession(spaceId)
+      if (session.readOnly) throw new Error("Space is read-only")
+      const validated = validateFileMetaPatch(patch)
+      const normalized = await requireExistingMetaFile(session, relPath)
+      requireUnchangedSession(spaceId, session)
+      if (session.readOnly) throw new Error("Space is read-only")
+      const result = await session.patchAgentFileMeta(
+        normalized,
+        validated,
+        () => deps.resolveSession(spaceId) === session && !session.readOnly
+      )
+      deps.onSpaceChanged?.(spaceId, [normalized])
+      return result
     },
 
     async listInventory(spaceId: string): Promise<SpaceInventory> {

@@ -196,28 +196,36 @@ describe("serveMediaPreview", () => {
         const response = await serveMediaPreview(url, new Headers())
         expect(response.status).toBe(200)
         expect(response.headers.get("Content-Type")).toBe("image/png")
+        expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff")
         expect(Buffer.from(await response.arrayBuffer())).toEqual(
           Buffer.from(png)
         )
-        expect(
-          (
-            await serveMediaPreview(
-              piteBlobPreviewUrl("not-a-valid-blob"),
-              new Headers()
-            )
-          ).status
-        ).toBe(404)
-        expect(
-          (
-            await serveMediaPreview(
-              piteBlobPreviewUrl("0".repeat(32)),
-              new Headers()
-            )
-          ).status
-        ).toBe(404)
+        for (const badUrl of [
+          piteBlobPreviewUrl("not-a-valid-blob"),
+          piteBlobPreviewUrl("0".repeat(32)),
+          piteBlobPreviewUrl("ABCDEF0123456789"),
+          `eidos-space-media://pite-blob/../${ref.blobId}`,
+          `eidos-space-media://pite-blob/${ref.blobId}/extra`,
+          `eidos-space-media://pite-blob:8080/${ref.blobId}`,
+          `eidos-space-media://pite-blob/${ref.blobId}?download=1`,
+          `eidos-space-media://pite-blob/${ref.blobId}#frag`,
+        ]) {
+          expect((await serveMediaPreview(badUrl, new Headers())).status).toBe(
+            404
+          )
+        }
+
+        // Symlink replacement is refused
+        const record = await store.resolve(ref.blobId)
+        expect(record).not.toBeNull()
+        await fs.rm(record!.path)
+        await fs.symlink(path.join(os.tmpdir(), "outside.png"), record!.path)
+        expect((await serveMediaPreview(url, new Headers())).status).toBe(404)
       } finally {
         configurePiteBlobStore(null)
       }
+      // Cleanup on disable immediately rejects subsequent requests
+      expect((await serveMediaPreview(url, new Headers())).status).toBe(404)
     })
   })
 })

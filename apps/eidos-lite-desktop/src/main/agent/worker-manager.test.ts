@@ -17,9 +17,13 @@ vi.mock("electron", () => ({
 }))
 
 class FakeDaemon {
+  ready = true
   requests: Array<{ method: string; params: unknown }> = []
   notificationListeners = new Map<string, Set<(params: unknown) => void>>()
   exitListeners = new Set<() => void>()
+  isReady() {
+    return this.ready
+  }
   request = vi.fn(async (method: string, params?: unknown) => {
     this.requests.push({ method, params })
     return { ok: true }
@@ -233,5 +237,73 @@ describe("createWorkerManager multiplexing over one PiteDaemon", () => {
     expect(manager.agents.size).toBe(0)
     expect(a.listenerCount("destroyed")).toBe(0)
     expect(next).toBeDefined()
+  })
+
+  it("isolates events and session-image notifications across windows sharing the same channel index", async () => {
+    const { daemon, manager, start } = setup()
+    const win1 = sender(11)
+    const win2 = sender(22)
+    const port1 = start(win1, 0)
+    const port2 = start(win2, 0)
+    const msgs1: unknown[] = []
+    const msgs2: unknown[] = []
+    port1.on("message", (m) => msgs1.push(m))
+    port2.on("message", (m) => msgs2.push(m))
+    await flush()
+
+    const [start1, start2] = daemon.requests.map(
+      (r) => r.params as { channelKey: string }
+    )
+    expect(start1.channelKey).not.toBe(start2.channelKey)
+
+    const blobId = "0123456789abcdef0123456789abcdef"
+    daemon.emit("lite/channel.event", {
+      channelKey: start1.channelKey,
+      payload: {
+        type: "session-image",
+        sessionId: "s1",
+        entryId: "e1",
+        index: 0,
+        blobId,
+      },
+    })
+    daemon.emit("lite/channel.event", {
+      channelKey: start2.channelKey,
+      payload: { type: "delta", text: "win2-only" },
+    })
+
+    expect(msgs1).toEqual([
+      {
+        type: "session-image",
+        sessionId: "s1",
+        entryId: "e1",
+        index: 0,
+        blobId,
+        blobUrl: piteBlobPreviewUrl(blobId),
+      },
+    ])
+    expect(msgs2).toEqual([{ type: "delta", text: "win2-only" }])
+
+    // Releasing win1 does not affect win2
+    manager.release(11)
+    await flush()
+    expect(manager.agents.has("11:0")).toBe(false)
+    expect(manager.agents.has("22:0")).toBe(true)
+    manager.stopAll()
+  })
+
+  it("does not send lite/channel.dispose or respawn daemon when killing channels while daemon is not ready", async () => {
+    const { daemon, manager, start } = setup()
+    const a = sender(30)
+    start(a, 0)
+    await flush()
+    const requestCountBefore = daemon.requests.length
+
+    daemon.ready = false
+    manager.stopAll()
+    await flush()
+
+    expect(daemon.requests.length).toBe(requestCountBefore)
+    expect(manager.agents.size).toBe(0)
   })
 })

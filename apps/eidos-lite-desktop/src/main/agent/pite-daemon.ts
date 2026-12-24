@@ -12,9 +12,17 @@ import {
   type PluginBuildHost,
   type PluginDraft,
   type SpaceHost,
+  type XmetaSchema,
 } from "@eidos.space/pite/client"
 import { app, utilityProcess } from "electron"
-import { agentPaths, type EidosHome } from "../eidos-home"
+import type { FileMetaPatch, FileMetaValues } from "@eidos.space/plugin-sdk"
+import os from "node:os"
+import {
+  INHERITED_MODEL_DIR_ENV,
+  agentPaths,
+  inheritedModelDirectory,
+  type EidosHome,
+} from "../eidos-home"
 import { createLiteAuthHost } from "./hosts/lite-auth-host"
 
 export interface PiteDaemonHosts {
@@ -48,6 +56,7 @@ export class PiteDaemon {
   private rpc: JsonRpcConnection | null = null
   private killWorker: (() => void) | null = null
   private readyPromise: Promise<InitializeResult> | null = null
+  private generation = 0
   private notificationListeners = new Map<
     string,
     Set<(params: unknown) => void>
@@ -98,6 +107,10 @@ export class PiteDaemon {
     }
   }
 
+  isReady(): boolean {
+    return this.rpc !== null && !this.disposed
+  }
+
   async ensureReady(): Promise<InitializeResult> {
     if (this.disposed) {
       this.disposed = false
@@ -111,11 +124,24 @@ export class PiteDaemon {
   }
 
   private async start(): Promise<InitializeResult> {
+    const gen = ++this.generation
     let transport: JsonRpcTransport
+    let killFn: (() => void) | null = null
+    let onWorkerExit: ((listener: () => void) => void) | null = null
+
     if (this.transportFactory) {
       const created = await this.transportFactory()
+      if (this.disposed || this.generation !== gen) {
+        void Promise.resolve(created.transport.close()).catch(() => {})
+        try {
+          created.kill?.()
+        } catch {
+          // ignore
+        }
+        throw new Error("PiteDaemon closed")
+      }
       transport = created.transport
-      this.killWorker = created.kill ?? null
+      killFn = created.kill ?? null
     } else {
       const paths = agentPaths(this.home.home)
       const worker = utilityProcess.fork(
@@ -129,40 +155,56 @@ export class PiteDaemon {
             EIDOS_HOME: this.home.home,
             PI_CODING_AGENT_DIR: paths.agent,
             EIDOS_LITE_VERSION: app.getVersion?.() ?? "0.45.0",
+            // Only an opted-in isolated Vite dev profile may inherit
+            // production model config; always stamp the resolved value so
+            // an externally supplied same-named env never leaks in.
+            [INHERITED_MODEL_DIR_ENV]: inheritedModelDirectory(
+              this.home,
+              os.homedir(),
+              process.env,
+              app.isPackaged ?? false
+            ),
           },
           cwd: app.isPackaged ? process.resourcesPath : app.getAppPath(),
         }
       )
       transport = new MessagePortTransport(worker)
-      this.killWorker = () => {
+      killFn = () => {
         try {
           worker.kill()
         } catch {
           // ignore
         }
       }
-      worker.once("exit", () => {
-        if (this.rpc) {
-          this.rpc.close()
-          this.rpc = null
-        }
-        this.killWorker = null
-        this.readyPromise = null
-        this.emitUnexpectedExit()
-      })
+      onWorkerExit = (listener) => {
+        worker.once("exit", listener)
+      }
     }
 
     const rpc = new JsonRpcConnection(transport)
     this.rpc = rpc
+    this.killWorker = killFn
     this.registerReverseHandlers(rpc)
 
-    transport.onClose(() => {
-      if (this.rpc === rpc) {
-        this.rpc = null
-        this.readyPromise = null
-        this.emitUnexpectedExit()
+    const handleConnectionLost = () => {
+      if (this.generation !== gen) return
+      this.generation++
+      if (this.rpc === rpc) this.rpc = null
+      if (this.killWorker === killFn) this.killWorker = null
+      this.readyPromise = null
+      void rpc.close().catch(() => {})
+      if (killFn) {
+        try {
+          killFn()
+        } catch {
+          // ignore
+        }
       }
-    })
+      this.emitUnexpectedExit()
+    }
+
+    onWorkerExit?.(handleConnectionLost)
+    transport.onClose(handleConnectionLost)
 
     for (const method of [
       "thread/updated",
@@ -188,15 +230,45 @@ export class PiteDaemon {
       })
     }
 
-    return rpc.request<InitializeResult>("initialize", {
-      protocolVersion: "0.1",
-      clientInfo: {
-        name: "eidos-lite-desktop",
-        version: app?.getVersion?.() ?? "0.45.0",
-      },
-      hostCapabilities: ["space", "approval", "auth", "pluginBuild"],
-      blobMode: "local-path",
-    })
+    try {
+      const result = await rpc.request<InitializeResult>("initialize", {
+        protocolVersion: "0.1",
+        clientInfo: {
+          name: "eidos-lite-desktop",
+          version: app?.getVersion?.() ?? "0.45.0",
+        },
+        hostCapabilities: ["space", "approval", "auth", "pluginBuild"],
+        blobMode: "local-path",
+      })
+      if (this.disposed || this.generation !== gen) {
+        void rpc.close().catch(() => {})
+        if (killFn) {
+          try {
+            killFn()
+          } catch {
+            // ignore
+          }
+        }
+        throw new Error("PiteDaemon closed")
+      }
+      return result
+    } catch (error) {
+      if (this.generation === gen) {
+        this.generation++
+        if (this.rpc === rpc) this.rpc = null
+        if (this.killWorker === killFn) this.killWorker = null
+        this.readyPromise = null
+        void rpc.close().catch(() => {})
+        if (killFn) {
+          try {
+            killFn()
+          } catch {
+            // ignore
+          }
+        }
+      }
+      throw error
+    }
   }
 
   private registerReverseHandlers(rpc: JsonRpcConnection): void {
@@ -268,6 +340,57 @@ export class PiteDaemon {
       const p = raw as { spaceId: string; path: string }
       return space().readMedia(p.spaceId, p.path)
     })
+    rpc.onRequest(
+      "host/space.readFileMeta",
+      async (raw): Promise<FileMetaValues> => {
+        const s = space()
+        if (!s.readFileMeta) throw new Error("readFileMeta unsupported")
+        const p = raw as { spaceId: string; path: string }
+        if (!p.spaceId || typeof p.spaceId !== "string") {
+          throw new Error("spaceId is required")
+        }
+        if (!p.path || typeof p.path !== "string") {
+          throw new Error("path is required")
+        }
+        return s.readFileMeta(p.spaceId, p.path)
+      }
+    )
+    rpc.onRequest(
+      "host/space.patchFileMeta",
+      async (raw): Promise<FileMetaValues> => {
+        const s = space()
+        if (!s.patchFileMeta) throw new Error("patchFileMeta unsupported")
+        const p = raw as {
+          spaceId: string
+          path: string
+          patch: FileMetaPatch
+        }
+        if (!p.spaceId || typeof p.spaceId !== "string") {
+          throw new Error("spaceId is required")
+        }
+        if (!p.path || typeof p.path !== "string") {
+          throw new Error("path is required")
+        }
+        if (!p.patch || typeof p.patch !== "object" || Array.isArray(p.patch)) {
+          throw new Error("patch is required")
+        }
+        return s.patchFileMeta(p.spaceId, p.path, p.patch)
+      }
+    )
+    rpc.onRequest(
+      "host/space.getFileMetaSchema",
+      async (raw): Promise<XmetaSchema> => {
+        const s = space()
+        if (!s.getFileMetaSchema) {
+          throw new Error("getFileMetaSchema unsupported")
+        }
+        const p = raw as { spaceId: string }
+        if (!p.spaceId || typeof p.spaceId !== "string") {
+          throw new Error("spaceId is required")
+        }
+        return s.getFileMetaSchema(p.spaceId)
+      }
+    )
     rpc.onRequest("host/space.createText", (raw) => {
       const p = raw as { spaceId: string; path: string; content: string }
       return space().createText(p.spaceId, p.path, p.content)
@@ -381,17 +504,23 @@ export class PiteDaemon {
 
   async close(): Promise<void> {
     this.disposed = true
+    this.generation++
     const rpc = this.rpc
+    const killWorker = this.killWorker
     this.rpc = null
+    this.killWorker = null
     this.readyPromise = null
     if (rpc) {
       await rpc
         .request("server/shutdown", {}, { timeoutMs: 2000 })
         .catch(() => {})
-      rpc.close()
+      await rpc.close().catch(() => {})
     }
-    this.killWorker?.()
-    this.killWorker = null
+    try {
+      killWorker?.()
+    } catch {
+      // ignore
+    }
   }
 }
 

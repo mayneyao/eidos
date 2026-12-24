@@ -1,4 +1,11 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  unlink,
+  writeFile,
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -104,5 +111,49 @@ describe("BlobStore", () => {
     const ref3 = await mainStore.putBytes(makePng(30, 30), "image/png", "3.png")
     expect((await workerStore.resolve(ref2.blobId))?.width).toBe(20)
     expect((await workerStore.resolve(ref3.blobId))?.width).toBe(30)
+  })
+
+  it("rejects invalid blobIds and path traversal entries in index.json", async () => {
+    const store = new BlobStore(homeDir)
+    for (const badId of ["", "../etc/passwd", "deadbeef", "ZZZZZZZZZZZZZZZZ"]) {
+      expect(await store.resolve(badId)).toBeNull()
+      expect(await store.remove(badId)).toBe(false)
+    }
+
+    // Write a file outside blobs/ and tamper index.json to point at it
+    const outsidePath = join(homeDir, "outside.txt")
+    await writeFile(outsidePath, "do-not-touch")
+    await mkdir(store.directory, { recursive: true })
+    const fakeId = "a".repeat(32)
+    await writeFile(
+      join(store.directory, "index.json"),
+      JSON.stringify({
+        [fakeId]: {
+          blobId: fakeId,
+          file: "../outside.txt",
+          mimeType: "text/plain",
+          bytes: 12,
+          sha256: "a".repeat(64),
+        },
+      })
+    )
+
+    expect(await store.resolve(fakeId)).toBeNull()
+    expect(await store.remove(fakeId)).toBe(false)
+    expect(await readFile(outsidePath, "utf8")).toBe("do-not-touch")
+  })
+
+  it("self-heals when an indexed blob file was deleted from disk", async () => {
+    const store = new BlobStore(homeDir)
+    const png = makePng(12, 12)
+    const ref = await store.putBytes(png, "image/png", "heal.png")
+    const resolved = await store.resolve(ref.blobId)
+    expect(resolved).not.toBeNull()
+
+    await unlink(resolved!.path)
+    expect(await store.resolve(ref.blobId)).toBeNull()
+
+    await store.putBytes(png, "image/png", "heal.png")
+    expect(await store.resolve(ref.blobId)).not.toBeNull()
   })
 })

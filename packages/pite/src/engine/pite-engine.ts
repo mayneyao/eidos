@@ -86,6 +86,14 @@ export class PiteEngine {
     isIgnored: (provider: string) => boolean
     imageModel?: ImageModel<ImageApi>
   }
+  private cachedModelsPromise?: Promise<{
+    runtime: ModelRuntime
+    isIgnored: (provider: string) => boolean
+    imageModel?: ImageModel<ImageApi>
+  }>
+  private modelRuntimeEpoch = 0
+  private disposed = false
+  private shutdownController = new AbortController()
   private skillRegistry?: SkillRegistry
   private extensionRegistry?: ExtensionRegistry
 
@@ -144,18 +152,96 @@ export class PiteEngine {
     }
   }
 
+  private invalidateModelCache(): void {
+    this.modelRuntimeEpoch++
+    this.cachedModels = undefined
+    this.cachedModelsPromise = undefined
+  }
+
+  private modelSnapshotSignature(
+    runtime: ModelRuntime,
+    isIgnored: (provider: string) => boolean,
+    defaultImgId: string | undefined
+  ): string {
+    const models = runtime
+      .getAvailableSnapshot()
+      .filter((m) => !isIgnored(m.provider))
+      .map((m) => `${m.provider}/${m.id}`)
+      .sort()
+    return JSON.stringify({ models, defaultImgId: defaultImgId ?? null })
+  }
+
   private async getModelRuntime() {
     if (this.cachedModels) return this.cachedModels
-    const dirs = await this.hosts.auth.getDirectories()
-    const { runtime, isIgnored } = await providerRuntime(
-      dirs.agentDir,
-      dirs.providerDirs
-    )
-    const images = await imageCatalog(runtime, isIgnored).catch(() => new Map())
-    const defaultImgId = await defaultImageModel(dirs.agentDir, images)
-    const imageModel = defaultImgId ? images.get(defaultImgId) : undefined
-    this.cachedModels = { runtime, isIgnored, imageModel }
-    return this.cachedModels
+    if (this.cachedModelsPromise) return this.cachedModelsPromise
+    const epoch = this.modelRuntimeEpoch
+    const promise = (async () => {
+      const dirs = await this.hosts.auth.getDirectories()
+      const { runtime, isIgnored, catalogRefresh } = await providerRuntime(
+        dirs.agentDir,
+        dirs.providerDirs,
+        { signal: this.shutdownController.signal }
+      )
+      const images = await imageCatalog(runtime, isIgnored).catch(
+        () => new Map<string, ImageModel<ImageApi>>()
+      )
+      const defaultImgId = await defaultImageModel(dirs.agentDir, images)
+      const imageModel = defaultImgId ? images.get(defaultImgId) : undefined
+      const initialSignature = this.modelSnapshotSignature(
+        runtime,
+        isIgnored,
+        defaultImgId
+      )
+      const entry = { runtime, isIgnored, imageModel }
+      if (!this.disposed && this.modelRuntimeEpoch === epoch) {
+        this.cachedModels = entry
+        void catalogRefresh
+          .then(async () => {
+            if (
+              this.disposed ||
+              this.modelRuntimeEpoch !== epoch ||
+              this.cachedModels?.runtime !== runtime
+            ) {
+              return
+            }
+            const nextImages = await imageCatalog(runtime, isIgnored).catch(
+              () => new Map<string, ImageModel<ImageApi>>()
+            )
+            const nextImgId = await defaultImageModel(dirs.agentDir, nextImages)
+            if (
+              this.disposed ||
+              this.modelRuntimeEpoch !== epoch ||
+              this.cachedModels?.runtime !== runtime
+            ) {
+              return
+            }
+            this.cachedModels.imageModel = nextImgId
+              ? nextImages.get(nextImgId)
+              : undefined
+            const nextSignature = this.modelSnapshotSignature(
+              runtime,
+              isIgnored,
+              nextImgId
+            )
+            if (nextSignature !== initialSignature) {
+              this.hosts.auth.notifyProvidersChanged?.()
+              this.emit({ type: "auth/changed" })
+            }
+          })
+          .catch(() => {
+            // Background catalog refresh must never cause unhandled rejections
+          })
+      }
+      return entry
+    })()
+    this.cachedModelsPromise = promise
+    try {
+      return await promise
+    } finally {
+      if (this.cachedModelsPromise === promise) {
+        this.cachedModelsPromise = undefined
+      }
+    }
   }
 
   async listModels(): Promise<{
@@ -211,9 +297,16 @@ export class PiteEngine {
         // Keep stored metadata if host info temporarily unavailable
       }
     }
+    const permissions: ThreadPermissions =
+      space?.readOnly &&
+      (thread.permissions.space === "write" ||
+        thread.permissions.space === "full")
+        ? { ...thread.permissions, space: "read" }
+        : thread.permissions
     return {
       ...thread,
       ...(space ? { space } : {}),
+      permissions,
     }
   }
 
@@ -255,6 +348,27 @@ export class PiteEngine {
       (permissions.space === "write" || permissions.space === "full")
     ) {
       permissions.space = "read"
+    }
+    if (permissions.space === "full") {
+      if (!spaceBinding || spaceBinding.readOnly) {
+        throw new Error("Space full access unavailable")
+      }
+      const decision = await this.hosts.approval.requestApproval({
+        requestId: randomUUID(),
+        threadId,
+        track: "space",
+        kind: {
+          type: "space.access_escalation",
+          spaceId: spaceBinding.spaceId,
+          targetMode: "full",
+        },
+        title: "Allow Space full access?",
+        detail:
+          "Space full access allows trusted Pi extensions and elevated operations in this Space.",
+      })
+      if (!isApprovalAllowed(decision.decision)) {
+        throw new Error("APPROVAL_DENIED: Space full access denied")
+      }
     }
 
     await this.permissionStore.setThreadPermissions(threadId, permissions)
@@ -314,18 +428,40 @@ export class PiteEngine {
     if (bindings.space === null) {
       nextSpace = undefined
     } else if (bindings.space) {
-      nextSpace = this.hosts.space
-        ? await this.hosts.space
-            .getInfo(bindings.space.spaceId)
-            .catch(() => bindings.space!)
-        : bindings.space
+      if (this.hosts.space) {
+        try {
+          const info = await this.hosts.space.getInfo(bindings.space.spaceId)
+          nextSpace = {
+            spaceId: info.spaceId,
+            name: info.name,
+            readOnly: info.readOnly,
+            historyEnabled: info.hasLocalHistory,
+          }
+        } catch {
+          nextSpace = bindings.space
+        }
+      } else {
+        nextSpace = bindings.space
+      }
     }
 
     const updated = await this.threadManager.update(threadId, (rec) => {
       rec.space = nextSpace
-      if (!nextSpace) rec.permissions.space = "none"
-      else if (rec.permissions.space === "none") rec.permissions.space = "read"
+      if (!nextSpace) {
+        rec.permissions.space = "none"
+      } else if (rec.permissions.space === "none") {
+        rec.permissions.space = "read"
+      } else if (
+        nextSpace.readOnly &&
+        (rec.permissions.space === "write" || rec.permissions.space === "full")
+      ) {
+        rec.permissions.space = "read"
+      }
     })
+    await this.permissionStore.setThreadPermissions(
+      threadId,
+      updated.permissions
+    )
     const hydrated = await this.hydrateBindings(updated)
     this.runtimes.get(threadId)?.updateThread(hydrated)
     this.emit({ type: "thread/updated", thread: hydrated })
@@ -346,6 +482,10 @@ export class PiteEngine {
     const next: ThreadPermissions = {
       space: patch.space ?? thread.permissions.space,
       approvalPolicy: patch.approvalPolicy ?? thread.permissions.approvalPolicy,
+    }
+
+    if (!thread.space && next.space !== "none") {
+      throw new Error("Thread has no bound Space")
     }
 
     if (patch.space === "full" && thread.permissions.space !== "full") {
@@ -562,7 +702,7 @@ export class PiteEngine {
       action.type !== "verify" &&
       action.type !== "test"
     ) {
-      this.cachedModels = undefined
+      this.invalidateModelCache()
       this.hosts.auth.notifyProvidersChanged?.()
       this.emit({ type: "auth/changed" })
     }
@@ -652,6 +792,9 @@ export class PiteEngine {
   }
 
   async shutdown(): Promise<void> {
+    this.disposed = true
+    this.shutdownController.abort()
+    this.invalidateModelCache()
     for (const rt of this.runtimes.values()) {
       await rt.interrupt()
       rt.dispose()

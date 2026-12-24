@@ -140,9 +140,11 @@ async function servePiteBlobPreview(url: string): Promise<Response | null> {
   const blobId = parsed.pathname.slice(1)
   if (
     !piteBlobStore ||
+    parsed.host !== PITE_BLOB_HOST ||
     !blobId ||
     blobId.includes("/") ||
-    !PITE_BLOB_ID_RE.test(blobId)
+    !PITE_BLOB_ID_RE.test(blobId) ||
+    url !== piteBlobPreviewUrl(blobId)
   ) {
     return new Response("Unknown Pite blob", {
       status: 404,
@@ -156,6 +158,13 @@ async function servePiteBlobPreview(url: string): Promise<Response | null> {
       headers: MEDIA_PREVIEW_CORS_HEADERS,
     })
   }
+  const stats = await fs.lstat(record.path).catch(() => null)
+  if (!stats?.isFile() || stats.isSymbolicLink()) {
+    return new Response("Pite blob unavailable", {
+      status: 404,
+      headers: MEDIA_PREVIEW_CORS_HEADERS,
+    })
+  }
   return new Response(streamFile(record.path), {
     status: 200,
     headers: {
@@ -163,6 +172,7 @@ async function servePiteBlobPreview(url: string): Promise<Response | null> {
       "Content-Type": record.mimeType,
       "Content-Length": String(record.bytes),
       "Cache-Control": "private, immutable",
+      "X-Content-Type-Options": "nosniff",
     },
   })
 }

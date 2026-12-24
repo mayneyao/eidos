@@ -4,6 +4,7 @@ import {
   workspace,
   type ReadWindow,
 } from "./pi-space-tools"
+import { xmetaTools, type XmetaRequest } from "./pi-xmeta-tools"
 import {
   failedPluginEntry,
   patchPlugin,
@@ -22,12 +23,7 @@ import { RequestUsageLog } from "./request-usage"
 import { webResponse } from "./pi-web-activity"
 import { saveCapabilities, trustedExtensions } from "./pi-extensions"
 import { recordChatSuccess } from "./provider-checks"
-import {
-  providerRuntime,
-  configureProvider,
-  defaultImageModel,
-} from "./providers"
-import type { ProviderRequest } from "../../shared/agent/providers"
+import { providerRuntime, defaultImageModel } from "./providers"
 import { skillCommand, pluginActive, sessionTitle } from "../../shared/agent/pi"
 import {
   builtins,
@@ -47,8 +43,6 @@ import {
   resolveBundledSkillReference,
 } from "./pi-skill-references"
 import { basename } from "node:path"
-import type { ModelJob } from "../../shared/agent/plugin-ai"
-import { runModelJob } from "./plugin-ai"
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai"
 import {
   mutationParameters,
@@ -216,6 +210,7 @@ export class PiAgent {
   private pluginDraft?: PluginDraft
   private readSequence = 0
   private pending = new Map<number, (result: string) => void>()
+  private xmetaReadPaths = new Set<string>()
   receive(response: PiSpaceResponse) {
     this.pending.get(response.id)?.(response.result)
   }
@@ -294,6 +289,7 @@ export class PiAgent {
       | Omit<EidosChangeRequest, "id">
       | Omit<PiWriteRequest, "id">
       | Omit<PiPluginRequest, "id">
+      | Omit<XmetaRequest, "id">
       | { type: "build-plugin"; draft: PluginDraft },
     signal?: AbortSignal
   ) {
@@ -423,6 +419,12 @@ export class PiAgent {
             details: {},
           }
         },
+      }),
+      ...xmetaTools({
+        request: (payload, signal) => this.request(payload, signal),
+        writable: () => this.writable,
+        inspectionOnly,
+        readPaths: () => this.xmetaReadPaths,
       }),
     ]
   }
@@ -2052,6 +2054,7 @@ export class PiAgent {
         this.readWindow = this.full ? undefined : {}
         this.historyEnabled = historyEnabled
         this.writable = command.access === "write" || this.full
+        this.xmetaReadPaths.clear()
         const explicit = command.text.startsWith("/pi:")
         const slash = /^\/(?:pi:)?([\w-]+)(?:\s|$)/.exec(command.text)?.[1]
         const extensionCommand =

@@ -8,6 +8,11 @@ import {
   renamePluginFile,
 } from "./plugin-file-mutations"
 import { restoreTextVersion } from "./restore-text-version"
+import {
+  agentFileMetaSchema,
+  planAgentFileMetaPatch,
+} from "./agent-file-meta-schema"
+import type { XmetaSchema } from "@eidos.space/pite/client"
 import type { RestoreTextVersionRequest } from "../../shared/path-history"
 import type { SparkFeature } from "../../shared/spark"
 import { customSyncOrigin } from "../../shared/sync-encryption"
@@ -60,6 +65,7 @@ import type {
 } from "../../shared/markdown-link-batch"
 import type {
   EidosFileFieldInfo,
+  EidosFileLogicalValue,
   EidosSystemMergeDomainConflict,
   FileEntry,
 } from "@eidos.space/eidos-file"
@@ -1482,6 +1488,83 @@ export class SpaceSession {
     this.notifyMarkdownWatchers([relativePath])
     await this.freshSnapshotAndEmit()
     return result
+  }
+
+  /**
+   * Schema of the Space's existing fs_meta catalog for native agent tools.
+   * Never creates a catalog and never requires Spark; an absent catalog
+   * reports `configured: false` (single-file reads stay available, writes
+   * are refused by `patchAgentFileMeta`).
+   */
+  async getAgentFileMetaSchema(): Promise<XmetaSchema> {
+    if (this.closed) throw new Error("Space is closed")
+    const opened = await this.openExistingFileMetadata()
+    const table = opened?.snapshot.tables.find(
+      ({ table }) => table.settings?.vtabModule === "fs_meta"
+    )
+    if (!opened || !table) return { configured: false, fields: [] }
+    return agentFileMetaSchema(table.fields)
+  }
+
+  /**
+   * Schema-aware file-metadata write for native agent tools. The patch is
+   * planned against the existing fs_meta schema (storage keys only) and
+   * applied through the canonical Runtime `updateRow`, so values stay
+   * interchangeable with the file-properties panel. Spark and read-only
+   * checks run through the session; `isCurrent` is re-checked after every
+   * await that precedes the write.
+   */
+  async patchAgentFileMeta(
+    requestedPath: string,
+    patch: FileMetaPatch,
+    isCurrent: () => boolean
+  ): Promise<FileMetaValues> {
+    const relativePath = normalizeMutableRelativePath(requestedPath)
+    this.assertWritable()
+    const opened = await this.openExistingFileMetadata()
+    if (!isCurrent()) throw new Error("PERMISSION_DENIED: Access disabled")
+    this.assertWritable()
+    const table = opened?.snapshot.tables.find(
+      ({ table }) => table.settings?.vtabModule === "fs_meta"
+    )
+    if (!opened || !table) {
+      throw new Error(
+        "INVALID_REQUEST: File metadata is not configured for this Space"
+      )
+    }
+    const plan = planAgentFileMetaPatch(table.fields, patch)
+    const tableId = table.table.id
+    const row = await this.callRuntime(opened.sessionId, "getRow", [
+      tableId,
+      relativePath,
+    ])
+    if (!row) throw new Error(`File does not exist: ${relativePath}`)
+    if (!isCurrent()) throw new Error("PERMISSION_DENIED: Access disabled")
+    this.assertWritable()
+    const changes: Record<string, EidosFileLogicalValue> = {}
+    for (const update of plan.updates)
+      changes[update.fieldId] = update.value as EidosFileLogicalValue
+    for (const fieldId of plan.removes) changes[fieldId] = null
+    const expectedRevision = String(opened.snapshot.metadata.revision)
+    const expectedFileId = opened.snapshot.metadata.fileId
+    await this.callRuntime(
+      opened.sessionId,
+      "updateRow",
+      [tableId, relativePath, changes],
+      undefined,
+      (revision, fileId) => {
+        if (!isCurrent()) throw new Error("PERMISSION_DENIED: Access disabled")
+        this.assertWritable()
+        if (revision !== expectedRevision || fileId !== expectedFileId)
+          throw new Error(
+            "INVALID_REQUEST: File metadata changed; read the schema again before writing"
+          )
+      }
+    )
+    this.noteLocalChange([relativePath])
+    this.notifyMarkdownWatchers([relativePath])
+    await this.freshSnapshotAndEmit()
+    return this.readFileMeta(relativePath, "space.eidos.meta")
   }
 
   async deleteFile(requestedPath: string): Promise<void> {

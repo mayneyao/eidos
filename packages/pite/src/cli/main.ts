@@ -132,6 +132,9 @@ async function handleAppServer(
     )
     return EXIT_OK
   }
+  if (values.stdio && values.socket) {
+    throw new CliUsageError("Pass either --stdio or --socket, not both")
+  }
   const maxThreads = values["max-threads"]
     ? Number(values["max-threads"])
     : undefined
@@ -174,7 +177,12 @@ async function handleAppServer(
     }
     process.once("SIGINT", onSignal)
     process.once("SIGTERM", onSignal)
-    await done
+    try {
+      await done
+    } finally {
+      process.off("SIGINT", onSignal)
+      process.off("SIGTERM", onSignal)
+    }
     return EXIT_OK
   }
 
@@ -189,7 +197,10 @@ async function handleAppServer(
   })
   server.attach(transport)
   transport.onClose(() => {
-    void engine.shutdown().finally(() => resolveDone())
+    void server
+      .close()
+      .then(() => engine.shutdown())
+      .finally(() => resolveDone())
   })
   await done
   return EXIT_OK
@@ -300,7 +311,7 @@ async function handleRunOrExec(
       })
     }
 
-    if (spaceAccess) {
+    if (threadId && spaceAccess) {
       thread = await engine.setThreadPermissions(thread.id, {
         space: spaceAccess,
       })

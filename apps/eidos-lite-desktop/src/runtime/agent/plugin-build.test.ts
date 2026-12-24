@@ -234,6 +234,11 @@ it("streams build progress and recompiles a failed document observer using only 
   } finally {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
-    await rm(dir, { recursive: true, force: true })
+    await rm(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 3,
+      retryDelay: 50,
+    })
   }
 }, 30000)
