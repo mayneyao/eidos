@@ -427,6 +427,33 @@ impl GraftHost {
                 }}))
             }
             "history" => Ok(session.history(50, request["after"].as_str())?),
+            "pathHistory" => {
+                let path = request["path"]
+                    .as_str()
+                    .ok_or_else(|| anyhow!("Missing path"))?;
+                let page = session.path_history(&graft_sdk::PathHistoryOptions {
+                    path: path.into(),
+                    limit: 40,
+                    max_commits: 250,
+                    max_bytes: 16 * 1024 * 1024,
+                    cursor: request["cursor"].as_str().map(str::to_owned),
+                })?;
+                Ok(serde_json::to_value(page)?)
+            }
+            "pathContent" => {
+                let path = request["path"]
+                    .as_str()
+                    .ok_or_else(|| anyhow!("Missing path"))?;
+                let revision = request["revision"]
+                    .as_str()
+                    .ok_or_else(|| anyhow!("Missing revision"))?;
+                let snapshot = session.read_path_content(&graft_sdk::ReadPathContentOptions {
+                    path: path.into(),
+                    revision: revision.into(),
+                    max_bytes: 256 * 1024,
+                })?;
+                Ok(serde_json::to_value(snapshot.content)?)
+            }
             "restore" => {
                 let path = request["path"]
                     .as_str()
