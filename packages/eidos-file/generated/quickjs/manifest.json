@@ -90,13 +90,14 @@
       "packages/eidos-file/src/quickjs/checkbox-wire.test.ts": "a14a334282f81f9edab33cb00783f72852a407eb55511b858a50ee8e3e2dec71",
       "packages/eidos-file/src/quickjs/cli-host.test.ts": "8ebba63186b8ca08e543eb76b39ae1b45e14dcccaaea873339cab3114503cddb",
       "packages/eidos-file/src/quickjs/expect-shim.ts": "5f21dbdf622d4eca74ab4f2de48b98e454b22747d9e5a9b4667cc1cdeeec9eaf",
+      "packages/eidos-file/src/quickjs/mobile-search.test.ts": "8d94085bb102682ff5419d22b728f844149c5a307c9f314f6f3823561e009512",
       "packages/eidos-file/src/quickjs/node-host.ts": "3a24db6f363f1c11d2ab8436780b55840d62bfa21b1660b8aeace6a9ea552cfa",
       "packages/eidos-file/src/quickjs/polyfills.ts": "97576d471dc3f97a792c066d716e2489eb1c30e7ba7c6ca7ed36e11711ed69b2",
       "packages/eidos-file/src/quickjs/port.ts": "4337b11ae1eb0e41bdef46c8f40da85b6cf49213a57293cba8d8232b49b5ac9e",
       "packages/eidos-file/src/quickjs/selftest.ts": "6baf1d396ca541de0600461a723c37453e4134afe6df6bdef25738b54ceadff1",
       "packages/eidos-file/src/quickjs/system-merge.ts": "ed88a005ce9bb5d20c83748e9f3d8b0b031ac80910a7b0ec074bd78fa8954f12",
       "packages/eidos-file/src/quickjs/wire.ts": "c8df1f159dad4fa6ad81ad25a304a99b75c4981df1d21aec38707eaf9a6def2d",
-      "packages/eidos-file/src/quickjs-entry.ts": "38809fca746b3deede3774ef4e4f36ac9f3d83a614d9f14d86f63148addff493",
+      "packages/eidos-file/src/quickjs-entry.ts": "d10c74ab84cd67741ccf1c7653c2390be35da4968e05ef779c18ca46a19759e2",
       "packages/eidos-file/src/record-presentation.conformance.ts": "9fc2b8938f56f6e80babdc0de1981008978183fb3ab807684bb63ceb526a1eba",
       "packages/eidos-file/src/record-presentation.regression.test.ts": "7c08ebbccb944f4fc46645ce08c6cd0d822b8e5aaadbf8eecd700d95f9c188cb",
       "packages/eidos-file/src/relation-values.test.ts": "4516c924c96c9fd6eac8e32fb7017b33faca603a1b44c142a972a921a7d134fd",
@@ -149,7 +150,7 @@
       "packages/eidos-file/generated/quickjs"
     ],
     "files": {
-      "packages/eidos-file/generated/quickjs/eidos-runtime.js": "1fa2fd05f02193226a6db9a9c8109dc23de6a96019cb2d4247653c46fc4b2031"
+      "packages/eidos-file/generated/quickjs/eidos-runtime.js": "0520095a788cb6338e05f92a42c8be1fb7302ba2f047a796b840d6d550a6b435"
     }
   }
 }

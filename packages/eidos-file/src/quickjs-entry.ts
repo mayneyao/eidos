@@ -6,7 +6,8 @@ import { installQuickJsPolyfills } from "./quickjs/polyfills"
 
 installQuickJsPolyfills()
 
-import { Runtime } from "./runtime-service"
+import { EIDOS_RUNTIME_LIMITS, Runtime } from "./runtime-service"
+import { eidosFileTypeRefQueryCapabilities } from "./field-query-capabilities"
 import {
   initializeCliTable,
   type InitialCliTable,
@@ -16,6 +17,8 @@ import {
   recommendedEidosFileConversionPolicies,
 } from "./canonical-conversion"
 import type {
+  FieldDescriptor,
+  TableDescriptor,
   RequestContext,
   RuntimeEnvironment,
   RuntimeHostBridge,
@@ -31,6 +34,7 @@ import { mergeQuickJsSystemMetadata } from "./quickjs/system-merge"
 import { EIDOS_SYSTEM_METADATA_TABLES } from "./system-metadata-merge"
 
 interface EidosQuickJsRuntime {
+  mobileSearchFields(objectsJson: string): Promise<string>
   initializeCliTable(requestJson: string): Promise<string>
   cliConversionDefaults(requestJson: string): Promise<string>
   systemMergeTables(): Promise<string>
@@ -130,6 +134,39 @@ const errorEnvelope = (error: unknown): string => {
 }
 
 globalThis.__eidos_runtime = {
+  // Space search spans all schema pages and can exceed one query's field limit.
+  async mobileSearchFields(objectsJson: string): Promise<string> {
+    const objects: (TableDescriptor | FieldDescriptor | { object: "view" })[] =
+      JSON.parse(objectsJson)
+    const labels = new Map(
+      objects
+        .filter((item) => item.object === "table")
+        .map((table) => [table.id, table.labelFieldId])
+    )
+    const groups: Record<string, string[][]> = Object.create(null)
+    for (const field of objects) {
+      if (field.object !== "field" || field.systemRole != null) continue
+      const { searchable } = eidosFileTypeRefQueryCapabilities(
+        field.valueType,
+        {
+          isRecordLabel: labels.get(field.tableId) === field.id,
+          contextualRowId:
+            field.kind === "lookup" &&
+            typeof field.valueType === "object" &&
+            field.valueType.element === "row-id",
+        }
+      )
+      if (!searchable) continue
+      const batches = (groups[field.tableId] ??= [])
+      let batch = batches[batches.length - 1]
+      if (!batch || batch.length === EIDOS_RUNTIME_LIMITS.projectionFieldsMax) {
+        batch = []
+        batches.push(batch)
+      }
+      batch.push(field.id)
+    }
+    return JSON.stringify(groups)
+  },
   async initializeCliTable(requestJson: string): Promise<string> {
     try {
       const { service } = requireSession()
