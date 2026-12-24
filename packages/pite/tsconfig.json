@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vitest/globals"],
+    "lib": ["ES2022", "DOM", "DOM.AsyncIterable"]
+  },
+  "include": ["src", "tsdown.config.ts", "vitest.config.ts"]
+}

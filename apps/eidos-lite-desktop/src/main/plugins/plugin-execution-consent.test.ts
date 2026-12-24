@@ -118,6 +118,67 @@ it("an accepted installation review covers background and the exact native ident
   ).toBe(false)
 })
 
+it("approves declared Eidos file access once for the Space and plugin revision", async () => {
+  const imageManifest: PluginManifest = {
+    apiVersion: 1,
+    requires: { pluginApi: "3.22.0" },
+    id: "example.memes",
+    name: "Memes",
+    version: "1.0.0",
+    ai: ["generateImage"],
+    eidosFiles: { read: true, write: true, attachments: true },
+    views: [{ id: "main", title: "Memes", kind: "page", entry: "./main.ts" }],
+    placements: [{ location: "navigation", view: "main" }],
+  }
+  const imageBytes = (version = "1.0.0") =>
+    encodePackage(
+      { ...imageManifest, version },
+      { "./main.ts": "export default function mount() {}" }
+    )
+  const imageHash = await store.install(imageBytes(), "space")
+  const review = await executionReview(imageManifest, imageHash, root)
+  expect(review.detail).toContain(
+    "read tables, fields, and rows in .eidos files"
+  )
+  expect(review.detail).toContain(
+    "create or modify tables, fields, and rows in .eidos files"
+  )
+  expect(review.detail).toContain(
+    "read linked attachments and store new attachments in File fields"
+  )
+  expect(review.detail).toContain(
+    "does not grant arbitrary non-Eidos Space files"
+  )
+  await grantReviewedExecution(
+    store,
+    imageManifest,
+    imageHash,
+    "space",
+    review,
+    root
+  )
+  const reopened = new PluginStore(store.directory)
+  expect(
+    (await reopened.config()).spaces.space.plugins[imageManifest.id]
+      .agentApproval
+  ).toBe(imageHash)
+  expect(
+    (await reopened.config()).spaces["other-space"]?.plugins[imageManifest.id]
+  ).toBeUndefined()
+  const next = await reopened.install(imageBytes("1.0.1"), "space")
+  expect(
+    (await reopened.config()).spaces.space.plugins[imageManifest.id]
+      .agentApproval
+  ).not.toBe(next)
+  await expect(
+    reopened.approveExecution(imageManifest.id, "space", next, "agentApproval")
+  ).resolves.toBeUndefined()
+  expect(
+    (await reopened.config()).spaces.space.plugins[imageManifest.id]
+      .agentApproval
+  ).toBe(next)
+})
+
 it("on-demand background and native first-use approvals persist, while cancellation grants nothing", async () => {
   const deny = vi.fn(async () => false),
     allow = vi.fn(async () => true)

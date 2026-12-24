@@ -1,8 +1,82 @@
-# Eidos Plugins — API 3.21
+# Eidos Plugins — API 3.22
 
 状态：源码树实现契约；可用性以已安装宿主为准
 
-Plugin API：3.21.0
+Plugin API：3.22.0
+
+## 默认模型
+
+独立 Eidos 文件视图可调用 `ctx.capabilities.askAgent(skillId, context)` 提议创建侧边对话草稿。Lite 会验证当前空间授权的插件包及其声明的 Skill，添加完整命令并预览上下文（1–12,000 个字符）。用户确认后才会添加草稿，不会自动发送。
+
+Lite API 3.22 的插件可在清单 `ai` 数组中声明 `classify`、`generateImage` 或两者，
+不得为空或重复。每个 Space 必须对当前插件包哈希授权。非嵌入 View 和正在执行的动作
+可通过 `ctx.capabilities.ai` 调用已批准的操作。调用使用用户当前的分类或生图默认模型，
+不允许插件覆盖模型或读取凭据。默认模型缺失时拒绝调用，不回退到聊天模型。
+分类接收 JSON 对象状态与命名的 choice、score、bool 问题，返回同名答案。
+生图接收文本提示和可选参考图，返回含 MIME 类型和 Base64 数据的图片列表。调用不会自动写回文件。
+
+## Eidos 文件访问与附件
+
+独立 Page 和 File View 可声明 `eidosFiles`，包含 `read`、`write` 和
+`attachments` 标志，每项省略或为 `true`。至少声明一项，且 `write` 或
+`attachments` 需要同时声明 `read`。这项声明要求 Plugin API 3.22.0 或更新版本。
+在某个 Space 中批准当前插件包哈希后，`ctx.capabilities.eidosFiles`
+即可访问该 Space 中已有的 `.eidos` 文件，无需每次打开 View 时再次询问。
+安装或启用确认必须披露声明的 `.eidos` 与附件范围。禁用、卸载或更新插件会撤销授权。
+嵌入 View、仅结果页面、extension、action、background 和其他宿主不提供 `eidosFiles`。
+
+授权范围覆盖结构化 `.eidos` 访问及其关联 File 字段附件。它不授予普通非 Eidos Space
+文件访问、原始 SQLite 连接、私有 `.eidos` 或 `.graft` 目录访问、模型权限或网络来源。
+每次操作都重新校验启用状态、当前插件包哈希、安装哈希以及所属窗口和 Space。
+路径必须相对 Space，并解析到无符号链接的普通本地 `.eidos` 文件。
+
+`open({path})` 返回路径、文件 ID、修订版本，以及包含字段 ID、名称、类型、可写标志
+和安全属性快照的表结构。`read({path, table, fields?, offset?, limit?})`
+返回最多 100 行、总数、字段结构和读取时观察到的修订版本。使用准确的表名和字段名，
+最多选择 48 个不重复字段。表超过 48 个字段时必须提供 `fields`。每行包含 ID
+和按字段类型解码的值。File 字段返回附件元数据 `{id, name, mimeType, size}`，
+不包含字节。Relation 与 multi-select 值为字符串数组。读取期间文件发生变更必须返回
+`STALE_REVISION`。
+
+声明 `write` 后，可通过 Eidos Runtime 调用
+`createTable({path, expected, name, fields?})`、
+`addField({path, expected, table, field})`、
+`insert({path, expected, table, values})`、
+`update({path, expected, table, rowId, values})` 和
+`delete({path, expected, table, rowIds})` 进行行与有限结构修改。
+每次写入都必须携带最近一次成功读取或写入返回的 `fileId` 与 `revision`。
+宿主必须在提交前校验身份和修订版本，不一致时以 `STALE_REVISION` 拒绝。
+`createTable` 接受 0–16 个可写简单字段（`addField` 添加单个字段），类型限定为 `text`、`number`、`integer`、
+`checkbox`、`date`、`datetime`、`url`、`select`、`multi-select`、`rating`、
+`file` 和 `relation`。Relation 字段必须提供 property。不提供 Formula/Lookup 创建、
+字段更新以及表或字段删除。行写入最多包含 48 个字段，编码值或 JSON 总计最多 4 MiB。
+`delete` 接受 1–100 个不重复行 ID。成功的行修改返回行 ID 或删除数量及新的修订版本。
+
+声明 `attachments` 后，可通过
+`readAttachment({path, table, rowId, field, index?, variant?})`
+读取一个 File 字段附件。默认索引为 0，最多访问前 8 个条目。`variant`
+默认 `original`，对本地受管附件返回元数据及最多 16 MiB 的已校验 Base64 字节，
+或返回规范内联图片的已校验字节（按文件格式最多 1 MiB）。`eidosFiles` 不抓取远程
+`https:` 链接，请求会以 `UNSUPPORTED_API` 失败。`thumbnail` 返回宿主为本地或内联
+图片生成的栅格缩略图，最大 128 KiB；不支持的媒体可能失败，调用方必须回退到附件
+名称。`read()` 返回的行不包含附件字节。
+
+同时声明 `write` 与 `attachments` 时，`insert` 和 `update` 可将 File 字段设置为最多 8 个
+`{name, data}` 输入，使用规范 Base64。同一行新增附件总计最多 16 MiB。宿主检测实际媒体类型，
+并将字节导入受管附件存储。修订版本检查、附件导入和行修改在同一 Space 修改闸门内执行。
+若校验或行修改失败，新导入的文件会被移除，避免留下孤立附件。
+
+## 参考图生图
+
+`ctx.capabilities.ai.generateImage({prompt, references?})` 可附带 1–4 张参考图
+`{mimeType, data}`，仅支持 PNG、JPEG、WebP 或 GIF，合计最多 16 MiB。
+所选默认生图模型必须接受图片输入，否则调用以 `DEPENDENCY_MISSING` 失败，
+不回退到其他模型。
+
+批准 `ai` 声明后，使用当前默认模型的调用受该授权覆盖。向外部模型提供商发送任何带参考图的
+请求前，宿主必须针对该次调用单独征求确认，用户拒绝时不得调用提供商。确认必须披露提示词、
+参考图数量和可能产生的费用。纯文本生图不显示这项逐次确认。插件不能覆盖模型、读取凭据
+或自动写回文件。
 
 ## 并发活动
 
@@ -33,6 +107,12 @@ API 3.20 允许插件声明 `agent.database`。必须提供页面和已声明的
 助手可见文本（各最多 8192 字符）以及会话和消息 ID。委派任务不触发这两类事件。
 
 ## 请求用量
+
+API 3.22 的用量观察插件还可获得每次请求的 `costUsd` 和 `costSource`。优先使用
+供应商返回的费用（`provider`），其次使用 Pi 估算值（`catalog`）。缺少价格表示未知。
+会话 `cost` 覆盖当前分支全部有效的主对话请求，包括最近 128 条以外的请求。
+`usd` 是已知费用的美元合计，`measured` 为有效请求数，`priced` 为已知费用的请求数，
+`reported` 为供应商返回费用的请求数。工具和子任务的独立费用不计入，估算值可能与账单不同。
 
 从 API 3.19 开始，已获授权并声明 `agent.metrics` 的活动观察插件可通过
 `AgentSessionActivity.requests` 获取当前分支最近 128 条有效的主会话模型请求用量。

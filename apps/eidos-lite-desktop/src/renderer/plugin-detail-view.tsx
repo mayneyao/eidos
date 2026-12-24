@@ -350,7 +350,7 @@ export function PluginDetailView({
       views.length || manifest?.extension || manifest?.sidecar || background
         ? t(execution)
         : "",
-      tools.length ? "QuickJS · Agent" : "",
+      tools.length ? "QuickJS · Pite" : "",
     ]
       .filter(Boolean)
       .join(" + ") || t("No executable code")
@@ -1287,7 +1287,7 @@ export function PluginDetailView({
             <div className="plugin-tab-features space-y-6">
               {manifest?.agent && (
                 <section className="plugin-section-card">
-                  <h2 className="plugin-section-title">Agent</h2>
+                  <h2 className="plugin-section-title">Pite</h2>
                   <div className="plugin-table-list">
                     {tools.map((tool) => (
                       <div key={tool.id} className="plugin-table-row">
@@ -1645,6 +1645,33 @@ export function PluginDetailView({
                           {manifest.workspace.filemeta.write
                             ? t("Read and write")
                             : t("Read only")}
+                        </span>
+                      </div>
+                    )}
+                    {manifest?.ai?.length ? (
+                      <div className="plugin-spec-item">
+                        <span className="plugin-spec-label">{t("Models")}</span>
+                        <span className="plugin-spec-value">
+                          {manifest.ai.join(", ")}
+                        </span>
+                      </div>
+                    ) : null}
+                    {manifest?.eidosFiles && (
+                      <div className="plugin-spec-item">
+                        <span className="plugin-spec-label">
+                          {t("Eidos files")}
+                        </span>
+                        <span className="plugin-spec-value">
+                          {[
+                            manifest.eidosFiles.write
+                              ? t("Read and write")
+                              : t("Read only"),
+                            manifest.eidosFiles.attachments
+                              ? t("Attachments")
+                              : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </span>
                       </div>
                     )}

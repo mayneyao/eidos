@@ -1,0 +1,32 @@
+.lite-shortcut-hint {
+  position: fixed;
+  z-index: 10030;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: calc(100vw - 1rem);
+  box-sizing: border-box;
+  padding: 0.375rem 0.75rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--canvas);
+  box-shadow: 0 3px 10px var(--shadow-strong);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  pointer-events: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+.lite-shortcut-hint:has(kbd) {
+  padding-right: 0.375rem;
+}
+.lite-shortcut-hint span {
+  overflow-wrap: anywhere;
+}
+.lite-shortcut-hint kbd {
+  font: inherit;
+  white-space: nowrap;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}

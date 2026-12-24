@@ -7,6 +7,12 @@ export interface PluginDraft {
   kind?: "page" | "file" | "theme"
   extensions?: string[]
   document?: boolean
+  ai?: ("generateImage" | "classify")[]
+  eidosFiles?: {
+    read?: true
+    write?: true
+    attachments?: true
+  }
 }
 
 export function isPluginDraft(value: unknown): value is PluginDraft {
@@ -25,6 +31,29 @@ export function isPluginDraft(value: unknown): value is PluginDraft {
     typeof d.source === "string" &&
     !!d.source.trim() &&
     d.source.length <= 96000 &&
+    (d.eidosFiles === undefined ||
+      (!!d.eidosFiles &&
+        typeof d.eidosFiles === "object" &&
+        !Array.isArray(d.eidosFiles) &&
+        Object.keys(d.eidosFiles).every((key) =>
+          ["read", "write", "attachments"].includes(key)
+        ) &&
+        ["read", "write", "attachments"].every((key) => {
+          const value = (d.eidosFiles as Record<string, unknown>)[key]
+          return value === undefined || value === true
+        }) &&
+        (d.eidosFiles.read === true ||
+          d.eidosFiles.write === true ||
+          d.eidosFiles.attachments === true) &&
+        (!d.eidosFiles.write || d.eidosFiles.read === true) &&
+        (!d.eidosFiles.attachments || d.eidosFiles.read === true))) &&
+    (d.ai === undefined ||
+      (d.kind === "page" &&
+        Array.isArray(d.ai) &&
+        d.ai.length > 0 &&
+        d.ai.length <= 2 &&
+        new Set(d.ai).size === d.ai.length &&
+        d.ai.every((op) => op === "generateImage" || op === "classify"))) &&
     (d.kind === "file"
       ? (d.document === undefined || typeof d.document === "boolean") &&
         Array.isArray(d.extensions) &&
@@ -50,6 +79,8 @@ export function draftManifest({
   kind,
   extensions,
   document,
+  ai,
+  eidosFiles,
 }: PluginDraft) {
   const identity = {
     apiVersion: 1,
@@ -67,7 +98,9 @@ export function draftManifest({
   const view = { id: "main", title: name, entry: "./main.ts" }
   return {
     ...identity,
-    requires: { pluginApi: "3.0.0" },
+    requires: { pluginApi: ai || eidosFiles ? "3.22.0" : "3.0.0" },
+    ...(kind === "page" && ai ? { ai } : {}),
+    ...(eidosFiles ? { eidosFiles } : {}),
     views: [
       kind === "file"
         ? {

@@ -15,104 +15,94 @@ Signatures, parameters and return types are generated from the SDK. Optional mem
 
 ## SidecarEvent
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L260)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L449)
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
-
 ```ts
-export type SidecarEvent = {
-    type: "message";
-    data: BackgroundMessage;
-} | {
-    type: "stderr";
-    text: string;
-} | {
-    type: "exit";
-    code: number | null;
-    signal: string | null;
-} | {
-    type: "error";
-    message: string;
-};
+export type SidecarEvent =
+  | {
+      type: "message"
+      data: BackgroundMessage
+    }
+  | {
+      type: "stderr"
+      text: string
+    }
+  | {
+      type: "exit"
+      code: number | null
+      signal: string | null
+    }
+  | {
+      type: "error"
+      message: string
+    }
 ```
-
 
 Related types: [BackgroundMessage](/plugins/api/types/#backgroundmessage).
 
 ## SidecarStatus
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L265)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L454)
 
 ### SidecarStatus.available
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
-
 ```ts
-available: boolean;
+available: boolean
 ```
-
 
 ### SidecarStatus.running
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
-
 ```ts
-running: boolean;
+running: boolean
 ```
-
 
 ### SidecarStatus.command
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
-
 ```ts
-command: string;
+command: string
 ```
-
 
 ### SidecarStatus.launch
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
-
 ```ts
 launch?: SidecarLaunch;
 ```
-
 
 Related types: [SidecarLaunch](/plugins/api/sidecar/#sidecarlaunch).
 
 ## SidecarLaunch
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L272)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L461)
 
 ### SidecarLaunch.command
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
-
 ```ts
-command: string;
+command: string
 ```
-
 
 ### SidecarLaunch.args
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
-
 ```ts
 args: string[];
 ```
 
-
 ## PluginSidecar
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L277)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L466)
 
 ### PluginSidecar.status
 
@@ -120,11 +110,9 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Discovery only: available means an executable was found; running means an owned native process exists. Neither implies protocol readiness or a compatible program version. Does not execute, install or prompt.
 
-
 ```ts
 status(): Promise<SidecarStatus>;
 ```
-
 
 Returns: `Promise<SidecarStatus>`.
 
@@ -134,14 +122,13 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Checks persisted approval per Space, package revision and exact program identity including argv; requests review when missing or changed. Installation/enablement may include the concrete default launch. Overrides require configurable: true. An existing different launch must be stopped first. Pending startup expires after five minutes and is cancelled with its initiating View. Closing a started View only detaches it. Success means OS spawn, not protocol readiness.
 
-
 ```ts
 start(launch?: SidecarLaunch): Promise<void>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `launch` | `SidecarLaunch` | No |
+| Parameter | Type            | Required |
+| --------- | --------------- | -------- |
+| `launch`  | `SidecarLaunch` | No       |
 
 Returns: `Promise<void>`.
 
@@ -151,11 +138,9 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Stops the shared owned process tree and awaits exit, affecting every attached View. Stop retains consent; disabling or uninstalling revokes it. Updating the plugin, leaving the Space, closing its owner window or quitting Lite also stops it. Native side effects are not undone.
 
-
 ```ts
 stop(): Promise<void>;
 ```
-
 
 Returns: `Promise<void>`.
 
@@ -165,14 +150,13 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Writes one JSON value followed by LF. Each frame including LF is limited to 1 MiB; queued stdin including the incoming frame is limited to 4 MiB. Completion means stream write completion, not a native protocol response.
 
-
 ```ts
 send(data: BackgroundMessage): Promise<void>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `data` | `BackgroundMessage` | Yes |
+| Parameter | Type                | Required |
+| --------- | ------------------- | -------- |
+| `data`    | `BackgroundMessage` | Yes      |
 
 Returns: `Promise<void>`.
 
@@ -182,14 +166,13 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Subscribes without starting a process. Returns a disposable observer; closing the View unsubscribes. stdout is LF-delimited JSON (CRLF accepted). Records default to 1 MiB excluding CRLF; API 3.12 permits manifest.sidecar.maxOutputFrameBytes, an integer from 1 to 16777216. The per-second stdout byte limit is max(16 MiB, twice the record limit); stderr over 1 MiB/s is dropped. Malformed or oversized output emits an error and stops the process; preserve that error when exit follows. Unicode line separators are ordinary string content. Reconcile native state after reattaching because events are not replayed.
 
-
 ```ts
 onEvent(listener: (event: SidecarEvent) => void): Promise<Disposable>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `listener` | `(event: SidecarEvent) => void` | Yes |
+| Parameter  | Type                            | Required |
+| ---------- | ------------------------------- | -------- |
+| `listener` | `(event: SidecarEvent) => void` | Yes      |
 
 Returns: `Promise<Disposable>`.
 

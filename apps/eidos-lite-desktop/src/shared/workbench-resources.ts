@@ -6,6 +6,13 @@ export type SpaceReference = {
   tableId?: string
   rowIds?: string[]
   quote?: string
+  comment?: string
 }
-export type ResourceQuote = { chatQuote: string; web?: BrowserPage }
+export type ResourceQuote = {
+  chatQuote: string
+  skillContext?: true
+  web?: BrowserPage
+  comment?: string
+  source?: { sessionId: string; entryId: string }
+}
 export type WorkspaceResource = SpaceReference | ResourceQuote

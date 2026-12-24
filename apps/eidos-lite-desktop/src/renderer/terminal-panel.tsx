@@ -17,6 +17,7 @@ import {
   type EidosLiteTerminalLayout,
 } from "../shared/contracts"
 import { useEidosLiteI18n } from "./i18n"
+import { ShortcutButton } from "./shortcut-hints"
 import { hasSpacePathDragData, spacePathDragData } from "./space-path-drag"
 
 type TerminalStatus = "starting" | "running" | "exited" | "error"
@@ -629,10 +630,6 @@ export function TerminalPanel({
     layout === "bottom"
       ? t("Move terminal beside file content")
       : t("Move terminal below file content")
-  const layoutTitle =
-    layoutShortcutLabel === "—"
-      ? layoutLabel
-      : `${layoutLabel} (${layoutShortcutLabel})`
 
   return (
     <section
@@ -727,19 +724,20 @@ export function TerminalPanel({
             className="icon-button"
             onClick={onCycleLayout}
             aria-label={layoutLabel}
-            title={layoutTitle}
+            data-shortcut-hint={
+              layoutShortcutLabel === "—" ? "" : layoutShortcutLabel
+            }
           >
             {layout === "bottom" ? <Columns2 /> : <PanelBottom />}
           </button>
-          <button
-            type="button"
+          <ShortcutButton
+            command="toggle-terminal"
             className="icon-button"
             onClick={onClose}
             aria-label={t("Close terminal")}
-            title={t("Close terminal")}
           >
             <X />
-          </button>
+          </ShortcutButton>
         </div>
       </header>
       <div

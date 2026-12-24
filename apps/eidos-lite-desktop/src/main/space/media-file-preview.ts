@@ -4,6 +4,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Readable } from "node:stream"
 
+import { BlobStore } from "@eidos.space/pite/client"
 import {
   EIDOS_SPACE_MEDIA_SCHEME,
   type MediaFileKind,
@@ -111,10 +112,77 @@ function streamFile(
   return Readable.toWeb(stream) as ReadableStream<Uint8Array>
 }
 
+const PITE_BLOB_HOST = "pite-blob"
+const PITE_BLOB_ID_RE = /^[a-f0-9]{16,64}$/
+let piteBlobStore: BlobStore | null = null
+
+export function configurePiteBlobStore(homeDir: string | null): void {
+  piteBlobStore = homeDir ? new BlobStore(homeDir) : null
+}
+
+export function piteBlobPreviewUrl(blobId: string): string {
+  return `${EIDOS_SPACE_MEDIA_SCHEME}://${PITE_BLOB_HOST}/${encodeURIComponent(blobId)}`
+}
+
+async function servePiteBlobPreview(url: string): Promise<Response | null> {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return null
+  }
+  if (
+    parsed.protocol !== `${EIDOS_SPACE_MEDIA_SCHEME}:` ||
+    parsed.hostname !== PITE_BLOB_HOST
+  ) {
+    return null
+  }
+  const blobId = parsed.pathname.slice(1)
+  if (
+    !piteBlobStore ||
+    parsed.host !== PITE_BLOB_HOST ||
+    !blobId ||
+    blobId.includes("/") ||
+    !PITE_BLOB_ID_RE.test(blobId) ||
+    url !== piteBlobPreviewUrl(blobId)
+  ) {
+    return new Response("Unknown Pite blob", {
+      status: 404,
+      headers: MEDIA_PREVIEW_CORS_HEADERS,
+    })
+  }
+  const record = await piteBlobStore.resolve(blobId)
+  if (!record) {
+    return new Response("Pite blob unavailable", {
+      status: 404,
+      headers: MEDIA_PREVIEW_CORS_HEADERS,
+    })
+  }
+  const stats = await fs.lstat(record.path).catch(() => null)
+  if (!stats?.isFile() || stats.isSymbolicLink()) {
+    return new Response("Pite blob unavailable", {
+      status: 404,
+      headers: MEDIA_PREVIEW_CORS_HEADERS,
+    })
+  }
+  return new Response(streamFile(record.path), {
+    status: 200,
+    headers: {
+      ...MEDIA_PREVIEW_CORS_HEADERS,
+      "Content-Type": record.mimeType,
+      "Content-Length": String(record.bytes),
+      "Cache-Control": "private, immutable",
+      "X-Content-Type-Options": "nosniff",
+    },
+  })
+}
+
 export async function serveMediaPreview(
   url: string,
   headers: Headers
 ): Promise<Response> {
+  const blobResponse = await servePiteBlobPreview(url)
+  if (blobResponse) return blobResponse
   const ticket = resolveMediaPreviewUrl(url)
   if (!ticket || (ticket.authorize && !ticket.authorize()))
     return new Response("Unknown media preview", {

@@ -127,6 +127,14 @@ const workbenchSurface = vi.hoisted(() =>
       activeTableId: string
       relativePath: string
       snapshot: EidosFileSnapshot
+      inspectedRowId?: string | null
+      onPendingEditChange?: (
+        editorId: string,
+        pending: boolean,
+        save?: (() => Promise<boolean>) | null
+      ) => void
+      onInspectedRowChange?: (rowId: string | null) => void
+      onOpenSpaceFile?: (path: string) => void | Promise<void>
     }) => void
   >()
 )
@@ -304,7 +312,7 @@ it("prefills the creator in a separate chat and waits for manual submission", as
   installHost({
     piCommand,
     piSkills: async () => [
-      { name: "lite:skill-creator", enabled: true, description: "" },
+      { name: "pite:skill-creator", enabled: true, description: "" },
       { name: "space:review", enabled: true, description: "Review" },
     ],
     onPiEvent: (listener: Parameters<EidosLiteApi["onPiEvent"]>[0]) => {
@@ -325,7 +333,7 @@ it("prefills the creator in a separate chat and waits for manual submission", as
   expect(commands.some((c) => c.type === "send")).toBe(false)
   const input = document.activeElement as HTMLTextAreaElement
   expect(input).toBeInstanceOf(HTMLTextAreaElement)
-  expect(input.value).toBe("/lite:skill-creator ")
+  expect(input.value).toBe("/pite:skill-creator ")
   expect(input.selectionStart).toBe(input.value.length)
   await act(async () => {
     Object.getOwnPropertyDescriptor(
@@ -342,7 +350,7 @@ it("prefills the creator in a separate chat and waits for manual submission", as
   expect(commands.filter((c) => c.type === "send")).toEqual([
     expect.objectContaining({
       channel: 1,
-      text: "/lite:skill-creator recap",
+      text: "/pite:skill-creator recap",
       model: "test/model",
       attachment: undefined,
     }),
@@ -1264,6 +1272,100 @@ it("uses one batch move request and refuses a late pre-move snapshot", async () 
   expect(treeSurface.mock.lastCall![0].entries).toEqual(moved.entries)
 })
 
+it("opens references opposite the live chat and promotes it without reopening the worker", async () => {
+  type Listener = Parameters<EidosLiteApi["onPiEvent"]>[0]
+  const listeners = new Set<Listener>()
+  let shortcut!: Parameters<EidosLiteApi["onWorkspaceShortcutCommand"]>[0]
+  const commands: Parameters<EidosLiteApi["piCommand"]>[1][] = []
+  installHost({
+    reportFileOpened: async () => {},
+    previewTextFile: async (relativePath: string) => ({
+      ...initial,
+      relativePath,
+    }),
+    onWorkspaceShortcutCommand: (fn: typeof shortcut) => {
+      shortcut = fn
+      return () => {}
+    },
+    onPiEvent: (fn: Listener) => {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+    piCommand: async (_: string, cmd: (typeof commands)[number]) => {
+      commands.push(cmd)
+      if (cmd.type !== "open" && cmd.type !== "start") return
+      listeners.forEach((fn) =>
+        fn("s", {
+          type: "ready",
+          channel: cmd.channel,
+          id: "live",
+          model: "test",
+          models: ["test"],
+          history: [],
+          messages: [
+            { role: "user", text: "Find notes" },
+            { role: "assistant", text: "[Other](other.md) [Old](old.md)" },
+          ],
+        })
+      )
+    },
+  })
+  await act(async () => root!.render(<App />))
+  await act(async () => {
+    shortcut("toggle-side-chat")
+    await import("./agent/agent-panel")
+  })
+  const link = (selector: string, path: string) =>
+    host.querySelector<HTMLButtonElement>(
+      selector + ' [data-space-file="' + path + '"]'
+    )
+  expect(link(".pi-side-host", "other.md")).toBeTruthy()
+  await act(async () => link(".pi-side-host", "other.md")!.click())
+  expect(location.hash).toBe(navigationHash("s", "other.md"))
+  const input = host.querySelector<HTMLTextAreaElement>(
+    ".pi-side-host textarea"
+  )!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )!.set!.call(input, "Keep my draft")
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  const stream = (text: string) =>
+    act(async () => {
+      listeners.forEach((fn) => fn("s", { type: "delta", channel: 1, text }))
+      await new Promise(requestAnimationFrame)
+    })
+  await stream("Before switching")
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>(
+        '.workspace-file-actions [aria-label="Open in Sessions"]'
+      )!
+      .click()
+  )
+  const route = navigationHash("s", { type: "agent", sessionId: "live" })
+  expect(location.hash).toBe(route)
+  expect(
+    host.querySelector<HTMLTextAreaElement>(".pi-main textarea")?.value
+  ).toBe("Keep my draft")
+  expect(host.querySelector(".workspace-tab")?.textContent).toContain(
+    "other.md"
+  )
+  await stream(" and after")
+  expect(host.querySelector(".pi-main")?.textContent).toContain(
+    "Before switching and after"
+  )
+  await act(async () => link(".pi-main", "old.md")!.click())
+  expect(location.hash).toBe(route)
+  expect(host.querySelector(".workspace-tabs")?.textContent).toContain("old.md")
+  expect(
+    commands.filter((cmd) => cmd.type === "open" || cmd.type === "start")
+  ).toHaveLength(1)
+  expect(commands.some((cmd) => cmd.type === "dispose")).toBe(false)
+})
+
 it("keeps the main task running while a side chat sends a separate question", async () => {
   const route = navigationHash("s", { type: "agent", sessionId: "parent" })
   window.history.replaceState(null, "", route)
@@ -2059,7 +2161,7 @@ it("retains the main plugin iframe for route-free navigation and reopens explici
     instance: {
       ticket: "page-" + ++nextTicket,
       url: "eidos-plugin://chat/index.html",
-      editor: { key, label: "Conversation", pluginName: "Agent" },
+      editor: { key, label: "Conversation", pluginName: "Pite" },
     },
   }))
   const close = vi.fn(async () => {})
@@ -3097,4 +3199,108 @@ it("keeps a newer navigation when an earlier save finishes with a hook rename", 
   expect(surface.mock.lastCall![0].content).toBe("# Other")
   expect(preview).toHaveBeenCalledTimes(2)
   expect(host.textContent).not.toContain("no longer available")
+})
+
+it("flushes a pending record body draft before Go back / file switch and stays put on failure (#457)", async () => {
+  const path = "data.eidos"
+  const otherPath = "other.md"
+  const entries: SpaceTreeEntry[] = [
+    {
+      kind: "eidos",
+      name: path,
+      relativePath: path,
+      size: 100,
+      modifiedAtMs: 1,
+    },
+    {
+      kind: "file",
+      name: otherPath,
+      relativePath: otherPath,
+      size: 5,
+      modifiedAtMs: 1,
+    },
+  ]
+  const snapshot = {
+    path,
+    metadata: { fileId: "data", title: "Data", revision: 1 },
+    tables: [
+      {
+        table: { id: "t", name: "Tasks", settings: {} },
+        fields: [],
+        views: [],
+        rowCount: 1,
+      },
+    ],
+  } as unknown as EidosFileSnapshot
+  const record = {
+    type: "record" as const,
+    path,
+    tableId: "t",
+    rowId: "row-1",
+  }
+  let saveResult = false
+  const saveBodyDraft = vi.fn(async () => saveResult)
+  const previewTextFile = vi.fn(async (relativePath: string) => ({
+    ...initial,
+    relativePath,
+  }))
+  installHost({
+    getSpace: async () => ({
+      ...staleSpace,
+      entries,
+      eidosFileCount: 1,
+    }),
+    openEidosFile: async () => ({
+      sessionId: "data-session",
+      relativePath: path,
+      readOnly: false,
+      snapshot,
+    }),
+    callRuntime: async () => snapshot,
+    previewTextFile,
+    openPluginEditor: async () => ({ instance: null }),
+  })
+  window.history.replaceState(null, "", navigationHash("s", record))
+  await act(async () => root!.render(<App />))
+  await vi.waitFor(() =>
+    expect(host.querySelector(`[data-test-file-path="${path}"]`)).not.toBeNull()
+  )
+  const props = () => workbenchSurface.mock.lastCall![0]
+  await act(async () => {
+    props().onPendingEditChange?.("body-editor", true, saveBodyDraft)
+  })
+
+  // A refused save keeps the inspected record and records no new location.
+  await act(async () => {
+    props().onInspectedRowChange?.(null)
+  })
+  await vi.waitFor(() => expect(saveBodyDraft).toHaveBeenCalled())
+  expect(window.location.hash).toBe(navigationHash("s", record))
+  expect(props().inspectedRowId).toBe("row-1")
+  // The draft owner surfaces its own save failure; the host must not leave a
+  // stale global error behind after a later successful retry (#24/#26).
+  expect(host.textContent).not.toContain(
+    "Could not save the current record before leaving it"
+  )
+
+  // Switching to another file is refused the same way.
+  await act(async () => {
+    await props().onOpenSpaceFile?.(otherPath)
+  })
+  expect(previewTextFile).not.toHaveBeenCalled()
+  expect(window.location.hash).toBe(navigationHash("s", record))
+
+  // Once the draft saves, Go back reaches the table (grid) location.
+  saveResult = true
+  await act(async () => {
+    props().onInspectedRowChange?.(null)
+  })
+  await vi.waitFor(() =>
+    expect(window.location.hash).toBe(
+      navigationHash("s", { ...record, rowId: null })
+    )
+  )
+  expect(host.textContent).not.toContain(
+    "Could not save the current record before leaving it"
+  )
 })

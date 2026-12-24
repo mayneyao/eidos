@@ -15,7 +15,7 @@ Signatures, parameters and return types are generated from the SDK. Optional mem
 
 ## PluginFileMeta
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L359)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L548)
 
 ### PluginFileMeta.read
 
@@ -23,15 +23,14 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Read the complete namespace object; a missing namespace returns an empty object.
 
-
 ```ts
 read(path: string, namespace: string): Promise<FileMetaValues>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `path` | `string` | Yes |
-| `namespace` | `string` | Yes |
+| Parameter   | Type     | Required |
+| ----------- | -------- | -------- |
+| `path`      | `string` | Yes      |
+| `namespace` | `string` | Yes      |
 
 Returns: `Promise<FileMetaValues>`.
 
@@ -41,16 +40,15 @@ Supported hosts: <Badge text="Lite" variant="note" />
 
 Set or remove selected keys while preserving all other keys.
 
-
 ```ts
 patch(path: string, namespace: string, patch: FileMetaPatch): Promise<FileMetaValues>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `path` | `string` | Yes |
-| `namespace` | `string` | Yes |
-| `patch` | `FileMetaPatch` | Yes |
+| Parameter   | Type            | Required |
+| ----------- | --------------- | -------- |
+| `path`      | `string`        | Yes      |
+| `namespace` | `string`        | Yes      |
+| `patch`     | `FileMetaPatch` | Yes      |
 
 Returns: `Promise<FileMetaValues>`.
 

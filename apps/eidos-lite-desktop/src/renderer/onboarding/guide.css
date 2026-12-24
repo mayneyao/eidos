@@ -1,0 +1,246 @@
+dialog[data-onboarding] {
+  width: min(600px, 100vmin - 24px);
+  height: min(600px, 100vmin - 24px);
+  max-width: none;
+  max-height: none;
+  container-type: size;
+  overflow: hidden;
+  border: 0;
+  border-radius: 16px;
+  margin: auto;
+  padding: 0;
+  position: fixed;
+  inset: 0;
+  box-shadow: 0 18px 70px #07103040;
+  color-scheme: light;
+  color: #192428;
+  background: #e8e9eb;
+  -webkit-app-region: no-drag;
+}
+dialog[data-onboarding]::backdrop {
+  background: #10172355;
+}
+.tour-body {
+  width: 600px;
+  height: 600px;
+  zoom: calc(100cqw / 600px);
+  position: relative;
+  font:
+    14px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+}
+.tour-body :where(button) {
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.tour-body :where(button:hover) {
+  filter: brightness(0.94);
+}
+.tour-body button:focus-visible {
+  outline: 2px solid #1aaaba;
+  outline-offset: -2px;
+}
+.tour-body :where(svg) {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke-width: 1.75;
+}
+.tour-body :where(h2, h3, p) {
+  margin: 0;
+}
+.tour-body h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.tour-close {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 22px;
+  height: 22px;
+  z-index: 3;
+  border-radius: 50%;
+}
+.tour-close:before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: linear-gradient(#ff7468, #ed514e);
+}
+.tour-close svg {
+  position: relative;
+  width: 11px;
+  height: 11px;
+  opacity: 0;
+}
+.tour-close:is(:hover, :focus-visible) svg {
+  opacity: 1;
+}
+.tour-stage {
+  height: 395px;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(
+      ellipse 92% 72% at 97% 110%,
+      #ffe4ab 0%,
+      #f4bb91aa 44%,
+      transparent 87%
+    ),
+    radial-gradient(
+      ellipse 90% 62% at 0 104%,
+      #f3bdb7 0%,
+      #aa84baa1 62%,
+      transparent
+    ),
+    linear-gradient(174deg, #142655 2%, #465796 43%, #9282c5 76%, #f9cba7);
+}
+.tour-window {
+  width: 516px;
+  height: 318px;
+  background: white;
+  border-radius: 20px;
+  box-shadow: 0 14px 36px #190d3830;
+  overflow: hidden;
+}
+.tour-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 17px;
+  height: 46px;
+  font-size: 15px;
+  font-weight: 600;
+  border-bottom: 1px solid #dee4e6;
+}
+.tour-caption {
+  height: 158px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 9px;
+  padding: 6px 24px 0;
+  text-wrap: balance;
+}
+.tour-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 5px;
+}
+.tour-button,
+.tour-footer > button {
+  border-radius: 20px;
+  background: #d7dadd;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  padding: 0 13px;
+  min-height: 30px;
+}
+.tour-button.primary {
+  color: white;
+  background: #006e7c;
+}
+.tour-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 14px;
+}
+.tour-footer > button:first-child {
+  margin-right: auto;
+}
+.tour-footer > button:has(svg) {
+  width: 30px;
+  padding: 0;
+}
+.tour-dots {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+}
+.tour-dots button {
+  width: 20px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+.tour-dots button:after {
+  content: "";
+  border-radius: 100%;
+  width: 7px;
+  height: 7px;
+  background: #b4bcc0;
+}
+.tour-dots button[aria-current]:after {
+  background: #006e7c;
+}
+.tour-index {
+  background: var(--background, white);
+  color: var(--foreground, #192428);
+  height: 100%;
+  padding: 20px 36px;
+}
+.tour-body:has(.tour-index) .tour-close {
+  left: auto;
+  right: 25px;
+  top: 19px;
+  width: 28px;
+  height: 28px;
+  background: #868b901f;
+  color: var(--foreground, #192428);
+}
+.tour-body:has(.tour-index) .tour-close:before {
+  display: none;
+}
+.tour-body:has(.tour-index) .tour-close svg {
+  opacity: 1;
+}
+.tour-index h3,
+.tour-index small {
+  font-size: 12px;
+  color: var(--muted-foreground, #526369);
+}
+.tour-index h3 {
+  margin: 12px 0 2px;
+}
+.tour-index div:not(.tour-restart) > button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  height: 43px;
+  border-radius: 8px;
+  padding: 0 4px;
+}
+.tour-index button:hover:not(.primary) {
+  background: #839ca51a;
+}
+.tour-index small {
+  margin-left: auto;
+}
+.tour-index svg:first-child {
+  color: var(--primary, #006e7c);
+}
+.tour-restart {
+  border-top: 1px solid var(--border, #dee4e6);
+  margin-top: 10px;
+  padding-top: 12px;
+}

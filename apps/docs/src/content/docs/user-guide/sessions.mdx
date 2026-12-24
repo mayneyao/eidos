@@ -17,13 +17,13 @@ In a side chat linked to the main conversation, ask “Notify the main chat that
 
 ## Direct a running task
 
-While the Agent works, expand the activity rows to inspect tool calls. A failed step can be followed by a successful retry. Check the last response and the file itself.
+While Pite works, expand the activity rows to inspect tool calls. A failed step can be followed by a successful retry. Check the last response and the file itself.
 
-| Intent | Action |
-| --- | --- |
-| Correct the current task | Choose **Steer** to pass the instruction at the next step. |
-| Start after this task | Press Enter to queue a message. Edit, reorder or remove it before it runs. |
-| End the current response | Choose **Stop response**. Check the queue and any files already changed. |
+| Intent                   | Action                                                                     |
+| ------------------------ | -------------------------------------------------------------------------- |
+| Correct the current task | Choose **Steer** to pass the instruction at the next step.                 |
+| Start after this task    | Press Enter to queue a message. Edit, reorder or remove it before it runs. |
+| End the current response | Choose **Stop response**. Check the queue and any files already changed.   |
 
 Changing the model affects the next turn. An existing session keeps its own selection. New sessions start with the most recently used model when available. Check [access settings](/user-guide/agent/) separately.
 
@@ -33,14 +33,16 @@ Open **Changes** on the response to inspect recorded edits. Use **Undo** when of
 
 ## Manage skills and Pi extensions
 
-Open **Plugins → Agent → Manage skills** to review the instructions available through `/`. Native Pi extensions have a wider scope. Under **Manage extensions**, add only code you trust. Enabled extensions run in Full access chats across Spaces. Send a Full access message to discover their commands, then use `/pi:` to find them. Revoke trust or disable the extension and restart Eidos Lite to stop any remaining background work.
+Open **Plugins → Pite → Manage skills** to review the instructions available through `/`. Type `/pite:` to see built-in skills. Use `/pite:eidos` to work with tables, `/pite:plugin` to create a plugin, or `/pite:skill-creator` to write a reusable skill. Send `/pite:chat` to exit the current skill.
+
+Native Pi extensions have a wider scope. Under **Manage extensions**, add only code you trust. Enabled extensions run in Full access chats across Spaces. Send a Full access message to discover their commands, then use `/pi:` to find them. Revoke trust or disable the extension and restart Eidos Lite to stop any remaining background work.
 
 ## Create a plugin in chat
 
-Try `/lite:plugin Build a 25-minute focus timer as a page with Start, Pause and Reset. Make it fit the sidebar.`
+Try `/pite:plugin Build a 25-minute focus timer as a page with Start, Pause and Reset. Make it fit the sidebar.`
 
 1. Check the plugin card for its name, kind and version. Compilation does not verify behavior. Review the code and requested access before installation.
-2. Choose **Install and enable**, confirm the review and choose **Open in sidebar**. Start the timer, pause it and verify the display stops. Right-click its tab to pin it.
-3. Ask for changes in the same session, then review the updated package. Use `/lite:plugin source` to copy the source or `/lite:plugin export` to export the package.
+2. Choose **Install and enable**, confirm the review and choose **Open**. From a main chat, the page opens in the right sidebar. From a side chat, it opens in the main area. Start the timer, pause it and verify the display stops. Choose **Disable** on the reply to turn the plugin off in this Space.
+3. Ask for changes in the same session, then review the updated package. Use `/pite:plugin source` to copy the source or `/pite:plugin export` to export the package.
 
 For a file viewer, specify the file extension and use **Open with** on a matching file. To change the app palette, request an **Eidos Lite theme**. Check that the card says **Theme** before choosing **Install and apply**. The theme affects all Spaces on this device.

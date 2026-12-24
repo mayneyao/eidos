@@ -2,9 +2,12 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 
+import { BlobStore } from "@eidos.space/pite"
 import {
+  configurePiteBlobStore,
   detectMediaFileType,
   issueMediaPreviewUrl,
+  piteBlobPreviewUrl,
   serveMediaPreview,
 } from "./media-file-preview"
 
@@ -168,6 +171,60 @@ describe("serveMediaPreview", () => {
       await fs.writeFile(target, Buffer.from([0x89]))
       const url = issueMediaPreviewUrl(root, "pixel.png", "image/png")
       await fs.rm(target)
+      expect((await serveMediaPreview(url, new Headers())).status).toBe(404)
+    })
+  })
+
+  it("serves Pite BlobStore images via eidos-media://pite-blob/<blobId> without base64 IPC", async () => {
+    await withTempRoot(async (root) => {
+      const png = new Uint8Array(24)
+      png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0)
+      png.set([0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52], 8)
+      const view = new DataView(png.buffer)
+      view.setUint32(16, 4, false)
+      view.setUint32(20, 4, false)
+
+      const store = new BlobStore(root)
+      const ref = await store.putBytes(png, "image/png", "dot.png")
+      const url = piteBlobPreviewUrl(ref.blobId)
+
+      configurePiteBlobStore(null)
+      expect((await serveMediaPreview(url, new Headers())).status).toBe(404)
+
+      configurePiteBlobStore(root)
+      try {
+        const response = await serveMediaPreview(url, new Headers())
+        expect(response.status).toBe(200)
+        expect(response.headers.get("Content-Type")).toBe("image/png")
+        expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff")
+        expect(Buffer.from(await response.arrayBuffer())).toEqual(
+          Buffer.from(png)
+        )
+        for (const badUrl of [
+          piteBlobPreviewUrl("not-a-valid-blob"),
+          piteBlobPreviewUrl("0".repeat(32)),
+          piteBlobPreviewUrl("ABCDEF0123456789"),
+          `eidos-space-media://pite-blob/../${ref.blobId}`,
+          `eidos-space-media://pite-blob/${ref.blobId}/extra`,
+          `eidos-space-media://pite-blob:8080/${ref.blobId}`,
+          `eidos-space-media://pite-blob/${ref.blobId}?download=1`,
+          `eidos-space-media://pite-blob/${ref.blobId}#frag`,
+        ]) {
+          expect((await serveMediaPreview(badUrl, new Headers())).status).toBe(
+            404
+          )
+        }
+
+        // Symlink replacement is refused
+        const record = await store.resolve(ref.blobId)
+        expect(record).not.toBeNull()
+        await fs.rm(record!.path)
+        await fs.symlink(path.join(os.tmpdir(), "outside.png"), record!.path)
+        expect((await serveMediaPreview(url, new Headers())).status).toBe(404)
+      } finally {
+        configurePiteBlobStore(null)
+      }
+      // Cleanup on disable immediately rejects subsequent requests
       expect((await serveMediaPreview(url, new Headers())).status).toBe(404)
     })
   })

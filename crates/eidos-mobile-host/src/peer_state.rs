@@ -74,8 +74,12 @@ impl PeerSyncStage {
 
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim() {
-            "connecting" | "正在寻找并连接电脑" | "正在查找已配对电脑" => Some(Self::Connecting),
-            "checkpointing" | "保存本机版本" | "保存本地版本" => Some(Self::Checkpointing),
+            "connecting" | "正在寻找并连接电脑" | "正在查找已配对电脑" => {
+                Some(Self::Connecting)
+            }
+            "checkpointing" | "保存本机版本" | "保存本地版本" => {
+                Some(Self::Checkpointing)
+            }
             "uploading" | "发送本机版本" => Some(Self::Uploading),
             "merging" | "电脑正在合并版本" => Some(Self::Merging),
             "planning_download" | "获取清单" => Some(Self::PlanningDownload),
@@ -165,7 +169,9 @@ impl PeerAttentionReason {
             "space_closed" | "spaceClosed" | "SPACE_CLOSED" => Some(Self::SpaceClosed),
             "diverged" | "DIVERGED" => Some(Self::Diverged),
             "peer_changed" | "peerChanged" | "PEER_CHANGED" => Some(Self::PeerChanged),
-            "incompatible_gateway" | "incompatibleGateway" | "INCOMPATIBLE_GATEWAY"
+            "incompatible_gateway"
+            | "incompatibleGateway"
+            | "INCOMPATIBLE_GATEWAY"
             | "old_gateway" => Some(Self::IncompatibleGateway),
             "seed_refused" | "seedRefused" | "SEED_REFUSED" => Some(Self::SeedRefused),
             "payload_too_large" | "payloadTooLarge" | "PAYLOAD_TOO_LARGE" => {
@@ -416,7 +422,10 @@ fn transition_auto_outcome(request: &Value) -> Result<Value> {
             next_retry_at_ms: None,
         },
         "skipped" => match skip_reason.as_deref() {
-            Some("drafts" | "editor_open" | "editorOpen" | "cancelled" | "not_initialized" | "notInitialized")
+            Some(
+                "drafts" | "editor_open" | "editorOpen" | "cancelled" | "not_initialized"
+                | "notInitialized",
+            )
             | None => previous,
             Some("local_changes" | "localChanges") => PeerSpaceStatus {
                 last_attempt_at_ms: Some(now_ms),
@@ -744,10 +753,7 @@ mod tests {
             json!({ "action": "refuse", "reason": "base_not_exported" })
         );
         assert_eq!(
-            execute(
-                "seedDecision",
-                json!({ "seeded": false, "reason": "   " })
-            )?,
+            execute("seedDecision", json!({ "seeded": false, "reason": "   " }))?,
             json!({ "action": "probe_incoming_ref", "reason": Value::Null })
         );
         assert_eq!(
@@ -803,10 +809,7 @@ mod tests {
             json!({ "ok": true, "ref": Value::Null })
         );
         assert_eq!(
-            execute(
-                "parseIncomingMainRef",
-                json!({ "status": 404, "body": "" })
-            )?,
+            execute("parseIncomingMainRef", json!({ "status": 404, "body": "" }))?,
             json!({ "ok": true, "ref": Value::Null })
         );
         assert_eq!(
@@ -848,7 +851,12 @@ mod tests {
 
     #[test]
     fn should_attempt_auto_receive_respects_non_transient_and_backoff() -> Result<()> {
-        for blocked in ["revoked", "space_closed", "diverged", "incompatible_gateway"] {
+        for blocked in [
+            "revoked",
+            "space_closed",
+            "diverged",
+            "incompatible_gateway",
+        ] {
             assert_eq!(
                 execute(
                     "shouldAttemptAutoReceive",
@@ -1044,13 +1052,25 @@ mod tests {
     #[test]
     fn classify_error_covers_all_canonical_kinds() -> Result<()> {
         let cases = [
-            (json!({ "message": "HTTP 413 Request too large", "status": 413 }), "payload_too_large"),
-            (json!({ "message": "Pairing code expired" }), "pairing_expired"),
+            (
+                json!({ "message": "HTTP 413 Request too large", "status": 413 }),
+                "payload_too_large",
+            ),
+            (
+                json!({ "message": "Pairing code expired" }),
+                "pairing_expired",
+            ),
             (json!({ "message": "Space is closed" }), "space_closed"),
-            (json!({ "message": "Device is not authorized", "status": 401 }), "unauthorized"),
+            (
+                json!({ "message": "Device is not authorized", "status": 401 }),
+                "unauthorized",
+            ),
             (json!({ "message": "请到电脑处理冲突" }), "conflict_review"),
             (json!({ "message": "needs_merge" }), "needs_merge"),
-            (json!({ "message": "请更新电脑端后再同步" }), "incompatible_gateway"),
+            (
+                json!({ "message": "请更新电脑端后再同步" }),
+                "incompatible_gateway",
+            ),
             (json!({ "message": "base_not_exported" }), "seed_refused"),
             (json!({ "message": "Connection refused" }), "offline"),
             (json!({ "message": "已停止" }), "cancelled"),

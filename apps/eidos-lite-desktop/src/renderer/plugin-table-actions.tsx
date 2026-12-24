@@ -22,7 +22,10 @@ import {
   type LogicalValue,
 } from "@eidos.space/eidos-file"
 import type { PluginManifest, TableActionItem } from "@eidos.space/plugin-sdk"
-import type { PluginRequest } from "@eidos.space/plugin-runtime/rpc"
+import {
+  PLUGIN_PROTOCOL,
+  type PluginRequest,
+} from "@eidos.space/plugin-runtime/rpc"
 import type { PluginOpenResult } from "../shared/plugins"
 import { PluginEditor } from "./plugin-editor"
 import { tableViewRequest } from "./plugin-table-view"
@@ -698,6 +701,16 @@ function TableRunner(
           .catch(() => {})
     const job = pending.current
     if (job) {
+      if (instance && props.manifest.ai?.length)
+        void window.eidosLite
+          .pluginRequest(instance.ticket, {
+            protocol: PLUGIN_PROTOCOL,
+            apiVersion: 1,
+            id: crypto.randomUUID(),
+            method: "table.actions.result",
+            params: { runId: job.id, cancelled: true },
+          })
+          .catch(() => {})
       setEvent({ observation: "host.tableAction.abort", value: job.id })
       void session.current?.settled().then(() => {
         if (pending.current === job) {
@@ -836,6 +849,20 @@ function TableRunner(
               ready.current = false
               setStatus(t(taskError(message)))
               setNeedsRestart(true)
+            }}
+            allowModelRequest={(params) => {
+              const job = pending.current,
+                run = session.current
+              return !!(
+                job?.operation === "run" &&
+                run &&
+                !run.controller.signal.aborted &&
+                !latest.current.disabled &&
+                params &&
+                typeof params === "object" &&
+                "runId" in params &&
+                params.runId === job.id
+              )
             }}
             onTableRequest={request}
             hostEvent={event}

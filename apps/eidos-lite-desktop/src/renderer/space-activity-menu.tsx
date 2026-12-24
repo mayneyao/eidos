@@ -9,6 +9,7 @@ import { createPortal } from "react-dom"
 import { Cloud, GitBranch, History, GitMerge } from "lucide-react"
 import { useEidosLiteI18n } from "./i18n"
 import { navigateMenu, trackMenuPointer } from "./menu-navigation"
+import { ShortcutButton } from "./shortcut-hints"
 
 export function SpaceActivityMenu({
   name,
@@ -47,24 +48,28 @@ export function SpaceActivityMenu({
               </small>
             )}
           </button>
-          <button
+          <ShortcutButton
+            command="toggle-version"
+            aria-label={t("History")}
             role="menuitem"
             data-view="history"
             onClick={() => open("history")}
           >
             <History />
             <span>{t("History")}</span>
-          </button>
-          <button
+          </ShortcutButton>
+          <ShortcutButton
+            command="toggle-sync"
+            aria-label={t("Sync settings")}
             role="menuitem"
             data-view="sync"
             onClick={() => open("sync")}
-            title={status}
+            aria-description={status !== t("Sync") ? status : undefined}
           >
             {conflict ? <GitMerge /> : <Cloud />}
             <span>{t("Sync settings")}</span>
             {status !== t("Sync") && <small>{status}</small>}
-          </button>
+          </ShortcutButton>
         </div>
       )}
     />

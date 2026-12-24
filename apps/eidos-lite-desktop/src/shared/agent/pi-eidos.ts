@@ -57,7 +57,7 @@ const formula = Type.String({
   minLength: 1,
   maxLength: 8192,
   description:
-    "Eidos expression. Double-quote exact field names and single-quote string literals.",
+    'Eidos expression. Double-quote exact field names even in arithmetic, e.g. "Price" * "Quantity". Single-quote string literals.',
 })
 const displayType = Type.Union([
   Type.Literal("text"),
@@ -71,7 +71,15 @@ const displayType = Type.Union([
 export const queryParameters = Type.Object({
   selection: Type.Optional(Type.Boolean()),
   rowIds: Type.Optional(Type.Array(name, { minItems: 1, maxItems: 100 })),
-  ...target,
+  path: target.path,
+  table: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description:
+        "Optional exact table name. Omit on discovery when only the file path is known.",
+    })
+  ),
   previewFormula: Type.Optional(
     Type.Object({ formula, displayType: Type.Optional(displayType) })
   ),
@@ -162,7 +170,14 @@ export const schemaParameters = Type.Object({
   preview: Type.Optional(Type.Boolean()),
   formula: Type.Optional(formula),
   displayType: Type.Optional(displayType),
-  fields: Type.Optional(Type.Array(field, { minItems: 1, maxItems: 64 })),
+  fields: Type.Optional(
+    Type.Array(field, {
+      minItems: 1,
+      maxItems: 64,
+      description:
+        "Schema definitions for create_table or add_field only. For row data use content.",
+    })
+  ),
 })
 export type AgentQuery = Static<typeof queryParameters>
 export type AgentView = Static<typeof viewParameters>
@@ -182,7 +197,12 @@ const rowParameters = Type.Object({
   rowIds: Type.Optional(
     Type.Array(name, { minItems: 1, maxItems: 100, uniqueItems: true })
   ),
-  content: Type.String({ minLength: 2, maxLength: 64000 }),
+  content: Type.String({
+    minLength: 2,
+    maxLength: 64000,
+    description:
+      'Required for row actions. JSON text, e.g. update_rows with rowIds uses content = {"Status":"Done"} for all of them.',
+  }),
 })
 export const mutationParameters = Type.Object({
   ...schemaParameters.properties,

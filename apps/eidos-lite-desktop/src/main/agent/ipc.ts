@@ -1,3 +1,6 @@
+import type { ImageRecordTarget } from "../../shared/agent/contracts"
+import type { PiImage } from "../../shared/agent/pi"
+import { saveGeneratedImage } from "./generated-image"
 import { activityStream } from "./activity-stream"
 import { SessionAccess } from "./session-access"
 import { registerProviderSettings } from "./provider-settings"
@@ -11,10 +14,13 @@ import {
   type PiEvent,
   type PiSpaceRequest,
   type PiChangeHistory,
+  type PiSaveImageRequest,
   type PiOrganizeRequest,
   type PiWriteRequest,
   type PiBuildRequest,
   type PiPluginRequest,
+  type PiXmetaMutateRequest,
+  type PiXmetaQueryRequest,
 } from "../../shared/agent/pi"
 import { compileDraft } from "./plugins/agent-plugin"
 import { AgentSkills } from "./agent-skills"
@@ -29,6 +35,11 @@ import {
   organizeAgentFiles,
   writeAgentFile,
 } from "./tools/agent-files"
+import {
+  agentXmetaErrorMessage,
+  mutateAgentFileMeta,
+  queryAgentFileMeta,
+} from "./tools/agent-xmeta"
 import { recordSelections } from "../../shared/agent/agent-references"
 import { agentChangeSet } from "./tools/agent-change-set"
 
@@ -42,6 +53,9 @@ import type { EidosPublishEngine } from "../publish/publish-engine"
 import { agentPaths, type EidosHome } from "../eidos-home"
 import type { AgentContributions } from "./plugins/agent-contributions"
 import { createWorkerManager } from "./worker-manager"
+import { createPiteChatBridge } from "./pite-chat-bridge"
+import { configurePiteBlobStore } from "../space/media-file-preview"
+import { stopSharedPiteDaemon } from "./pite-daemon"
 export function registerAgentIpc(
   controller: WindowController,
   home: EidosHome,
@@ -51,6 +65,7 @@ export function registerAgentIpc(
 ) {
   const paths = agentPaths(home.home)
   const permissions = new Map<string, SessionAccess>()
+  const xmetaReadsByTurn = new WeakMap<object, Set<string>>()
   function accessFor(spaceId: string) {
     let access = permissions.get(spaceId)
     if (!access) {
@@ -172,7 +187,7 @@ export function registerAgentIpc(
     async ({ sender }, action?: ExtensionAction) => {
       const parent = BrowserWindow.fromWebContents(sender)
       if (!parent || !(await controller.getPreferences()).builtInPlugins.agent)
-        throw Error("Agent plugin is disabled")
+        throw Error("Pite is disabled")
       return extensions.list(action, async (name) => {
         if (sender.isDestroyed() || parent.isDestroyed()) return false
         const result = await dialog.showMessageBox(parent, {
@@ -202,11 +217,19 @@ export function registerAgentIpc(
       ? path.join(app.getPath("home"), ".agents", "skills")
       : undefined
   )
+  const piteBridge = createPiteChatBridge({
+    controller,
+    home,
+    skills,
+    contributions,
+    publishEngine,
+    mainText,
+  })
   ipcMain.handle(
     IPC_CHANNELS.piSkills,
     async ({ sender }, change?: SkillChange, includeSource = false) => {
       if (!(await controller.getPreferences()).builtInPlugins.agent)
-        throw Error("Agent plugin is disabled")
+        throw Error("Pite is disabled")
       const session = controller.sessionFor(sender)
       const items = await skills.list(
         change,
@@ -268,6 +291,40 @@ export function registerAgentIpc(
     }
   )
   ipcMain.handle(
+    IPC_CHANNELS.saveGeneratedImage,
+    async (
+      event,
+      spaceId: string,
+      image: PiImage,
+      target?: ImageRecordTarget
+    ) => {
+      if (!(await controller.getPreferences()).builtInPlugins.agent)
+        throw Error("Pite is disabled")
+      const session = controller.requireSession(event.sender)
+      const name = await saveGeneratedImage(session, spaceId, image, target)
+      const savedPath = target
+        ? session.relativePathForRuntime(target.sessionId)
+        : name
+      if (savedPath) {
+        // A failed UI refresh must not make the user repeat a completed save.
+        void session
+          .snapshot()
+          .then((snapshot) => {
+            if (
+              !event.sender.isDestroyed() &&
+              controller.sessionFor(event.sender) === session
+            )
+              event.sender.send(IPC_CHANNELS.spaceChanged, {
+                ...snapshot,
+                materializedPaths: [savedPath],
+              })
+          })
+          .catch(() => {})
+      }
+      return name
+    }
+  )
+  ipcMain.handle(
     IPC_CHANNELS.piCommand,
     async (event, spaceId: string, command: PiCommand) => {
       const sender = event.sender
@@ -304,14 +361,17 @@ export function registerAgentIpc(
           owner.pending.dirtyPaths = command.paths
           return
         }
-        if (command.type !== "history") throw Error("Agent busy")
+        if (command.type !== "history") throw Error("Pite is busy")
       }
       let turnSkills
       if (command.type === "send") {
         if (!owner || owner.spaceId !== spaceId)
           throw Error("Session changed. Reopen the conversation.")
-        if (owner.turn) throw Error("Agent busy")
+        if (owner.turn) throw Error("Pite is busy")
         const { text } = command
+        const activeSkill = command.editEntryId
+          ? owner.editSkills?.get(command.editEntryId)
+          : owner.skill
         const prepared = await prepareAgentSend(
           owner,
           command,
@@ -323,7 +383,7 @@ export function registerAgentIpc(
               await skills.forTurn(
                 text,
                 { ...canonical, readOnly: activeSpace.readOnly },
-                owner.skill
+                activeSkill
               )
             )
             const tools = preparedSkills.pluginTools ?? []
@@ -357,7 +417,7 @@ export function registerAgentIpc(
         turnSkills = prepared.skills
       } else {
         if (!(await controller.getPreferences()).builtInPlugins.agent)
-          throw Error("Agent plugin is disabled")
+          throw Error("Pite is disabled")
         if (delegated) turnSkills = { enabled: [] as string[], delegated: true }
       }
       const accessStore = accessFor(spaceId)
@@ -460,7 +520,7 @@ export function registerAgentIpc(
         command.type !== "stop" &&
         command.type !== "history"
       )
-        throw Error("Agent busy")
+        throw Error("Pite is busy")
       if (agent && agent.spaceId !== spaceId) {
         agent.dispose()
         agent = undefined
@@ -505,10 +565,13 @@ export function registerAgentIpc(
                   | SessionRequest
                   | PiSpaceRequest
                   | PiChangeHistory
+                  | PiSaveImageRequest
                   | PiOrganizeRequest
                   | PiBuildRequest
                   | PiPluginRequest
                   | PiWriteRequest
+                  | PiXmetaQueryRequest
+                  | PiXmetaMutateRequest
                   | EidosChangeRequest
               ) => {
                 const owner = agents.get(id)
@@ -616,7 +679,116 @@ export function registerAgentIpc(
                   return
                 }
                 if (
+                  data.type === "xmeta-query" ||
+                  data.type === "xmeta-mutate"
+                ) {
+                  const turn = owner.turn
+                  const reply = (result: string) => {
+                    if (agents.get(id) === owner)
+                      worker.postMessage({
+                        type: "space-result",
+                        id: data.id,
+                        result:
+                          turn && turn === owner.turn
+                            ? result
+                            : "Access disabled",
+                      })
+                  }
+                  if (!turn || (turn.delegated && data.type !== "xmeta-query"))
+                    return reply(
+                      data.type === "xmeta-query"
+                        ? "PERMISSION_DENIED: Space read disabled"
+                        : "PERMISSION_DENIED: Space write access required"
+                    )
+                  const sessionReady = () => {
+                    try {
+                      return controller.requireSession(sender) === activeSpace
+                    } catch {
+                      return false
+                    }
+                  }
+                  if (!sessionReady()) return reply("Access disabled")
+                  const queried = () => {
+                    let set = xmetaReadsByTurn.get(turn)
+                    if (!set) {
+                      set = new Set<string>()
+                      xmetaReadsByTurn.set(turn, set)
+                    }
+                    return set
+                  }
+                  if (data.type === "xmeta-query") {
+                    const queryWritable =
+                      turn.write &&
+                      !turn.delegated &&
+                      !data.inspectionOnly &&
+                      !activeSpace.readOnly
+                    void queryAgentFileMeta(
+                      activeSpace,
+                      data,
+                      () =>
+                        agents.get(id) === owner &&
+                        owner.turn === turn &&
+                        sessionReady(),
+                      queryWritable
+                    )
+                      .then((result) => {
+                        if (
+                          agents.get(id) === owner &&
+                          owner.turn === turn &&
+                          !data.inspectionOnly &&
+                          result.path !== undefined &&
+                          sessionReady()
+                        )
+                          queried().add(result.path)
+                        reply(JSON.stringify(result))
+                      })
+                      .catch((error) => reply(agentXmetaErrorMessage(error)))
+                    return
+                  }
+                  if (!turn.write || turn.delegated || activeSpace.readOnly)
+                    return reply(
+                      "PERMISSION_DENIED: Space write access required"
+                    )
+                  void mutateAgentFileMeta(
+                    activeSpace,
+                    data,
+                    queried(),
+                    () =>
+                      agents.get(id) === owner &&
+                      owner.turn === turn &&
+                      turn.write &&
+                      !turn.delegated &&
+                      sessionReady()
+                  )
+                    .then(
+                      async (result) => {
+                        reply(JSON.stringify(result))
+                        if (
+                          agents.get(id) !== owner ||
+                          sender.isDestroyed() ||
+                          !sessionReady()
+                        )
+                          return
+                        const snapshot = await activeSpace.snapshot()
+                        if (
+                          agents.get(id) === owner &&
+                          owner.turn === turn &&
+                          !sender.isDestroyed() &&
+                          controller.sessionFor(sender) === activeSpace
+                        )
+                          sender.send(IPC_CHANNELS.spaceChanged, {
+                            ...snapshot,
+                            materializedPaths: [result.path],
+                          })
+                      },
+                      (error) => reply(agentXmetaErrorMessage(error))
+                    )
+                    .catch((error) => reply(agentXmetaErrorMessage(error)))
+                  return
+                }
+                if (
                   data.type === "space-read" ||
+                  data.type === "save-image" ||
                   data.type === "space-organize" ||
                   data.type === "space-write" ||
                   data.type === "eidos-write"
@@ -634,6 +806,39 @@ export function registerAgentIpc(
                       })
                   }
                   if (!turn) return reply("Access disabled")
+                  if (data.type === "save-image") {
+                    if (
+                      !turn.write ||
+                      turn.delegated ||
+                      controller.sessionFor(sender) !== activeSpace
+                    )
+                      return reply("Access disabled")
+                    void saveGeneratedImage(activeSpace, spaceId, data.image)
+                      .then(
+                        async (savedPath) => {
+                          reply(savedPath)
+                          if (
+                            agents.get(id) !== owner ||
+                            sender.isDestroyed() ||
+                            controller.sessionFor(sender) !== activeSpace
+                          )
+                            return
+                          const snapshot = await activeSpace.snapshot()
+                          if (
+                            agents.get(id) === owner &&
+                            !sender.isDestroyed() &&
+                            controller.sessionFor(sender) === activeSpace
+                          )
+                            sender.send(IPC_CHANNELS.spaceChanged, {
+                              ...snapshot,
+                              materializedPaths: [savedPath],
+                            })
+                        },
+                        () => reply("Could not save image")
+                      )
+                      .catch(() => {})
+                    return
+                  }
                   if (data.type === "space-organize") {
                     void organizeAgentFiles(
                       activeSpace,
@@ -830,6 +1035,13 @@ export function registerAgentIpc(
                   }
                   owner.empty = !data.messages.length
                   owner.skill = data.skill
+                  owner.editSkills = new Map(
+                    data.messages.flatMap((m) =>
+                      m.role === "user" && m.entryId && !m.fromSession
+                        ? [[m.entryId, m.skillBefore] as const]
+                        : []
+                    )
+                  )
                   if (
                     data.id &&
                     (owner.sessionId !== data.id || owner.restoringAccess)
@@ -916,8 +1128,13 @@ export function registerAgentIpc(
           : undefined
       agent.allowPlugin =
         command.type === "send" &&
-        !!turnSkills?.enabled.includes("lite:plugin") &&
-        pluginActive(command.text, agent.skill)
+        !!turnSkills?.enabled.includes("pite:plugin") &&
+        pluginActive(
+          command.text,
+          command.editEntryId
+            ? agent.editSkills?.get(command.editEntryId)
+            : agent.skill
+        )
       agent.worker.postMessage(
         turnSkills
           ? {
@@ -937,6 +1154,10 @@ export function registerAgentIpc(
       if (!enabled) {
         cancelSettings()
         manager.stopAll()
+        configurePiteBlobStore(null)
+        void stopSharedPiteDaemon(home).catch(() => {})
+      } else {
+        configurePiteBlobStore(home.home)
       }
       void extensions
         .setEnabled(enabled)
@@ -944,8 +1165,9 @@ export function registerAgentIpc(
     },
     async close() {
       cancelSettings()
-      await extensions.close()
       manager.stopAll()
+      await piteBridge.close()
+      await extensions.close()
     },
   }
 }

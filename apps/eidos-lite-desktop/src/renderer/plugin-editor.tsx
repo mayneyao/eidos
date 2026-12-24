@@ -33,6 +33,8 @@ export function PluginEditor({
   onNavigate,
   onOpenFile,
   onTableRequest,
+  allowModelRequest,
+  onAskAgent,
   tableRevision,
   hostEvent,
   onError,
@@ -46,11 +48,15 @@ export function PluginEditor({
   onNavigate?(key: string, reuse?: boolean): void
   onOpenFile?(path: string): void
   onTableRequest?(request: PluginRequest): Promise<unknown>
+  onAskAgent?(spaceId: string, text: string): boolean
+  allowModelRequest?(params: unknown): boolean
   tableRevision?: unknown
   hostEvent?: { observation: string; value: unknown }
   onError?(message: string): void
 }) {
   const { t, locale } = useEidosLiteI18n()
+  const allowAI = useRef(allowModelRequest)
+  allowAI.current = allowModelRequest
   const frame = useRef<HTMLIFrameElement>(null)
   const explorerSurface = hostEvent?.observation === "host.explorer"
   // The browsing-context name is available synchronously to the sandbox,
@@ -252,7 +258,8 @@ export function PluginEditor({
       // A preview or network call can wait for user input. Only table writes
       // participate in the close/save barrier; otherwise closing would deadlock.
       const track = (operation: Promise<void>) =>
-        (request.method.startsWith("table.") ||
+        (request.method.startsWith("ai.") ||
+          request.method.startsWith("table.") ||
           request.method.startsWith("eidos.") ||
           request.method.startsWith("media.")) &&
         request.method !== "table.target.update" &&
@@ -260,6 +267,17 @@ export function PluginEditor({
         request.method !== "eidos.pluginConfig.write"
           ? operation
           : textDraftLifecycle.track(operation)
+      const dispatch = () => {
+        if (
+          request.method.startsWith("ai.") &&
+          allowAI.current &&
+          !allowAI.current(request.params)
+        )
+          return Promise.reject<PluginRpcResult>(
+            new PluginError("PERMISSION_DENIED", "Table action is not running")
+          )
+        return window.eidosLite.pluginRequest(instance.ticket, request)
+      }
       void track(
         ((request.method.startsWith("eidos.connection.") ||
           ((request.method.startsWith("table.") ||
@@ -344,7 +362,7 @@ export function PluginEditor({
                   },
                 })
               )
-          : window.eidosLite.pluginRequest(instance.ticket, request)
+          : dispatch()
         )
           .then((result) => {
             if (lease.current !== instance.ticket) return
@@ -359,7 +377,10 @@ export function PluginEditor({
                     content: change.content,
                   }
                 else if (next[change.id])
-                  next[change.id] = { ...next[change.id]!, rect: change.rect }
+                  next[change.id] = {
+                    ...next[change.id]!,
+                    rect: change.rect,
+                  }
                 return next
               })
             }
@@ -486,7 +507,9 @@ export function PluginEditor({
           <div dir="auto">{proposal.text}</div>
           {unavailable && (
             <span role="alert">
-              {t("Open the original chat and finish any queued edit first.")}
+              {proposal.sideSkill
+                ? t("Enable Pite to use skills.")
+                : t("Open the original chat and finish any queued edit first.")}
             </span>
           )}
           <footer>
@@ -503,7 +526,11 @@ export function PluginEditor({
             <button
               type="button"
               onClick={() => {
-                if (!acceptDraft(proposal)) {
+                if (
+                  !(proposal.sideSkill
+                    ? onAskAgent?.(proposal.spaceId, proposal.text)
+                    : acceptDraft(proposal))
+                ) {
                   setUnavailable(true)
                   return
                 }

@@ -3653,6 +3653,12 @@ Field. Such a planner MUST show the conversion in its preview and submit explici
 Boolean CSV values (or the equivalent typed row values), without modifying the
 source file or changing this extension's blank-cell behavior.
 
+For a new Table, the planner accepts valid Gregorian dates with a four-digit
+year followed by one- or two-digit month and day, using either two hyphens or
+two slashes. It infers Date only when all nonblank samples match and at least
+one is present. It submits canonical `YYYY-MM-DD` values without timezone
+conversion. An explicit Text choice preserves the original spelling.
+
 When `csvExport=true` and/or `csvImport=true`, Runtime exposes the corresponding
 exact optional operation:
 

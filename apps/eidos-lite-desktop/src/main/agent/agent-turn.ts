@@ -16,7 +16,7 @@ export async function prepareAgentSend(
   resolveSkills: () => Promise<TurnSkills>,
   enabled: () => Promise<boolean>
 ) {
-  if (owner.pending) throw Error("Agent busy")
+  if (owner.pending) throw Error("Pite is busy")
   if (!command.sessionId || command.sessionId !== owner.sessionId)
     throw Error("Session changed. Reopen the conversation.")
   const reservation = { dirtyPaths: command.dirtyPaths }
@@ -27,7 +27,7 @@ export async function prepareAgentSend(
     if (!valid()) return
     const allowed = await enabled()
     if (!valid()) return
-    if (!allowed) throw Error("Agent plugin is disabled")
+    if (!allowed) throw Error("Pite is disabled")
     if (owner.sessionId !== command.sessionId) throw Error("Session changed")
     return {
       skills,

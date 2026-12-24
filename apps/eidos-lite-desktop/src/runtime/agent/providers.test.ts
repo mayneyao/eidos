@@ -2,9 +2,14 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { createServer } from "node:http"
+import { createHash } from "node:crypto"
 import { expect, it, vi } from "vitest"
 import { recordChatSuccess } from "./provider-checks"
-import { configureProvider, providerRuntime } from "./providers"
+import {
+  configureProvider,
+  defaultCapabilityModel,
+  providerRuntime,
+} from "./providers"
 import type { ProviderAction } from "../../shared/agent/providers"
 
 it("discovers later Pi logins alongside local keys and only removes local credentials", async () => {
@@ -121,10 +126,23 @@ it("checks Gemini and OpenCode Go catalogs without generating, and separates pro
       },
       { notify: vi.fn(), prompt: vi.fn() }
     )
-  const fetchMock = vi.fn(async (url: string) =>
-    Response.json(url.includes("googleapis") ? { models: [] } : { data: [] })
-  )
+  const queued: Array<Response | Error> = []
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url.includes("googleapis") && queued.length) {
+      const next = queued.shift()!
+      if (next instanceof Error) throw next
+      return next
+    }
+    return Response.json(
+      url.includes("googleapis") ? { models: [] } : { data: [] }
+    )
+  })
   vi.stubGlobal("fetch", fetchMock)
+  let calls = 0
+  const managementCalls = () =>
+    fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes("pi.dev/api/models")
+    ).length
   try {
     await writeFile(
       join(dir, "auth.json"),
@@ -146,7 +164,8 @@ it("checks Gemini and OpenCode Go catalogs without generating, and separates pro
       "https://opencode.ai/inference/go/v1/models",
       expect.objectContaining({ headers: {} })
     )
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    calls = fetchMock.mock.calls.length - managementCalls()
+    expect(calls).toBe(2)
     for (const [status, probe] of [
       [401, "auth"],
       [403, "denied"],
@@ -155,18 +174,19 @@ it("checks Gemini and OpenCode Go catalogs without generating, and separates pro
       [500, "server"],
       [504, "timeout"],
     ] as const) {
-      fetchMock.mockResolvedValueOnce(new Response("secret", { status }))
+      queued.push(new Response("secret", { status }))
       expect(await run("google")).toEqual({ providers: [], probe })
     }
-    fetchMock.mockResolvedValueOnce(
+    queued.push(
       Response.json(
         { error: { details: [{ reason: "API_KEY_INVALID" }] } },
         { status: 400 }
       )
     )
     expect((await run("google")).probe).toBe("auth")
-    fetchMock.mockRejectedValueOnce(new Error("secret"))
+    queued.push(new Error("secret"))
     expect(await run("google")).toEqual({ providers: [], probe: "network" })
+    expect(fetchMock.mock.calls.length - managementCalls()).toBe(calls + 8)
   } finally {
     vi.unstubAllGlobals()
     await rm(dir, { recursive: true, force: true })
@@ -376,3 +396,216 @@ it("discovers a custom endpoint once, refreshes existing entries and keeps the l
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+it("refreshes the pi.dev catalog in the background and on demand", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "provider-catalog-"))
+  const requests: string[] = []
+  const remote = {
+    id: "muse-ember-1.1",
+    name: "Muse Ember 1.1",
+    api: "openai-responses",
+    provider: "opencode-go",
+    baseUrl: "https://opencode.ai/inference/go/v1",
+    reasoning: true,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 262144,
+    maxTokens: 32768,
+  }
+  let failures = 0
+  const fetchMock = vi.fn(async (input: unknown) => {
+    const url = String(input)
+    requests.push(url)
+    if (failures > 0) {
+      failures--
+      return new Response("unavailable", { status: 503 })
+    }
+    return Response.json([remote], {
+      headers: {
+        etag: '"catalog-1"',
+        "last-modified": new Date(Date.now() + 60_000).toUTCString(),
+      },
+    })
+  })
+  vi.stubGlobal("fetch", fetchMock)
+  const run = (action: ProviderAction) =>
+    configureProvider(
+      {
+        type: "provider-settings",
+        agentDir: dir,
+        providerDirs: [dir],
+        action,
+      },
+      { notify: vi.fn(), prompt: vi.fn() }
+    )
+  try {
+    await writeFile(
+      join(dir, "auth.json"),
+      JSON.stringify({
+        "opencode-go": { type: "api_key", key: "fake-opencode-go" },
+      })
+    )
+    const { runtime } = await providerRuntime(dir, [dir])
+    await vi.waitFor(
+      () =>
+        expect(
+          runtime
+            .getModels("opencode-go")
+            .some((m) => m.id === "muse-ember-1.1")
+        ).toBe(true),
+      { timeout: 15000, interval: 50 }
+    )
+    const catalogCall = (url: string) =>
+      url.includes("/api/models/providers/opencode-go")
+    expect(requests.some(catalogCall)).toBe(true)
+    const stored = JSON.parse(
+      await readFile(join(dir, "models-store.json"), "utf8")
+    ) as Record<string, { etag?: string; models: { id: string }[] }>
+    expect(stored["opencode-go"]?.etag).toBe('"catalog-1"')
+    expect(
+      stored["opencode-go"]?.models.some((m) => m.id === "muse-ember-1.1")
+    ).toBe(true)
+    expect(
+      runtime
+        .getModels("opencode-go")
+        .some((m) => m.id === "muse-ember-1.1-free")
+    ).toBe(true)
+    failures = 3
+    const before = requests.length
+    const refreshed = await run({ type: "refresh" })
+    expect(refreshed.error).toBeUndefined()
+    expect(requests.length).toBeGreaterThan(before)
+    expect(
+      refreshed.providers
+        .find((p) => p.id === "opencode-go")
+        ?.models.includes("muse-ember-1.1")
+    ).toBe(true)
+  } finally {
+    vi.unstubAllGlobals()
+    await rm(dir, { recursive: true, force: true })
+  }
+}, 30000)
+
+it("inherits custom providers, ignored list and model defaults only from the designated production dir", async () => {
+  const root = await mkdtemp(join(tmpdir(), "providers-inherit-"))
+  const dev = join(root, "dev"),
+    prod = join(root, "prod"),
+    pi = join(root, "pi")
+  const env = "EIDOS_LITE_INHERITED_MODEL_DIR"
+  const customFor = (baseUrl: string, model: string) =>
+    "lite-" +
+    createHash("sha256")
+      .update(JSON.stringify({ baseUrl, model }))
+      .digest("hex")
+      .slice(0, 16)
+  const cred = (baseUrl: string, model: string, key: string) => ({
+    type: "api_key",
+    key,
+    liteModel: { baseUrl, model },
+  })
+  const prodId = customFor("https://prod.example/v1", "prod-model")
+  const piId = customFor("https://pi.example/v1", "pi-model")
+  try {
+    await mkdir(prod, { recursive: true })
+    await mkdir(pi, { recursive: true })
+    await mkdir(dev, { recursive: true })
+    await writeFile(
+      join(prod, "auth.json"),
+      JSON.stringify({
+        [prodId]: cred("https://prod.example/v1", "prod-model", "prod-secret"),
+        openai: { type: "api_key", key: "prod-openai" },
+      })
+    )
+    await writeFile(
+      join(pi, "auth.json"),
+      JSON.stringify({
+        [piId]: cred("https://pi.example/v1", "pi-model", "pi-secret"),
+      })
+    )
+    await writeFile(join(dev, "auth.json"), "{}")
+    await writeFile(
+      join(prod, "ignored-providers.json"),
+      JSON.stringify(["openai", piId])
+    )
+    await writeFile(
+      join(prod, "image-model.json"),
+      JSON.stringify("openai/prod-image")
+    )
+    await writeFile(
+      join(prod, "classifier-model.json"),
+      JSON.stringify("openai/prod-classifier")
+    )
+    // Without the opt-in env, neither custom provider is registered.
+    delete process.env[env]
+    let runtime = (await providerRuntime(dev, [dev, prod, pi])).runtime
+    expect(
+      runtime.getAvailableSnapshot().some((m) => m.id === "prod-model")
+    ).toBe(false)
+    expect(
+      runtime.getAvailableSnapshot().some((m) => m.id === "pi-model")
+    ).toBe(false)
+    // Opt-in: prod custom provider inherited, plain pi one is not.
+    process.env[env] = prod
+    const inheritedRuntime = await providerRuntime(dev, [dev, prod, pi])
+    runtime = inheritedRuntime.runtime
+    expect(
+      runtime.getAvailableSnapshot().some((m) => m.id === "prod-model")
+    ).toBe(true)
+    expect(
+      runtime.getAvailableSnapshot().some((m) => m.id === "pi-model")
+    ).toBe(false)
+    expect(inheritedRuntime.custom.has(prodId)).toBe(true)
+    expect(inheritedRuntime.custom.has(piId)).toBe(false)
+    // Prod ignored list loads; prod-sourced credentials stay usable, but
+    // providers from other directories (pi) are still ignored by it.
+    expect(inheritedRuntime.isIgnored("openai")).toBe(false)
+    expect(inheritedRuntime.isIgnored(piId)).toBe(true)
+    expect(inheritedRuntime.ignored.has("openai")).toBe(true)
+    // Prod auth listed (prod is in dirs) and not copied into dev auth.json.
+    expect(inheritedRuntime.sources.get("openai")?.read).toBeDefined()
+    expect(JSON.parse(await readFile(join(dev, "auth.json"), "utf8"))).toEqual(
+      {}
+    )
+    // Model defaults fall back to prod only when local files are missing.
+    const images = new Map([["openai/prod-image", {}]])
+    expect(await defaultCapabilityModel(dev, images, "image")).toBe(
+      "openai/prod-image"
+    )
+    const classifiers = new Map([["openai/prod-classifier", {}]])
+    expect(await defaultCapabilityModel(dev, classifiers, "classifier")).toBe(
+      "openai/prod-classifier"
+    )
+    // A local ignored list wins over prod's.
+    await writeFile(
+      join(dev, "ignored-providers.json"),
+      JSON.stringify(["deepseek"])
+    )
+    const localIgnored = await providerRuntime(dev, [dev, prod, pi])
+    expect(localIgnored.ignored.has("deepseek")).toBe(true)
+    expect(localIgnored.ignored.has("openai")).toBe(false)
+    // A local image-model preference wins over prod's.
+    await writeFile(
+      join(dev, "image-model.json"),
+      JSON.stringify("openai/local-image")
+    )
+    const localImages = new Map([
+      ["openai/local-image", {}],
+      ["openai/prod-image", {}],
+    ])
+    expect(await defaultCapabilityModel(dev, localImages, "image")).toBe(
+      "openai/local-image"
+    )
+    // Env pointing outside the supplied dirs grants nothing.
+    process.env[env] = pi
+    const piEnvRuntime = await providerRuntime(dev, [dev, prod, pi])
+    expect(
+      piEnvRuntime.runtime
+        .getAvailableSnapshot()
+        .some((m) => m.id === "prod-model")
+    ).toBe(false)
+    expect(piEnvRuntime.ignored.has("openai")).toBe(false)
+  } finally {
+    delete process.env[env]
+    await rm(root, { recursive: true, force: true })
+  }
+}, 30000)

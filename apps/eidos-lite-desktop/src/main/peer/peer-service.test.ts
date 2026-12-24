@@ -1392,6 +1392,32 @@ describe("LAN device sync", () => {
       )
       expect(syncAfterRestart.status).toBe(200)
       expect(syncAfterRestart.value.head).toBe(unexportedMainB)
+      expect(secondPeer["seeded"]).toBe(true)
+      expect(secondPeer["exportedHead"]).toBe(unexportedMainB)
+      expect(secondPeer["readExportedMainHead"]()).toBe(unexportedMainB)
+      expect(await session.isReviewedCommit(mainHead, unexportedMainB)).toBe(
+        true
+      )
+
+      // A lagging phone may still name the previously exported ancestor. Once
+      // the newer head is exported, seed that reviewed ancestor so the phone
+      // uploads only its delta instead of a full history pack.
+      secondPeer["incomingStore"](peer.status().devices[0].id).delete(
+        "refs/heads/main"
+      )
+      const ancestorSeed = await call(
+        "/incoming/seed",
+        token,
+        { baseHead: mainHead },
+        restartedUrl
+      )
+      expect(ancestorSeed.status).toBe(200)
+      expect(ancestorSeed.value.seeded).toBe(true)
+      expect(
+        secondPeer["incomingStore"](peer.status().devices[0].id).readText(
+          "refs/heads/main"
+        )
+      ).toBe(`${mainHead}\n`)
     } finally {
       await mobile?.close()
       await secondPeer?.close()
@@ -1463,9 +1489,7 @@ describe("LAN device sync", () => {
 
       await postJson("/pair", data.ticket, { name: "MatrixPhone" })
       await peer.approve(true)
-      const token = String(
-        (await postJson("/pair", data.ticket)).value.token
-      )
+      const token = String((await postJson("/pair", data.ticket)).value.token)
       const deviceId = peer.status().devices[0].id
       const incomingStore = peer["incomingStore"](deviceId)
       const initialCommit = (await graft.status(root)).currentHead!
@@ -1641,9 +1665,7 @@ describe("LAN device sync", () => {
       // Pair Device 1
       await postJson("/pair", data1.ticket, { name: "AncestorPhone1" })
       await peer.approve(true)
-      const token1 = String(
-        (await postJson("/pair", data1.ticket)).value.token
-      )
+      const token1 = String((await postJson("/pair", data1.ticket)).value.token)
 
       // Export commit A
       const exportA = await postJson("/sync", token1, { incoming: false })
@@ -1758,9 +1780,7 @@ describe("LAN device sync", () => {
       ) as { url: string; ticket: string }
       await postJson("/pair", data2.ticket, { name: "AncestorPhone2" })
       await peer.approve(true)
-      const token2 = String(
-        (await postJson("/pair", data2.ticket)).value.token
-      )
+      const token2 = String((await postJson("/pair", data2.ticket)).value.token)
 
       expect(
         await postJson("/incoming/seed", token2, { baseHead: unexportedD })
@@ -1913,7 +1933,8 @@ describe("LAN device sync", () => {
           body?: unknown
         ) =>
           new Promise<{ status: number; text: string }>((resolve, reject) => {
-            const payload = body === undefined ? undefined : JSON.stringify(body)
+            const payload =
+              body === undefined ? undefined : JSON.stringify(body)
             const request = https.request(
               new URL(route, proxyUrl),
               {
@@ -1982,9 +2003,7 @@ describe("LAN device sync", () => {
 
         await postJson("/pair", data.ticket, { name: `Phone-${mode}` })
         await peer.approve(true)
-        const token = String(
-          (await postJson("/pair", data.ticket)).value.token
-        )
+        const token = String((await postJson("/pair", data.ticket)).value.token)
 
         const firstExport = await postJson("/sync", token, { incoming: false })
         expect(firstExport.status).toBe(200)
@@ -2245,7 +2264,9 @@ describe("LAN device sync", () => {
       expect(exportB.status).toBe(200)
       const commitB = String(exportB.value.head)
       expect(commitB).not.toBe(commitA)
-      expect(peer["incomingStore"](dev2.deviceId).head("refs/heads/main")).toBeNull()
+      expect(
+        peer["incomingStore"](dev2.deviceId).head("refs/heads/main")
+      ).toBeNull()
 
       // Simulated connection drop mid-request
       const dropPromise = new Promise<void>((resolve) => {
@@ -2300,7 +2321,8 @@ describe("LAN device sync", () => {
       // Device 2 gets exactly one seeded: true and four already_seeded
       const dev2Seeded = dev2Results.filter((r) => r.value.seeded === true)
       const dev2Already = dev2Results.filter(
-        (r) => r.value.alreadySeeded === true && r.value.reason === "already_seeded"
+        (r) =>
+          r.value.alreadySeeded === true && r.value.reason === "already_seeded"
       )
       expect(dev2Seeded).toHaveLength(1)
       expect(dev2Seeded[0]).toEqual({
@@ -2312,7 +2334,9 @@ describe("LAN device sync", () => {
       // Invalid & revoked tokens get 401 and create no ref
       expect(invalidRes.status).toBe(401)
       expect(revokedRes.status).toBe(401)
-      expect(peer["incomingStore"](dev3.deviceId).head("refs/heads/main")).toBeNull()
+      expect(
+        peer["incomingStore"](dev3.deviceId).head("refs/heads/main")
+      ).toBeNull()
 
       // Device 1 and Device 2 read only their own /peer/incoming/raw/refs/heads/main
       const rawDev1 = await requestTls(
@@ -2428,9 +2452,7 @@ describe("LAN device sync", () => {
 
       await postJson("/pair", data.ticket, { name: "DownloadPhone" })
       await peer.approve(true)
-      const token = String(
-        (await postJson("/pair", data.ticket)).value.token
-      )
+      const token = String((await postJson("/pair", data.ticket)).value.token)
       const exported = await postJson("/sync", token, { incoming: false })
       expect(exported.status).toBe(200)
 
@@ -2680,9 +2702,7 @@ describe("LAN device sync", () => {
 
       await postJson("/pair", data.ticket, { name: "OversizePhone" })
       await peer.approve(true)
-      const token = String(
-        (await postJson("/pair", data.ticket)).value.token
-      )
+      const token = String((await postJson("/pair", data.ticket)).value.token)
       const deviceId = peer.status().devices[0].id
       const exported = await postJson("/sync", token, { incoming: false })
       expect(exported.status).toBe(200)
@@ -2878,9 +2898,7 @@ describe("LAN device sync", () => {
 
       await postJson("/pair", data.ticket, { name: "ConflictPhone" })
       await peer.approve(true)
-      const token = String(
-        (await postJson("/pair", data.ticket)).value.token
-      )
+      const token = String((await postJson("/pair", data.ticket)).value.token)
 
       // Export commit A and download to phone
       const exportA = await postJson("/sync", token, { incoming: false })
@@ -3075,11 +3093,8 @@ describe("LAN device sync", () => {
 
   it("merges cleanly when phone eidos__meta/eidos__tables updated_at is +60s ahead of desktop clock (clock-not-after-input)", async () => {
     const { DatabaseSync } = await import("node:sqlite")
-    const {
-      createEidosFile,
-      mergeEidosSystemMetadataFiles,
-      openEidosFile,
-    } = await import("@eidos.space/eidos-file/node-sqlite")
+    const { createEidosFile, mergeEidosSystemMetadataFiles, openEidosFile } =
+      await import("@eidos.space/eidos-file/node-sqlite")
 
     const directory = await fs.mkdtemp(
       path.join(os.tmpdir(), "eidos-peer-clock-skew-")
@@ -3178,9 +3193,7 @@ describe("LAN device sync", () => {
 
       await postJson("/pair", data.ticket, { name: "SkewPhone" })
       await peer.approve(true)
-      const token = String(
-        (await postJson("/pair", data.ticket)).value.token
-      )
+      const token = String((await postJson("/pair", data.ticket)).value.token)
 
       const exportA = await postJson("/sync", token, { incoming: false })
       expect(exportA.status).toBe(200)
@@ -3218,12 +3231,8 @@ describe("LAN device sync", () => {
       const futureMs = Date.now() + 60_000
       const futureIso = new Date(futureMs).toISOString()
       const pRaw = new DatabaseSync(phoneDbPath)
-      pRaw
-        .prepare("UPDATE eidos__meta SET updated_at = ?")
-        .run(futureIso)
-      pRaw
-        .prepare("UPDATE eidos__tables SET updated_at = ?")
-        .run(futureIso)
+      pRaw.prepare("UPDATE eidos__meta SET updated_at = ?").run(futureIso)
+      pRaw.prepare("UPDATE eidos__tables SET updated_at = ?").run(futureIso)
       pRaw.close()
 
       await mobile.addAll()

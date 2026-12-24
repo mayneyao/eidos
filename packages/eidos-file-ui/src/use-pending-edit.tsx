@@ -8,16 +8,16 @@ import type {
 import { useEidosFileUI } from "./context"
 
 /** A mounted editor owns its draft; a host must not replace it while pending. */
-export function useEidosFilePendingEdit(pending: boolean): void {
+export function useEidosFilePendingEdit(
+  pending: boolean,
+  savePendingEdit?: () => Promise<boolean>
+): void {
   const id = useId()
   const { onPendingEditChange } = useEidosFileUI()
   useLayoutEffect(() => {
-    onPendingEditChange?.(id, pending)
-  }, [id, onPendingEditChange, pending])
-  useLayoutEffect(
-    () => () => onPendingEditChange?.(id, false),
-    [id, onPendingEditChange]
-  )
+    onPendingEditChange?.(id, pending, pending ? savePendingEdit : undefined)
+    return () => onPendingEditChange?.(id, false)
+  }, [id, onPendingEditChange, pending, savePendingEdit])
 }
 
 type EditorProvider = NonNullable<ProvideEditorCallbackResult<GridCell>>

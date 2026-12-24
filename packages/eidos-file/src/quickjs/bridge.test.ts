@@ -88,6 +88,7 @@ describe("QuickJS ConnectionPort bridge (Node reference host)", () => {
         "calendar-window-query-conformance-vectors",
         "temporal-defaults-create-context-and-null",
         "view-filter-creation-defaults-and-adjacent-number",
+        "view-row-order-reorder-and-query",
       ])
       database.close()
     },

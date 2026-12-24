@@ -1,31 +1,22 @@
-import { activityStream } from "./activity-stream"
-import { app, utilityProcess, type WebContents } from "electron"
-import { fileURLToPath } from "node:url"
-import { agentPaths, providerDirectories, type EidosHome } from "../eidos-home"
-import { IPC_CHANNELS } from "../../shared/contracts"
-import type { TurnOwner } from "./agent-turn"
-import type { PiChangeSet } from "../../shared/agent/pi"
-import type { PluginTool } from "../../shared/agent/agent-skills"
-import type { AgentReads } from "./tools/agent-files"
+import { EventEmitter } from "node:events"
+import { app, type WebContents } from "electron"
 import type { recordSelections } from "../../shared/agent/agent-references"
+import type { PluginTool } from "../../shared/agent/agent-skills"
+import type { PiChangeSet } from "../../shared/agent/pi"
+import { IPC_CHANNELS } from "../../shared/contracts"
+import { agentPaths, providerDirectories, type EidosHome } from "../eidos-home"
+import { piteBlobPreviewUrl } from "../space/media-file-preview"
+import { activityStream } from "./activity-stream"
+import type { TurnOwner } from "./agent-turn"
+import { getSharedPiteDaemon, type PiteDaemon } from "./pite-daemon"
 import { SessionRouter } from "./session-router"
+import type { AgentReads } from "./tools/agent-files"
 
-export function forkProviderWorker(home: EidosHome) {
-  const paths = agentPaths(home.home)
-  return utilityProcess.fork(
-    fileURLToPath(new URL("./pi-worker.js", import.meta.url)),
-    [],
-    {
-      serviceName: "Eidos Agent",
-      env: {
-        ...process.env,
-        EIDOS_HOME: home.home,
-        PI_CODING_AGENT_DIR: paths.agent,
-      },
-      cwd: app.isPackaged ? process.resourcesPath : app.getAppPath(),
-    }
-  )
+export interface AgentChannelPort extends EventEmitter {
+  postMessage(data: unknown): void
+  kill(): void
 }
+
 export function modelDirectories(home: EidosHome) {
   return providerDirectories(
     home,
@@ -34,14 +25,143 @@ export function modelDirectories(home: EidosHome) {
     app.isPackaged
   )
 }
-export function createWorkerManager(home: EidosHome) {
+
+/**
+ * Virtual channel port multiplexed over the single shared `PiteDaemon`
+ * (`pite-worker.js`). Replaces per-tab `UtilityProcess` forks while keeping
+ * strict FIFO message ordering, per-channel disposal, and unexpected-exit
+ * propagation.
+ */
+class MultiplexedChannelPort extends EventEmitter implements AgentChannelPort {
+  private closed = false
+  private started = false
+  private queue: Promise<void> = Promise.resolve()
+  private unsubEvent: () => void
+  private unsubMessage: () => void
+  private unsubExit: () => void
+
+  constructor(
+    private readonly daemon: PiteDaemon,
+    private readonly channelKey: string
+  ) {
+    super()
+    const forward = (raw: unknown) => {
+      if (this.closed || !raw || typeof raw !== "object") return
+      const msg = raw as { channelKey?: string; payload?: unknown }
+      if (msg.channelKey !== this.channelKey) return
+      const payload = msg.payload
+      const image = payload as
+        | { type?: unknown; blobId?: unknown }
+        | null
+        | undefined
+      if (
+        image &&
+        typeof image === "object" &&
+        image.type === "session-image" &&
+        typeof image.blobId === "string"
+      ) {
+        const blobId = image.blobId
+        this.emit("message", {
+          ...(image as Record<string, unknown>),
+          blobUrl: piteBlobPreviewUrl(blobId),
+        })
+        return
+      }
+      this.emit("message", payload)
+    }
+    this.unsubEvent = daemon.onNotification("lite/channel.event", forward)
+    this.unsubMessage = daemon.onNotification("lite/channel.message", forward)
+    this.unsubExit = daemon.onExit(() => {
+      if (this.closed) return
+      this.cleanupListeners()
+      this.emit("exit", 1)
+    })
+  }
+
+  private cleanupListeners(): void {
+    this.closed = true
+    this.unsubEvent()
+    this.unsubMessage()
+    this.unsubExit()
+  }
+
+  postMessage(data: unknown): void {
+    if (this.closed) return
+    const isStart =
+      !this.started &&
+      !!data &&
+      typeof data === "object" &&
+      "cwd" in data &&
+      "storage" in data
+    if (isStart) {
+      this.started = true
+      const init = data as {
+        cwd: string
+        storage: string
+        home?: string
+        agentDir?: string
+        providerDirs?: string[]
+      }
+      this.queue = this.queue
+        .then(async () => {
+          if (this.closed) return
+          await this.daemon.request("lite/channel.start", {
+            channelKey: this.channelKey,
+            cwd: init.cwd,
+            storage: init.storage,
+            home: init.home,
+            agentDir: init.agentDir,
+            providerDirs: init.providerDirs,
+          })
+        })
+        .catch(() => {
+          if (!this.closed) {
+            this.cleanupListeners()
+            this.emit("exit", 1)
+          }
+        })
+      return
+    }
+    this.queue = this.queue
+      .then(async () => {
+        if (this.closed) return
+        await this.daemon.request("lite/channel.post", {
+          channelKey: this.channelKey,
+          payload: data,
+        })
+      })
+      .catch(() => {
+        if (!this.closed) {
+          this.cleanupListeners()
+          this.emit("exit", 1)
+        }
+      })
+  }
+
+  kill(): void {
+    if (this.closed) return
+    const wasStarted = this.started
+    this.cleanupListeners()
+    if (!wasStarted || !(this.daemon.isReady?.() ?? true)) return
+    void this.daemon
+      .request("lite/channel.dispose", { channelKey: this.channelKey })
+      .catch(() => {})
+  }
+}
+
+export function createWorkerManager(
+  home: EidosHome,
+  daemonOverride?: PiteDaemon
+) {
+  const daemon = daemonOverride ?? getSharedPiteDaemon(home)
   const paths = agentPaths(home.home)
   const router = new SessionRouter()
+  let channelSeq = 0
   const agents = new Map<
     string,
     TurnOwner & {
       spaceId: string
-      worker: Electron.UtilityProcess
+      worker: AgentChannelPort
       dispose: () => void
       restoringAccess?: boolean
       fullSessionId?: string
@@ -63,6 +183,7 @@ export function createWorkerManager(home: EidosHome) {
       }
       allowPlugin: boolean
       skill?: string
+      editSkills?: Map<string, string | undefined>
     }
   >()
 
@@ -73,10 +194,14 @@ export function createWorkerManager(home: EidosHome) {
     cwd: string,
     storage: string,
     historyOnly: boolean,
-    listen: (worker: Electron.UtilityProcess, dispose: () => void) => void
+    listen: (worker: AgentChannelPort, dispose: () => void) => void
   ) {
     const id = sender.id + ":" + channel
-    const worker = forkProviderWorker(home)
+    const channelKey = `${id}:${++channelSeq}`
+    const worker: AgentChannelPort = new MultiplexedChannelPort(
+      daemon,
+      channelKey
+    )
     const dispose = () => {
       if (agents.get(id)?.worker !== worker) return
       clearTimeout(agents.get(id)?.historyCleanup)
@@ -102,6 +227,7 @@ export function createWorkerManager(home: EidosHome) {
     worker.once("exit", () => {
       const owner = agents.get(id)
       if (owner?.worker !== worker) return
+      clearTimeout(owner.historyCleanup)
       router.end(owner)
       agents.delete(id)
       activityStream(sender.id, spaceId).update(channel, null)
@@ -117,7 +243,7 @@ export function createWorkerManager(home: EidosHome) {
       if (!sender.isDestroyed())
         sender.send(IPC_CHANNELS.piEvent, spaceId, {
           type: "error",
-          message: "Agent process exited",
+          message: "Pite process exited",
           exited: true,
           channel,
         })
@@ -125,6 +251,7 @@ export function createWorkerManager(home: EidosHome) {
     worker.postMessage({
       cwd,
       storage,
+      home: home.home,
       agentDir: paths.agent,
       providerDirs: modelDirectories(home),
     })

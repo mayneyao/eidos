@@ -93,8 +93,8 @@ export default defineConfig({
                   ],
                 },
                 {
-                  label: "Agent and sidebar",
-                  translations: { "zh-CN": "智能助手与侧边栏" },
+                  label: "Pite and sidebar",
+                  translations: { "zh-CN": "Pite 与侧边栏" },
                   items: [
                     "user-guide/agent",
                     "user-guide/sessions",

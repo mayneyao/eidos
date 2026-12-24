@@ -1,3 +1,4 @@
+import { builtinModels } from "@earendil-works/pi-ai/providers/all"
 import { expect, it, vi } from "vitest"
 import { RequestUsageLog } from "./request-usage"
 it("retains output limits per request and clears the warning on continuation", () => {
@@ -76,4 +77,65 @@ it("excludes failures and invalid usage and bounds history", () => {
   for (let i = 0; i < 130; i++) log.record(sample)
   expect(log.snapshot()).toHaveLength(128)
   expect(log.snapshot()[0].index).toBe(3)
+})
+
+it("uses Pi tiered pricing on replay and keeps reported totals including zero", () => {
+  const base = builtinModels().getModels()[0]
+  const catalog = {
+    getModel: vi.fn(() => ({
+      ...base,
+      cost: {
+        input: 1,
+        output: 2,
+        cacheRead: 0.2,
+        cacheWrite: 1.25,
+        tiers: [
+          {
+            inputTokensAbove: 12,
+            input: 2,
+            output: 4,
+            cacheRead: 0.5,
+            cacheWrite: 2.5,
+          },
+        ],
+      },
+    })),
+  }
+  const log = new RequestUsageLog(undefined, catalog)
+  const usage = { ...sample.usage, cacheWrite1h: 1, cost: { total: 0 } }
+  log.record({ ...sample, usage })
+  expect(log.snapshot()[0].costUsd).toBeCloseTo((8 + 8 + 4 + 4) / 1e6, 10)
+  expect(catalog.getModel).toHaveBeenCalledWith("fixture", "model")
+  expect(usage.cost).toEqual({ total: 0 })
+  for (const cost of [
+    { total: 0, totalFromProvider: true },
+    { total: 0.15, totalFromProvider: true },
+    { total: 0.25 },
+  ])
+    log.record({ ...sample, usage: { ...usage, cost } })
+  expect(catalog.getModel).toHaveBeenCalledTimes(1)
+  expect(log.snapshot().map((r) => r.costSource)).toEqual([
+    "catalog",
+    "provider",
+    "provider",
+    "catalog",
+  ])
+  expect(log.cost()).toMatchObject({ measured: 4, priced: 4, reported: 2 })
+  expect(log.cost().usd).toBeCloseTo(0.400024, 9)
+})
+
+it("counts priced requests outside the window and excludes invalid prices", () => {
+  const log = new RequestUsageLog()
+  for (let i = 0; i < 129; i++)
+    log.record({ ...sample, usage: { ...sample.usage, cost: { total: 0.5 } } })
+  for (const total of [-1, NaN, Infinity, 0])
+    log.record({ ...sample, usage: { ...sample.usage, cost: { total } } })
+  expect(log.snapshot()).toHaveLength(128)
+  expect(log.snapshot().at(-1)?.costUsd).toBeUndefined()
+  expect(log.cost()).toEqual({
+    measured: 133,
+    priced: 129,
+    reported: 0,
+    usd: 64.5,
+  })
 })

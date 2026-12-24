@@ -15,62 +15,55 @@ import { Badge } from "@astrojs/starlight/components"
 
 ## FileHookContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L198)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L386)
 
 ### FileHookContext.event
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly event: FileHookEvent;
 ```
-
 
 ### FileHookContext.signal
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly signal: AbortSignal;
 ```
-
 
 ### FileHookContext.settings
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 readonly settings: Readonly<Record<string, SettingValue>>;
 ```
-
 
 关联类型: [FileHookEvent](/zh-cn/plugins/api/types/#filehookevent), [SettingValue](/zh-cn/plugins/api/types/#settingvalue).
 
 ## FileHookHandler
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L203)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L391)
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
-export type FileHookHandler = (context: FileHookContext) => FileHookPlan | void | Promise<FileHookPlan | void>;
+export type FileHookHandler = (
+  context: FileHookContext
+) => FileHookPlan | void | Promise<FileHookPlan | void>
 ```
-
 
 关联类型: [FileHookContext](/zh-cn/plugins/api/actions/#filehookcontext), [FileHookPlan](/zh-cn/plugins/api/types/#filehookplan).
 
 ## FormatterProvider
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L211)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L399)
 
 ### FormatterProvider.format
 
 支持宿主: <Badge text="Lite" variant="note" />
-
 
 ```ts
 format(input: FormatterInput): {
@@ -80,9 +73,9 @@ format(input: FormatterInput): {
 }>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `input` | `FormatterInput` | 是 |
+| 参数    | 类型             | 必填 |
+| ------- | ---------------- | ---- |
+| `input` | `FormatterInput` | 是   |
 
 返回值: `{     text: string; } &#124; Promise<{     text: string; }>`.
 
@@ -90,12 +83,19 @@ format(input: FormatterInput): {
 
 ## TableActionCapabilities
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L653)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L850)
+
+### TableActionCapabilities.ai
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+```ts
+readonly ai?: PluginAI;
+```
 
 ### TableActionCapabilities.eidos
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
-
 
 ```ts
 readonly eidos: {
@@ -104,11 +104,9 @@ readonly eidos: {
 };
 ```
 
-
 ### TableActionCapabilities.target
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
-
 
 ```ts
 readonly target: {
@@ -125,11 +123,9 @@ readonly target: {
 };
 ```
 
-
 ### TableActionCapabilities.connections
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
-
 
 ```ts
 readonly connections: {
@@ -140,11 +136,9 @@ readonly connections: {
 };
 ```
 
-
 ### TableActionCapabilities.task
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
-
 
 ```ts
 readonly task: {
@@ -159,17 +153,15 @@ readonly task: {
 };
 ```
 
-
-关联类型: [EidosTable](/zh-cn/plugins/api/eidos/#eidostable), [EidosConfig](/zh-cn/plugins/api/eidos/#eidosconfig), [TableActionRecord](/zh-cn/plugins/api/types/#tableactionrecord).
+关联类型: [PluginAI](/zh-cn/plugins/api/context/#pluginai), [EidosTable](/zh-cn/plugins/api/eidos/#eidostable), [EidosConfig](/zh-cn/plugins/api/eidos/#eidosconfig), [TableActionRecord](/zh-cn/plugins/api/types/#tableactionrecord).
 
 ## TableActionProvider
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L684)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L882)
 
 ### TableActionProvider.getItems
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
-
 
 ```ts
 getItems(context: {
@@ -179,9 +171,9 @@ getItems(context: {
 }): Promise<TableActionItem[]> | TableActionItem[];
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `context` | `{     readonly i18n: PluginI18n;     readonly signal: AbortSignal;     readonly capabilities: Pick<TableActionCapabilities, "eidos">; }` | 是 |
+| 参数      | 类型                                                                                                                                      | 必填 |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `context` | `{     readonly i18n: PluginI18n;     readonly signal: AbortSignal;     readonly capabilities: Pick<TableActionCapabilities, "eidos">; }` | 是   |
 
 返回值: `Promise<TableActionItem[]> &#124; TableActionItem[]`.
 
@@ -189,15 +181,14 @@ getItems(context: {
 
 支持宿主: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
-
 ```ts
 run(context: TableActionContext, itemId: string): Promise<void>;
 ```
 
-| 参数 | 类型 | 必填 |
-| --- | --- | --- |
-| `context` | `TableActionContext` | 是 |
-| `itemId` | `string` | 是 |
+| 参数      | 类型                 | 必填 |
+| --------- | -------------------- | ---- |
+| `context` | `TableActionContext` | 是   |
+| `itemId`  | `string`             | 是   |
 
 返回值: `Promise<void>`.
 

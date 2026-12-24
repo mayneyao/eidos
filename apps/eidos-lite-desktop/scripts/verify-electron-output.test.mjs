@@ -24,15 +24,27 @@ const cleanOutput = [
   "preload.js",
   "site-link-preload.cjs",
   "runtime-worker.js",
-  "pi-worker.js",
-  "plugin.md",
-  "eidos.md",
-  "skill-creator.md",
+  "pite-worker.js",
+  "skills/plugin/SKILL.md",
+  "skills/plugin/references/eidos-files.md",
+  "skills/plugin/references/models.md",
+  "skills/eidos/SKILL.md",
+  "skills/skill-creator/SKILL.md",
+  "skills/xmeta/SKILL.md",
+  "pite-skills/plugin/SKILL.md",
+  "pite-skills/plugin/references/eidos-files.md",
+  "pite-skills/plugin/references/models.md",
+  "pite-skills/eidos/SKILL.md",
+  "pite-skills/skill-creator/SKILL.md",
+  "pite-skills/xmeta/SKILL.md",
   "application-Ab-cD_e1.js",
   "automatic-sync-CtpZ3yCv.js",
   "automatic-sync-electron-smoke-DDe-8k5k.js",
-  "calendar-query-upgrade-BhHeVRcn.js",
   "compiler-d-fxUvkQ.js",
+  "contracts-AbCdEf12.js",
+  "manifest-AbCdEf12.js",
+  "query-AbCdEf12.js",
+  "read-trace-AbCdEf12.js",
   "dist-DpwEI01X.js",
   "encrypted-staging-smoke-T5mogOX5.js",
   "i18n-C4uJzVls.js",
@@ -51,6 +63,8 @@ const cleanOutput = [
   "plugin-file-mutations-CCCDorUg.js",
   "rolldown-runtime-C6GIJ8is.js",
   "rpc-Dd1a7k76.js",
+  "runtime-AbCdEf12.js",
+  "runtime-service-CwmtgL6b.js",
   "space-paths-BmPaz0yN.js",
   "vtab-resolver-Ce6ovDK6.js",
   "runtime-pool-CiiJNRl-.js",
@@ -69,7 +83,10 @@ async function fixture(t) {
   )
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   await Promise.all(
-    cleanOutput.map((name) => fs.writeFile(path.join(root, name), ""))
+    cleanOutput.map(async (name) => {
+      await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true })
+      await fs.writeFile(path.join(root, name), "")
+    })
   )
   return root
 }
@@ -143,5 +160,50 @@ test("still requires the fixed worker entries and rejects non-file outputs", asy
   await rejectsOutput(root, [
     /unexpected non-file outputs: fixtures/,
     /missing fixed output: graft-worker\.js/,
+  ])
+})
+
+test("requires every bundled skill reference and rejects extra skill content", async (t) => {
+  const root = await fixture(t)
+  await fs.unlink(path.join(root, "skills/plugin/references/eidos-files.md"))
+  await fs.writeFile(path.join(root, "skills/plugin/references/extra.md"), "")
+  await fs.mkdir(path.join(root, "skills/plugin/scripts"))
+  await rejectsOutput(root, [
+    /missing fixed output: skills\/plugin\/references\/eidos-files\.md/,
+    /unexpected non-file outputs: skills\/plugin\/scripts/,
+    /unexpected outputs: skills\/plugin\/references\/extra\.md/,
+  ])
+})
+
+test("requires the Pite worker skill bundle separately from legacy skills", async (t) => {
+  const root = await fixture(t)
+  await fs.unlink(path.join(root, "pite-skills/eidos/SKILL.md"))
+  await rejectsOutput(
+    root,
+    /missing fixed output: pite-skills\/eidos\/SKILL\.md/
+  )
+})
+
+test("rejects stale chunks renamed away in the current build", async (t) => {
+  const root = await fixture(t)
+  for (const name of [
+    "calendar-query-upgrade-ABCDEFGH.js",
+    "file-values-ABCDEFGH.js",
+  ]) {
+    await fs.writeFile(path.join(root, name), "")
+  }
+  await rejectsOutput(root, [
+    /unexpected outputs:.*calendar-query-upgrade-ABCDEFGH\.js/,
+    /unexpected outputs:.*file-values-ABCDEFGH\.js/,
+  ])
+})
+
+test("requires the runtime split chunks added by the current build", async (t) => {
+  const root = await fixture(t)
+  await fs.unlink(path.join(root, "runtime-AbCdEf12.js"))
+  await fs.unlink(path.join(root, "runtime-service-CwmtgL6b.js"))
+  await rejectsOutput(root, [
+    /expected exactly one runtime chunk, found 0/,
+    /expected exactly one runtime-service chunk, found 0/,
   ])
 })

@@ -2529,7 +2529,8 @@ export function registerIpc(
               systemFileThumbnail
                 ? (absolutePath, identity) =>
                     systemFileThumbnail!(absolutePath, identity, thumbnailSize)
-                : undefined
+                : undefined,
+              thumbnailSize
             )
           const leaseId = `eidos-lite-asset-${randomUUID()}`
           const expiresAtMs = Date.now() + ASSET_LEASE_TTL_MS
@@ -2586,7 +2587,7 @@ export function registerIpc(
             lease,
             ...(mediaUrl ? { mediaUrl } : {}),
             ...(resolved.bytes ? { bytes: resolved.bytes } : {}),
-            ...(resolved.kind === "local" && resolved.bytesMediaType
+            ...(resolved.bytesMediaType
               ? { bytesMediaType: resolved.bytesMediaType }
               : {}),
           }

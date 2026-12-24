@@ -8,6 +8,8 @@ Inspect the target with eidos_query. Use the active table when appropriate.
 Resolve field names and select options from its schema. Distinguish a saved
 view's matching rows from the entire table. Use total for counts and follow
 nextOffset when the task requires all rows.
+For conditional edits, filter first. Check every condition against the values
+in each returned row and use the rowId from that same row.
 
 Choose the smallest change that satisfies the request. Use a view for a
 different presentation of existing data, a formula for derived values, and

@@ -24,6 +24,8 @@ export const agentBridge: AgentBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.piPlugin, id, draft, action),
   piChangeSet: (space, id, undo) =>
     ipcRenderer.invoke(IPC_CHANNELS.piChangeSet, space, id, undo),
+  saveGeneratedImage: (space, image, target) =>
+    ipcRenderer.invoke(IPC_CHANNELS.saveGeneratedImage, space, image, target),
   piCommand: (id, command) =>
     ipcRenderer.invoke(IPC_CHANNELS.piCommand, id, command),
   piActivity: (space, channel, activity) =>

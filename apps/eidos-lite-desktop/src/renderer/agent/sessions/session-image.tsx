@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { GeneratedImage } from "./generated-actions"
 import { ImageIcon, X } from "lucide-react"
 import type { PiMessage, PiImage } from "../../../shared/agent/pi"
 import { useEidosLiteI18n } from "../../i18n"
@@ -20,21 +21,26 @@ export function SessionImage({
   message,
   index,
   source = false,
+  generated,
 }: {
   host: ImageHost
   message: PiMessage
   index: number
   source?: boolean
+  generated?: boolean
 }) {
   const { t } = useEidosLiteI18n()
   const button = useRef<HTMLButtonElement>(null)
   const { spaceId, sessionId, channel } = host
   const { entryId } = message
   const immediate = message.previewImages?.[index]
-  const [image, setImage] = useState<PiImage | null | undefined>(immediate)
+  const immediateSrc = immediate ? imageUrl(immediate) : undefined
+  const [loadedSrc, setLoadedSrc] = useState<string | null | undefined>()
   useEffect(() => {
     const node = button.current
-    if (immediate || !node || !entryId || !sessionId) return
+    if (immediateSrc) return
+    setLoadedSrc(undefined)
+    if (!node || !entryId || !sessionId) return
     let active = true
     let off: (() => void) | undefined
     function load() {
@@ -49,7 +55,9 @@ export function SessionImage({
           event.index !== index
         )
           return
-        setImage(event.image ?? null)
+        setLoadedSrc(
+          event.blobUrl ?? (event.image ? imageUrl(event.image) : null)
+        )
         off?.()
       })
       void window.eidosLite
@@ -62,7 +70,7 @@ export function SessionImage({
         })
         .catch(() => {
           if (active) {
-            setImage(null)
+            setLoadedSrc(null)
             off?.()
           }
         })
@@ -83,23 +91,28 @@ export function SessionImage({
       observer?.disconnect()
       off?.()
     }
-  }, [channel, spaceId, sessionId, entryId, index, immediate])
-  const src = image && imageUrl(image)
+  }, [channel, spaceId, sessionId, entryId, index, immediateSrc])
+  const src = immediateSrc ?? loadedSrc
   const label = t("Image") + " " + (entryId ? entryId + "-" : "") + (index + 1)
-  return (
+  const preview = (
     <button
       type="button"
       className={source ? "pi-source-image" : "pi-sent-image"}
       role={source ? "menuitem" : undefined}
       ref={button}
       aria-label={label}
-      title={image === null ? t("Unavailable") : label}
+      title={src === null ? t("Unavailable") : label}
       disabled={!src}
       onClick={() => src && host.preview(src)}
     >
       {src ? <img alt="" src={src} /> : <ImageIcon />}
       {source && <span>{label}</span>}
     </button>
+  )
+  return generated ? (
+    <GeneratedImage src={src}>{preview}</GeneratedImage>
+  ) : (
+    preview
   )
 }
 

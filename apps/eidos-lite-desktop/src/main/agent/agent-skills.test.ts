@@ -11,6 +11,32 @@ import { join } from "node:path"
 import { it, expect } from "vitest"
 import { AgentSkills } from "./agent-skills"
 
+it("keeps disabled Lite skills disabled and lists only Pite commands", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pite-skills-"))
+  try {
+    const file = join(dir, "prefs")
+    await writeFile(
+      file,
+      JSON.stringify([{ name: "lite:plugin", enabled: false }])
+    )
+    const store = new AgentSkills(file, join(dir, "skills"), rm)
+    expect((await store.list()).map((item) => item.name)).toEqual([
+      "pite:plugin",
+      "pite:eidos",
+      "pite:skill-creator",
+      "pite:xmeta",
+    ])
+    expect((await store.forTurn("/lite:plugin")).enabled).not.toContain(
+      "pite:plugin"
+    )
+    await store.list({ type: "toggle", name: "pite:plugin", enabled: true })
+    expect((await store.forTurn("/lite:plugin")).enabled).toContain(
+      "pite:plugin"
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 const source =
   "---\nname: brief\ndescription: >-\n  Short summary\n---\nSummarize in three lines."
 it("reads shared skills without editing them and prefers Eidos skills", async () => {
@@ -30,7 +56,7 @@ it("reads shared skills without editing them and prefers Eidos skills", async ()
     await expect(
       store.list({ type: "remove", name: "brief", previous: source })
     ).rejects.toThrow("read-only")
-    await store.list({ type: "toggle", name: "lite:plugin", enabled: false })
+    await store.list({ type: "toggle", name: "pite:plugin", enabled: false })
     await mkdir(join(root, "brief"), { recursive: true })
     await writeFile(
       join(root, "brief", "SKILL.md"),
@@ -54,7 +80,7 @@ it("keeps normal prompts and Space skills available with a broken global library
     await mkdir(folder, { recursive: true })
     await writeFile(join(folder, "SKILL.md"), source)
     expect((await store.forTurn("hello", space)).enabled).toContain(
-      "lite:eidos"
+      "pite:eidos"
     )
     expect((await store.forTurn("/brief", space)).body).toBeUndefined()
     expect(
@@ -157,11 +183,11 @@ it("persists skills and resolves only explicitly invoked, enabled instructions",
     const store = open()
     await Promise.all([
       store.list({ type: "save", source }),
-      store.list({ type: "toggle", name: "lite:plugin", enabled: false }),
+      store.list({ type: "toggle", name: "pite:plugin", enabled: false }),
     ])
     const restored = open()
     expect(await restored.forTurn("hello", undefined, "brief")).toEqual({
-      enabled: ["lite:eidos", "lite:skill-creator", "brief"],
+      enabled: ["pite:eidos", "pite:skill-creator", "pite:xmeta", "brief"],
     })
     expect((await restored.forTurn("/skill:brief notes")).body).toBe(
       "Summarize in three lines."
@@ -169,13 +195,13 @@ it("persists skills and resolves only explicitly invoked, enabled instructions",
     await expect(restored.list({ type: "save", source })).rejects.toThrow(
       "already exists"
     )
-    for (const name of ["../unsafe", "lite:plugin", "lite:eidos", "a b", "A"]) {
+    for (const name of ["../unsafe", "pite:plugin", "pite:eidos", "a b", "A"]) {
       await expect(
         restored.list({ type: "save", source: source.replace("brief", name) })
       ).rejects.toThrow()
     }
     await expect(
-      restored.list({ type: "remove", name: "lite:plugin" })
+      restored.list({ type: "remove", name: "pite:plugin" })
     ).rejects.toThrow()
     await restored.list({ type: "toggle", name: "brief", enabled: false })
     expect((await restored.forTurn("/brief")).body).toBeUndefined()
@@ -199,7 +225,7 @@ it("persists skills and resolves only explicitly invoked, enabled instructions",
       restored.list({ type: "remove", name: "brief", previous: source })
     ).rejects.toThrow("changed")
     await restored.list({ type: "remove", name: "brief", previous: updated })
-    expect(await open().list()).toHaveLength(3)
+    expect(await open().list()).toHaveLength(4)
     const target = join(dir, "external")
     await mkdir(target)
     await writeFile(join(target, "SKILL.md"), source.replace("brief", "eidos"))
@@ -208,7 +234,7 @@ it("persists skills and resolves only explicitly invoked, enabled instructions",
       folder: "eidos",
       body: "Summarize in three lines.",
     })
-    expect((await restored.forTurn("/lite:eidos")).body).toBeUndefined()
+    expect((await restored.forTurn("/pite:eidos")).body).toBeUndefined()
     await writeFile(
       path,
       JSON.stringify([
@@ -222,13 +248,13 @@ it("persists skills and resolves only explicitly invoked, enabled instructions",
       ])
     )
     expect((await restored.forTurn("/eidos")).enabled).not.toContain(
-      "lite:eidos"
+      "pite:eidos"
     )
-    await restored.list({ type: "toggle", name: "lite:eidos", enabled: true })
+    await restored.list({ type: "toggle", name: "pite:eidos", enabled: true })
     await restored.list({ type: "toggle", name: "eidos", enabled: false })
     expect((await restored.forTurn("/eidos")).body).toBeUndefined()
-    expect((await restored.forTurn("/lite:eidos")).enabled).toContain(
-      "lite:eidos"
+    expect((await restored.forTurn("/pite:eidos")).enabled).toContain(
+      "pite:eidos"
     )
     expect(await readFile(join(target, "SKILL.md"), "utf8")).toBe(
       source.replace("brief", "eidos")

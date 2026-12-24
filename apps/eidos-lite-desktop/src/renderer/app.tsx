@@ -90,6 +90,7 @@ import {
   ExplorerRootContextMenu,
 } from "./explorer-context-menu"
 import { ExplorerLayoutSwitch } from "./explorer-layout-switch"
+import { ShortcutButton, ShortcutHints } from "./shortcut-hints"
 import {
   EXPLORER_IGNORE_OPTIONS_STORAGE_KEY,
   readExplorerIgnoreOptions,
@@ -186,6 +187,7 @@ import {
 } from "./navigation-history"
 import { RecentFilesEmptyState } from "./recent-files-empty-state"
 import { textDraftLifecycle } from "./text-draft-lifecycle"
+import { PendingEditSaveRegistry } from "./pending-edit-saves"
 import { rendererPlatform } from "./renderer-platform"
 import {
   missingMarkdownNotePath,
@@ -234,6 +236,7 @@ import {
 import { SettingsPage } from "./settings-page"
 import { useWhatsNew, WhatsNewPage, releaseVersion } from "./whats-new"
 import { SidebarHelp } from "./sidebar-help"
+import { GETTING_STARTED_ENABLED, useGuide } from "./onboarding/use-guide"
 import { MobileGuide } from "./mobile-guide"
 import type { VersionInspection } from "./version-change-tree"
 import {
@@ -264,6 +267,7 @@ async function loadEidosFileWorkbench() {
 }
 
 const LazyEidosFileWorkbench = lazy(loadEidosFileWorkbench)
+const GettingStarted = lazy(() => import("./onboarding/guide"))
 const ExplorerFilterBar = lazy(async () => ({
   default: (await import("./explorer-filter-bar")).ExplorerFilterBar,
 }))
@@ -362,8 +366,6 @@ interface TitlebarNavigationProps {
   collapsed: boolean
   canGoBack: boolean
   canGoForward: boolean
-  keyboardShortcuts: EidosLiteKeyboardShortcuts
-  macos: boolean
   onToggle(): void
   onBack(): void
   onForward(): void
@@ -373,8 +375,6 @@ function TitlebarNavigation({
   collapsed,
   canGoBack,
   canGoForward,
-  keyboardShortcuts,
-  macos,
   onToggle,
   onBack,
   onForward,
@@ -383,32 +383,21 @@ function TitlebarNavigation({
   const label = collapsed
     ? t("Show Space Explorer")
     : t("Collapse Space Explorer")
-  const toggleShortcutLabel = workspaceShortcutLabel(
-    "toggle-sidebar",
-    macos,
-    keyboardShortcuts
-  )
   return (
     <nav
       className="titlebar-navigation"
       aria-label={t("Document navigation")}
       data-titlebar-navigation
     >
-      <button
-        type="button"
+      <ShortcutButton
+        command="toggle-sidebar"
         className="icon-button sidebar-toggle-button"
         data-sidebar-toggle={collapsed ? "open" : "close"}
         onClick={onToggle}
         aria-label={label}
-        aria-keyshortcuts={workspaceShortcutAriaKeyShortcuts(
-          "toggle-sidebar",
-          macos,
-          keyboardShortcuts
-        )}
-        title={shortcutTitle(label, toggleShortcutLabel)}
       >
         <PanelLeft />
-      </button>
+      </ShortcutButton>
       <button
         type="button"
         className="icon-button"
@@ -649,10 +638,6 @@ function syncQueueLabel(status: EidosSyncQueueStatus | null): string {
   return "Sync paused"
 }
 
-function shortcutTitle(label: string, shortcut: string): string {
-  return shortcut === "—" ? label : `${label} (${shortcut})`
-}
-
 function parentPath(entry: SpaceTreeEntry | null): string | null {
   if (!entry) return null
   if (entry.kind === "directory") return entry.relativePath
@@ -700,7 +685,6 @@ function Welcome({
 }) {
   const { t } = useEidosLiteI18n()
   const platform = appInfo?.platform ?? rendererPlatform()
-  const settingsShortcut = platform === "darwin" ? "⌘," : "Ctrl+,"
   return (
     <main
       className="welcome-shell"
@@ -708,16 +692,19 @@ function Welcome({
       data-welcome-ready={appInfo ? "true" : "false"}
     >
       <header className="welcome-titlebar">
-        <button
-          type="button"
-          className="icon-button welcome-settings-button"
-          onClick={onOpenSettings}
-          aria-label={t("Settings")}
-          aria-keyshortcuts={platform === "darwin" ? "Meta+," : "Control+,"}
-          title={`${t("Settings")} (${settingsShortcut})`}
+        <ShortcutHints
+          macos={platform === "darwin"}
+          shortcuts={DEFAULT_RENDERER_PREFERENCES.keyboardShortcuts}
         >
-          <Settings />
-        </button>
+          <ShortcutButton
+            command="settings"
+            className="icon-button welcome-settings-button"
+            onClick={onOpenSettings}
+            aria-label={t("Settings")}
+          >
+            <Settings />
+          </ShortcutButton>
+        </ShortcutHints>
       </header>
       <div className="welcome-body">
         <section className="welcome-copy" aria-labelledby="welcome-title">
@@ -913,21 +900,6 @@ function WorkspaceApp({
     macos,
     keyboardShortcuts
   )
-  const dockShortcutAria = workspaceShortcutAriaKeyShortcuts(
-    "toggle-right-sidebar",
-    macos,
-    keyboardShortcuts
-  )
-  const versionShortcutLabel = workspaceShortcutLabel(
-    "toggle-version",
-    macos,
-    keyboardShortcuts
-  )
-  const syncShortcutLabel = workspaceShortcutLabel(
-    "toggle-sync",
-    macos,
-    keyboardShortcuts
-  )
   const terminalShortcutLabel = workspaceShortcutLabel(
     "toggle-terminal",
     macos,
@@ -939,6 +911,7 @@ function WorkspaceApp({
     keyboardShortcuts
   )
   const [space, setSpace] = useState<SpaceSnapshot | null>(null)
+  const { setFirstRun, ...guide } = useGuide(space?.id)
   const [initialSpaceOpening, setInitialSpaceOpening] = useState(true)
   const [startupFailure, setStartupFailure] = useState(false)
   const [cachedFiles, setCachedFiles] = useState<CachedFile[]>([])
@@ -1092,6 +1065,11 @@ function WorkspaceApp({
   }, [space?.id, agentRoute?.sessionId, agentPluginEnabled])
   const [sessionFiles, setSessionFiles] = useState<string[]>([])
   const [fileToolbar, setFileToolbar] = useState<HTMLDivElement | null>(null)
+  const [chatSelection, setChatSelection] = useState<{
+    path: string
+    tableId: string
+    rowIds: readonly string[]
+  }>()
   const openChanges = useCallback(
     (entry = "changes") => {
       if (entry === "changes") setReviewTurn(undefined)
@@ -1196,11 +1174,26 @@ function WorkspaceApp({
       }),
     []
   )
+  // Body-draft flushes registered by pending editors (#457). Editors without
+  // a draft save never enter the registry and never gate navigation.
+  const pendingEditSaves = useRef(new PendingEditSaveRegistry())
+  // No host-level error surface here: the editor that owns the draft already
+  // shows its own save failure, and a stale global error must never linger
+  // after a later successful retry (#24/#26).
+  const flushPendingEditSaves = useCallback(async (): Promise<boolean> => {
+    if (!pendingEditSaves.current.hasSaves) return true
+    return pendingEditSaves.current.flush()
+  }, [])
   const updateEidosPendingEdit = useCallback(
-    (editorId: string, pending: boolean) => {
+    (
+      editorId: string,
+      pending: boolean,
+      save?: (() => Promise<boolean>) | null
+    ) => {
       const edits = automaticMaterializationFence.pending
       if (pending) edits.add(editorId)
       else edits.delete(editorId)
+      pendingEditSaves.current.update(editorId, pending, save)
       setEidosPendingEdits(edits.size > 0)
     },
     [automaticMaterializationFence]
@@ -1819,6 +1812,7 @@ function WorkspaceApp({
         automaticMaterializationFence.connect()
         setAutomaticMaterializationLocked(false)
         setEidosPendingEdits(false)
+        pendingEditSaves.current.clear()
       }
       materializationSpaceId.current = snapshot.id
       setSpace(snapshot)
@@ -1974,7 +1968,8 @@ function WorkspaceApp({
     void window.eidosLite
       .getAppInfo()
       .then(setAppInfo, (cause) => setError(errorMessage(cause)))
-    void window.eidosLite.getSpace(true).then(
+    const startupSpace = window.eidosLite.getSpace(true)
+    void startupSpace.then(
       (snapshot) => {
         if (!active) return
         if (snapshot && !receivedSpace) acceptSpaceSnapshot(snapshot)
@@ -1988,9 +1983,21 @@ function WorkspaceApp({
         }
       }
     )
-    void window.eidosLite
-      .listRecentSpaces()
-      .then(setRecentSpaces, (cause) => setError(errorMessage(cause)))
+    const recent = window.eidosLite.listRecentSpaces()
+    void recent.then(setRecentSpaces, (cause) => setError(errorMessage(cause)))
+    // Only a fresh welcome screen should lead into the tour. A restored
+    // workspace can arrive before its recent history is available.
+    void Promise.all([startupSpace, recent]).then(
+      ([initialSpace, entries]) => {
+        if (active)
+          setFirstRun(
+            (initial) => initial ?? (!initialSpace && !entries.length)
+          )
+      },
+      () => {
+        if (active) setFirstRun(false)
+      }
+    )
     const stop = window.eidosLite.onSpaceChanged((snapshot) => {
       receivedSpace = true
       setInitialSpaceOpening(false)
@@ -2017,6 +2024,7 @@ function WorkspaceApp({
     acceptSpaceSnapshot,
     refreshExternallyChangedEidosFiles,
     refreshMaterializedFiles,
+    setFirstRun,
   ])
 
   useEffect(() => {
@@ -2788,6 +2796,9 @@ function WorkspaceApp({
     ): Promise<boolean> => {
       if (entry.kind === "directory") return false
       if (fileOpenInFlight.current) return false
+      // Switching files must flush a pending record body draft first; a
+      // failed save keeps the current file/record open (#457).
+      if (!(await flushPendingEditSaves())) return false
       // Restoring the underlying editor on launch must preserve the Sessions surface.
       if (options.recordHistory !== false) leaveSessions()
       setPluginsVisible(false)
@@ -3140,6 +3151,7 @@ function WorkspaceApp({
       cachedFiles,
       activeSession,
       textPreview,
+      flushPendingEditSaves,
       leaveSessions,
       markdownFileEditingMode,
       htmlFileOpenMode,
@@ -3612,6 +3624,7 @@ function WorkspaceApp({
     applyNavigationLocation(initial.location)
 
     const handlePopState = (event: Event) => {
+      setChatSelection(undefined)
       const next = readNavigationHistory(space.id)
       navigationSnapshotRef.current = next
       setNavigationSnapshot(next)
@@ -3667,9 +3680,16 @@ function WorkspaceApp({
       ) {
         return
       }
+      // Flush a pending body draft before leaving via back/forward (#457).
+      if (pendingEditSaves.current.hasSaves) {
+        void (async () => {
+          if (await flushPendingEditSaves()) window.history.go(offset)
+        })()
+        return
+      }
       window.history.go(offset)
     },
-    [pathMutationBusy, space]
+    [flushPendingEditSaves, pathMutationBusy, space]
   )
 
   const closeVersionDiffRoute = useCallback(() => {
@@ -3755,7 +3775,7 @@ function WorkspaceApp({
     !mergeWorkbenchOpen &&
     !versionDiffRouteOpen &&
     !mobileGuideOpen
-      ? (name = "lite:skill-creator") => {
+      ? (name = "pite:skill-creator") => {
           setStartingSkill(name)
           openSessions(null)
         }
@@ -3844,6 +3864,14 @@ function WorkspaceApp({
     const handleKeyboardShortcut = (
       workspaceShortcut: EidosLiteShortcutCommand | "close-workspace-tab"
     ) => {
+      const tour = document.querySelector("dialog[data-onboarding][open]")
+      if (tour) {
+        if (workspaceShortcut === "toggle-side-chat")
+          tour
+            .querySelector<HTMLButtonElement>("[data-tour-side-chat]")
+            ?.click()
+        return
+      }
       if (workspaceShortcut === "close-workspace-tab") {
         if (
           pathDialog ||
@@ -4444,7 +4472,7 @@ function WorkspaceApp({
         builtins={[
           {
             id: "builtin.agent",
-            name: t("Agent"),
+            name: t("Pite"),
             description: t(
               "Chat about the current file or work across your Space in sessions."
             ),
@@ -4778,19 +4806,8 @@ function WorkspaceApp({
       data-sync-queue-state={hostedSyncQueueStatus?.state ?? "idle"}
       data-sync-drafts-pending={automaticDraftsWaiting || undefined}
       aria-label={t("Space activity")}
-      aria-keyshortcuts={workspaceShortcutAriaKeyShortcuts(
-        "toggle-version",
-        macos,
-        keyboardShortcuts
-      )}
-      title={
-        shortcutTitle(
-          t("Space activity"),
-          workspaceShortcutLabel("toggle-version", macos, keyboardShortcuts)
-        ) +
-        " · " +
-        shortcutTitle(syncStatus, syncShortcutLabel)
-      }
+      aria-description={syncStatus}
+      data-shortcut-hint=""
     >
       {mergeConflictCount ? (
         <GitMerge />
@@ -4931,8 +4948,6 @@ function WorkspaceApp({
       collapsed
       canGoBack={canGoBack}
       canGoForward={canGoForward}
-      keyboardShortcuts={keyboardShortcuts}
-      macos={macos}
       onToggle={toggleSidebar}
       onBack={() => navigateHistory(-1)}
       onForward={() => navigateHistory(1)}
@@ -5107,8 +5122,6 @@ function WorkspaceApp({
             collapsed={false}
             canGoBack={canGoBack}
             canGoForward={canGoForward}
-            keyboardShortcuts={keyboardShortcuts}
-            macos={macos}
             onToggle={toggleSidebar}
             onBack={() => navigateHistory(-1)}
             onForward={() => navigateHistory(1)}
@@ -5343,17 +5356,15 @@ function WorkspaceApp({
             </div>
           )}
           <div className="sidebar-footer-row">
-            <button
-              type="button"
+            <ShortcutButton
+              command="settings"
               className="sidebar-settings-button"
               data-sidebar-action="settings"
               aria-label={t("Settings")}
-              aria-keyshortcuts={macos ? "Meta+," : "Control+,"}
               onClick={() => void window.eidosLite.openSettings()}
-              title={`${t("Settings")} (${macos ? "⌘," : "Ctrl+,"})`}
             >
               <Settings aria-hidden="true" />
-            </button>
+            </ShortcutButton>
             <button
               type="button"
               className="sidebar-settings-button"
@@ -5384,6 +5395,9 @@ function WorkspaceApp({
             </button>
             <div className="sidebar-pages-target" ref={setSidebarPagesTarget} />
             <SidebarHelp
+              onGettingStarted={
+                GETTING_STARTED_ENABLED ? guide.show : undefined
+              }
               onFeedback={() => {
                 void window.eidosLite
                   .openExternalUrl(FEEDBACK_URL)
@@ -5692,41 +5706,30 @@ function WorkspaceApp({
             aria-label={t("Space actions")}
           >
             {terminalPluginEnabled ? (
-              <button
+              <ShortcutButton
                 ref={terminalToggleRef}
-                type="button"
+                command="toggle-terminal"
                 className="icon-button titlebar-tool-button"
                 data-titlebar-action="terminal"
                 aria-pressed={terminalPanelVisible || dockTerminal}
                 aria-label={t("Toggle terminal")}
-                aria-keyshortcuts={workspaceShortcutAriaKeyShortcuts(
-                  "toggle-terminal",
-                  macos,
-                  keyboardShortcuts
-                )}
                 onClick={toggleTerminalPanel}
-                title={shortcutTitle(
-                  t("Toggle terminal"),
-                  terminalShortcutLabel
-                )}
               >
                 <SquareTerminal />
-              </button>
+              </ShortcutButton>
             ) : null}
             {!sessionMode && versionAction}
             {!dockVisible && (
-              <button
-                type="button"
+              <ShortcutButton
+                command="toggle-right-sidebar"
                 className="icon-button titlebar-tool-button"
                 data-titlebar-action="workspace"
-                title={shortcutTitle(t("Workspace tabs"), dockShortcutLabel)}
-                aria-keyshortcuts={dockShortcutAria}
                 aria-label={t("Workspace tabs")}
                 disabled={mergeWorkbenchOpen}
                 onClick={toggleDock}
               >
                 <PanelRight />
-              </button>
+              </ShortcutButton>
             )}
           </div>
         </header>
@@ -6192,6 +6195,11 @@ function WorkspaceApp({
                   key={pluginEditor.ticket}
                   instance={pluginEditor}
                   onDraft={() => {}}
+                  onAskAgent={(id, text) => {
+                    if (!addToChat || space.id !== id) return false
+                    addToChat([], text)
+                    return true
+                  }}
                   tableRevision={activeFile.snapshot}
                   onOpenFile={(path) => {
                     const entry = findSpaceEntry(space.entries, path) ?? {
@@ -6280,6 +6288,12 @@ function WorkspaceApp({
                       }
                       focusRequestToken={fileSurfaceFocusRequestToken}
                       activeTableId={activeFile.tableId}
+                      selectedRowIds={
+                        chatSelection?.path === activeFile.relativePath &&
+                        chatSelection.tableId === activeFile.tableId
+                          ? chatSelection.rowIds
+                          : undefined
+                      }
                       activeViewId={
                         recordLocation?.path === activeFile.relativePath &&
                         recordLocation.tableId === activeFile.tableId
@@ -6339,7 +6353,18 @@ function WorkspaceApp({
                             : {}),
                         }
                         if (rowId === null) {
-                          closeRecordLocation(space.id, location)
+                          // Go back to the grid bypasses recordNavigation-
+                          // Location (history.back / replace), so flush a
+                          // pending body draft here first (#457); a failed
+                          // save keeps the inspected record open.
+                          if (pendingEditSaves.current.hasSaves) {
+                            void (async () => {
+                              if (await flushPendingEditSaves())
+                                closeRecordLocation(space.id, location)
+                            })()
+                          } else {
+                            closeRecordLocation(space.id, location)
+                          }
                           return
                         }
                         if (typeof current.location === "string") {
@@ -6574,7 +6599,10 @@ function WorkspaceApp({
       {agentPluginEnabled && (agentPanel || agentRoute) && (
         <AgentPanel
           key={"agent-panel:" + space.id}
-          onOpenPluginPage={navigatePluginPage}
+          onOpenPluginPage={(key) => {
+            dock.keepSideChatInFiles()
+            navigatePluginPage(key)
+          }}
           onOpenPluginInSidebar={openPluginInSidebar}
           onViewTurn={
             space.graft.available
@@ -6600,6 +6628,63 @@ function WorkspaceApp({
             }))
           )}
           {...delivery}
+          sideToolbar={dock.active?.kind === "side-chat" ? fileToolbar : null}
+          promoteSide={(id) => {
+            if (!agentRoute && activeDocumentPath) {
+              dock.open(
+                {
+                  kind: "file",
+                  resource: activeDocumentPath,
+                  title: activeDocumentPath.split("/").at(-1),
+                  target:
+                    recordLocation?.path === activeDocumentPath
+                      ? {
+                          tableId: recordLocation.tableId,
+                          rowId: recordLocation.rowId,
+                        }
+                      : undefined,
+                },
+                "chat:" + (id ?? "new")
+              )
+            }
+            openSessions(id)
+          }}
+          openMainReference={({ path, folder, tableId, rowIds, quote }) => {
+            dock.keepSideChatInFiles()
+            if (folder) {
+              showFiles("tree")
+              setSidebarCollapsed(false)
+              void navigateExplorerDirectory(path)
+              return
+            }
+            if (tableId) {
+              const target = tableReferenceTarget(tableId, rowIds)
+              recordNavigationLocation({
+                type: "record",
+                path,
+                tableId,
+                rowId: target.rowId,
+              })
+              if (target.rowIds)
+                setChatSelection({ path, tableId, rowIds: target.rowIds })
+              return
+            }
+            recordNavigationLocation(path)
+            setMarkdownNavigationTarget(
+              quote
+                ? {
+                    relativePath: path,
+                    requestId: Date.now(),
+                    textSearch: {
+                      requestId: crypto.randomUUID(),
+                      query: quote,
+                      start: 0,
+                      end: quote.length,
+                    },
+                  }
+                : null
+            )
+          }}
           openReference={(ref) =>
             selectTab(
               ref.folder
@@ -6641,8 +6726,6 @@ function WorkspaceApp({
             onSessionFiles: setSessionFiles,
             open: selectTab,
             toggle: toggleDock,
-            toggleTitle: shortcutTitle(t("Workspace tabs"), dockShortcutLabel),
-            toggleShortcut: dockShortcutAria,
             host: inspectorHost,
             active: dockVisible ? dock.active : undefined,
           }}
@@ -6655,13 +6738,6 @@ function WorkspaceApp({
         dock.browserPages.length > 0 ||
         dock.pluginPages.length > 0) && (
         <WorkspaceTabs
-          newTabShortcut={
-            workspaceShortcutLabel(
-              "new-workspace-tab",
-              macos,
-              keyboardShortcuts
-            ) ?? undefined
-          }
           hidden={!dockVisible}
           dock={dock}
           fileToolbarRef={setFileToolbar}
@@ -7332,6 +7408,11 @@ function WorkspaceApp({
           }}
         />
       ) : null}
+      {guide.step !== null && space && (
+        <Suspense fallback={null}>
+          <GettingStarted initialStep={guide.step} onClose={guide.close} />
+        </Suspense>
+      )}
       {quickOpen && space ? (
         <QuickOpen
           key={"quick-open:" + space.id}
@@ -7410,7 +7491,9 @@ function WorkspaceApp({
   )
   return (
     <WebLinkProvider key={space.id} open={dock.open}>
-      <AddToChat.Provider value={addToChat}>{workbench}</AddToChat.Provider>
+      <ShortcutHints macos={macos} shortcuts={keyboardShortcuts}>
+        <AddToChat.Provider value={addToChat}>{workbench}</AddToChat.Provider>
+      </ShortcutHints>
     </WebLinkProvider>
   )
 }

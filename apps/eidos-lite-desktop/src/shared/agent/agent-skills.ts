@@ -1,8 +1,24 @@
 import type { AgentToolUI } from "@eidos.space/plugin-sdk"
+import builtinSkillFilesData from "./builtin-skill-files.json"
+
 export const skillLimit = 64 * 1024
-export const builtins = ["plugin", "eidos", "skill-creator"]
-export const builtinCommand = (name: string) => "lite:" + name
+export type BuiltinSkill = keyof typeof builtinSkillFilesData
+export const builtinSkillFiles: Readonly<Record<string, readonly string[]>> =
+  builtinSkillFilesData
+export const builtins: string[] = Object.keys(builtinSkillFiles)
+export const builtinCommand = (name: string) => "pite:" + name
 export const builtinCommands = builtins.map(builtinCommand)
+export function isBuiltinSkill(name: string): name is BuiltinSkill {
+  return Object.prototype.hasOwnProperty.call(builtinSkillFiles, name)
+}
+// Read older session blocks and preferences without rewriting the user's files.
+export function canonicalSkill(name: string) {
+  const legacy = name.startsWith("lite:") ? name.slice(5) : undefined
+  return legacy && isBuiltinSkill(legacy) ? builtinCommand(legacy) : name
+}
+export function canonicalPrompt(text: string) {
+  return text.replace(/^\/(skill:)?lite:(?=\S)/, "/$1pite:")
+}
 export type SkillInfo = {
   plugin?: string
   spaceId?: string

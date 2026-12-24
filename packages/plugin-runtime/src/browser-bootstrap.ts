@@ -56,8 +56,11 @@ export type BrowserBinding = {
   sidebarFileOpen?: boolean
   capabilities?: ViewCapability[]
   connections?: boolean
+  ai?: boolean
+  eidosFiles?: boolean
   explorer?: ExplorerState
   agent?: boolean
+  askAgent?: boolean
   agentDatabase?: boolean
   sidecar?: boolean
 } & (
@@ -266,6 +269,16 @@ export function bootstrap(
         },
         method === "ui.exportFile" ||
           [
+            "ai.classify",
+            "ai.generateImage",
+            "eidosFiles.open",
+            "eidosFiles.read",
+            "eidosFiles.createTable",
+            "eidosFiles.addField",
+            "eidosFiles.insert",
+            "eidosFiles.update",
+            "eidosFiles.delete",
+            "eidosFiles.readAttachment",
             "background.requestDevice",
             "background.start",
             "background.request",
@@ -403,6 +416,11 @@ export function bootstrap(
     i18n,
     presentation: { mode: binding.embedded ? "embedded" : "standalone" },
     capabilities: {
+      askAgent:
+        binding.askAgent && !binding.embedded && binding.kind === "eidos"
+          ? (skillId, context) =>
+              call<void>("agent.askSkill", { skillId, context })
+          : undefined,
       agentDatabase: binding.agentDatabase
         ? {
             status: () => call("agent.database", { action: "status" }),
@@ -713,6 +731,27 @@ export function bootstrap(
               : undefined,
           }
         : undefined,
+      eidosFiles:
+        binding.eidosFiles && !binding.embedded
+          ? {
+              open: (input) => call("eidosFiles.open", input),
+              read: (input) => call("eidosFiles.read", input),
+              createTable: (input) => call("eidosFiles.createTable", input),
+              addField: (input) => call("eidosFiles.addField", input),
+              insert: (input) => call("eidosFiles.insert", input),
+              update: (input) => call("eidosFiles.update", input),
+              delete: (input) => call("eidosFiles.delete", input),
+              readAttachment: (input) =>
+                call("eidosFiles.readAttachment", input),
+            }
+          : undefined,
+      ai:
+        binding.ai && !binding.embedded
+          ? {
+              classify: (input) => call("ai.classify", input),
+              generateImage: (input) => call("ai.generateImage", input),
+            }
+          : undefined,
       connections: binding.connections
         ? {
             isConfigured: (connection) =>

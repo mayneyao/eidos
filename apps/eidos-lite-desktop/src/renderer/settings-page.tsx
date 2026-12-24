@@ -771,7 +771,7 @@ export function SettingsPage() {
                     <ModelSettings />
                   </Suspense>
                 ) : (
-                  <p>{t("Enable Agent to manage models.")}</p>
+                  <p>{t("Enable Pite to manage models.")}</p>
                 )}
               </section>
             )}

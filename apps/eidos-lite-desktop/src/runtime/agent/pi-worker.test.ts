@@ -8,6 +8,27 @@ import { expect, it, vi } from "vitest"
 import { validPiCommand, type PiEvent } from "../../shared/agent/pi"
 import type { SessionRequest } from "../../shared/agent/pi"
 import { SessionRouter } from "../../main/agent/session-router"
+import { queryRecords } from "./messages"
+
+it("pairs IDs with the corresponding values on each model query page", () => {
+  const page = {
+    columns: ["任务"],
+    total: 3,
+    rowIds: ["z", "a"],
+    rows: [["同步"], ["筛选"]],
+  }
+  expect(queryRecords(JSON.stringify(page))).toEqual({
+    columns: page.columns,
+    total: 3,
+    rows: [
+      { rowId: "z", values: ["同步"] },
+      { rowId: "a", values: ["筛选"] },
+    ],
+  })
+  expect(() =>
+    queryRecords(JSON.stringify({ ...page, rowIds: ["a"] }))
+  ).toThrow(/IDs/)
+})
 
 const sessionTools = [
   "session_create",
@@ -387,7 +408,15 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
                               arguments: JSON.stringify({
                                 name: "Timer",
                                 ...(requests.length === 5
-                                  ? { kind: "page" }
+                                  ? {
+                                      kind: "page",
+                                      ai: ["generateImage"],
+                                      eidosFiles: {
+                                        read: true,
+                                        write: true,
+                                        attachments: true,
+                                      },
+                                    }
                                   : {
                                       kind: "file",
                                       extensions: [".png", ".jpg"],
@@ -535,7 +564,16 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       JSON.parse(requests[0])
         .tools.map((t: { function: { name: string } }) => t.function.name)
         .sort()
-    ).toEqual(["eidos_query", "find", "grep", "ls", "read", ...sessionTools])
+    ).toEqual([
+      "eidos_query",
+      "find",
+      "generate_image",
+      "grep",
+      "ls",
+      "read",
+      ...sessionTools,
+      "xmeta_query",
+    ])
     expect(requests[0]).not.toContain("private notes")
     const basePrompt = JSON.parse(requests[0]).messages[0].content
     expect(basePrompt).toContain("Current Space")
@@ -652,12 +690,15 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "eidos_mutate",
       "eidos_query",
       "find",
+      "generate_image",
       "grep",
       "ls",
       "organize",
       "read",
       ...sessionTools,
       "write",
+      "xmeta_mutate",
+      "xmeta_query",
     ])
     const orphan = new PiAgent(dir, dir, (e) => events.push(e))
     for (const worker of [orphan, agent]) {
@@ -691,14 +732,23 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       JSON.parse(requests[3])
         .tools.map((t: { function: { name: string } }) => t.function.name)
         .sort()
-    ).toEqual(["eidos_query", "find", "grep", "ls", "read", ...sessionTools])
+    ).toEqual([
+      "eidos_query",
+      "find",
+      "generate_image",
+      "grep",
+      "ls",
+      "read",
+      ...sessionTools,
+      "xmeta_query",
+    ])
     expect(events).toContainEqual({ type: "stopped" })
     expect(events.at(-1)).toMatchObject({ type: "ready" })
     await agent.run({ type: "open", id: null })
     const build = {
       type: "send",
       model: "fixture/test",
-      text: "/lite:plugin Build a timer",
+      text: "/pite:plugin Build a page for generating posters from prompts",
     } as const
     await agent.run(build)
     expect(
@@ -707,30 +757,50 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
         .sort()
     ).toEqual([
       "build_plugin",
+      "edit_plugin",
       "eidos_query",
       "find",
+      "generate_image",
       "grep",
       "ls",
       "read",
       ...sessionTools,
+      "xmeta_query",
     ])
     const first = events.at(-1)
     if (first?.type !== "ready") throw Error("Expected built plugin")
-    expect(first.artifact).toMatchObject({ revision: 1, kind: "page" })
+    expect(first.artifact).toMatchObject({
+      revision: 1,
+      kind: "page",
+      ai: ["generateImage"],
+    })
+    expect(requests[5]).toContain("Requested model operations: generateImage")
+    expect(
+      events
+        .filter((e) => e.type === "tool-progress")
+        .map((e) => e.progress?.phase)
+    ).toEqual(expect.arrayContaining(["writing", "compiling", "built"]))
+    expect(requests[4]).toContain("await doc.observe")
     expect(requests[4]).toContain("fs.getUrl()")
     expect(requests[4]).toContain("Theme-aware UI for Page and File Views")
     expect(requests[4]).toContain("var(--eidos-background, Canvas)")
     expect(requests[4]).toContain("var(--eidos-surface-selected)")
     expect(requests[4]).toContain("var(--eidos-accent)")
     expect(requests[5]).toContain("Page View, navigation")
-    expect(first.skill).toBe("lite:plugin")
+    expect(first.skill).toBe("pite:plugin")
     expect(first.messages[0].text).toBe(build.text)
     expect(requests[4]).toContain("Use build_plugin to deliver")
     expect(requests[4]).not.toContain(process.cwd())
+    expect(requests[4]).toContain("skills/plugin/references/eidos-files.md")
+    expect(requests[4]).not.toContain("readAttachment")
     await agent.run({ type: "open", id: ready.id })
     await agent.run({ type: "open", id: first.id })
     expect(events.at(-1)).toMatchObject({
       type: "ready",
+      artifact: {
+        ai: ["generateImage"],
+        eidosFiles: { read: true, write: true, attachments: true },
+      },
       messages: expect.arrayContaining([
         expect.objectContaining({
           activity: expect.objectContaining({
@@ -742,9 +812,16 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       ]),
     })
     await agent.run({ ...build, text: "改成图片打开方式的 File View" })
+    expect(JSON.parse(requests[6]).messages[0].content).toContain(
+      "skills/plugin/references/eidos-files.md"
+    )
+    expect(requests[6]).not.toContain("readAttachment")
+    expect(requests[6]).not.toContain('variant:"thumbnail"')
     expect(requests[7]).toContain("File View, file/open, read-only: .png, .jpg")
     const second = events.at(-1)
     if (second?.type !== "ready") throw Error("Expected updated plugin")
+    expect(second.artifact?.ai).toBeUndefined()
+    expect(second.artifact?.eidosFiles).toBeUndefined()
     expect(second.artifact).toMatchObject({
       revision: 2,
       id: first.artifact?.id,
@@ -759,7 +836,16 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       JSON.parse(requests[8])
         .tools.map((t: { function: { name: string } }) => t.function.name)
         .sort()
-    ).toEqual(["eidos_query", "find", "grep", "ls", "read", ...sessionTools])
+    ).toEqual([
+      "eidos_query",
+      "find",
+      "generate_image",
+      "grep",
+      "ls",
+      "read",
+      ...sessionTools,
+      "xmeta_query",
+    ])
     expect(events.at(-1)).toMatchObject({
       capabilities: {
         "fixture/vision": {
@@ -980,14 +1066,24 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
         (t: { function: { name: string } }) => t.function.name
       )
     ).not.toContain("bash")
-    await agent.run({ ...build, text: "/lite:plugin Build Neon theme" })
-    expect(requests.at(-2)).toContain("kind=theme")
+    await agent.run({ ...build, text: "/pite:plugin Build Neon theme" })
+    const themeRequest = JSON.parse(requests.at(-2)!)
+    const themeContent = themeRequest.messages.at(-1).content
+    const themePrompt =
+      typeof themeContent === "string"
+        ? themeContent
+        : themeContent
+            .map((part: { type?: string; text?: string }) =>
+              part.type === "text" ? (part.text ?? "") : ""
+            )
+            .join("")
+    expect(themePrompt).toContain('kind="theme"')
     expect(requests.at(-1)).toContain("Install and apply")
     expect(events.at(-1)).toMatchObject({
       type: "ready",
       artifact: { kind: "theme", name: "Neon" },
     })
-    await agent.run({ ...build, text: "/lite:plugin" })
+    await agent.run({ ...build, text: "/pite:plugin" })
     await agent.run({
       ...build,
       text: "/lite:eidos Inspect tables",
@@ -1001,8 +1097,17 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       tableRequest.tools
         .map((tool: { function: { name: string } }) => tool.function.name)
         .sort()
-    ).toEqual(["eidos_query", "find", "grep", "ls", "read", ...sessionTools])
-    expect(events.at(-1)).toMatchObject({ type: "ready", skill: "lite:eidos" })
+    ).toEqual([
+      "eidos_query",
+      "find",
+      "generate_image",
+      "grep",
+      "ls",
+      "read",
+      ...sessionTools,
+      "xmeta_query",
+    ])
+    expect(events.at(-1)).toMatchObject({ type: "ready", skill: "pite:eidos" })
     await agent.run(
       { ...build, text: "/brief notes", access: "read" },
       { enabled: ["brief"], body: "Summarize in three lines." }
@@ -1028,12 +1133,12 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
     const ids = [ready.id, secondChat.id]
     await agent.run({
       ...build,
-      text: "/lite:skill-creator",
+      text: "/pite:skill-creator",
       access: "read",
     })
     expect(events.at(-1)).toMatchObject({
       type: "ready",
-      skill: "lite:skill-creator",
+      skill: "pite:skill-creator",
     })
     const creator = JSON.parse(requests.at(-1)!)
     expect(creator.tools).toEqual(tableRequest.tools)
@@ -1059,14 +1164,14 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
     await agent.run(
       { ...build, text: "/plugin install", access: "read" },
       {
-        enabled: ["plugin", "lite:plugin"],
+        enabled: ["plugin", "pite:plugin"],
         folder: "plugin",
         body: "Global instructions.",
       }
     )
     expect(events.at(-1)).toMatchObject({ skill: "plugin" })
     expect(JSON.parse(requests.at(-1)!).tools).toEqual(tableRequest.tools)
-    await agent.run({ ...build, text: "/lite:chat" })
+    await agent.run({ ...build, text: "/pite:chat" })
     expect(events.at(-1)).toMatchObject({ skill: undefined })
     const before = requests.length
     cleanupCalls.push({
@@ -1078,7 +1183,8 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
     expect(requests[before + 1]).not.toContain("Global instructions.")
     const inspectionTools = tableRequest.tools.filter(
       (tool: { function: { name: string } }) =>
-        !sessionTools.includes(tool.function.name)
+        !sessionTools.includes(tool.function.name) &&
+        tool.function.name !== "generate_image"
     )
     expect(JSON.parse(requests[before + 1]).tools).toEqual(inspectionTools)
     expect(requests[before + 2]).toContain("A sample")
@@ -1196,7 +1302,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       JSON.parse(requests.at(-1)!)
         .tools.map((tool: { function: { name: string } }) => tool.function.name)
         .sort()
-    ).toEqual(["eidos_query", "find", "grep", "ls", "read"])
+    ).toEqual(["eidos_query", "find", "grep", "ls", "read", "xmeta_query"])
     const router = new SessionRouter()
     const logs: PiEvent[] = []
     const parentLog: PiEvent[] = []
@@ -1345,7 +1451,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
     await reopened.run({ type: "delete-archived", ids: ["../models.json"] })
     expect(otherEvents.at(-1)).toMatchObject({ deleted: [], failed: true })
     await reopened.run({ type: "open", id: null })
-    await reopened.run({ ...build, text: "/lite:plugin Simulate output limit" })
+    await reopened.run({ ...build, text: "/pite:plugin Simulate output limit" })
     const limited = otherEvents.at(-1)
     if (limited?.type !== "ready" || !limited.id)
       throw Error("Missing limited session")
@@ -1357,7 +1463,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
     expect(otherEvents.at(-1)).toMatchObject({
       type: "ready",
       truncated: true,
-      skill: "lite:plugin",
+      skill: "pite:plugin",
     })
   } finally {
     server.closeAllConnections()

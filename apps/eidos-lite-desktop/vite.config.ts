@@ -22,39 +22,62 @@ import {
 import { resolveSparkPublicKey } from "./scripts/spark-key-policy.mjs"
 
 import { withStartupShell } from "./src/main/startup-document"
-import { builtins } from "./src/shared/agent/agent-skills"
+import { builtinSkillFiles, builtins } from "./src/shared/agent/agent-skills"
 
 const appRoot = path.dirname(fileURLToPath(import.meta.url))
+const piteRoot = path.resolve(appRoot, "../../packages/pite")
+const piteBuiltinSkillFiles = JSON.parse(
+  readFileSync(
+    path.join(piteRoot, "src/skills/builtin-skill-files.json"),
+    "utf8"
+  )
+) as Record<string, string[]>
 
+// xmeta is canonical in packages/pite/skills/xmeta. The legacy Pi worker
+// reads its bundled copy from skills/<name>, so emit that asset from the
+// shared Pite source instead of a Lite-local duplicate.
 // Pi's provider modules include CommonJS and dynamic imports. Emit a self-contained
 // worker so the desktop package doesn't need a second production node_modules tree.
 function piWorker(): Plugin {
   return {
     name: "lite-pi-worker",
     async generateBundle() {
-      const entry = path.join(appRoot, "src/runtime/agent/pi-worker.ts")
-      this.addWatchFile(entry)
       for (const name of builtins) {
-        const skill = path.join(
-          appRoot,
-          "src/runtime/agent/skills",
-          name,
-          "SKILL.md"
-        )
-        this.addWatchFile(skill)
-        this.emitFile({
-          type: "asset",
-          fileName: name + ".md",
-          source: readFileSync(skill),
-        })
+        for (const file of ["SKILL.md", ...builtinSkillFiles[name]]) {
+          const skill =
+            name === "xmeta"
+              ? path.join(piteRoot, "skills", name, file)
+              : path.join(appRoot, "src/runtime/agent/skills", name, file)
+          this.addWatchFile(skill)
+          this.emitFile({
+            type: "asset",
+            fileName: path.posix.join("skills", name, file),
+            source: readFileSync(skill),
+          })
+        }
       }
+      for (const [name, references] of Object.entries(piteBuiltinSkillFiles)) {
+        for (const file of ["SKILL.md", ...references]) {
+          const skill = path.join(piteRoot, "skills", name, file)
+          this.addWatchFile(skill)
+          this.emitFile({
+            type: "asset",
+            fileName: path.posix.join("pite-skills", name, file),
+            source: readFileSync(skill),
+          })
+        }
+      }
+      // Single shared worker hosting the multiplexed Pite daemon and the
+      // legacy PiAgent chat channels; no per-tab worker bundle.
+      const entry = path.join(appRoot, "src/runtime/agent/pite-worker.ts")
+      this.addWatchFile(entry)
       const result = await bundlePiWorker(entry)
       for (const input of Object.keys(result.metafile.inputs))
         if (!input.includes("node_modules/"))
           this.addWatchFile(path.resolve(input))
       this.emitFile({
         type: "asset",
-        fileName: "pi-worker.js",
+        fileName: "pite-worker.js",
         source: result.outputFiles[0].contents,
       })
     },
@@ -121,6 +144,28 @@ const aliases = [
   ...eidosFileUiSourceAliases(),
   ...markdownEditorSourceAliases(),
   {
+    find: "@eidos.space/pite/client",
+    replacement: path.resolve(appRoot, "../../packages/pite/src/client.ts"),
+  },
+  {
+    find: "@eidos.space/pite/protocol",
+    replacement: path.resolve(
+      appRoot,
+      "../../packages/pite/src/protocol/index.ts"
+    ),
+  },
+  {
+    find: "@eidos.space/pite/hosts",
+    replacement: path.resolve(
+      appRoot,
+      "../../packages/pite/src/hosts/index.ts"
+    ),
+  },
+  {
+    find: "@eidos.space/pite",
+    replacement: path.resolve(appRoot, "../../packages/pite/src/index.ts"),
+  },
+  {
     find: "@eidos.space/eidos-file/node-sqlite",
     replacement: path.resolve(
       appRoot,
@@ -159,6 +204,22 @@ export default defineConfig(({ mode, command }) => {
       "EIDOS_LITE_GRAFT_SDK_PATH"
     ).EIDOS_LITE_GRAFT_SDK_PATH
     configureDevelopmentGraftSdk(process.env, sdkPath)
+    // Only a launch with no external dev profile/switch may adopt the
+    // `.env*` opt-in; an externally supplied profile never inherits it.
+    if (
+      process.env.EIDOS_LITE_DEV_USER_DATA === undefined &&
+      process.env.EIDOS_LITE_DEV_USE_PI_PROVIDERS === undefined
+    ) {
+      const fileEnv = loadEnv(mode, appRoot, "EIDOS_LITE_DEV_")
+      for (const key of [
+        "EIDOS_LITE_DEV_USER_DATA",
+        "EIDOS_LITE_DEV_USE_EIDOS_PROVIDERS",
+      ] as const) {
+        if (process.env[key] === undefined && fileEnv[key] !== undefined) {
+          process.env[key] = fileEnv[key]
+        }
+      }
+    }
   }
   const defaultEnvironment: EidosLiteEnvironmentName =
     mode === "eidos-production" || mode === "eidos-release"

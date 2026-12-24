@@ -1,8 +1,104 @@
-# Eidos Plugins — API 3.21
+# Eidos Plugins — API 3.22
 
 Status: Normative source-tree contract; release availability is determined by the installed host
 
-Plugin API: 3.21.0
+Plugin API: 3.22.0
+
+## Default models
+
+Standalone Eidos file views with approved skills may call `ctx.capabilities.askAgent(skillId, context)` to propose a side chat draft. Lite verifies the declared skill against the current approved package in this Space, prefixes the fully qualified command and previews the context (1–12,000 characters). Adding a draft requires a user action. The call does not send a message.
+
+Lite API 3.22 plugins may declare `classify`, `generateImage` or both in a
+nonempty, duplicate-free `ai` array. Each Space must approve the current package
+hash. Non-embedded Views and running actions may invoke approved operations on
+`ctx.capabilities.ai`. Calls use the current user-selected classification or
+image default. Plugins cannot override the model or read credentials. Missing
+defaults reject the call without falling back to chat. Classification accepts
+JSON object state and named choice, score or bool questions and returns answers
+under the same keys. Image generation accepts a text prompt and optional
+reference images and returns generated images with MIME types and base64 data.
+Neither operation writes files automatically.
+
+## Eidos file access and attachments
+
+Standalone Page and File Views may declare `eidosFiles` with `read`, `write`
+and `attachments` flags, each either omitted or `true`. At least one flag is
+required, and `write` or `attachments` require `read`. This declaration
+requires Plugin API 3.22.0 or newer. Approving the package hash for a Space
+grants `ctx.capabilities.eidosFiles` for existing `.eidos` files in that Space
+without another prompt when a View opens. Install or enablement review MUST
+disclose the declared `.eidos` and attachment scope. Disabling, uninstalling
+or updating the plugin revokes it. Embedded Views, result-only pages,
+extensions, actions, backgrounds and other hosts do not receive `eidosFiles`.
+
+The grant covers structured `.eidos` access and linked File-field attachments.
+It does not grant arbitrary non-Eidos Space files, a raw SQLite connection,
+access to the private `.eidos` or `.graft` directories, model access or
+network origins. Every operation revalidates enablement, the current package
+hash, installation hash and the owning window and Space. Paths must be
+Space-relative and resolve to ordinary local `.eidos` files without symbolic
+links.
+
+`open({path})` returns the path, file ID, revision and tables with field IDs,
+names, types, writable flags and safe property snapshots. `read({path, table,
+fields?, offset?, limit?})` returns up to 100 rows, the total count, field
+schema and the revision observed during the read. Use exact table and field
+names and select 1–48 unique fields. If a table has more than 48 fields,
+`fields` is required. Rows contain IDs and typed values. File fields return
+attachment metadata `{id, name, mimeType, size}` without bytes. Relation and
+multi-select values are string arrays. A changed file during a read MUST
+fail with `STALE_REVISION`.
+
+With `write`, `createTable({path, expected, name, fields?})`,
+`addField({path, expected, table, field})`,
+`insert({path, expected, table, values})`,
+`update({path, expected, table, rowId, values})` and
+`delete({path, expected, table, rowIds})` mutate rows and limited schema
+through the Eidos Runtime. Every write carries the `fileId` and `revision`
+from the latest successful read or write. The host MUST check that identity
+and revision before committing and reject mismatches with `STALE_REVISION`.
+`createTable` accepts 0–16 simple writable fields (and `addField` adds one) from `text`, `number`,
+`integer`, `checkbox`, `date`, `datetime`, `url`, `select`, `multi-select`,
+`rating`, `file` and `relation`. Relation fields require their property.
+Formula and lookup creation, field updates, and table or field deletion are
+not exposed. Row writes accept at most 48 fields and 4 MiB of encoded values
+or JSON. `delete` accepts 1–100 distinct row IDs. Successful row mutations
+return the row ID or deleted count and the resulting revision.
+
+With `attachments`, `readAttachment({path, table, rowId, field, index?,
+variant?})` reads one File-field attachment. The default index is 0 and the
+first eight entries are addressable. `variant` defaults to `original`, which
+returns metadata and verified base64 bytes up to 16 MiB for a local managed
+attachment or the verified bytes of a canonical inline image (at most 1 MiB
+by File Format). Remote `https:` links are not fetched by `eidosFiles` and fail
+with `UNSUPPORTED_API`. `thumbnail` returns a host-generated raster thumbnail
+up to 128 KiB for local or inline images; unsupported media may fail and
+callers must fall back to the attachment name. Attachment bytes are never
+included in `read()` rows.
+
+When `write` and `attachments` are both granted, `insert` and `update` may set
+a File field to up to eight `{name, data}` inputs using canonical base64. All
+new attachments for one row may total at most 16 MiB. The host detects the
+actual media type and imports the bytes into managed attachment storage. The
+revision check, attachment import and row mutation run under one Space
+mutation gate. If validation or the row mutation fails, newly imported files
+are removed so the write leaves no orphaned attachments.
+
+## Reference image generation
+
+`ctx.capabilities.ai.generateImage({prompt, references?})` accepts an optional
+array of 1–4 reference images `{mimeType, data}` in PNG, JPEG, WebP or GIF
+format, up to 16 MiB total. The selected default image model must accept image
+input. Otherwise the call fails with `DEPENDENCY_MISSING` instead of falling
+back to another model.
+
+Approval of the `ai` declaration covers calls that use the current default
+models. Before sending any request with reference images to an external model
+provider, the host MUST ask for separate confirmation for that call and MUST
+not invoke the provider when confirmation is declined. The confirmation
+discloses the prompt, reference count and possible charges. Plain
+text-to-image calls do not show this per-call confirmation. Plugins cannot
+override the model, read credentials or write files automatically.
 
 ## Concurrent activity
 
@@ -41,6 +137,14 @@ ordinary writable turns may supply final visible user and assistant text (up to
 these events.
 
 ## Request usage
+
+API 3.22 metrics observers may also receive `costUsd` and `costSource` on
+measured requests. Provider-reported totals (`provider`) take precedence over
+Pi estimates (`catalog`). Missing prices are unknown. Session `cost` covers
+all measured main-chat requests on this branch, including those outside the
+128-request window. `usd` sums priced requests, `measured` counts samples,
+`priced` counts samples with a price, and `reported` counts provider totals.
+Separate tool and subagent charges are excluded. Estimates may differ from bills.
 
 Starting with API 3.19, approved activity observers declaring `agent.metrics` may
 receive `AgentSessionActivity.requests` for up to 128 recent measured main-session

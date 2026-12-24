@@ -43,6 +43,7 @@ import { setSpacePathDragData } from "./space-path-drag"
 import { findSpaceEntry } from "./space-entry-resolution"
 import type { PluginResult } from "../shared/plugins"
 import "./workspace-tabs.css"
+import { ShortcutButton } from "./shortcut-hints"
 import { browserUrl, type BrowserPage } from "../shared/sidebar-browser"
 
 export type WorkspaceTab = {
@@ -233,7 +234,7 @@ export function useWorkspaceTabs(
     [scope]
   )
   const open = useCallback(
-    (tab: WorkspaceTab) => {
+    (tab: WorkspaceTab, destination?: string) => {
       setHiddenPin(undefined)
       const pin = sharedRef.current.tabs.find(
         (t) => t.pinned && keyOf(t) === keyOf(tab)
@@ -283,7 +284,11 @@ export function useWorkspaceTabs(
       if (tab.shared) setShared(add)
       else {
         setShared((prev) => (prev.visible ? { ...prev, visible: false } : prev))
-        update(add)
+        if (destination)
+          setLayouts((all) =>
+            new Map(all).set(destination, add(all.get(destination) ?? empty))
+          )
+        else update(add)
       }
     },
     [update]
@@ -522,6 +527,34 @@ export function useWorkspaceTabs(
       else update(attach)
     },
     updateBrowser,
+    keepSideChatInFiles() {
+      setMax(false)
+      if (scope === "files" || active?.kind !== "side-chat") return
+      // Each scope has one side chat. Swap them without disposing either worker.
+      setLayouts((all) => {
+        const source = all.get(scope)
+        if (!source || !source.tabs.includes(active)) return all
+        const files = all.get("files") ?? empty
+        const previous = files.tabs.find((tab) => tab.kind === "side-chat")
+        return new Map(all)
+          .set(
+            scope,
+            previous
+              ? {
+                  ...source,
+                  tabs: source.tabs.map((tab) =>
+                    tab === active ? previous : tab
+                  ),
+                }
+              : removeTab(source, active)
+          )
+          .set("files", {
+            tabs: [...removeTab(files, active).tabs, active],
+            active: keyOf(active),
+            visible: true,
+          })
+      })
+    },
     bindScope,
     entries,
     detachEntry,
@@ -661,7 +694,6 @@ function SiteIcon({ src }: { src: string }) {
 
 export function WorkspaceTabs({
   hidden = false,
-  newTabShortcut,
   dock,
   fileToolbarRef,
   onFileContextMenu,
@@ -671,7 +703,6 @@ export function WorkspaceTabs({
   children,
 }: {
   hidden?: boolean
-  newTabShortcut?: string
   dock: WorkspaceDock
   fileToolbarRef?: (node: HTMLDivElement | null) => void
   onFileContextMenu?: (path: string, x: number, y: number) => void
@@ -822,15 +853,15 @@ export function WorkspaceTabs({
           })}
         </div>
         {active?.kind !== "new" && (
-          <button
-            title={[t("Add tab"), newTabShortcut].filter(Boolean).join(" · ")}
+          <ShortcutButton
+            command="new-workspace-tab"
             aria-label={t("Add tab")}
             onClick={() => choose({ kind: "new" })}
           >
             <Plus />
-          </button>
+          </ShortcutButton>
         )}
-        {active?.kind === "file" && (
+        {(active?.kind === "file" || active?.kind === "side-chat") && (
           <div className="workspace-file-actions" ref={fileToolbarRef} />
         )}
         <div className="file-titlebar-actions">
@@ -842,14 +873,14 @@ export function WorkspaceTabs({
           >
             {dock.max ? <Minimize2 /> : <Maximize2 />}
           </button>
-          <button
+          <ShortcutButton
+            command="toggle-right-sidebar"
             className="icon-button"
-            title={t("Hide panel")}
             aria-label={t("Hide panel")}
             onClick={dock.hide}
           >
             <PanelRight />
-          </button>
+          </ShortcutButton>
         </div>
       </header>
       <div role="tabpanel">

@@ -5,11 +5,13 @@ import {
   readCatalog,
   testModel,
 } from "./provider-checks"
+import { googleWithImages } from "./gemini-images"
+import { imageCatalog } from "./image-generation"
 import { registerLazyOAuthFlows } from "@earendil-works/pi-ai/lazy-oauth"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
-import { join } from "node:path"
-import { createHash } from "node:crypto"
+import { join, resolve } from "node:path"
+import { createHash, randomUUID } from "node:crypto"
 import {
   ModelRuntime,
   readStoredCredential,
@@ -28,6 +30,42 @@ import {
   type ProviderSummary,
   type ProviderResult,
 } from "../../shared/agent/providers"
+
+// Pi's built-in providers already carry a pi.dev remote-catalog overlay
+// (withRemoteCatalog): persisted in models-store.json, revalidated by ETag
+// after a 4h freshness window, merged over the bundled catalog. Lite only
+// has to ask for a network refresh — once in the background when a runtime
+// is created, and forced when the user refreshes in settings. Failures keep
+// the cached catalog and never block startup or chat.
+const catalogRefreshes = new Map<string, Promise<void>>()
+
+function refreshCatalog(
+  runtime: ModelRuntime,
+  agentDir: string,
+  force: boolean
+): Promise<void> {
+  if (process.env.PI_OFFLINE !== undefined) return Promise.resolve()
+  const prior = catalogRefreshes.get(agentDir)
+  const task = (async () => {
+    if (prior) await prior
+    if (!force && prior) return
+    try {
+      await runtime.refresh({
+        allowNetwork: true,
+        force,
+        signal: AbortSignal.timeout(60_000),
+      })
+    } catch {
+      // Keep the cached catalog; the next refresh revalidates.
+    }
+  })()
+  catalogRefreshes.set(agentDir, task)
+  void task.finally(() => {
+    if (catalogRefreshes.get(agentDir) === task)
+      catalogRefreshes.delete(agentDir)
+  })
+  return task
+}
 
 // Include OAuth handlers in the standalone worker for sign-in and token refresh.
 registerLazyOAuthFlows()
@@ -64,7 +102,9 @@ function providerCatalog(runtime: ModelRuntime): ProviderOption[] {
     const apiKey =
       !!p.auth?.apiKey &&
       !needsConfiguration.has(p.id) &&
-      runtime.getModels(p.id).length > 0
+      (runtime.getModels(p.id).length > 0 ||
+        runtime.getModelsOfType("classifier", p.id).length > 0 ||
+        runtime.getModelsOfType("image", p.id).length > 0)
     return login || apiKey
       ? [{ id: p.id, name: labels.get(p.id) ?? p.name ?? p.id, login, apiKey }]
       : []
@@ -175,9 +215,12 @@ function customInfo(baseUrl: string, model: string): Custom | undefined {
     return
   return { baseUrl: url.href.replace(/\/+$/, ""), model: model.trim() }
 }
-function customId(info: Custom) {
+function isCustomProviderId(id: string): boolean {
+  return id.startsWith("pite-") || id.startsWith("lite-")
+}
+function customId(info: Custom, prefix = "lite-") {
   return (
-    "lite-" +
+    prefix +
     createHash("sha256")
       .update(JSON.stringify({ baseUrl: info.baseUrl, model: info.model }))
       .digest("hex")
@@ -185,15 +228,13 @@ function customId(info: Custom) {
   )
 }
 function customConfig(id: string, credential: Credential | undefined) {
-  if (
-    !id.startsWith("lite-") ||
-    credential?.type !== "api_key" ||
-    !("liteModel" in credential)
-  )
-    return
-  const cfg = credential.liteModel as Custom
-  const info = customInfo(cfg?.baseUrl, cfg?.model)
-  if (!info || customId(info) !== id) return
+  if (!isCustomProviderId(id) || credential?.type !== "api_key") return
+  const raw = credential as unknown as Record<string, unknown>
+  const cfg = (raw.piteModel ?? raw.liteModel) as Custom | undefined
+  if (!cfg) return
+  const info = customInfo(cfg.baseUrl, cfg.model)
+  const expectedPrefix = id.startsWith("lite-") ? "lite-" : "pite-"
+  if (!info || customId(info, expectedPrefix) !== id) return
   info.reported = cfg.reported
   info.overrides = cfg.overrides
   info.output = cfg.output
@@ -210,27 +251,88 @@ function customConfig(id: string, credential: Credential | undefined) {
 
 // Profile-local preference. Do not edit inherited credentials or the process
 // environment. An explicit Lite credential takes priority over this opt-out.
-async function readIgnored(agentDir: string) {
+// Opt-in dev inheritance: the main process injects this only inside its
+// utility process, and only for the production profile directory. It is a
+// marker, never a writable target.
+const inheritedModelDirEnv = "EIDOS_LITE_INHERITED_MODEL_DIR"
+function inheritedModelDir(dirs: readonly string[] | undefined) {
+  const value = process.env[inheritedModelDirEnv]
+  if (!value) return undefined
+  const target = resolve(value)
+  if (!dirs) return target
+  return dirs.some((dir) => resolve(dir) === target) ? target : undefined
+}
+async function readIgnoredFile(dir: string) {
   try {
     const value: unknown = JSON.parse(
-      await readFile(join(agentDir, "ignored-providers.json"), "utf8")
+      await readFile(join(dir, "ignored-providers.json"), "utf8")
     )
     if (!Array.isArray(value) || value.some((id) => typeof id !== "string"))
       throw Error("Invalid provider preferences")
     return new Set<string>(value)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT")
-      return new Set<string>()
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
     throw error
   }
 }
+async function readIgnored(agentDir: string, inherited?: string) {
+  const local = await readIgnoredFile(agentDir)
+  if (local) return { ignored: local, fromInherited: false }
+  if (inherited) {
+    const prod = await readIgnoredFile(inherited)
+    if (prod) return { ignored: prod, fromInherited: true }
+  }
+  return { ignored: new Set<string>(), fromInherited: false }
+}
 
-async function writeIgnored(agentDir: string, ids: Set<string>) {
+async function writePreference(agentDir: string, name: string, value: unknown) {
   await mkdir(agentDir, { recursive: true, mode: 0o700 })
-  const file = join(agentDir, "ignored-providers.json")
-  const temp = file + "." + process.pid + ".tmp"
-  await writeFile(temp, JSON.stringify([...ids]), { mode: 0o600, flag: "wx" })
-  await rename(temp, file)
+  const file = join(agentDir, name)
+  const temp = file + "." + randomUUID() + ".tmp"
+  try {
+    await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: "wx" })
+    await rename(temp, file)
+  } finally {
+    await rm(temp, { force: true }).catch(() => {})
+  }
+}
+
+export async function classifierCatalog(
+  runtime: ModelRuntime,
+  ignored: (provider: string) => boolean
+) {
+  const models = await runtime.getAvailableOfType("classifier")
+  return new Map(
+    models
+      .filter((m) => !ignored(m.provider))
+      .map((m) => [m.provider + "/" + m.id, m])
+  )
+}
+
+export function defaultImageModel(
+  agentDir: string,
+  images: ReadonlyMap<string, unknown>
+) {
+  return defaultCapabilityModel(agentDir, images, "image")
+}
+export async function defaultCapabilityModel(
+  agentDir: string,
+  images: ReadonlyMap<string, unknown>,
+  kind: "image" | "classifier" = "image"
+): Promise<string | undefined> {
+  const name = kind + "-model.json"
+  const inherited = inheritedModelDir(undefined)
+  const dirs = [agentDir, ...(inherited ? [inherited] : [])]
+  for (const dir of dirs) {
+    try {
+      const id: unknown = JSON.parse(await readFile(join(dir, name), "utf8"))
+      return typeof id === "string" && images.has(id) ? id : undefined
+    } catch (error) {
+      // Only a missing file falls through to the inherited directory.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return undefined
+    }
+  }
+  return undefined
 }
 
 export async function providerRuntime(agentDir: string, dirs: string[]) {
@@ -238,7 +340,9 @@ export async function providerRuntime(agentDir: string, dirs: string[]) {
   const local = AuthStorage.create(file)
   const sources = new Map<string, AuthStorage>()
   const metadata = new Map<string, Credential["type"]>()
+  const inherited = inheritedModelDir(dirs)
   const roots = [...new Set([...dirs, agentDir])]
+  const sourceDirs = new Map<string, string>()
   for (const root of new Set([agentDir, ...roots])) {
     const path = join(root, "auth.json")
     if (!existsSync(path)) continue
@@ -246,6 +350,7 @@ export async function providerRuntime(agentDir: string, dirs: string[]) {
     for (const entry of await store.list())
       if (!sources.has(entry.providerId)) {
         sources.set(entry.providerId, store)
+        sourceDirs.set(entry.providerId, resolve(root))
         metadata.set(entry.providerId, entry.type)
       }
   }
@@ -265,12 +370,9 @@ export async function providerRuntime(agentDir: string, dirs: string[]) {
         .find((path) => existsSync(path)) ?? join(agentDir, "models.json"),
     modelsStorePath: join(agentDir, "models-store.json"),
   })
+  runtime.registerNativeProvider(googleWithImages())
   const custom = new Map<string, Custom>()
-  for (const [id, store] of sources) {
-    if (store !== local || !id.startsWith("lite-")) continue
-    const info = customConfig(id, readStoredCredential(id, file))
-    if (!info) continue
-    custom.set(id, info)
+  const registerCustom = (id: string, info: Custom) => {
     runtime.registerProvider(id, {
       name: new URL(info.baseUrl).host,
       baseUrl: info.baseUrl,
@@ -293,9 +395,34 @@ export async function providerRuntime(agentDir: string, dirs: string[]) {
       }),
     })
   }
+  for (const [id, store] of sources) {
+    if (!isCustomProviderId(id)) continue
+    // Local first; otherwise only the designated inherited (production)
+    // directory may contribute a custom provider — never a plain pi dir.
+    // The credential is never copied: reads/modifies still delegate to
+    // the source store, and deletes always target the local profile.
+    const fromDir =
+      store === local
+        ? resolve(agentDir)
+        : inherited && sourceDirs.get(id) === inherited
+          ? inherited
+          : undefined
+    if (!fromDir) continue
+    const info = customConfig(
+      id,
+      readStoredCredential(id, join(fromDir, "auth.json"))
+    )
+    if (!info) continue
+    custom.set(id, info)
+    registerCustom(id, info)
+  }
   if (custom.size) await runtime.refresh({ allowNetwork: false })
-  const ignored = await readIgnored(agentDir)
-  const isIgnored = (id: string) => ignored.has(id) && sources.get(id) !== local
+  void refreshCatalog(runtime, agentDir, false)
+  const { ignored, fromInherited } = await readIgnored(agentDir, inherited)
+  const isIgnored = (id: string) =>
+    ignored.has(id) &&
+    sources.get(id) !== local &&
+    !(fromInherited && sourceDirs.get(id) === inherited)
   return { runtime, local, sources, custom, ignored, isIgnored }
 }
 
@@ -312,7 +439,7 @@ export async function configureProvider(
     if (action.type === "discover" || action.type === "context") {
       if (
         typeof action.provider !== "string" ||
-        !action.provider.startsWith("lite-")
+        !isCustomProviderId(action.provider)
       )
         return invalid
       const credential = readStoredCredential(action.provider, file)
@@ -443,6 +570,8 @@ export async function configureProvider(
       action.type !== "refresh" &&
       action.type !== "ignore" &&
       action.type !== "restore" &&
+      action.type !== "image-model" &&
+      action.type !== "classifier-model" &&
       action.type !== "verify" &&
       action.type !== "test"
     )
@@ -455,18 +584,23 @@ export async function configureProvider(
       ignored,
       isIgnored,
     } = await providerRuntime(agentDir, providerDirs)
+    if (action.type === "refresh") await refreshCatalog(runtime, agentDir, true)
     const models = runtime.getAvailableSnapshot()
+    const classifiers = await classifierCatalog(runtime, () => false)
+    const classifierProviders = [...classifiers.values()].map((m) => m.provider)
     if (action.type === "ignore" || action.type === "restore") {
       const id = action.provider
       if (
         typeof id !== "string" ||
         sources.get(id) === store ||
-        (!sources.has(id) && !models.some((m) => m.provider === id))
+        (!sources.has(id) &&
+          !classifierProviders.includes(id) &&
+          !models.some((m) => m.provider === id))
       )
         return invalid
       if (action.type === "ignore") ignored.add(id)
       else ignored.delete(id)
-      await writeIgnored(agentDir, ignored)
+      await writePreference(agentDir, "ignored-providers.json", [...ignored])
     }
     if (action.type === "verify" || action.type === "test") {
       const available = models.filter((m) => m.provider === action.provider)
@@ -485,10 +619,18 @@ export async function configureProvider(
       if (!model) return invalid
       return { providers: [], ...(await testModel(runtime, model)) }
     }
+    for (const [key, m] of classifiers)
+      if (isIgnored(m.provider)) classifiers.delete(key)
+    if (action.type === "classifier-model") {
+      if (action.model !== null && !classifiers.has(action.model))
+        return invalid
+      await writePreference(agentDir, "classifier-model.json", action.model)
+    }
     const providers: ProviderSummary[] = []
     for (const id of new Set([
       ...sources.keys(),
       ...models.map((m) => m.provider),
+      ...classifierProviders,
     ])) {
       const source = sources.get(id)
       const info = custom.get(id)
@@ -524,7 +666,23 @@ export async function configureProvider(
         model: info?.models ? undefined : info?.model,
       })
     }
-    return { providers, catalog }
+    const images = await imageCatalog(runtime, isIgnored).catch(() => new Map())
+    if (action.type === "image-model") {
+      if (action.model !== null && !images.has(action.model)) return invalid
+      await writePreference(agentDir, "image-model.json", action.model)
+    }
+    return {
+      providers,
+      catalog,
+      imageModels: [...images.keys()],
+      classifierModels: [...classifiers.keys()],
+      defaultClassifierModel: await defaultCapabilityModel(
+        agentDir,
+        classifiers,
+        "classifier"
+      ),
+      defaultImageModel: await defaultImageModel(agentDir, images),
+    }
   } catch {
     return {
       providers: [],

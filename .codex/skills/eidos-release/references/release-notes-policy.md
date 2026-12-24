@@ -31,6 +31,10 @@ document only; it must not change global preferences. During preparation,
 compare both bodies item by item and preview each in the app. The existing
 audit script validates English structure and history, not cross-language
 equivalence; an agent must check translation completeness and accuracy.
+Draft both languages from one internal fact list (see Workflow below): write
+the Chinese naturally first, then render idiomatic English. Do not translate
+sentence by sentence. Keep item order, conditions, limitations, required
+actions, version numbers, commands, paths and URLs identical in both.
 
 ## Structure and categories
 
@@ -85,18 +89,25 @@ Exclude commits that do not produce an observable user outcome:
 - Internal unit/integration test fixtures and refactors
 - Generated bundles and artifacts
 
-Build an evidence table before writing or finalizing prose:
+Before finalizing prose, build one internal fact list (not a ledger imposed
+on the user). For each candidate it records keep/merge/omit and reason, its
+category, owning surface, and evidence:
 
 | Candidate note     | Category            | User-visible evidence            | Owning surface | First shipped here? |
 | ------------------ | ------------------- | -------------------------------- | -------------- | ------------------- |
 | One concise change | New / Improve / Fix | Commit, test, or measured result | Lite or CLI    | Yes                 |
 
-## Workflow: Script Extraction → Agent Authoring → Audit Gate
+## Workflow: Candidate Collection → Agent Authoring → Audit Gate
 
 Writing release notes is a collaborative pipeline between deterministic tooling and the AI Agent:
 
 1. **Step 1: Deterministic Evidence Extraction (Script)**
-   Run `prepare-release-notes.mjs` to extract and structure the version delta:
+   Candidates come from the user-mentioned feedback, the existing SwarmX
+   iteration board (outcomes recorded incrementally on each board item as
+   slices close: implemented / dropped / deferred with source — no new ledger or
+   approval), original issue text, plus the diff since the previous
+   same-surface tag.
+   Run `prepare-release-notes.mjs` only as a lead to structure the delta:
 
    ```bash
    node .codex/skills/eidos-release/scripts/prepare-release-notes.mjs \
@@ -106,29 +117,43 @@ Writing release notes is a collaborative pipeline between deterministic tooling 
      [--json]
    ```
 
-   The script does the heavy lifting of factual analysis:
+   Script output is a clue, not verified copy. Judge keep/merge/omit
+   internally for each candidate and verify the real entry point, trigger
+   condition, default state and relevant tests or runtime evidence before
+   keeping it. The script helpfully:
    - Resolves the baseline tag and scopes git diffs;
    - Clusters `feat:` commits into cohesive feature concepts;
    - Detects all development fixes/refactors targeting those new features and absorbs them into the feature entity;
    - Extracts genuine fixes for pre-existing features into `Bug fixes` and enhancements into `Improvements`;
    - Strips out internal CI, build, and bookkeeping churn.
 
-2. **Step 2: User-Facing Authoring and Polishing (Agent / AI)**
-   The Agent reads the structured evidence output from Step 1 (or its JSON representation).
-   The Agent's role is to **author and polish the actual narrative**:
-   - Translate clustered features into engaging, product-oriented sections under `## What's new`, explaining _what changed_, _why it matters to users_, and _how to use it_;
+2. **Step 2: Draft and review with `changelog-writer`**
+   Muse checks Step 1 candidates against the release diff, tests and supplied
+   sources. Astra selects and writes the user-facing changes from that evidence.
+   Muse checks the drafts for factual errors, omissions and differences between
+   languages. Astra revises and finalizes the copy before the release audit.
+   Apply the following editorial rules:
+   - Write clustered features as product-oriented sections under `## What's new`, explaining _what changed_, _why it matters to users_, and _how to use it_. Give headline features `### <Title>` treatment; keep minor changes to one line. Fixes name the original symptom and the condition under which it is resolved;
+   - Developer-facing detail readers need (CLI/API behavior changes) sits as its own item inside the three existing categories — no new category. Do not exaggerate beyond the evidence;
    - Fold the absorbed iterative fixes into the feature narrative (e.g., highlighting that search handles scrollbars, focus, and layout smoothly);
    - Polish the items under `## Improvements` and `## Bug fixes` into concise, readable summaries;
    - Write the finalized Markdown to `apps/<surface>/RELEASE_NOTES.md`.
-   - For Lite, translate it into `RELEASE_NOTES.zh-CN.md` in the same directory
-     and commit both files together. Use `新功能`, `改进`, and `问题修复` for
-     the corresponding section headings, with matching item order and meaning.
+   - For Lite, commit both manifests together from the single fact list:
+     draft `RELEASE_NOTES.zh-CN.md` first in natural Chinese, then write
+     idiomatic English for `RELEASE_NOTES.md` (no sentence-by-sentence
+     translation). Use `新功能`, `改进`, and `问题修复` for the corresponding
+     section headings, with matching item order, conditions and meaning.
      Preserve exact identifiers, commands, URLs, and version numbers.
 
 3. **Step 3: Quality Gate Audit (Script)**
    Run `audit-release-notes.mjs` to verify the Agent's written notes against historical releases and formatting invariants.
    For Lite, also perform the translation review and bilingual UI checks above;
    the script passing alone does not satisfy the multilingual release gate.
+
+For Lite, consolidate both languages, the UI preview, the audit, and the
+previous-three-releases review before the single release-PR push. Group late
+edits into one follow-up push rather than drip-pushing and retriggering CI per
+tweak.
 
 ## Compare history before tagging
 
@@ -153,7 +178,7 @@ The audit verifies that:
   (structural and token similarity check).
 - GitHub-generated monorepo-note boilerplate is rejected.
 
-Use the [unpublished release retry](../SKILL.md#retry-an-unpublished-release)
+Use the [unpublished release retry](retry.md)
 to recover the current version. For an earlier unpublished tag retained in
 history, `--unpublished-tag <tag>` skips that tag in the notes audit after
 verifying that it has no GitHub Release. Export `GH_TOKEN` in CI. Include all

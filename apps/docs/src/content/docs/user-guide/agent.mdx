@@ -1,9 +1,9 @@
 ---
-title: Set up Agent
+title: Set up Pite
 description: Connect a model in Eidos Lite, choose file permissions and try a first read-only task.
 ---
 
-Agent is optional. Open a [Space](/getting-started/eidos-lite/) and use a model to work with its files. You can keep editing local files without connecting a model. You do not need to install Pi separately.
+Pite is the optional assistant built into Eidos Lite. Open a [Space](/getting-started/eidos-lite/) and use a model to work with its files. You can keep editing local files without connecting a model. You do not need to install Pi separately.
 
 ## Connect a model
 
@@ -15,10 +15,12 @@ Open **Settings → Models → Add provider**. Pick the method your provider sup
 
 Expand the provider and choose **Test connection**. A model count shows available entries, not a successful request. Choose a model in the chat composer to try it.
 
+Under **Settings → Models → Default models**, you can also choose a **Default image model** for image generation and a **Default classification model** for structured classification tasks. Pite image generation and approved plugins with `ai` capabilities use these defaults directly rather than falling back to the active chat model.
+
 ## Try a read-only task
 
 1. Save a note named `meeting.md` with a few tasks and dates.
-2. Open **Agent → New session**. If Agent is missing, enable it in **Plugins → Agent**.
+2. Open **Sessions → New session**. If Pite is missing, enable it in **Plugins → Pite**.
 3. Select **Read-only**, then type `@` and choose the note.
 4. Ask “List the tasks and deadlines in this note. Mark missing dates as unknown.” Compare the answer with the note.
 
@@ -26,10 +28,10 @@ Expand the provider and choose **Test connection**. A model count shows availabl
 
 ## Choose access before sending
 
-| Mode | What the Agent can do |
-| --- | --- |
-| Read-only | Search and read files in this Space. |
-| Workspace | Also manage files and edit tables in this Space. |
+| Mode        | What Pite can do                                                        |
+| ----------- | ----------------------------------------------------------------------- |
+| Read-only   | Search and read files in this Space.                                    |
+| Workspace   | Also manage files and edit tables in this Space.                        |
 | Full access | Also run commands, use the network and access files outside this Space. |
 
 :::caution[Full access carries over]

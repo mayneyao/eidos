@@ -1,0 +1,69 @@
+{
+  "name": "@eidos.space/pite",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Headless Pite agent engine, Space host contracts, JSON-RPC app-server, and non-interactive CLI",
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "bin": {
+    "pite": "./dist/cli.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    },
+    "./client": {
+      "types": "./dist/client.d.mts",
+      "import": "./dist/client.mjs",
+      "default": "./dist/client.mjs"
+    },
+    "./protocol": {
+      "types": "./dist/protocol/index.d.mts",
+      "import": "./dist/protocol/index.mjs",
+      "default": "./dist/protocol/index.mjs"
+    },
+    "./hosts": {
+      "types": "./dist/hosts/index.d.mts",
+      "import": "./dist/hosts/index.mjs",
+      "default": "./dist/hosts/index.mjs"
+    },
+    "./cli": {
+      "types": "./dist/cli.d.mts",
+      "import": "./dist/cli.mjs",
+      "default": "./dist/cli.mjs"
+    }
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit",
+    "typecheck:tsgo": "tsgo --noEmit"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@eidos.space/eidos-file": "workspace:*",
+    "@eidos.space/plugin-sdk": "workspace:*",
+    "chokidar": "5.0.0",
+    "ignore": "7.0.14",
+    "typebox": "1.3.27",
+    "yaml": "2.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.12.2",
+    "tsdown": "^0.21.7",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.11"
+  }
+}

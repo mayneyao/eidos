@@ -21,14 +21,20 @@ export async function recordChatSuccess(
   model: string
 ) {
   const at = Date.now()
+  let tmp: string | undefined
   try {
     const file = recentPath(dir, provider)
     await mkdir(join(dir, "recent-models"), { recursive: true, mode: 0o700 })
-    const tmp = file + "." + randomUUID()
-    await writeFile(tmp, JSON.stringify({ model, at }), { mode: 0o600 })
+    tmp = file + "." + randomUUID()
+    await writeFile(tmp, JSON.stringify({ model, at }), {
+      mode: 0o600,
+      flag: "wx",
+    })
     await rename(tmp, file)
   } catch {
     /* Status is optional and must never interrupt a chat. */
+  } finally {
+    if (tmp) await rm(tmp, { force: true }).catch(() => {})
   }
 }
 

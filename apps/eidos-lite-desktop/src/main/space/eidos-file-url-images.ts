@@ -12,6 +12,97 @@ import {
 
 const URL_IMAGE_REDIRECTS_MAX = 5
 const URL_IMAGE_TIMEOUT_MS = 15_000
+const REMOTE_RESOURCE_CACHE_ENTRIES_MAX = 1024
+const REMOTE_RESOURCE_CACHE_BYTES_MAX = 128 * 1024 * 1024
+const REMOTE_RESOURCE_CACHE_TTL_MS = 30 * 60 * 1000
+
+interface CachedRemoteResource {
+  bytes: Uint8Array
+  expiresAt: number
+}
+
+export class RemoteUrlResourceCache {
+  private readonly entries = new Map<string, CachedRemoteResource>()
+  private readonly pending = new Map<string, Promise<Uint8Array>>()
+  private cachedBytes = 0
+
+  constructor(
+    private readonly options = {
+      entriesMax: REMOTE_RESOURCE_CACHE_ENTRIES_MAX,
+      bytesMax: REMOTE_RESOURCE_CACHE_BYTES_MAX,
+      ttlMs: REMOTE_RESOURCE_CACHE_TTL_MS,
+    }
+  ) {}
+
+  async getOrLoad(
+    key: string,
+    maximumBytes: number,
+    loader: () => Promise<Uint8Array>
+  ): Promise<Uint8Array> {
+    const now = Date.now()
+    const cached = this.entries.get(key)
+    if (cached) {
+      if (cached.expiresAt > now) {
+        this.entries.delete(key)
+        this.entries.set(key, cached)
+        if (cached.bytes.byteLength > maximumBytes) {
+          throw new Error("Remote file exceeds the negotiated size limit")
+        }
+        return cached.bytes
+      }
+      this.entries.delete(key)
+      this.cachedBytes -= cached.bytes.byteLength
+    }
+    let inflight = this.pending.get(key)
+    if (!inflight) {
+      inflight = loader()
+        .then((bytes) => {
+          this.remember(key, bytes)
+          return bytes
+        })
+        .finally(() => {
+          this.pending.delete(key)
+        })
+      this.pending.set(key, inflight)
+    }
+    const bytes = await inflight
+    if (bytes.byteLength > maximumBytes) {
+      throw new Error("Remote file exceeds the negotiated size limit")
+    }
+    return bytes
+  }
+
+  clear(): void {
+    this.entries.clear()
+    this.pending.clear()
+    this.cachedBytes = 0
+  }
+
+  private remember(key: string, bytes: Uint8Array): void {
+    if (bytes.byteLength > this.options.bytesMax) return
+    const previous = this.entries.get(key)
+    if (previous) {
+      this.entries.delete(key)
+      this.cachedBytes -= previous.bytes.byteLength
+    }
+    this.entries.set(key, {
+      bytes,
+      expiresAt: Date.now() + this.options.ttlMs,
+    })
+    this.cachedBytes += bytes.byteLength
+    while (
+      this.entries.size > this.options.entriesMax ||
+      this.cachedBytes > this.options.bytesMax
+    ) {
+      const oldest = this.entries.entries().next().value
+      if (!oldest) break
+      this.entries.delete(oldest[0])
+      this.cachedBytes -= oldest[1].bytes.byteLength
+    }
+  }
+}
+
+const remoteUrlResourceCache = new RemoteUrlResourceCache()
 
 export interface ResolvedEidosFileUrlImage {
   bytes: Uint8Array
@@ -246,11 +337,17 @@ export async function resolveEidosFileUrlImage(
   if (purpose !== "thumbnail" && purpose !== "preview") {
     throw new Error("Network image purpose is invalid")
   }
-  const bytes = await readUrlResource(
-    validatedUrl(uri),
-    URL_IMAGE_REDIRECTS_MAX,
+  const url = validatedUrl(uri)
+  const bytes = await remoteUrlResourceCache.getOrLoad(
+    `image:${url.href}`,
     EIDOS_LITE_ASSET_PREVIEW_BYTES_MAX,
-    true
+    () =>
+      readUrlResource(
+        url,
+        URL_IMAGE_REDIRECTS_MAX,
+        EIDOS_LITE_ASSET_PREVIEW_BYTES_MAX,
+        true
+      )
   )
   const mediaType = detectRasterMediaType(bytes)
   if (!mediaType) {
@@ -297,13 +394,17 @@ export async function resolveEidosFileRemoteAsset(
   name: string,
   purpose: "thumbnail" | "preview" | "download"
 ): Promise<ResolvedEidosFileUrlImage> {
-  const bytes = await readUrlResource(
-    validatedUrl(uri),
-    URL_IMAGE_REDIRECTS_MAX,
+  const url = validatedUrl(uri)
+  const maximumBytes =
     purpose === "download"
       ? EIDOS_LITE_ASSET_BYTES_MAX
-      : EIDOS_LITE_ASSET_PREVIEW_BYTES_MAX,
-    purpose === "thumbnail"
+      : EIDOS_LITE_ASSET_PREVIEW_BYTES_MAX
+  const imagesOnly = purpose === "thumbnail"
+  const bytes = await remoteUrlResourceCache.getOrLoad(
+    `${imagesOnly ? "image" : "asset"}:${url.href}`,
+    maximumBytes,
+    () =>
+      readUrlResource(url, URL_IMAGE_REDIRECTS_MAX, maximumBytes, imagesOnly)
   )
   const mediaType =
     purpose === "thumbnail"

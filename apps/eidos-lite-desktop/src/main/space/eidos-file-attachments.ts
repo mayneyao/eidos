@@ -55,6 +55,7 @@ export type ResolvedEidosFileAsset =
   | {
       kind: "network"
       bytes: Uint8Array
+      bytesMediaType?: string
     }
 
 export interface EidosFileAssetIdentity {

@@ -1,8 +1,6 @@
-import {
-  ReferenceList,
-  splitReferences,
-  type SpaceReference,
-} from "../agent-references"
+import { ReferenceList, type SpaceReference } from "../agent-references"
+import { Annotations, isAnnotation, readDraft } from "../composer/annotations"
+import { referenceParts } from "../composer/reference-node"
 import { useLayoutEffect, useRef, useState } from "react"
 import { ChevronDown, MessageSquareText } from "lucide-react"
 import { useEidosLiteI18n } from "../../i18n"
@@ -16,11 +14,32 @@ export function ReferencedText({
   open?: (item: SpaceReference) => void
   onJump: (id: string, entry?: string) => void
 }) {
-  const { body, refs } = splitReferences(text)
+  const { body, refs } = readDraft(text)
+  const { parts, legacy } = referenceParts(
+    body,
+    refs.filter((r) => !isAnnotation(r))
+  )
   return (
     <>
-      <ReferenceList items={refs} open={open} jump={onJump} />
-      <SessionText text={body} onJump={onJump} />
+      <Annotations
+        items={refs.filter(isAnnotation)}
+        open={open}
+        jump={onJump}
+      />
+      <ReferenceList items={legacy} open={open} jump={onJump} />
+      {parts.map((part, i) =>
+        typeof part === "string" ? (
+          <SessionText key={i} text={part} onJump={onJump} />
+        ) : (
+          <ReferenceList
+            key={i}
+            inline
+            items={[part.item]}
+            open={open}
+            jump={onJump}
+          />
+        )
+      )}
     </>
   )
 }

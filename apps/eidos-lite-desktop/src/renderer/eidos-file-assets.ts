@@ -223,6 +223,9 @@ function loadImageElement(
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.alt = altText
+    if (!url.startsWith("data:") && !url.startsWith("blob:")) {
+      image.crossOrigin = "anonymous"
+    }
     image.onload = () => resolve(image)
     image.onerror = () =>
       reject(new Error("Attachment thumbnail failed to load"))
@@ -232,7 +235,7 @@ function loadImageElement(
 
 // Decode through the object URL and re-encode as PNG so any image the renderer
 // can display can also be copied, without a blob: fetch (blocked by CSP).
-async function imageBytesForClipboard(
+export async function imageBytesForClipboard(
   url: string,
   altText: string
 ): Promise<Uint8Array<ArrayBuffer>> {
@@ -280,7 +283,7 @@ export const eidosLiteAssetPresenter: AssetPresenter<ReactNode> = {
     // image has no close() and can retain decoded pixels in Chromium's cache.
     if (
       lease.purpose === "thumbnail" &&
-      blob.type === "image/png" &&
+      blob.type.startsWith("image/") &&
       typeof createImageBitmap === "function"
     ) {
       return createImageBitmap(blob).catch(() => loadImageElement(url, altText))

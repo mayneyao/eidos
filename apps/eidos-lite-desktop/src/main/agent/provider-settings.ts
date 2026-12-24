@@ -1,23 +1,62 @@
-import { loginUrl } from "./provider-login"
+import type { DevicePrompt } from "@eidos.space/pite/client"
 import { BrowserWindow, ipcMain, shell } from "electron"
-import { IPC_CHANNELS } from "../../shared/contracts"
 import type {
   ProviderAction,
   ProviderResult,
-  ProviderRequest,
 } from "../../shared/agent/providers"
-import { agentPaths, type EidosHome } from "../eidos-home"
+import { IPC_CHANNELS } from "../../shared/contracts"
+import type { EidosHome } from "../eidos-home"
 import type { WindowController } from "../window-controller"
-import { forkProviderWorker, modelDirectories } from "./worker-manager"
+import { createLiteAuthHost } from "./hosts/lite-auth-host"
+import { getSharedPiteDaemon, type PiteDaemon } from "./pite-daemon"
+import { loginUrl } from "./provider-login"
 
-// Only the trusted settings window can mutate credentials. Never load extensions
-// or open a Space in the short-lived settings process.
+// Only the trusted settings window can mutate credentials. Routes all provider
+// operations through the shared multiplexed PiteDaemon (zero per-request forks).
 export function registerProviderSettings(
   controller: WindowController,
-  home: EidosHome
+  home: EidosHome,
+  daemonOverride?: PiteDaemon
 ) {
+  const daemon = daemonOverride ?? getSharedPiteDaemon(home)
   let deviceUrl: string | undefined
+  let activeAbort: AbortController | undefined
+  let activeSender: Electron.WebContents | undefined
   let cancel: (() => void) | undefined
+
+  const broadcastProvidersChanged = () => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed() && controller.sessionFor(win.webContents)) {
+        win.webContents.send(IPC_CHANNELS.piProvidersChanged)
+      }
+    }
+  }
+
+  daemon.attachHosts({
+    auth: createLiteAuthHost({
+      home,
+      onOpenBrowser: async (url) => {
+        await shell.openExternal(url)
+      },
+      onDevicePrompt: (prompt: DevicePrompt) => {
+        const validated = loginUrl(
+          prompt.provider,
+          prompt.verificationUri,
+          "device"
+        )
+        if (!validated) return
+        deviceUrl = validated.href
+        if (activeSender && !activeSender.isDestroyed()) {
+          activeSender.send(IPC_CHANNELS.piDevicePrompt, {
+            host: validated.host,
+            code: prompt.code,
+          })
+        }
+      },
+      onProvidersChanged: broadcastProvidersChanged,
+    }),
+  })
+
   ipcMain.handle(
     IPC_CHANNELS.piProviders,
     async (
@@ -46,74 +85,53 @@ export function registerProviderSettings(
         }
       }
       if (cancel) return { providers: [], error: "busy" }
-      const worker = forkProviderWorker(home)
-      return new Promise((resolve) => {
-        const stop = () => finish({ providers: [], error: "cancelled" })
-        const fail = () => finish({ providers: [], error: "storage" })
-        const loginFailed = () => finish({ providers: [], error: "login" })
-        const timer =
-          action.type === "login"
-            ? setTimeout(loginFailed, 610000)
-            : setTimeout(fail, 190000)
-        function finish(result: ProviderResult) {
-          if (cancel !== stop) return
-          cancel = undefined
-          deviceUrl = undefined
-          clearTimeout(timer)
-          sender.off("destroyed", stop)
-          sender.off("render-process-gone", stop)
-          worker.kill()
-          resolve(result)
-          if (
-            !result.error &&
-            action.type !== "test" &&
-            action.type !== "verify" &&
-            action.type !== "list"
-          ) {
-            for (const win of BrowserWindow.getAllWindows())
-              if (!win.isDestroyed() && controller.sessionFor(win.webContents))
-                win.webContents.send(IPC_CHANNELS.piProvidersChanged)
-          }
-        }
-        cancel = stop
-        sender.once("destroyed", stop)
-        sender.once("render-process-gone", stop)
-        worker.once("exit", fail)
-        worker.on(
-          "message",
-          (data: {
-            authorize?: string
-            device?: { url: string; code: string }
-            result?: ProviderResult
-          }) => {
-            if (cancel !== stop) return
-            if (data.authorize && action.type === "login") {
-              const url = loginUrl(action.provider, data.authorize, "browser")
-              if (!url) return loginFailed()
-              void shell.openExternal(url.href).catch(loginFailed)
-            } else if (data.device && action.type === "login") {
-              const url = loginUrl(action.provider, data.device.url, "device")
-              const code = data.device.code
-              if (
-                !url ||
-                typeof code !== "string" ||
-                !code.trim() ||
-                code.length > 128
-              )
-                return loginFailed()
-              deviceUrl = url.href
-              sender.send(IPC_CHANNELS.piDevicePrompt, { host: url.host, code })
-            } else if (data.result) finish(data.result)
-          }
+
+      const abortController = new AbortController()
+      activeAbort = abortController
+      activeSender = sender
+      const timeoutMs = action.type === "login" ? 610_000 : 190_000
+
+      const stop = () => {
+        if (activeAbort !== abortController) return
+        abortController.abort()
+      }
+      cancel = stop
+      sender.once("destroyed", stop)
+      sender.once("render-process-gone", stop)
+
+      try {
+        const result = await daemon.request<ProviderResult>(
+          "auth/action",
+          { action },
+          { timeoutMs, signal: abortController.signal }
         )
-        worker.postMessage({
-          type: "provider-settings",
-          action,
-          agentDir: agentPaths(home.home).agent,
-          providerDirs: modelDirectories(home),
-        } satisfies ProviderRequest)
-      })
+        if (
+          !result.error &&
+          action.type !== "test" &&
+          action.type !== "verify" &&
+          action.type !== "list"
+        ) {
+          broadcastProvidersChanged()
+        }
+        return result
+      } catch {
+        if (abortController.signal.aborted) {
+          return { providers: [], error: "cancelled" }
+        }
+        return {
+          providers: [],
+          error: action.type === "login" ? "login" : "storage",
+        }
+      } finally {
+        if (cancel === stop) cancel = undefined
+        if (activeAbort === abortController) activeAbort = undefined
+        if (activeSender === sender) activeSender = undefined
+        deviceUrl = undefined
+        sender.off("destroyed", stop)
+        sender.off("render-process-gone", stop)
+      }
     }
   )
+
   return () => cancel?.()
 }

@@ -23,6 +23,7 @@ class Timeline {
   history = false
   private context?: AgentSessionActivity["context"]
   private usage?: AgentSessionActivity["usage"]
+  private cost?: AgentSessionActivity["cost"]
   private requests?: AgentSessionActivity["requests"]
   private pending?: AgentSessionActivity["pending"]
   title?: string
@@ -34,7 +35,10 @@ class Timeline {
       contextWindow: value.contextWindow,
       compacting: !!value.compacting,
     }
-    if (value.requests) this.requests = value.requests
+    if (value.requests) {
+      this.requests = value.requests
+      this.cost = value.cost
+    }
     if (value.totals) {
       const { input, output, cacheRead, cacheWrite, total } = value.totals
       this.usage = { input, output, cacheRead, cacheWrite, total }
@@ -143,6 +147,7 @@ class Timeline {
           })),
       ...(metrics && this.context ? { context: this.context } : {}),
       ...(metrics && this.usage ? { usage: this.usage } : {}),
+      ...(metrics && this.cost ? { cost: this.cost } : {}),
       ...(metrics && this.requests?.length ? { requests: this.requests } : {}),
     }
   }

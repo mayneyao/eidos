@@ -170,6 +170,14 @@ function isIsoDate(value: string): boolean {
   return isCanonicalEidosFileDate(value)
 }
 
+// Only the new-table planner accepts year-first shorthand. Leave invalid
+// spellings intact so the normal Date validator can report their row.
+function normalizeCsvDate(value: string): string {
+  const match = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})$/.exec(value.trim())
+  if (!match) return value
+  return `${match[1]}-${match[3]!.padStart(2, "0")}-${match[4]!.padStart(2, "0")}`
+}
+
 function isIsoDateTime(value: string): boolean {
   try {
     normalizeEidosFileInstant(value)
@@ -190,6 +198,13 @@ function isUrl(value: string): boolean {
 
 export function inferEidosFileColumnType(
   values: readonly string[]
+): EidosFileCsvFieldType {
+  return inferColumnType(values, isIsoDate)
+}
+
+function inferColumnType(
+  values: readonly string[],
+  isDate: (value: string) => boolean
 ): EidosFileCsvFieldType {
   const populated = values.map((value) => value.trim()).filter(Boolean)
   if (populated.length === 0) return "text"
@@ -221,7 +236,7 @@ export function inferEidosFileColumnType(
   ) {
     return "number"
   }
-  if (populated.every(isIsoDate)) return "date"
+  if (populated.every(isDate)) return "date"
   if (populated.every(isIsoDateTime)) return "datetime"
   if (populated.every(isUrl)) return "url"
   return "text"
@@ -283,7 +298,9 @@ function buildColumns(
     const values = rows
       .slice(0, EIDOS_FILE_CSV_INFERENCE_ROW_COUNT)
       .map((row) => row[sourceIndex] ?? "")
-    const type = inferEidosFileColumnType(values)
+    const type = inferColumnType(values, (value) =>
+      isIsoDate(normalizeCsvDate(value))
+    )
     const settings = imageUrlDisplaySettings(sourceName, values, type)
     return {
       sourceIndex,
@@ -328,7 +345,11 @@ export function prepareEidosFileCsvImport(
         .map((row, index) => {
           const values = [...row]
           for (const column of plan.columns) {
-            if (column.type === "checkbox") {
+            if (column.type === "date") {
+              values[column.sourceIndex] = String(
+                rows[index]![column.columnName] ?? ""
+              )
+            } else if (column.type === "checkbox") {
               values[column.sourceIndex] =
                 rows[index]![column.columnName] === 1 ? "true" : "false"
             }
@@ -511,22 +532,24 @@ function csvRowToEidosFileRow(
   row: string[],
   rowNumber: number,
   plan: EidosFileCsvImportPlan,
-  binaryCheckbox: boolean
+  newTable: boolean
 ): EidosFileRow {
   return Object.fromEntries(
-    plan.columns.map((column) => [
-      column.columnName,
-      binaryCheckbox &&
-      column.type === "checkbox" &&
-      !(row[column.sourceIndex] ?? "").trim()
-        ? 0
-        : convertValue(
-            row[column.sourceIndex] ?? "",
-            column.type,
-            rowNumber,
-            column.name
-          ),
-    ])
+    plan.columns.map((column) => {
+      const value = row[column.sourceIndex] ?? ""
+      if (newTable && column.type === "checkbox" && !value.trim()) {
+        return [column.columnName, 0]
+      }
+      return [
+        column.columnName,
+        convertValue(
+          newTable && column.type === "date" ? normalizeCsvDate(value) : value,
+          column.type,
+          rowNumber,
+          column.name
+        ),
+      ]
+    })
   )
 }
 

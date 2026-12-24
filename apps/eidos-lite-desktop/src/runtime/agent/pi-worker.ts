@@ -4,23 +4,44 @@ import {
   workspace,
   type ReadWindow,
 } from "./pi-space-tools"
+import { xmetaTools, type XmetaRequest } from "./pi-xmeta-tools"
+import {
+  failedPluginEntry,
+  patchPlugin,
+  pluginFile,
+  writingProgress,
+} from "./plugin-build"
 import { resultCard, readCard } from "./plugin-card"
 import { contextUsage } from "./pi-usage"
+import {
+  readGeneratedImage,
+  removeGeneratedImages,
+  storeGeneratedImages,
+} from "./generated-image-store"
 import { FieldHistory } from "./field-history"
 import { RequestUsageLog } from "./request-usage"
 import { webResponse } from "./pi-web-activity"
 import { saveCapabilities, trustedExtensions } from "./pi-extensions"
 import { recordChatSuccess } from "./provider-checks"
-import { providerRuntime, configureProvider } from "./providers"
-import type { ProviderRequest } from "../../shared/agent/providers"
+import { providerRuntime, defaultImageModel } from "./providers"
 import { skillCommand, pluginActive, sessionTitle } from "../../shared/agent/pi"
 import {
   builtins,
   builtinCommands,
+  canonicalPrompt,
   builtinCommand,
+  canonicalSkill,
+  isBuiltinSkill,
   type TurnSkills,
   type PluginTool,
 } from "../../shared/agent/agent-skills"
+import {
+  bundledSkillDirectory,
+  bundledSkillPath,
+  builtinSkillName,
+  readBundledSkillFile,
+  resolveBundledSkillReference,
+} from "./pi-skill-references"
 import { basename } from "node:path"
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai"
 import {
@@ -36,14 +57,14 @@ import {
 import { createHash } from "node:crypto"
 import { unlink, readFile } from "node:fs/promises"
 import { literalTextMatches } from "../../shared/text-search"
-import { fileURLToPath } from "node:url"
-import { parse, relative, dirname } from "node:path"
+import { parse, dirname, join } from "node:path"
 import {
   createAgentSession,
   estimateTokens,
   loadSkills,
   parseSkillBlock,
   parseSessionEntries,
+  stripFrontmatter,
   DefaultResourceLoader,
   ModelRuntime,
   SessionManager,
@@ -52,7 +73,18 @@ import {
   type AgentSession,
 } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
-import { validChatImages } from "../../shared/agent/pi"
+import {
+  imageCatalog,
+  generateTurn,
+  generatedResult,
+  toolImageEntry,
+  imageEntry,
+} from "./image-generation"
+import {
+  validChatImages,
+  validGeneratedImages,
+  maxChatImages,
+} from "../../shared/agent/pi"
 import type { SessionRequest, PiThinking } from "../../shared/agent/pi"
 import type {
   PiCommand,
@@ -61,6 +93,7 @@ import type {
   PiActivity,
   PiImage,
   PiSpaceRequest,
+  PiSaveImageRequest,
   PiOrganizeRequest,
   PiWriteRequest,
   PiPluginRequest,
@@ -72,6 +105,7 @@ import type {
 
 import {
   marker,
+  queryRecords,
   messageBody,
   imagePrompt,
   visibleMessage,
@@ -94,11 +128,17 @@ const collaboration = [
   "subagent",
 ]
 export class PiAgent {
+  private imageModels: Awaited<ReturnType<typeof imageCatalog>> = new Map()
+  private imageModelId?: string
+  private turnImages: PiImage[] = []
+  private pendingEdit?: string
   private runtime?: ModelRuntime
   private isIgnored = (_id: string): boolean => false
   private availableModels() {
     return this.runtime!.getAvailableSnapshot().filter(
-      (m) => !this.isIgnored(m.provider)
+      (m) =>
+        !this.isIgnored(m.provider) &&
+        !this.imageModels.has(m.provider + "/" + m.id)
     )
   }
   private session?: AgentSession
@@ -164,10 +204,13 @@ export class PiAgent {
   private images = false
   private allowPlugin = false
   private skill?: string
+  private activeSkill?: string
   private parentSessionId?: string
   private revision = 0
+  private pluginDraft?: PluginDraft
   private readSequence = 0
   private pending = new Map<number, (result: string) => void>()
+  private xmetaReadPaths = new Set<string>()
   receive(response: PiSpaceResponse) {
     this.pending.get(response.id)?.(response.result)
   }
@@ -184,15 +227,17 @@ export class PiAgent {
     signal?: AbortSignal,
     table?: string,
     offset?: number,
-    inspectionOnly = false
+    inspectionOnly = false,
+    purpose: "chat" | "image-reference" = "chat"
   ): Promise<PiImage | { type: "text"; text: string }> {
     if (!this.port || signal?.aborted) throw Error("Access disabled")
-    this.emit({ type: "reading", space: true, path })
+    const images = purpose === "image-reference" || this.images
+    if (purpose === "chat") this.emit({ type: "reading", space: true, path })
     const result = await this.request(
       {
         type: "space-read",
         inspectionOnly,
-        images: this.images,
+        images,
         offset,
         path,
         query,
@@ -201,7 +246,7 @@ export class PiAgent {
       signal
     )
     if (!result.startsWith("{")) throw Error(result)
-    if (this.images) {
+    if (images) {
       const { image } = JSON.parse(result)
       if (image?.type === "image") return image
     }
@@ -239,10 +284,12 @@ export class PiAgent {
     payload:
       | Omit<SessionRequest, "id">
       | Omit<PiSpaceRequest, "id">
+      | Omit<PiSaveImageRequest, "id">
       | Omit<PiOrganizeRequest, "id">
       | Omit<EidosChangeRequest, "id">
       | Omit<PiWriteRequest, "id">
       | Omit<PiPluginRequest, "id">
+      | Omit<XmetaRequest, "id">
       | { type: "build-plugin"; draft: PluginDraft },
     signal?: AbortSignal
   ) {
@@ -276,7 +323,8 @@ export class PiAgent {
       "postMessage"
     > = process.parentPort,
     private agentDir?: string,
-    private providerDirs: string[] = agentDir ? [agentDir] : []
+    private providerDirs: string[] = agentDir ? [agentDir] : [],
+    private home: string = dir
   ) {}
   private fileTools(inspectionOnly = false) {
     return [
@@ -319,13 +367,29 @@ export class PiAgent {
           if (data.type === "image") return data
           return JSON.parse(data.text).attachment?.content ?? data.text
         },
+        ...(inspectionOnly
+          ? {}
+          : {
+              readSkillReference: async (path, signal) => {
+                const reference = resolveBundledSkillReference(
+                  this.activeSkill,
+                  path
+                )
+                if (!reference) return
+                return readBundledSkillFile(
+                  reference.name,
+                  reference.file,
+                  signal
+                )
+              },
+            }),
       }),
       defineTool({
         name: "eidos_query",
         label: "Query Eidos file",
         executionMode: "sequential",
         description:
-          "Inspect .eidos tables, fields, formulas, select options (name and color), views and matching rows. isRecordLabel marks the title field. writable indicates cell editing in this turn. Use exact relative path and table name (default active table for the attached file, otherwise first). Use selection:true with path and table for one attached record selection, omitting rowIds. Pass rowIds to read referenced records directly (up to 100, without view, filters, search or sorts). Use view name to run its saved query. filters and sorts replace the respective view rules. Reference fields by name or ID. columns selects output fields. limit 1-100, default 20. Continue at nextOffset until null. total counts all matches. Read the target table before every edit. Use previewFormula with formula and displayType to validate a dynamic formula without writing and inspect up to five matching results.",
+          "Inspect .eidos tables, fields, formulas, select options (name and color), views and matching rows. isRecordLabel marks the title field. writable indicates cell editing in this turn. If the table name is unknown, pass only the path to inspect the active or first table. Never guess from the filename. Each row pairs rowId with values in columns order. Use selection:true with path and table for one attached record selection, omitting rowIds. Pass rowIds to read referenced records directly (up to 100, without view, filters, search or sorts). Use view name to run its saved query. filters and sorts replace the respective view rules. Reference fields by name or ID. columns selects output fields. limit 1-100, default 20. Continue at nextOffset until null. total counts all matches. Read the target table before every edit. Use previewFormula with formula and displayType to validate a dynamic formula without writing and inspect up to five matching results.",
         parameters: queryParameters,
         execute: async (_id, options, signal) => {
           const { path, table } = options
@@ -348,7 +412,7 @@ export class PiAgent {
                 type: "text",
                 text: JSON.stringify({
                   ...metadata,
-                  ...JSON.parse(attachment.content),
+                  ...queryRecords(attachment.content),
                 }),
               },
             ],
@@ -356,21 +420,21 @@ export class PiAgent {
           }
         },
       }),
+      ...xmetaTools({
+        request: (payload, signal) => this.request(payload, signal),
+        writable: () => this.writable,
+        inspectionOnly,
+        readPaths: () => this.xmetaReadPaths,
+      }),
     ]
   }
   private async resources(inspectionOnly = false, extensions: string[] = []) {
     const settingsManager = SettingsManager.inMemory()
     // The host resolves global and Space skills only on explicit invocation.
-    const skillPaths = builtins.map((name) =>
-      fileURLToPath(
-        new URL(
-          import.meta.url.endsWith(".ts")
-            ? "./skills/" + name + "/SKILL.md"
-            : "./" + name + ".md",
-          import.meta.url
-        )
-      )
-    )
+    const skillPaths = builtins.map((name) => {
+      if (!isBuiltinSkill(name)) throw Error("Unknown built-in skill: " + name)
+      return join(bundledSkillDirectory(name), "SKILL.md")
+    })
     // Pi rebuilds the prompt when active tools change. A loader override
     // evaluated only at reload would retain the access of the first turn.
     const prompt = () =>
@@ -408,12 +472,15 @@ export class PiAgent {
         })
         return {
           ...result,
-          skills: result.skills.map((skill) => ({
-            ...skill,
-            name: builtinCommand(skill.name),
-            filePath: relative(process.cwd(), skill.filePath),
-            baseDir: relative(process.cwd(), dirname(skill.filePath)) || ".",
-          })),
+          skills: result.skills.map((skill) => {
+            if (!isBuiltinSkill(skill.name)) return skill
+            return {
+              ...skill,
+              name: builtinCommand(skill.name),
+              filePath: bundledSkillPath(skill.name),
+              baseDir: "skills/" + skill.name,
+            }
+          }),
         }
       },
       noThemes: true,
@@ -444,6 +511,8 @@ export class PiAgent {
       ...inspection,
       ...workspace,
       "build_plugin",
+      "edit_plugin",
+      "generate_image",
       "bash",
       ...collaboration,
     ])
@@ -453,6 +522,84 @@ export class PiAgent {
         if (reserved.has(name) || extra.includes(name))
           throw Error("Duplicate Pi tool: " + name)
         extra.push(name)
+      }
+    }
+    // A retry can branch before an installed build. Reserve its version while
+    // keeping the editable draft and visible artifact on the active branch.
+    const nextRevision = () => {
+      let revision = this.revision
+      for (const entry of manager.getEntries()) {
+        if (entry.type !== "message") continue
+        const message = entry.message
+        if (
+          message.role === "toolResult" &&
+          !message.isError &&
+          (message.toolName === "build_plugin" ||
+            message.toolName === "edit_plugin") &&
+          isPluginDraft(message.details)
+        )
+          revision = Math.max(revision, message.details.revision)
+      }
+      return revision + 1
+    }
+    const compile = async (draft: PluginDraft, signal?: AbortSignal) => {
+      if (
+        !this.allowPlugin ||
+        !this.session ||
+        this.session.sessionManager !== manager
+      )
+        throw Error("Plugin mode disabled")
+      const { kind, extensions, name } = draft
+      const file = pluginFile(kind)
+      this.emit({
+        type: "tool-progress",
+        progress: {
+          phase: "compiling",
+          name,
+          file,
+          chars: draft.source.length,
+        },
+      })
+      const result = await this.request({ type: "build-plugin", draft }, signal)
+      signal?.throwIfAborted()
+      this.pluginDraft = draft
+      if (result !== "ok") {
+        // Keep failed code off the install path and out of model context.
+        manager.appendCustomEntry(failedPluginEntry, draft)
+        throw Error(
+          result +
+            "\nDraft retained. Fix only the affected code with edit_plugin using unique exact matches."
+        )
+      }
+      this.revision = draft.revision
+      this.emit({
+        type: "tool-progress",
+        progress: { phase: "built", name, file, chars: draft.source.length },
+      })
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text:
+              "Compiled version 0.1." +
+              draft.revision +
+              (kind === "theme"
+                ? " (Lite device theme, light and dark). Lite shows an Install and apply button below your reply."
+                : (kind === "file"
+                    ? " (File View, file/open, read-only: " +
+                      extensions!.join(", ") +
+                      ")"
+                    : " (Page View, navigation)") +
+                  ". Lite shows an Install and enable button below your reply.") +
+              (draft.ai
+                ? " Requested model operations: " +
+                  draft.ai.join(", ") +
+                  ". Requires approval for this version in this Space. Provider charges may apply."
+                : "") +
+              " Describe the result briefly. Do not ask the user to type commands.",
+          },
+        ],
+        details: draft,
       }
     }
     const { session } = await createAgentSession({
@@ -467,6 +614,123 @@ export class PiAgent {
       modelRuntime: this.runtime,
       tools: [...reserved, ...extra],
       customTools: [
+        defineTool({
+          name: "generate_image",
+          label: "Generate image",
+          executionMode: "sequential",
+          description:
+            "Generate or edit an image only when requested by the user. Write a self-contained prompt. Set useAttachments for reference images in the current user message, usePrevious to revise the last image generated in this conversation, or pass exact Space image paths in references. Set saveToSpace only when asked to save or embed the result in a file. The user sees the image directly in chat. Do not retry a failed generation automatically.",
+          parameters: Type.Object({
+            prompt: Type.String({ minLength: 1, maxLength: 16000 }),
+            useAttachments: Type.Optional(Type.Boolean()),
+            usePrevious: Type.Optional(Type.Boolean()),
+            references: Type.Optional(
+              Type.Array(Type.String({ minLength: 1 }), {
+                maxItems: maxChatImages,
+              })
+            ),
+            saveToSpace: Type.Optional(Type.Boolean()),
+          }),
+          execute: async (id, args, signal) => {
+            const model =
+              this.imageModelId && this.imageModels.get(this.imageModelId)
+            if (!model || !this.runtime)
+              throw Error(
+                "Choose a default image model in Settings → Models first."
+              )
+            if (args.saveToSpace && !this.writable)
+              throw Error(
+                "Saving images requires write access. Ask before changing access."
+              )
+            const images = args.useAttachments ? [...this.turnImages] : []
+            if (args.useAttachments && !images.length)
+              throw Error("No attached images in this message.")
+            if (args.usePrevious) {
+              const previous = manager
+                .getBranch()
+                .slice()
+                .reverse()
+                .find(
+                  (entry) =>
+                    entry.type === "custom" &&
+                    (entry.customType === toolImageEntry ||
+                      entry.customType === imageEntry)
+                )
+              const image =
+                previous?.type === "custom"
+                  ? await readGeneratedImage(
+                      this.home,
+                      manager.getSessionId(),
+                      previous.data,
+                      0
+                    )
+                  : undefined
+              if (!image)
+                throw Error("No previous generated image in this conversation.")
+              images.push(image)
+            }
+            const activity = describeTool(id, "generate_image", args)
+            for (const [index, path] of (args.references ?? []).entries()) {
+              const image = await this.readSpace(
+                path,
+                undefined,
+                signal,
+                undefined,
+                undefined,
+                false,
+                "image-reference"
+              )
+              if (image.type !== "image") throw Error("Image unavailable")
+              images.push(image)
+              this.emit({
+                type: "tool",
+                activity: { ...activity, referencesLoaded: index + 1 },
+              })
+            }
+            if (
+              !(args.usePrevious
+                ? validGeneratedImages(images)
+                : validChatImages(images))
+            )
+              throw Error("Reference images exceed the attachment limit")
+            const { output, caption } = await generateTurn(
+              this.runtime,
+              model,
+              args.prompt,
+              images,
+              signal ?? new AbortController().signal
+            )
+            // Persist only once outside the model context. Tool results contain IDs, never image bytes.
+            const entryId = await storeGeneratedImages(
+              this.home,
+              manager.getSessionId(),
+              output,
+              (refs) => manager.appendCustomEntry(toolImageEntry, refs)
+            )
+            const paths: string[] = []
+            if (args.saveToSpace) {
+              for (const image of output) {
+                const path = await this.request(
+                  { type: "save-image", image },
+                  signal
+                )
+                if (!path.startsWith("assets/")) break
+                paths.push(path)
+              }
+            }
+            const generated = { entryId, count: output.length, paths }
+            const text = JSON.stringify({
+              images: output.length,
+              caption,
+              savedPaths: paths,
+              saveFailed: !!args.saveToSpace && paths.length !== output.length,
+            })
+            return {
+              content: [{ type: "text" as const, text }],
+              details: { generated },
+            }
+          },
+        }),
         ...pluginTools.map((tool) =>
           defineTool({
             name: tool.name,
@@ -562,7 +826,7 @@ export class PiAgent {
           label: "Edit Eidos table",
           executionMode: "sequential",
           description:
-            "Modify .eidos data, views or schema. create_file requires only path. For other actions first read the target with eidos_query. content is JSON text. Use booleans for checkboxes and string arrays for multi-select. For one row use a field object, plus rowId for update_row. Batch 1-100 rows: insert_rows takes an array of field objects. update_rows takes an array of {rowId, fields} for distinct edits, or rowIds plus a single shared field object. Use selection:true with update_rows and one shared field object to edit a fully queried selection. For row actions preview:true returns proposed scope without saving. Use IDs from the latest query page and re-query after each write. create, update and duplicate apply to views. create_table accepts fields, first is the label. add_field takes one fields entry. Use previewFormula to check formulas. update_formula takes field, formula and optional displayType. convert_field takes field and targetType, including text titles to select. preview:true checks impact without saving. Lossy changes need desktop approval. Re-query for inferred options, then use set_option_colors with field and options [{name,color}] to recolor existing select or multi-select options by exact name. No deletes. Never bypass unavailable operations via shell or SQLite.",
+            "Modify .eidos data, views or schema. create_file requires only path. For other actions first read the target with eidos_query. content is JSON text. Use booleans for checkboxes and string arrays for multi-select. For one row use a field object, plus rowId for update_row. Batch 1-100 rows: insert_rows takes an array of field objects. For identical changes use one update_rows with rowIds and content (JSON text of one shared field object). For distinct edits put the array of {rowId, fields} in content. For a fully queried selection, use update_rows with selection:true and content only, omitting rowIds and fields. For row actions preview:true returns proposed scope without saving. Filter conditional updates with eidos_query first. Match each target by values and use its adjacent rowId from the latest page. Every write invalidates the query. Re-query before further edits. create, update and duplicate apply to views. create_table accepts fields, first is the label. add_field takes one fields entry. Use previewFormula to check formulas. update_formula takes field, formula and optional displayType. convert_field takes field and targetType, including text titles to select. preview:true checks impact without saving. Lossy changes need desktop approval. Re-query for inferred options, then use set_option_colors with field and options [{name,color}] to recolor existing select or multi-select options by exact name. No deletes. Never bypass unavailable operations via shell or SQLite.",
           parameters: mutationParameters,
           execute: async (callId, args, signal) =>
             this.changeEidos(callId, args as AgentChange, signal),
@@ -592,6 +856,34 @@ export class PiAgent {
                   "Only for file views that read the bound text document. Omit for images and other media.",
               })
             ),
+            eidosFiles: Type.Optional(
+              Type.Object(
+                {
+                  read: Type.Optional(Type.Literal(true)),
+                  write: Type.Optional(Type.Literal(true)),
+                  attachments: Type.Optional(Type.Literal(true)),
+                },
+                {
+                  description:
+                    "Request Space .eidos file access and linked attachments via ctx.capabilities.eidosFiles. write and attachments require read. Approved once per Space and plugin revision.",
+                }
+              )
+            ),
+            ai: Type.Optional(
+              Type.Array(
+                Type.Union([
+                  Type.Literal("generateImage"),
+                  Type.Literal("classify"),
+                ]),
+                {
+                  minItems: 1,
+                  maxItems: 2,
+                  uniqueItems: true,
+                  description:
+                    "Page only. Request only required ctx.capabilities.ai operations. generateImage takes {prompt, references?}. classify answers structured questions. Requires Space approval.",
+                }
+              )
+            ),
             source: Type.String({
               description:
                 "Complete theme.css for theme (light and dark root token rules only), or main.ts for page/file (strict TypeScript). Max 96000 characters.",
@@ -599,7 +891,7 @@ export class PiAgent {
           }),
           execute: async (
             _id,
-            { name, source, kind, extensions, document },
+            { name, source, kind, extensions, document, ai, eidosFiles },
             signal
           ) => {
             if (!this.allowPlugin || !this.session)
@@ -614,44 +906,42 @@ export class PiAgent {
                 .slice(0, 16)
             const draft = {
               id,
-              revision: this.revision + 1,
+              revision: nextRevision(),
               name,
               source,
               kind,
               ...(extensions !== undefined ? { extensions } : {}),
               ...(document !== undefined ? { document } : {}),
+              ...(ai !== undefined ? { ai } : {}),
+              ...(eidosFiles !== undefined ? { eidosFiles } : {}),
             }
             if (!isPluginDraft(draft))
               throw Error(
-                "Provide a name (1–64 characters) and complete source (theme.css for theme, main.ts for views). File requires unique lowercase extensions like .png, excluding .eidos. Page and theme must omit extensions and document."
+                "Provide a name (1–64 characters) and complete source (theme.css for theme, main.ts for views). File requires unique lowercase extensions like .png, excluding .eidos. Page and theme must omit extensions and document. Only page accepts ai (unique generateImage or classify operations). eidosFiles needs read, and write or attachments require read."
               )
 
-            const result = await this.request(
-              { type: "build-plugin", draft },
-              signal
-            )
-            if (result !== "ok") throw Error(result)
-            this.revision = draft.revision
-            return {
-              content: [
-                {
-                  type: "text",
-                  text:
-                    "Compiled version 0.1." +
-                    draft.revision +
-                    (kind === "theme"
-                      ? " (Lite device theme, light and dark). Lite shows an Install and apply button below your reply."
-                      : (kind === "file"
-                          ? " (File View, file/open, read-only: " +
-                            extensions!.join(", ") +
-                            ")"
-                          : " (Page View, navigation)") +
-                        ". Lite shows an Install and enable button below your reply.") +
-                    " Describe the result briefly. Do not ask the user to type commands.",
-                },
-              ],
-              details: draft,
-            }
+            return compile(draft, signal)
+          },
+        }),
+        defineTool({
+          name: "edit_plugin",
+          executionMode: "sequential",
+          label: "Edit plugin",
+          description:
+            "Apply small source fixes to the latest plugin draft, including a failed build, and compile again. Edits run in order and each oldText must match exactly once. Use build_plugin for name, kind or capability changes.",
+          parameters: Type.Object({
+            edits: Type.Array(
+              Type.Object({
+                oldText: Type.String({ minLength: 1, maxLength: 96000 }),
+                newText: Type.String({ maxLength: 96000 }),
+              }),
+              { minItems: 1, maxItems: 32 }
+            ),
+          }),
+          execute: async (_id, { edits }, signal) => {
+            if (!this.allowPlugin) throw Error("Plugin mode disabled")
+            const draft = patchPlugin(this.pluginDraft, edits, nextRevision())
+            return compile(draft, signal)
           },
         }),
       ],
@@ -714,10 +1004,12 @@ export class PiAgent {
       )
     this.pluginTools = pluginTools
     this.requestTimings = new Map()
-    const requests = new RequestUsageLog(this.requestTimings)
+    const requests = new RequestUsageLog(this.requestTimings, this.runtime)
     for (const entry of session.sessionManager.getBranch())
       if (entry.type === "message") requests.record(entry.message)
     const calls = new Map<string, PiActivity>()
+    let lastPreview = -Infinity
+    let previewIndex = -1
     let sampled = 0
     let baseline: ReturnType<typeof contextUsage> | undefined
     session.subscribe((event) => {
@@ -752,6 +1044,33 @@ export class PiAgent {
             },
           },
         })
+      }
+      if (event.type === "message_update") {
+        const update = event.assistantMessageEvent
+        if (
+          update.type === "toolcall_start" ||
+          update.type === "toolcall_delta" ||
+          update.type === "toolcall_end"
+        ) {
+          const now = performance.now()
+          const call =
+            update.type === "toolcall_end"
+              ? update.toolCall
+              : update.partial.content[update.contentIndex]
+          if (
+            call?.type === "toolCall" &&
+            (update.type !== "toolcall_delta" ||
+              previewIndex !== update.contentIndex ||
+              now - lastPreview >= 300)
+          ) {
+            const progress = writingProgress(call, this.pluginDraft)
+            if (progress) {
+              previewIndex = update.contentIndex
+              lastPreview = update.type === "toolcall_start" ? -Infinity : now
+              this.emit({ type: "tool-progress", progress })
+            }
+          }
+        }
       }
       if (event.type === "message_update" && baseline) {
         const update = event.assistantMessageEvent
@@ -798,8 +1117,15 @@ export class PiAgent {
             ...contextUsage(session),
             pending: null,
             requests: requests.snapshot(),
+            cost: requests.cost(),
           },
         })
+      }
+      if (event.type === "message_start" && event.message.role === "user") {
+        const content = event.message.content
+        this.turnImages = Array.isArray(content)
+          ? content.filter((part) => part.type === "image")
+          : []
       }
       if (
         event.type === "message_start" &&
@@ -836,12 +1162,21 @@ export class PiAgent {
         event.message.role === "user" &&
         session.model
       ) {
+        this.pendingEdit = undefined
         this.emit({
           type: "turn-model",
           model: session.model.provider + "/" + session.model.id,
         })
       }
       if (event.type === "tool_execution_start") {
+        if (previewIndex !== -1) {
+          previewIndex = -1
+          if (
+            event.toolName !== "build_plugin" &&
+            event.toolName !== "edit_plugin"
+          )
+            this.emit({ type: "tool-progress" })
+        }
         const activity = describeTool(
           event.toolCallId,
           event.toolName,
@@ -856,11 +1191,33 @@ export class PiAgent {
       }
       if (event.type === "tool_execution_end") {
         const call = calls.get(event.toolCallId)
+        if (
+          event.isError &&
+          (call?.name === "edit_plugin" || call?.name === "build_plugin")
+        ) {
+          const message = event.result?.content?.[0]
+          this.emit({
+            type: "tool-progress",
+            progress: {
+              phase: "failed",
+              name: this.pluginDraft?.name,
+              file: pluginFile(this.pluginDraft?.kind),
+              diagnostic:
+                message?.type === "text"
+                  ? message.text.split("\nDraft retained.")[0].slice(0, 300)
+                  : undefined,
+            },
+          })
+        }
         if (call)
           this.emit({
             type: "tool",
             activity: {
               ...call,
+              generated:
+                call.name === "generate_image" && !event.isError
+                  ? generatedResult(event.result?.details)
+                  : undefined,
               card: event.isError
                 ? undefined
                 : readCard(call.name, event.result?.details),
@@ -1095,7 +1452,7 @@ export class PiAgent {
         // for stable entry IDs. Slash commands have a different display form.
         if (
           !query.startsWith("/") &&
-          !"/lite:chat".includes(term.toLowerCase()) &&
+          !"/pite:chat".includes(term.toLowerCase()) &&
           !literalTextMatches(
             session.allMessagesText.replace(/\s+/gu, ""),
             term,
@@ -1140,16 +1497,28 @@ export class PiAgent {
     const history = sessions.map((item) => ({
       id: item.id,
       modified: item.modified.getTime(),
-      title: sessionTitle(displayPrompt(item.firstMessage).split(marker)[0]),
+      title:
+        item.name ||
+        sessionTitle(displayPrompt(item.firstMessage).split(marker)[0]),
     }))
     return { history, matches }
   }
-  private async snapshot() {
+  private async restoreEdit() {
+    const manager = this.session!.sessionManager
+    const leaf = this.pendingEdit!
+    this.pendingEdit = undefined
+    manager.branch(leaf)
+    // A failed preflight can already have appended model settings. Persist the
+    // original leaf again so reopening the JSONL restores the same conversation.
+    manager.appendCustomEntry("lite.edit.cancelled")
+    await this.open(manager, this.extensions, false, this.pluginTools)
+    await this.snapshot(false)
+  }
+  private async snapshot(publish = true) {
     const session = this.session!
-    const { history } = await this.history()
     const messages: PiMessage[] = []
     const usage = contextUsage(session)
-    const requests = new RequestUsageLog(this.requestTimings)
+    const requests = new RequestUsageLog(this.requestTimings, this.runtime)
     // Legacy assistant messages may have no usage, which Pi's aggregator requires.
     try {
       const totals = session.getSessionStats().tokens
@@ -1159,6 +1528,7 @@ export class PiAgent {
       // Missing accounting should never prevent restoring the conversation.
     }
     this.revision = 0
+    this.pluginDraft = undefined
     this.skill = undefined
     let artifact: PluginDraft | undefined
     let user: PiMessage | undefined
@@ -1168,6 +1538,12 @@ export class PiAgent {
     const fieldHistory = new FieldHistory()
     const fieldCalls = new Map<PiActivity, Record<string, unknown>>()
     for (const entry of session.sessionManager.getBranch()) {
+      if (
+        entry.type === "custom" &&
+        entry.customType === failedPluginEntry &&
+        isPluginDraft(entry.data)
+      )
+        this.pluginDraft = entry.data
       if (
         entry.type === "custom" &&
         entry.customType === "lite.delivery" &&
@@ -1199,6 +1575,18 @@ export class PiAgent {
         const message = visibleMessage(entry)
         if (message) messages.push(message)
       }
+      if (
+        entry.type === "custom" &&
+        entry.customType === imageEntry &&
+        Array.isArray(entry.data) &&
+        entry.data.length <= maxChatImages
+      ) {
+        const reply = messages.at(-1)
+        if (reply?.role === "assistant" && reply.entryId === entry.parentId) {
+          reply.entryId = entry.id
+          reply.imageCount = entry.data.length
+        }
+      }
       if (entry.type !== "message") continue
       const m = entry.message
       if (m.role === "user") fieldHistory.reset()
@@ -1206,6 +1594,8 @@ export class PiAgent {
       if (m.role === "toolResult") {
         const activity = calls.get(m.toolCallId)
         if (activity) {
+          if (activity.name === "generate_image" && !m.isError)
+            activity.generated = generatedResult(m.details)
           if (!m.isError) activity.card = readCard(activity.name, m.details)
           activity.status = m.isError ? "failed" : "done"
           Object.assign(activity, webResponse(activity, m.details, m.content))
@@ -1247,11 +1637,12 @@ export class PiAgent {
       }
       if (
         m.role === "toolResult" &&
-        m.toolName === "build_plugin" &&
+        (m.toolName === "build_plugin" || m.toolName === "edit_plugin") &&
         !m.isError &&
         isPluginDraft(m.details)
       ) {
         this.revision = Math.max(this.revision, m.details.revision)
+        this.pluginDraft = m.details
         artifact = m.details
         const build = calls.get(m.toolCallId)
         if (build) build.pluginRevision = artifact.revision
@@ -1288,6 +1679,7 @@ export class PiAgent {
       } else {
         if (!visible) continue
         const body = messageBody(m)
+        if (this.skill) visible.skillBefore = this.skill
         const block = parseSkillBlock(body)
         if (block) this.skill = sessionSkillName(block)
         if (body === "/chat" || body.startsWith("/chat "))
@@ -1296,7 +1688,11 @@ export class PiAgent {
         messages.push(user)
       }
     }
-    const capabilities = Object.fromEntries(
+    if (!publish) return
+    const { history } = await this.history()
+    const capabilities: NonNullable<
+      Extract<PiEvent, { type: "ready" }>["capabilities"]
+    > = Object.fromEntries(
       this.availableModels().map((m) => [
         m.provider + "/" + m.id,
         {
@@ -1316,11 +1712,16 @@ export class PiAgent {
       {
         type: "ready",
         truncated: requests.truncated,
-        usage: { ...usage, requests: requests.snapshot() },
+        usage: {
+          ...usage,
+          requests: requests.snapshot(),
+          cost: requests.cost(),
+        },
         skill: this.skill,
         artifact,
         history,
         models: Object.keys(capabilities),
+        imageConfigured: !!this.imageModelId,
         capabilities,
         model:
           session.model && !this.isIgnored(session.model.provider)
@@ -1398,7 +1799,14 @@ export class PiAgent {
         sessionId,
         entryId,
         index,
-        image: image && validChatImages([image]) ? image : undefined,
+        image:
+          entry?.type === "custom" &&
+          (entry.customType === imageEntry ||
+            entry.customType === toolImageEntry)
+            ? await readGeneratedImage(this.home, sessionId, entry.data, index)
+            : image && validChatImages([image])
+              ? image
+              : undefined,
       })
       return
     }
@@ -1434,6 +1842,10 @@ export class PiAgent {
           try {
             await unlink(file)
             deleted.push(id)
+            // Keep images intact if the transcript itself cannot be deleted.
+            await removeGeneratedImages(this.home, id).catch((error) =>
+              console.warn("Cannot remove generated session images", error)
+            )
           } catch {
             // Keep failed entries archived so the user can retry.
           }
@@ -1461,6 +1873,10 @@ export class PiAgent {
     this.cancelled = false
     this.extensionError = undefined
     if (command.type !== "send") this.fullSession = undefined
+    const editedImages: PiImage[] = []
+    let editedAttachment: string | undefined
+    let retitle = false
+    let editingHistory = false
     try {
       if (
         command.type === "send" &&
@@ -1477,6 +1893,13 @@ export class PiAgent {
           this.runtime = providers.runtime
           this.isIgnored = providers.isIgnored
         } else this.runtime = await ModelRuntime.create()
+        this.imageModels = await imageCatalog(
+          this.runtime,
+          this.isIgnored
+        ).catch(() => new Map())
+        this.imageModelId = this.agentDir
+          ? await defaultImageModel(this.agentDir, this.imageModels)
+          : undefined
         let manager = this.session?.sessionManager
         if (!manager && command.type === "start" && command.archived?.length) {
           const archived = new Set(command.archived)
@@ -1521,6 +1944,8 @@ export class PiAgent {
         this.fullSession =
           this.full && !skills.delegated ? this.session!.sessionId : undefined
         if (command.text.trim() === "/reload") {
+          if (command.editEntryId)
+            throw Error("Cannot resend a session command")
           if (!this.fullSession)
             throw Error("Pi extensions require Full access")
           await this.reloadExtensions(this.fullSession)
@@ -1532,6 +1957,61 @@ export class PiAgent {
             ? await trustedExtensions(this.agentDir, this.cwd)
             : []
         const tools = skills.delegated ? [] : (skills.pluginTools ?? [])
+        if (command.editEntryId) {
+          const manager = this.session!.sessionManager
+          const branch = manager.getBranch()
+          const target = branch.find((e) => e.id === command.editEntryId)
+          const leaf = manager.getLeafId()
+          if (
+            !leaf ||
+            !command.sessionId ||
+            skills.delegated ||
+            command.images ||
+            target?.type !== "message" ||
+            target.message.role !== "user" ||
+            branch.some(
+              (e) =>
+                e.type === "custom" &&
+                e.customType === "lite.delivery" &&
+                e.data === target.id
+            )
+          )
+            throw Error("Message unavailable")
+          if (
+            !this.availableModels().some(
+              (m) => m.provider + "/" + m.id === command.model
+            )
+          )
+            throw Error("Model unavailable")
+          const content = target.message.content
+          if (Array.isArray(content))
+            for (const part of content) {
+              if (part.type === "image")
+                editedImages.push({
+                  type: "image",
+                  mimeType: part.mimeType,
+                  data: part.data,
+                })
+            }
+          editedAttachment = visibleMessage(target)?.attachment
+          if (
+            command.attachment &&
+            (command.attachment.name !== editedAttachment ||
+              command.attachment.kind === "image")
+          )
+            throw Error("Attachment changed")
+          retitle =
+            branch.find(
+              (e) => e.type === "message" && e.message.role === "user"
+            ) === target
+          this.pendingEdit = leaf
+          editingHistory = true
+          // Rebuild Pi's model context and tool state from the retained prefix.
+          if (target.parentId) manager.branch(target.parentId)
+          else manager.resetLeaf()
+          await this.open(manager, entries, false, tools)
+          await this.snapshot(false)
+        }
         if (
           JSON.stringify(tools) !== JSON.stringify(this.pluginTools) ||
           entries.length !== this.extensions.length ||
@@ -1541,9 +2021,12 @@ export class PiAgent {
       }
       const session = this.session!
       if (command.type === "send") {
+        const promptText = canonicalPrompt(command.text)
         const exitSkill =
-          command.text === "/lite:chat" ||
+          promptText === "/pite:chat" ||
           (command.text === "/chat" && !skills.enabled.includes("chat"))
+        if (command.editEntryId && exitSkill)
+          throw Error("Cannot resend a session command")
         if (exitSkill || (this.skill && !skills.enabled.includes(this.skill))) {
           if (this.skill) {
             await session.sendCustomMessage(
@@ -1571,6 +2054,7 @@ export class PiAgent {
         this.readWindow = this.full ? undefined : {}
         this.historyEnabled = historyEnabled
         this.writable = command.access === "write" || this.full
+        this.xmetaReadPaths.clear()
         const explicit = command.text.startsWith("/pi:")
         const slash = /^\/(?:pi:)?([\w-]+)(?:\s|$)/.exec(command.text)?.[1]
         const extensionCommand =
@@ -1580,6 +2064,8 @@ export class PiAgent {
           session.extensionRunner.getCommand(slash)
         if (extensionCommand && command.images?.length)
           throw Error("Extension commands do not accept images")
+        if (extensionCommand && command.editEntryId)
+          throw Error("Cannot resend a session command")
         if (explicit && !extensionCommand)
           throw Error(
             this.full
@@ -1588,7 +2074,7 @@ export class PiAgent {
           )
         const invoke = extensionCommand
           ? undefined
-          : skillCommand.exec(command.text)?.[1]
+          : skillCommand.exec(promptText)?.[1]
         if (
           invoke &&
           (!skills.enabled.includes(invoke) ||
@@ -1598,16 +2084,24 @@ export class PiAgent {
                 .skills.some((s) => s.name === invoke)))
         )
           throw Error("Skill unavailable: " + invoke)
+        const activeSkill = invoke
+          ? skills.body
+            ? undefined
+            : canonicalSkill(invoke)
+          : this.skill
+            ? canonicalSkill(this.skill)
+            : undefined
+        this.activeSkill = activeSkill
         this.allowPlugin =
           !skills.delegated &&
-          skills.enabled.includes("lite:plugin") &&
+          skills.enabled.includes("pite:plugin") &&
           pluginActive(command.text, this.skill)
         session.setActiveToolsByName([
-          ...(skills.delegated ? [] : collaboration),
+          ...(skills.delegated ? [] : [...collaboration, "generate_image"]),
           ...inspection,
           ...(this.writable ? workspace : []),
           ...(this.full ? ["bash"] : []),
-          ...(this.allowPlugin ? ["build_plugin"] : []),
+          ...(this.allowPlugin ? ["build_plugin", "edit_plugin"] : []),
           ...this.extensionTools,
           ...this.pluginTools.map((tool) => tool.name),
         ])
@@ -1618,7 +2112,9 @@ export class PiAgent {
             throw Error("Unsupported thinking level")
           session.setThinkingLevel(command.thinking)
         }
-        const images: PiImage[] = [...(command.images ?? [])]
+        const images: PiImage[] = command.editEntryId
+          ? editedImages
+          : [...(command.images ?? [])]
         if (images.length && !this.images)
           throw Error("Model does not support image input")
         if (!this.cancelled && this.attachment?.kind === "image") {
@@ -1628,16 +2124,28 @@ export class PiAgent {
           images.push(image)
         }
         if (!this.cancelled) {
-          const suffix = this.attachment ? marker + this.attachment.name : ""
-          // Use Pi's skill block for inline Markdown without exposing a local path.
-          const args = command.text.replace(skillCommand, "") + suffix
+          const attachmentName = this.attachment?.name ?? editedAttachment
+          const suffix = attachmentName ? marker + attachmentName : ""
+          const args = promptText.replace(skillCommand, "") + suffix
+          const bundledSkill =
+            invoke && !skills.body ? builtinSkillName(invoke) : undefined
+          const bundledBody = bundledSkill
+            ? stripFrontmatter(
+                await readBundledSkillFile(bundledSkill, "SKILL.md")
+              ).trim()
+            : undefined
+          // Use Pi's skill block for inline and bundled Markdown without
+          // exposing an absolute application path.
           const prompt =
             skills.body && invoke
               ? `<skill name="${invoke}" location="${skills.folder ? (invoke.startsWith("space:") ? "./.agents/" : skills.shared ? "~/.agents/" : "~/.eidos/agent/") + "skills/" + skills.folder : "skills/" + invoke}/SKILL.md">\n${skills.body}\n</skill>` +
                 (args ? "\n\n" + args : "")
-              : (invoke
-                  ? command.text.replace(skillCommand, "/skill:$1 ")
-                  : command.text) + suffix
+              : invoke && bundledSkill && bundledBody !== undefined
+                ? `<skill name="${invoke}" location="${bundledSkillPath(bundledSkill)}">\nReferences are relative to skills/${bundledSkill}.\n\n${bundledBody}\n</skill>` +
+                  (args ? "\n\n" + args : "")
+                : (invoke
+                    ? promptText.replace(skillCommand, "/skill:$1 ")
+                    : command.text) + suffix
           const previousLeaf = skills.delegated
             ? session.sessionManager.getLeafId()
             : null
@@ -1679,7 +2187,8 @@ export class PiAgent {
                 : prompt,
               {
                 expandPromptTemplates:
-                  !!extensionCommand || (!!invoke && !skills.body),
+                  !!extensionCommand ||
+                  (!!invoke && !skills.body && !bundledSkill),
                 images,
               }
             )
@@ -1705,11 +2214,18 @@ export class PiAgent {
                 )
             })
           if (this.extensionError) throw Error(this.extensionError)
+          if (retitle && !this.pendingEdit)
+            session.sessionManager.appendSessionInfo(sessionTitle(command.text))
           if (!extensionCommand)
             session.sessionManager.appendCustomEntry(
               "lite.duration",
               Date.now() - started
             )
+        }
+        if (this.pendingEdit) {
+          editingHistory = false
+          await this.restoreEdit()
+          if (!this.cancelled) throw Error("Message was not sent")
         }
         const last = session.messages.at(-1)
         if (
@@ -1722,10 +2238,21 @@ export class PiAgent {
       }
       await this.snapshot()
     } catch (error) {
+      if (this.pendingEdit) {
+        editingHistory = false
+        try {
+          await this.restoreEdit()
+        } catch (restoreError) {
+          error = restoreError
+        }
+      }
       this.emit({
         type: "error",
         message: error instanceof Error ? error.message : String(error),
       })
+      // Once Pi accepted the replacement, its new entry ID is authoritative
+      // even if the provider failed. Keep it editable for a retry.
+      if (editingHistory) await this.snapshot().catch(() => {})
     } finally {
       if (this.steering) {
         this.session?.clearQueue()
@@ -1736,97 +2263,11 @@ export class PiAgent {
       this.full = false
       this.writable = false
       this.allowPlugin = false
+      this.activeSkill = undefined
       this.attachment = undefined
+      this.turnImages = []
       if (this.queuedReload !== undefined)
         await this.reloadExtensions(this.queuedReload)
     }
   }
-}
-if (process.parentPort) {
-  let agent: PiAgent
-  process.parentPort.on(
-    "message",
-    ({
-      data,
-    }: {
-      data:
-        | PiCommand
-        | ProviderRequest
-        | { type: "extensions-reload"; sessionId: string }
-        | { type: "extensions-revoke" }
-        | PiSpaceResponse
-        | {
-            cwd: string
-            storage: string
-            agentDir: string
-            providerDirs: string[]
-          }
-        | {
-            type: "skill-turn"
-            command: PiCommand
-            skills: TurnSkills
-            historyEnabled?: boolean
-          }
-    }) => {
-      if ("type" in data && data.type === "provider-settings") {
-        const signal = AbortSignal.timeout(600000)
-        void configureProvider(data, {
-          signal,
-          notify(event) {
-            if (event.type === "auth_url")
-              process.parentPort.postMessage({ authorize: event.url })
-            else if (event.type === "device_code")
-              process.parentPort.postMessage({
-                device: { url: event.verificationUri, code: event.userCode },
-              })
-          },
-          prompt(prompt) {
-            if (data.action.type !== "login")
-              return Promise.reject(Error("Unexpected prompt"))
-            if (
-              prompt.type === "text" &&
-              data.action.provider === "github-copilot"
-            )
-              return Promise.resolve("")
-            if (prompt.type === "select") {
-              const method =
-                data.action.provider === "radius" ? "device-code" : "browser"
-              if (prompt.options.some((o) => o.id === method))
-                return Promise.resolve(method)
-            }
-            if (prompt.type !== "manual_code")
-              return Promise.reject(Error("Unsupported login method"))
-            return new Promise<string>((_, reject) => {
-              const abort = () => reject(Error("Cancelled"))
-              for (const s of [signal, prompt.signal])
-                if (s?.aborted) abort()
-                else s?.addEventListener("abort", abort, { once: true })
-            })
-          },
-        }).then((result) => process.parentPort.postMessage({ result }))
-        return
-      }
-      if ("cwd" in data && !agent)
-        agent = new PiAgent(
-          data.cwd,
-          data.storage,
-          (event, changes) => {
-            if (changes) process.parentPort.postMessage(changes)
-            process.parentPort.postMessage(event)
-          },
-          process.parentPort,
-          data.agentDir,
-          data.providerDirs
-        )
-      else if ("type" in data && data.type === "extensions-reload")
-        void agent.reloadExtensions(data.sessionId)
-      else if ("type" in data && data.type === "extensions-revoke")
-        void agent.reloadExtensions(null)
-      else if ("type" in data && data.type === "space-result")
-        agent.receive(data)
-      else if ("type" in data && data.type === "skill-turn")
-        void agent.run(data.command, data.skills, data.historyEnabled)
-      else if ("type" in data) void agent.run(data)
-    }
-  )
 }

@@ -5,6 +5,7 @@ import {
   writeFile,
   readFile,
   copyFile,
+  cp,
   symlink,
 } from "node:fs/promises"
 import { createServer } from "node:http"
@@ -13,11 +14,12 @@ import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { expect, it, vi } from "vitest"
 import { bundlePiWorker } from "../../../scripts/bundle-pi-worker"
-import { builtins } from "../../shared/agent/agent-skills"
+import { builtins, type BuiltinSkill } from "../../shared/agent/agent-skills"
 import { AgentExtensions } from "../../main/agent/agent-extensions"
 import type { PiEvent } from "../../shared/agent/pi"
 import { trustedExtensions } from "./pi-extensions"
-import type * as WorkerModule from "./pi-worker"
+import { bundledSkillDirectory } from "./pi-skill-references"
+import type * as WorkerModule from "./pite-worker"
 
 it("rejects package sources and links into the Space", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-trust-"))
@@ -141,7 +143,7 @@ it("runs trusted TypeScript commands, events and tools only on Full turns in the
     }`
     )
     const bundle = await bundlePiWorker(
-      resolve("src/runtime/agent/pi-worker.ts")
+      resolve("src/runtime/agent/pite-worker.ts")
     )
     // The default SDK loader otherwise looks for a missing sibling module.
     expect(Object.keys(bundle.metafile!.inputs)).toContainEqual(
@@ -149,10 +151,12 @@ it("runs trusted TypeScript commands, events and tools only on Full turns in the
     )
     const file = join(dir, "worker.mjs")
     await writeFile(file, bundle.outputFiles[0].contents)
+    await mkdir(join(dir, "skills"), { recursive: true })
     for (const name of builtins)
-      await copyFile(
-        resolve("src/runtime/agent/skills", name, "SKILL.md"),
-        join(dir, name + ".md")
+      await cp(
+        bundledSkillDirectory(name as BuiltinSkill),
+        join(dir, "skills", name),
+        { recursive: true }
       )
     const { PiAgent }: typeof WorkerModule = await import(
       /* @vite-ignore */ pathToFileURL(file).href

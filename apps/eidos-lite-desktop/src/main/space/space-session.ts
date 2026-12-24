@@ -9,6 +9,11 @@ import {
   renamePluginFile,
 } from "./plugin-file-mutations"
 import { restoreTextVersion } from "./restore-text-version"
+import {
+  agentFileMetaSchema,
+  planAgentFileMetaPatch,
+} from "./agent-file-meta-schema"
+import type { XmetaSchema } from "@eidos.space/pite/client"
 import type { RestoreTextVersionRequest } from "../../shared/path-history"
 import type { SparkFeature } from "../../shared/spark"
 import { customSyncOrigin } from "../../shared/sync-encryption"
@@ -61,6 +66,7 @@ import type {
 } from "../../shared/markdown-link-batch"
 import type {
   EidosFileFieldInfo,
+  EidosFileLogicalValue,
   EidosSystemMergeDomainConflict,
   FileEntry,
 } from "@eidos.space/eidos-file"
@@ -95,6 +101,7 @@ import type {
   OpenEidosFileResult,
   RuntimeCalls,
   RuntimeMethod,
+  RuntimeMutationMethod,
   SpaceSyncHistoryStatus,
   SpaceSnapshot,
   SpacePathsMutationResult,
@@ -205,7 +212,11 @@ import type {
   FileListOptions,
 } from "@eidos.space/plugin-sdk"
 import type { MediaFilePreviewResult } from "../plugins/document-host"
-import type { FileThumbnailProvider } from "./file-thumbnails"
+import {
+  generateRemoteRasterThumbnailFromBytes,
+  type FileThumbnailProvider,
+} from "./file-thumbnails"
+import type { EidosLiteThumbnailSize } from "../../shared/contracts"
 import type { ExplorerThumbnailRequest } from "../../shared/explorer-media"
 import { readExplorerFileThumbnail } from "./explorer-file-thumbnail"
 import {
@@ -1527,6 +1538,83 @@ export class SpaceSession {
     this.notifyMarkdownWatchers([relativePath])
     await this.freshSnapshotAndEmit()
     return result
+  }
+
+  /**
+   * Schema of the Space's existing fs_meta catalog for native agent tools.
+   * Never creates a catalog and never requires Spark; an absent catalog
+   * reports `configured: false` (single-file reads stay available, writes
+   * are refused by `patchAgentFileMeta`).
+   */
+  async getAgentFileMetaSchema(): Promise<XmetaSchema> {
+    if (this.closed) throw new Error("Space is closed")
+    const opened = await this.openExistingFileMetadata()
+    const table = opened?.snapshot.tables.find(
+      ({ table }) => table.settings?.vtabModule === "fs_meta"
+    )
+    if (!opened || !table) return { configured: false, fields: [] }
+    return agentFileMetaSchema(table.fields)
+  }
+
+  /**
+   * Schema-aware file-metadata write for native agent tools. The patch is
+   * planned against the existing fs_meta schema (storage keys only) and
+   * applied through the canonical Runtime `updateRow`, so values stay
+   * interchangeable with the file-properties panel. Spark and read-only
+   * checks run through the session; `isCurrent` is re-checked after every
+   * await that precedes the write.
+   */
+  async patchAgentFileMeta(
+    requestedPath: string,
+    patch: FileMetaPatch,
+    isCurrent: () => boolean
+  ): Promise<FileMetaValues> {
+    const relativePath = normalizeMutableRelativePath(requestedPath)
+    this.assertWritable()
+    const opened = await this.openExistingFileMetadata()
+    if (!isCurrent()) throw new Error("PERMISSION_DENIED: Access disabled")
+    this.assertWritable()
+    const table = opened?.snapshot.tables.find(
+      ({ table }) => table.settings?.vtabModule === "fs_meta"
+    )
+    if (!opened || !table) {
+      throw new Error(
+        "INVALID_REQUEST: File metadata is not configured for this Space"
+      )
+    }
+    const plan = planAgentFileMetaPatch(table.fields, patch)
+    const tableId = table.table.id
+    const row = await this.callRuntime(opened.sessionId, "getRow", [
+      tableId,
+      relativePath,
+    ])
+    if (!row) throw new Error(`File does not exist: ${relativePath}`)
+    if (!isCurrent()) throw new Error("PERMISSION_DENIED: Access disabled")
+    this.assertWritable()
+    const changes: Record<string, EidosFileLogicalValue> = {}
+    for (const update of plan.updates)
+      changes[update.fieldId] = update.value as EidosFileLogicalValue
+    for (const fieldId of plan.removes) changes[fieldId] = null
+    const expectedRevision = String(opened.snapshot.metadata.revision)
+    const expectedFileId = opened.snapshot.metadata.fileId
+    await this.callRuntime(
+      opened.sessionId,
+      "updateRow",
+      [tableId, relativePath, changes],
+      undefined,
+      (revision, fileId) => {
+        if (!isCurrent()) throw new Error("PERMISSION_DENIED: Access disabled")
+        this.assertWritable()
+        if (revision !== expectedRevision || fileId !== expectedFileId)
+          throw new Error(
+            "INVALID_REQUEST: File metadata changed; read the schema again before writing"
+          )
+      }
+    )
+    this.noteLocalChange([relativePath])
+    this.notifyMarkdownWatchers([relativePath])
+    await this.freshSnapshotAndEmit()
+    return this.readFileMeta(relativePath, "space.eidos.meta")
   }
 
   async deleteFile(requestedPath: string): Promise<void> {
@@ -3049,6 +3137,95 @@ export class SpaceSession {
     return result
   }
 
+  /**
+   * Checks a caller-held revision, imports any attached files and commits the
+   * row mutation under one Space mutation gate. Imported files are removed if
+   * validation or the runtime mutation fails.
+   */
+  async mutateEidosFileWithAssets<M extends RuntimeMutationMethod>(
+    sessionId: string,
+    method: M,
+    beforeMutation: (revision: string, fileId: string) => void,
+    prepare: (
+      importAssets: (
+        sources: readonly EidosFileAttachmentDataSource[]
+      ) => Promise<FileEntry[]>
+    ) => RuntimeCalls[M]["args"] | Promise<RuntimeCalls[M]["args"]>
+  ): Promise<RuntimeCalls[M]["result"]> {
+    this.assertRuntimeAvailable()
+    this.assertWritable()
+    this.prioritizeLocalWork()
+    await this.requireSparkRuntimeAccess(sessionId)
+    let imported: ImportedEidosFileAssets | undefined
+    let result: RuntimeCalls[M]["result"]
+    try {
+      result = await this.gate.withMutation(async () => {
+        try {
+          const snapshot = await this.runtimePool.call(
+            sessionId,
+            "getSnapshot",
+            []
+          )
+          beforeMutation(
+            String(snapshot.metadata.revision),
+            snapshot.metadata.fileId
+          )
+          const importAssets = async (
+            sources: readonly EidosFileAttachmentDataSource[]
+          ) => {
+            if (imported)
+              throw new Error("Attachments may be imported once per mutation")
+            if (!sources.length) return []
+            const relativePath =
+              await this.runtimePool.writableRelativePathForSession(sessionId)
+            imported = await importEidosFileAttachmentData(
+              this.canonical.root,
+              relativePath,
+              sources
+            )
+            return imported.entries
+          }
+          const args = await prepare(importAssets)
+          const mutationResult = await this.runtimePool.call(
+            sessionId,
+            method,
+            args
+          )
+          await this.rememberRuntimeExternalChangeState(
+            sessionId,
+            runtimeResultRevision(mutationResult),
+            true
+          ).catch(() => {
+            this.runtimeExternalChangeState.delete(sessionId)
+          })
+          return mutationResult
+        } catch (error) {
+          if (imported) {
+            await Promise.allSettled(
+              imported.relativePaths.map((relativePath) =>
+                fs.unlink(resolveSpacePath(this.canonical.root, relativePath))
+              )
+            )
+          }
+          throw error
+        }
+      })
+    } catch (error) {
+      if (error instanceof EidosFileRuntimeError) {
+        this.fileIssuesByPath.set(error.issue.relativePath, error.issue)
+      }
+      throw error
+    }
+    if (imported) {
+      this.trackPendingEidosFileAssets(sessionId, imported.entries)
+      this.noteLocalChange(imported.relativePaths)
+    }
+    const file = this.relativePathForRuntime(sessionId)
+    this.noteLocalChange(file ? [file] : undefined)
+    void this.refreshAndEmit()
+    return result
+  }
+
   async importEidosFileAssets(
     sessionId: string,
     sourcePaths: readonly string[]
@@ -3154,7 +3331,8 @@ export class SpaceSession {
     sessionId: string,
     entryId: string,
     purpose: "thumbnail" | "preview" | "download",
-    thumbnailProvider?: FileThumbnailProvider
+    thumbnailProvider?: FileThumbnailProvider,
+    thumbnailSize?: EidosLiteThumbnailSize
   ): Promise<{ entry: FileEntry; resolved: ResolvedEidosFileAsset }> {
     this.assertRuntimeAvailable()
     const eidosRelativePath = this.runtimePool.relativePathForSession(sessionId)
@@ -3190,10 +3368,27 @@ export class SpaceSession {
           "Network attachment bytes do not match the File media type"
         )
       }
-      if (String(resolved.size) !== entry.size) {
+      if (entry.size !== "0" && String(resolved.size) !== entry.size) {
         throw new Error(
           "Network attachment size no longer matches its File metadata"
         )
+      }
+      if (purpose === "thumbnail" && thumbnailSize) {
+        const thumbnailBytes = await generateRemoteRasterThumbnailFromBytes(
+          resolved.bytes,
+          thumbnailSize,
+          entry.uri
+        )
+        if (thumbnailBytes) {
+          return {
+            entry,
+            resolved: {
+              kind: "network",
+              bytes: thumbnailBytes,
+              bytesMediaType: "image/png",
+            },
+          }
+        }
       }
       return {
         entry,

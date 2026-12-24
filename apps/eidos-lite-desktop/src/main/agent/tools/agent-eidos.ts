@@ -57,12 +57,14 @@ export function planAgentRows(
   readIds: readonly string[] = []
 ): PlannedRow[] {
   if (typeof change.content !== "string" || change.content.length > 64000)
-    throw new AgentInputError("Provide up to 64000 characters of JSON")
+    throw new AgentInputError(
+      "Provide row data in content as JSON text (up to 64000 characters). For a shared update_rows patch, pass rowIds and content. Top-level fields is for schema changes only."
+    )
   let data: unknown
   try {
     data = JSON.parse(change.content)
   } catch {
-    throw new AgentInputError("Invalid record JSON")
+    throw new AgentInputError("Invalid record JSON in content")
   }
   const seen = new Set<string>()
   function update(id: unknown, values: unknown) {
@@ -98,7 +100,11 @@ export function planAgentRows(
     return change.rowIds.map((id) => update(id, data))
   }
   if (!Array.isArray(data) || !data.length || data.length > 100)
-    throw new AgentInputError("Provide a JSON array of 1-100 records")
+    throw new AgentInputError(
+      change.action === "update_rows"
+        ? "Provide a JSON array of 1-100 records in content, each with rowId and fields. For identical changes, use top-level rowIds with one shared field object in content."
+        : "Provide a JSON array of 1-100 records in content"
+    )
   return data.map((item, index) => {
     try {
       if (change.action === "insert_rows")

@@ -197,7 +197,7 @@ export function AgentModelPicker({
                 onClick={() => onSelect(id)}
               >
                 <ProviderIcon provider={provider} />
-                <span>{modelLabel(id)}</span>
+                <span className="pi-model-name">{modelLabel(id)}</span>
                 <small>{provider}</small>
                 {capability && (
                   <span className="pi-model-capabilities">

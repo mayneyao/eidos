@@ -127,7 +127,11 @@ export interface EidosFileUIHost {
   /** Existing Runtime-backed schema boundary for records rendered by this editor. */
   recordFieldManagement?: RecordFieldManagement
   /** Unsubmitted, saving or failed editor state. Hosts may defer external refreshes. */
-  onPendingEditChange?: (editorId: string, pending: boolean) => void
+  onPendingEditChange?: (
+    editorId: string,
+    pending: boolean,
+    savePendingEdit?: () => Promise<boolean>
+  ) => void
   /** Host-owned personal menu preferences, independent of saved View layout. */
   menuOrders?: { "grid.cell"?: readonly string[] }
   onMenuOrderChange?: (

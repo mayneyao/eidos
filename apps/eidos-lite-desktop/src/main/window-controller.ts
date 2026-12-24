@@ -1983,7 +1983,7 @@ export class WindowController {
     ) {
       // A clone must keep its admission and unlock checks on the original owner.
       if (options.assertAdmission)
-        throw new Error("Finish Agent tasks before replacing this Space.")
+        throw new Error("Finish Pite tasks before replacing this Space.")
       await this.createSpaceWindow(root)
       return null
     }
@@ -2090,7 +2090,7 @@ export class WindowController {
     if (previous) {
       try {
         if (this.background?.busy(window))
-          throw new Error("Finish Agent tasks before replacing this Space.")
+          throw new Error("Finish Pite tasks before replacing this Space.")
         await this.closeEditorSession(previous)
       } catch (error) {
         this.windowBySpaceId.delete(canonical.id)
@@ -2111,7 +2111,7 @@ export class WindowController {
       session.canonical.name,
       async () => {
         if (this.closing || !(await this.getPreferences()).builtInPlugins.agent)
-          throw Error("Agent unavailable")
+          throw Error("Pite is unavailable")
         await assertSpaceRootIdentity(notificationSpace)
         return this.createSpaceWindow(notificationSpace.root)
       }

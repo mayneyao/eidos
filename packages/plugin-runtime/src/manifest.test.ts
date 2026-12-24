@@ -22,6 +22,43 @@ const manifest = () => ({
   placements: [{ location: "file/open", view: "csv", extensions: [".csv"] }],
 })
 describe("manifest and offline envelope", () => {
+  it("requires explicit model operations and API 3.22", () => {
+    const pkg = {
+      ...manifest(),
+      requires: { pluginApi: "3.22.0" },
+      ai: ["classify", "generateImage"],
+    }
+    expect(parseManifest(pkg).ai).toEqual(pkg.ai)
+    for (const ai of [[], ["chat"], ["classify", "classify"]])
+      expect(() => parseManifest({ ...pkg, ai })).toThrow()
+    expect(() =>
+      parseManifest({ ...pkg, requires: { pluginApi: "3.21.0" } })
+    ).toThrow()
+  })
+  it("requires explicit Eidos file permissions and API 3.22", () => {
+    const pkg = {
+      ...manifest(),
+      requires: { pluginApi: "3.22.0" },
+      eidosFiles: { read: true, write: true, attachments: true },
+    }
+    expect(parseManifest(pkg).eidosFiles).toEqual(pkg.eidosFiles)
+    expect(
+      parseManifest({ ...pkg, eidosFiles: { read: true } }).eidosFiles
+    ).toEqual({ read: true })
+    for (const value of [
+      {},
+      { write: true },
+      { attachments: true },
+      { read: false },
+      { read: true, write: false },
+      { read: true, extra: true },
+      true,
+    ])
+      expect(() => parseManifest({ ...pkg, eidosFiles: value })).toThrow()
+    expect(() =>
+      parseManifest({ ...pkg, requires: { pluginApi: "3.21.0" } })
+    ).toThrow("3.22")
+  })
   it("requires API 3.15 and a page for activity observation", () => {
     const input = {
       ...manifest(),

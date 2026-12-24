@@ -129,7 +129,11 @@ interface FormulaEditorTarget {
 }
 
 export interface EidosFileWorkbenchProps {
-  onPendingEditChange?(editorId: string, pending: boolean): void
+  onPendingEditChange?(
+    editorId: string,
+    pending: boolean,
+    save?: (() => Promise<boolean>) | null
+  ): void
   onOpenSpaceFile?(path: string): void | Promise<void>
   onOpenMarkdownInternalLink?(
     owner: string,

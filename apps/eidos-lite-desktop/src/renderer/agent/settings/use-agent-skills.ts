@@ -41,13 +41,15 @@ export function useAgentSkills(includeSource = false) {
   const skills: SkillInfo[] = items.map((item) => ({
     ...item,
     description:
-      item.name === "lite:skill-creator"
+      item.name === "pite:skill-creator"
         ? t("Create a reusable skill")
-        : item.name === "lite:plugin"
+        : item.name === "pite:plugin"
           ? t("Create an Eidos plugin")
-          : item.name === "lite:eidos"
+          : item.name === "pite:eidos"
             ? t("Work with Eidos tables, views and formulas")
-            : item.description,
+            : item.name === "pite:xmeta"
+              ? t("Work with file metadata using xmeta")
+              : item.description,
   }))
   return { skills, loading: !list && !failure, failure, setList, reload }
 }

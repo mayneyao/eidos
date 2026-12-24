@@ -5,7 +5,10 @@ import { createRoot, type Root } from "react-dom/client"
 import type { EidosFileFieldInfo } from "@eidos.space/eidos-file"
 
 import { EidosFileUIProvider } from "./context"
-import { EidosFileRecordFieldEditor } from "./eidos-file-record-field-editor"
+import {
+  EidosFileInlineRecordFieldEditor,
+  EidosFileRecordFieldEditor,
+} from "./eidos-file-record-field-editor"
 
 ;(
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -98,6 +101,85 @@ function enterInputValue(element: HTMLInputElement, value: string): void {
 }
 
 describe("EidosFileRecordFieldEditor option presentation", () => {
+  it("grows table text editors with content and caps them at twelve lines", async () => {
+    const host = document.createElement("div")
+    const root = createRoot(host)
+    const widthDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "clientWidth"
+    )
+    const originalGetComputedStyle = window.getComputedStyle.bind(window)
+    const styleSpy = vi
+      .spyOn(window, "getComputedStyle")
+      .mockImplementation((element) => {
+        if (element instanceof HTMLTextAreaElement) {
+          return {
+            paddingLeft: "8px",
+            paddingRight: "8px",
+            paddingTop: "7px",
+            paddingBottom: "7px",
+            borderTopWidth: "0px",
+            borderBottomWidth: "0px",
+            fontSize: "14px",
+            lineHeight: "20px",
+            fontWeight: "400",
+            fontFamily: "sans-serif",
+            letterSpacing: "0px",
+          } as CSSStyleDeclaration
+        }
+        return originalGetComputedStyle(element)
+      })
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get: () => 304,
+    })
+    const field: EidosFileFieldInfo = {
+      ...numberField(),
+      type: "text",
+      isRecordLabel: true,
+    }
+    const render = (lines: number) =>
+      act(async () =>
+        root.render(
+          <EidosFileInlineRecordFieldEditor
+            field={field}
+            row={{
+              score: Array.from({ length: lines }, (_, index) => index).join(
+                "\n"
+              ),
+            }}
+            disabled={false}
+            overlay
+            onChange={vi.fn()}
+          />
+        )
+      )
+    try {
+      await render(6)
+      const textarea = host.querySelector("textarea")!
+      expect(textarea.style.height).toBe("134px")
+      expect(textarea.style.maxHeight).toBe("254px")
+      expect(textarea.style.overflowY).toBe("hidden")
+
+      await render(20)
+      expect(textarea.style.height).toBe("254px")
+      expect(textarea.style.maxHeight).toBe("254px")
+      expect(textarea.style.overflowY).toBe("auto")
+    } finally {
+      await act(async () => root.unmount())
+      styleSpy.mockRestore()
+      if (widthDescriptor) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "clientWidth",
+          widthDescriptor
+        )
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "clientWidth")
+      }
+    }
+  })
+
   it("allows a mobile record title to wrap instead of clipping to one line", async () => {
     const host = document.createElement("div")
     const root = createRoot(host)

@@ -1075,9 +1075,6 @@ export function EidosFileRecordInspector({
     : ""
   const [contentMode, setContentMode] = useState<"preview" | "edit">("preview")
   const [contentDraft, setContentDraft] = useState(contentValue)
-  useEidosFilePendingEdit(
-    savingField !== null || failedEdit !== null || contentDraft !== contentValue
-  )
   const [contentFocusToken, setContentFocusToken] = useState(0)
   const directWysiwygContent =
     variant === "page" &&
@@ -1106,6 +1103,16 @@ export function EidosFileRecordInspector({
   const contentIdentity = `${currentRowId}:${contentField?.id ?? ""}`
   const contentIdentityRef = useRef(contentIdentity)
   const savedContentRef = useRef(contentValue)
+  const latestContentRef = useRef<{
+    draft: string
+    savedValue: string
+    save: () => Promise<boolean>
+  }>({
+    draft: contentDraft,
+    savedValue: contentValue,
+    save: async () => false,
+  })
+  const contentSaveChainRef = useRef<Promise<boolean> | null>(null)
 
   useEffect(() => {
     if (contentIdentityRef.current === contentIdentity) return
@@ -1146,6 +1153,55 @@ export function EidosFileRecordInspector({
     }
     return true
   }
+
+  latestContentRef.current = {
+    draft: contentDraft,
+    savedValue: contentValue,
+    save: async () => {
+      const failed = failedEditRef.current
+      if (failed && contentField && failed.field.id === contentField.id) {
+        await retryFailedEdit()
+        return !failedEditRef.current
+      }
+      return saveContent()
+    },
+  }
+
+  const runPendingContentSave = async (): Promise<boolean> => {
+    for (;;) {
+      const attemptedDraft = latestContentRef.current.draft
+      if (
+        attemptedDraft === latestContentRef.current.savedValue &&
+        !failedEditRef.current
+      )
+        return true
+      if (!(await latestContentRef.current.save())) return false
+      if (latestContentRef.current.draft === attemptedDraft) return true
+    }
+  }
+
+  const savePendingContent = useCallback((): Promise<boolean> => {
+    if (contentSaveChainRef.current) return contentSaveChainRef.current
+    const run = runPendingContentSave()
+    contentSaveChainRef.current = run
+    const clear = () => {
+      if (contentSaveChainRef.current === run)
+        contentSaveChainRef.current = null
+    }
+    void run.then(clear, clear)
+    return run
+  }, [])
+
+  useEidosFilePendingEdit(
+    savingField !== null ||
+      failedEdit !== null ||
+      (Boolean(contentField) && contentDraft !== contentValue),
+    contentDraft !== contentValue ||
+      savingField === contentField?.tableColumnName ||
+      (Boolean(contentField) && failedEdit?.field.id === contentField?.id)
+      ? savePendingContent
+      : undefined
+  )
 
   const saveContentAndPreview = async () => {
     if (!(await saveContent())) return false

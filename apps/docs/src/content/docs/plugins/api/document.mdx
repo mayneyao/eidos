@@ -15,7 +15,7 @@ Signatures, parameters and return types are generated from the SDK. Optional mem
 
 ## TextDocument
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L715)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L913)
 
 ### TextDocument.read
 
@@ -23,11 +23,9 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Read the current working-copy snapshot, including unsaved changes.
 
-
 ```ts
 read(): Promise<TextSnapshot>;
 ```
-
 
 Returns: `Promise<TextSnapshot>`.
 
@@ -37,7 +35,6 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Return an initial snapshot together with a subscription to later changes.
 
-
 ```ts
 observe(listener: (state: TextSnapshot) => void, onError?: ObserverErrorHandler): Promise<{
     snapshot: TextSnapshot;
@@ -45,10 +42,10 @@ observe(listener: (state: TextSnapshot) => void, onError?: ObserverErrorHandler)
 }>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `listener` | `(state: TextSnapshot) => void` | Yes |
-| `onError` | `ObserverErrorHandler` | No |
+| Parameter  | Type                            | Required |
+| ---------- | ------------------------------- | -------- |
+| `listener` | `(state: TextSnapshot) => void` | Yes      |
+| `onError`  | `ObserverErrorHandler`          | No       |
 
 Returns: `Promise<{     snapshot: TextSnapshot;     subscription: Disposable; }>`.
 
@@ -57,7 +54,6 @@ Returns: `Promise<{     snapshot: TextSnapshot;     subscription: Disposable; }>
 Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" variant="note" />
 
 Replace working-copy text when expectedVersion matches. A stale result leaves newer content intact.
-
 
 ```ts
 edit(change: {
@@ -71,9 +67,9 @@ edit(change: {
 }>;
 ```
 
-| Parameter | Type | Required |
-| --- | --- | --- |
-| `change` | `{     text: string;     expectedVersion: string;     label?: string;     group?: string; }` | Yes |
+| Parameter | Type                                                                                         | Required |
+| --------- | -------------------------------------------------------------------------------------------- | -------- |
+| `change`  | `{     text: string;     expectedVersion: string;     label?: string;     group?: string; }` | Yes      |
 
 Returns: `Promise<{     status: "applied" &#124; "stale";     snapshot: TextSnapshot; }>`.
 
@@ -83,14 +79,12 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Save the working copy. A disk conflict returns conflict and preserves the draft.
 
-
 ```ts
 save(): Promise<{
     status: "saved" | "conflict";
     snapshot: TextSnapshot;
 }>;
 ```
-
 
 Returns: `Promise<{     status: "saved" &#124; "conflict";     snapshot: TextSnapshot; }>`.
 
@@ -100,11 +94,9 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Undo an edit and return the resulting snapshot.
 
-
 ```ts
 undo(): Promise<TextSnapshot>;
 ```
-
 
 Returns: `Promise<TextSnapshot>`.
 
@@ -114,11 +106,9 @@ Supported hosts: <Badge text="Lite" variant="note" /> <Badge text="Mobile" varia
 
 Redo an edit and return the resulting snapshot.
 
-
 ```ts
 redo(): Promise<TextSnapshot>;
 ```
-
 
 Returns: `Promise<TextSnapshot>`.
 

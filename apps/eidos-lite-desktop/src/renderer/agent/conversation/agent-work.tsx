@@ -1,4 +1,5 @@
 import {
+  ImageIcon,
   PanelRightOpen,
   Flower,
   Orbit,
@@ -60,6 +61,12 @@ export function conversationRows(messages: PiMessage[]) {
 }
 function toolLabel(call: PiActivity) {
   switch (call.name) {
+    case "generate_image":
+      return call.status === "running"
+        ? "Generating image"
+        : call.status === "done"
+          ? "Generated image"
+          : "Generate image"
     case "web_search":
       return call.status === "done" ? "Searched the web" : "Web search"
     case "fetch_content":
@@ -131,6 +138,8 @@ function toolLabel(call: PiActivity) {
     case "write":
     case "space_write":
       return "Edit file"
+    case "edit_plugin":
+      return "Edit plugin"
     case "build_plugin":
       return "Build plugin"
     default:
@@ -148,6 +157,8 @@ function toolIcon(call: PiActivity) {
   switch (call.name) {
     case "bash":
       return SquareTerminal
+    case "generate_image":
+      return ImageIcon
     case "read":
     case "read_context":
       return BookOpen
@@ -159,6 +170,7 @@ function toolIcon(call: PiActivity) {
     case "grep":
     case "space_files":
       return Search
+    case "edit_plugin":
     case "build_plugin":
       return Puzzle
     default:
@@ -187,6 +199,18 @@ function category(call: PiActivity) {
 type Translate = ReturnType<typeof useEidosLiteI18n>["t"]
 export function describe(call: PiActivity, t: Translate, compact = false) {
   const { target, scope, name, status } = call
+  if (name === "generate_image" && call.referencePaths?.length) {
+    const count = call.referencePaths.length
+    const loaded = call.referencesLoaded ?? 0
+    if (status === "running" && loaded < count)
+      return t("Reading reference image {index}/{count}", {
+        index: loaded + 1,
+        count,
+      })
+    return [t(toolLabel(call)), t("Reference images: {count}", { count })].join(
+      " · "
+    )
+  }
   if (webTools.has(name)) {
     const count = call.webCount
     const amount =
@@ -359,10 +383,12 @@ function CallRows({
 
 function SubagentWork({
   call,
+  inspectTasks,
   onInspect,
   render,
 }: {
   call: PiActivity
+  inspectTasks: boolean
   onInspect?: (call: PiActivity) => void
   render: (text: string) => ReactNode
 }) {
@@ -383,7 +409,7 @@ function SubagentWork({
       <div className="pi-call-list">
         <div className="pi-call">
           <TaskGlyph call={call} />
-          {onInspect ? (
+          {inspectTasks && onInspect ? (
             <button
               className="pi-session-reference"
               onClick={() => onInspect(call)}
@@ -396,7 +422,7 @@ function SubagentWork({
           )}
         </div>
         <CallRows calls={call.steps ?? []} onInspect={onInspect} />
-        {!onInspect && call.answer && (
+        {(!inspectTasks || !onInspect) && call.answer && (
           <div className="pi-assistant">{render(call.answer)}</div>
         )}
       </div>
@@ -564,17 +590,21 @@ function InteractiveResult({
   )
 }
 export function AgentWork({
+  renderReference,
   sessionId,
   openResult,
   previewsOnly,
   renderChange,
   onInspect,
+  inspectTasks = true,
   onJump,
   work,
   live,
   duration,
   render,
 }: {
+  renderReference?: (path: string) => ReactNode
+  inspectTasks?: boolean
   onInspect?: (call: PiActivity) => void
   work: PiMessage[]
   previewsOnly?: boolean
@@ -607,15 +637,47 @@ export function AgentWork({
       )
     calls = []
   }
+  const imageTurn = work.some(
+    (item) => item.activity?.name === "generate_image"
+  )
   for (const item of work) {
-    if (item.activity?.name === "subagent") {
+    if (item.activity?.name === "generate_image") {
+      flush()
+      const call = item.activity
+      blocks.push(
+        <div key={call.id}>
+          <CallRows calls={[call]} />
+          {!!call.referencePaths?.length && (
+            <div className="pi-image-references">
+              {call.referencePaths.map((path, i) => (
+                <Fragment key={i}>
+                  {renderReference?.(path) ?? (
+                    <span title={path}>{path.split("/").at(-1)}</span>
+                  )}
+                </Fragment>
+              ))}
+            </div>
+          )}
+        </div>
+      )
+    } else if (item.activity?.name === "subagent") {
       flush()
       blocks.push(
         <SubagentWork
+          inspectTasks={inspectTasks}
           key={item.activity.id}
           call={item.activity}
           onInspect={onInspect}
           render={render}
+        />
+      )
+    } else if (item.activity && imageTurn) {
+      blocks.push(
+        <CallRows
+          key={item.activity.id}
+          calls={[item.activity]}
+          onInspect={onInspect}
+          onJump={onJump}
         />
       )
     } else if (item.activity) calls.push(item.activity)

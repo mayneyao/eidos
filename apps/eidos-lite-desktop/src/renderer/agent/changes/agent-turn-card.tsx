@@ -282,9 +282,29 @@ export function TurnCard({
                     key={file}
                     title={file}
                     className="pi-turn-file"
-                    onClick={() =>
-                      view ? view(ids, file) : setReview({ path: file })
-                    }
+                    onClick={() => {
+                      const change = items
+                        .filter(
+                          (item) => item.status !== "undone" && item.tableId
+                        )
+                        .at(-1)
+                      if (
+                        open &&
+                        items.some((item) => item.status !== "undone")
+                      ) {
+                        open(
+                          change
+                            ? {
+                                path: file,
+                                table: change.table,
+                                tableId: change.tableId,
+                                rowIds: change.rowIds,
+                              }
+                            : { path: file }
+                        )
+                      } else if (view) view(ids, file)
+                      else setReview({ path: file })
+                    }}
                   >
                     {start > 0 && <span>{file.slice(0, start)}</span>}
                     <strong>{file.slice(start)}</strong>

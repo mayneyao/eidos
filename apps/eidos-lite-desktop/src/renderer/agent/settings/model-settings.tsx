@@ -161,6 +161,10 @@ function ContextSetting({
 
 export default function ModelSettings() {
   const { t } = useEidosLiteI18n()
+  const [imageModels, setImageModels] = useState<string[]>([])
+  const [classifiers, setClassifiers] = useState<string[]>([])
+  const [classifier, setClassifier] = useState("")
+  const [defaultImage, setDefaultImage] = useState("")
   const [items, setItems] = useState<ProviderSummary[]>([])
   const [catalog, setCatalog] = useState<ProviderOption[]>([])
   const [copied, setCopied] = useState(false)
@@ -228,6 +232,10 @@ export default function ModelSettings() {
         return
       }
       if (result.catalog) setCatalog(result.catalog)
+      setImageModels(result.imageModels ?? [])
+      setDefaultImage(result.defaultImageModel ?? "")
+      setClassifiers(result.classifierModels ?? [])
+      setClassifier(result.defaultClassifierModel ?? "")
       setItems(result.providers)
       if (
         expanded &&
@@ -236,7 +244,12 @@ export default function ModelSettings() {
         setExpanded(undefined)
       if (action.type === "save" || action.type === "custom") {
         setAdding(false)
-        setStatus(t("Saved. Choose a model in chat."))
+        setStatus(
+          action.type === "save" &&
+            !result.providers.find((p) => p.id === action.provider)?.count
+            ? t("Saved")
+            : t("Saved. Choose a model in chat.")
+        )
       } else if (action.type === "context") setStatus(t("Saved"))
       else if (action.type === "login") {
         setAdding(false)
@@ -274,6 +287,81 @@ export default function ModelSettings() {
   }
   return (
     <div className="model-settings">
+      <h3 className="settings-subheading">{t("Default models")}</h3>
+      <div className="settings-group model-setup model-key-form">
+        <label>
+          <span>{t("Default image model")}</span>
+          {imageModels.length ? (
+            <select
+              aria-label={t("Default image model")}
+              disabled={!!busy}
+              value={defaultImage}
+              title={defaultImage}
+              onChange={(event) =>
+                void run({
+                  type: "image-model",
+                  model: event.target.value || null,
+                })
+              }
+            >
+              <option value="">{t("Not configured")}</option>
+              {imageModels.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span>
+              {busy === "list"
+                ? t("Loading…")
+                : t(
+                    "Connect an image provider such as Google Gemini or OpenRouter."
+                  )}
+            </span>
+          )}
+        </label>
+        {!!imageModels.length && (
+          <small>{t("Ask Pite to generate or edit an image in chat.")}</small>
+        )}
+        <label>
+          <span>{t("Default classification model")}</span>
+          {classifiers.length ? (
+            <select
+              disabled={!!busy}
+              aria-label={t("Default classification model")}
+              value={classifier}
+              title={classifier}
+              onChange={(e) =>
+                void run({
+                  type: "classifier-model",
+                  model: e.target.value || null,
+                })
+              }
+            >
+              <option value="">{t("Not configured")}</option>
+              {classifiers.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span>
+              {busy === "list"
+                ? t("Loading…")
+                : t(
+                    "Connect a classifier provider such as TypeSafe or OpenRouter."
+                  )}
+            </span>
+          )}
+        </label>
+        <small>
+          {t(
+            "Approved plugins can use these models. Provider charges may apply."
+          )}
+        </small>
+      </div>
       <div className="model-list-heading">
         <h3 className="settings-subheading">{t("Providers")}</h3>
         <div className="settings-row-actions">
@@ -386,6 +474,12 @@ export default function ModelSettings() {
             const open = expanded === item.id
             const models =
               item.models ?? item.contexts?.map((entry) => entry.id) ?? []
+            const count = new Set([
+              ...models,
+              ...[...classifiers, ...imageModels]
+                .filter((id) => id.startsWith(item.id + "/"))
+                .map((id) => id.slice(item.id.length + 1)),
+            ]).size
             const model = models.includes(selected[item.id])
               ? selected[item.id]
               : (item.lastChat?.model ?? (models.length === 1 ? models[0] : ""))
@@ -418,9 +512,9 @@ export default function ModelSettings() {
                     </small>
                   </span>
                   <span className="model-provider-count">
-                    {item.count === 1
+                    {count === 1
                       ? t("1 model")
-                      : t("{count} models", { count: item.count })}
+                      : t("{count} models", { count })}
                   </span>
                   <ChevronRight size={14} aria-hidden="true" />
                 </button>
