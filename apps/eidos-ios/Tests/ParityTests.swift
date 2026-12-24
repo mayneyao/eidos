@@ -132,8 +132,14 @@ final class ParityTests: XCTestCase {
     }
     func testPeerAndCloudRejectUntrustedAddresses() throws {
         XCTAssertNoThrow(try PeerTunnel.endpoint("https://192.168.0.2:1234"))
-        for address in ["http://192.168.0.2:1234", "https://8.8.8.8:443", "https://user@192.168.0.2:1234", "https://192.168.0.2:1234/path", "https://192.168.0.2:1234?x=1"] {
-            XCTAssertThrowsError(try PeerTunnel.endpoint(address))
+        // Custom subnets outside RFC 1918 are intended: any unicast IPv4 in
+        // 1...223 is reachable-shaped, and pinned TLS identifies the computer.
+        XCTAssertEqual(try PeerTunnel.endpoint("https://50.0.1.20:1234").0, "50.0.1.20")
+        for address in ["http://192.168.0.2:1234", "https://user@192.168.0.2:1234", "https://user:secret@192.168.0.2:1234", "https://192.168.0.2:1234/path", "https://192.168.0.2:1234?x=1", "https://192.168.0.2:1234#fragment"] {
+            XCTAssertThrowsError(try PeerTunnel.endpoint(address), address)
+        }
+        for host in ["0.0.0.0", "224.0.0.1", "255.255.255.255", "localhost", "192.168.001.1"] {
+            XCTAssertThrowsError(try PeerTunnel.endpoint("https://\(host):1234"), host)
         }
         XCTAssertThrowsError(try PeerInvitation.parse("not a code"))
         XCTAssertThrowsError(try SyncEnvironment.validateRemote("https://example.com/me/space"))
