@@ -14,14 +14,33 @@ data class PeerLocalSpace(
     val remoteId: String,
     val lastSynced: Long?,
     val unsupportedFiles: List<String> = emptyList(),
+    val autoReceive: Boolean = true,
+    val syncStatus: PeerSpaceSyncStatus = PeerSpaceSyncStatus(),
 )
+
+internal fun filterPendingPeerDownloadKeys(keys: Set<String>, fingerprint: String): Set<String> {
+    val prefix = "$fingerprint:"
+    return keys.filterTo(mutableSetOf()) { it.startsWith(prefix) }
+}
+
+internal fun spaceNameError(name: String, spaces: List<LocalSpace>): String? {
+    val clean = name.trim()
+    return when {
+        clean.isEmpty() || clean.length > 80 || clean.any { it.code < 32 } ->
+            tr("请输入 1–80 个字符的 Space 名称")
+        spaces.any { it.name.equals(clean, true) } -> tr("Space 名称已存在")
+        else -> null
+    }
+}
 
 class SpaceCatalog(context: Context) {
     private val preferences = context.getSharedPreferences("space-catalog", Context.MODE_PRIVATE)
     private val peerSpaces = context.getSharedPreferences("peer-spaces", Context.MODE_PRIVATE)
+    private val receiveSettings = context.getSharedPreferences("peer-auto-receive", Context.MODE_PRIVATE)
     private val peerTimes = context.getSharedPreferences("peer-sync-times", Context.MODE_PRIVATE)
     private val peerDownloads = context.getSharedPreferences("peer-downloads", Context.MODE_PRIVATE)
     private val peerWarnings = context.getSharedPreferences("peer-download-warnings", Context.MODE_PRIVATE)
+    private val peerSyncStatuses = PeerSpaceSyncStatusStore(context)
 
     fun peerLocalSpaces(): List<PeerLocalSpace> =
         synchronized(lock) {
@@ -37,9 +56,17 @@ class SpaceCatalog(context: Context) {
                     key.substring(separator + 1),
                     peerTimes.getLong(space.id, 0).takeIf { it > 0 },
                     downloadWarnings(space.id),
+                    autoReceive(space.id),
+                    peerSyncStatuses.get(space.id),
                 )
             }
         }
+
+    internal fun autoReceive(id: String) = receiveSettings.getBoolean(id, true)
+
+    internal fun setAutoReceive(id: String, enabled: Boolean) = synchronized(lock) {
+        check(receiveSettings.edit().putBoolean(id, enabled).commit()) { tr("无法保存自动同步设置") }
+    }
 
     fun recordPeerSync(id: String) {
         check(peerTimes.edit().putLong(id, System.currentTimeMillis()).commit()) { tr("无法保存同步时间") }
@@ -102,6 +129,36 @@ class SpaceCatalog(context: Context) {
         check(peerDownloads.edit().remove(key).commit()) { tr("无法完成 Space 导入") }
     }
 
+    internal fun pendingPeerDownloads(fingerprint: String): List<LocalSpace> =
+        synchronized(lock) {
+            val entries = peerDownloads.all
+            val keys = filterPendingPeerDownloadKeys(entries.keys, fingerprint)
+            keys.mapNotNull { key ->
+                val raw = entries[key] as? String ?: return@mapNotNull null
+                runCatching {
+                    val saved = JSONObject(raw)
+                    LocalSpace(saved.getString("id"), saved.getString("name"))
+                }.getOrNull()
+            }
+        }
+
+    internal fun discardPendingPeerDownloads(fingerprint: String): List<String> =
+        synchronized(lock) {
+            val entries = peerDownloads.all
+            val keys = filterPendingPeerDownloadKeys(entries.keys, fingerprint)
+            if (keys.isEmpty()) return@synchronized emptyList()
+            val ids =
+                keys.mapNotNull { key ->
+                    (entries[key] as? String)?.let {
+                        runCatching { JSONObject(it).getString("id") }.getOrNull()
+                    }
+                }
+            val editor = peerDownloads.edit()
+            keys.forEach { editor.remove(it) }
+            check(editor.commit()) { tr("无法清理未完成的下载") }
+            ids
+        }
+
     fun spaces(): List<LocalSpace> =
         synchronized(lock) {
             val saved = JSONArray(preferences.getString("spaces", "[]"))
@@ -135,17 +192,16 @@ class SpaceCatalog(context: Context) {
         val links = peerSpaces.edit()
         peerSpaces.all.filterValues { it == id }.keys.forEach { links.remove(it) }
         check(links.commit()) { tr("无法清理同步关联") }
+        check(receiveSettings.edit().remove(id).commit()) { tr("无法清理同步记录") }
         check(peerTimes.edit().remove(id).commit()) { tr("无法清理同步记录") }
         check(peerWarnings.edit().remove(id).commit()) { tr("无法清理文件兼容性提示") }
+        peerSyncStatuses.remove(id)
     }
 
     fun prepare(name: String): LocalSpace =
         synchronized(lock) {
             val clean = name.trim()
-            require(clean.isNotEmpty() && clean.length <= 80 && clean.none { it.code < 32 }) {
-                tr("请输入 1–80 个字符的 Space 名称")
-            }
-            require(spaces().none { it.name.equals(clean, true) }) { tr("Space 名称已存在") }
+            spaceNameError(clean, spaces())?.let { throw IllegalArgumentException(it) }
             LocalSpace("space-${UUID.randomUUID()}", clean)
         }
 

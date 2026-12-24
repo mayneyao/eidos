@@ -89,6 +89,18 @@ object NativeGraft {
             }
         }
     }
+    fun callPeerState(
+        operation: String,
+        request: JSONObject = JSONObject(),
+    ): JSONObject? =
+        try {
+            val envelope = JSONObject(execute("", "peer:$operation", request.toString()))
+            if (!envelope.optBoolean("ok")) null else envelope.optJSONObject("value")
+        } catch (_: UnsatisfiedLinkError) {
+            null
+        } catch (_: Throwable) {
+            null
+        }
 }
 
 data class GraftState(
@@ -98,4 +110,4 @@ data class GraftState(
     val syncStatus: String = "local",
 )
 
-data class LocalVersion(val id: String, val message: String)
+data class LocalVersion(val id: String, val message: String, val timestampMs: Long? = null)

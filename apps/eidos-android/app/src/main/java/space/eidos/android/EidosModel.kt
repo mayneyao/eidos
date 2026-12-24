@@ -39,6 +39,7 @@ data class AppState(
     val peerBusy: Boolean = false,
     val peerMessage: String? = null,
     val peerWaitingComputer: String? = null,
+    val pendingPeerSpace: PeerSpace? = null,
     val peerProgress: PeerSyncProgress? = null,
     val peerDevices: List<PeerDevice> = emptyList(),
     val peerAvailability: Map<String, PeerAvailability> = emptyMap(),
@@ -51,6 +52,7 @@ data class AppState(
     val editorGeneration: Int = 0,
     val webTableId: String? = null,
     val webQuery: String = "",
+    val webRowId: String? = null,
     val webAddRecord: Boolean = false,
     val publish: PublishPage? = null,
     val account: SyncAccountView? = null,
@@ -92,6 +94,11 @@ data class AppState(
     val shareAttachmentFieldId: String? = null,
     val busy: Boolean = false,
     val error: String? = null,
+    val trashEntries: List<TrashEntry> = emptyList(),
+    val lastTrashed: TrashEntry? = null,
+    val trashConflict: TrashEntry? = null,
+    val trashRestoreName: String? = null,
+    val restoredFile: SpaceFile? = null,
 )
 
 internal suspend fun awaitDirectoryExportIdle(
@@ -100,7 +107,11 @@ internal suspend fun awaitDirectoryExportIdle(
 ): Boolean =
     withTimeoutOrNull(timeoutMillis) { state.first { !it.busy && !it.peerBusy } } != null
 
-class EidosModel(application: Application, repository: SpaceRepository) :
+class EidosModel(
+    application: Application,
+    repository: SpaceRepository,
+    val pluginMarket: PluginMarketStore = PluginMarketStore(application),
+) :
     AndroidViewModel(application) {
     constructor(
         application: Application
@@ -112,7 +123,6 @@ class EidosModel(application: Application, repository: SpaceRepository) :
     private val catalog = SpaceCatalog(application)
     private val cloneJournal = CloneJournal(application)
     private val account = SyncAccount(application)
-    val pluginMarket = PluginMarketStore(application)
     val pluginOpenWith
         get() = pluginMarket.registry(mutable.value.spaceId)
 
@@ -348,6 +358,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                     it.copy(
                         peerBusy = true,
                         peerWaitingComputer = null,
+                        pendingPeerSpace = null,
                         peerProgress = null,
                         peerMessage = tr("正在连接电脑"),
                         error = null,
@@ -423,13 +434,23 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             PeerEndpointCache.invalidate(trusted.fingerprint)
                             trusted.saveDevice(getApplication())
-                            trusted.spaces()
+                            val spaces = trusted.spaces()
+                            val deviceSpaces =
+                                catalog.peerLocalSpaces()
+                                    .filter { it.fingerprint == trusted.fingerprint }
+                                    .map { it.id }
+                            PeerSpaceSyncStatusStore(getApplication()).clearRevokedForSpaces(deviceSpaces)
+                            spaces
                         }
                     peerPairingCode = ""
                     peerSelectedDevice = trusted.fingerprint
                     mutable.update {
                         it.copy(
                             peerDevices = PeerConnection.devices(getApplication()),
+                            peerLocalSpaces = catalog.peerLocalSpaces(),
+                            peerAvailability =
+                                it.peerAvailability +
+                                    (trusted.fingerprint to PeerAvailability(true, available.map { space -> space.id }.toSet())),
                             peerSpaces =
                                 it.peerSpaces.filter { peer ->
                                     peer.fingerprint != trusted.fingerprint
@@ -445,38 +466,17 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                         val local = catalog.peerLocalSpaces().firstOrNull {
                             it.fingerprint == remote.fingerprint && it.remoteId == remote.id
                         }
-                        val downloaded =
-                            if (local == null) {
-                                mutable.update {
-                                    it.copy(peerMessage = tr("正在下载「{0}」", remote.name))
-                                }
-                                downloadPeerSpaceInternal(remote)
-                                true
-                            } else true
-                        if (downloaded && local != null) {
+                        if (local == null) {
+                            // Only the exact Space returned by the authenticated /spaces call is eligible.
+                            mutable.update { it.copy(pendingPeerSpace = remote) }
+                        } else {
                             graftRefreshJob?.cancel()
-                            mutable.update {
-                                it.copy(
-                                    peerProgress = PeerSyncProgress(
-                                        spaceName = remote.name,
-                                        fingerprint = remote.fingerprint,
-                                        remoteId = remote.id,
-                                    ),
-                                )
-                            }
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                trusted.save(getApplication(), local.id)
-                            }
-                            activateSpace(local.id)
-                            mutable.update { it.copy(tab = MainTab.Files) }
-                            syncCurrentPeer()
-                            mutable.update {
-                                it.copy(
-                                    peerProgress = it.peerProgress?.copy(
-                                        stage = tr("同步完成"),
-                                        finishedAt = android.os.SystemClock.elapsedRealtime(),
-                                    ),
-                                )
+                            runPeerSync(remote.name, remote.fingerprint, remote.id, openFiles = true) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    trusted.save(getApplication(), local.id)
+                                }
+                                activateSpace(local.id)
+                                syncCurrentPeer()
                             }
                         }
                     }
@@ -538,8 +538,8 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                                 }
                             } catch (error: CancellationException) {
                                 throw error
-                            } catch (_: Exception) {
-                                PeerAvailability(false)
+                            } catch (error: Exception) {
+                                PeerAvailability(false, revoked = isPeerUnauthorizedError(error))
                             }
                         mutable.update {
                             if (it.peerDevices.none { peer -> peer.fingerprint == device.fingerprint }) it
@@ -598,60 +598,106 @@ class EidosModel(application: Application, repository: SpaceRepository) :
         name: String = mutable.value.spaceName,
         fingerprint: String? = null,
         remoteId: String? = null,
+        openFiles: Boolean = false,
         action: suspend () -> Unit,
     ) {
         if (mutable.value.busy || peerJob?.isActive == true) return
         graftRefreshJob?.cancel()
         peerJob =
             viewModelScope.launch {
-                mutable.update {
-                    it.copy(
-                        peerBusy = true,
-                        peerProgress =
-                            PeerSyncProgress(
-                                spaceName = name,
-                                fingerprint = fingerprint,
-                                remoteId = remoteId,
-                            ),
-                        peerMessage = null,
-                        error = null,
+                runPeerSync(name, fingerprint, remoteId, openFiles, action)
+            }
+    }
+
+    private suspend fun runPeerSync(
+        name: String,
+        fingerprint: String?,
+        remoteId: String?,
+        openFiles: Boolean = false,
+        action: suspend () -> Unit,
+    ) {
+        val statusStore = PeerSpaceSyncStatusStore(getApplication())
+        val targetLocalId =
+            if (fingerprint != null && remoteId != null) {
+                catalog.peerLocalSpaces().firstOrNull {
+                    it.fingerprint == fingerprint && it.remoteId == remoteId
+                }?.id
+            } else {
+                repository.spaceId.takeIf { id -> catalog.peerLocalSpaces().any { it.id == id } }
+            }
+        mutable.update {
+            it.copy(
+                peerBusy = true,
+                peerProgress =
+                    PeerSyncProgress(
+                        spaceName = name,
+                        fingerprint = fingerprint,
+                        remoteId = remoteId,
+                    ),
+                peerMessage = null,
+                error = null,
+            )
+        }
+        updateBackgroundGate()
+        try {
+            action()
+            val graft = repository.graftStatus()
+            val now = System.currentTimeMillis()
+            catalog.recordPeerSync(repository.spaceId)
+            statusStore.save(
+                repository.spaceId,
+                recordPeerSyncSuccess(
+                    statusStore.get(repository.spaceId),
+                    nowMillis = now,
+                    pendingUpload = graft?.dirty == true,
+                ),
+            )
+            mutable.update {
+                it.copy(
+                    tab = if (openFiles) MainTab.Files else it.tab,
+                    peerLocalSpaces = catalog.peerLocalSpaces(),
+                    graft = graft,
+                    peerProgress =
+                        it.peerProgress?.copy(
+                            stage = tr("同步完成"),
+                            finishedAt = android.os.SystemClock.elapsedRealtime(),
+                        ),
+                )
+            }
+        } catch (error: Exception) {
+            if (error !is CancellationException) {
+                runCatching { recoverMerge() }
+                if (targetLocalId != null) {
+                    statusStore.save(
+                        targetLocalId,
+                        recordPeerSyncFailure(
+                            statusStore.get(targetLocalId),
+                            error,
+                            System.currentTimeMillis(),
+                            isAutoReceive = false,
+                        ),
                     )
                 }
-                updateBackgroundGate()
-                try {
-                    action()
-                    val graft = repository.graftStatus()
-                    catalog.recordPeerSync(repository.spaceId)
-                    mutable.update {
-                        it.copy(
-                            peerLocalSpaces = catalog.peerLocalSpaces(),
-                            graft = graft,
-                            peerProgress =
-                                it.peerProgress?.copy(
-                                    stage = tr("同步完成"),
-                                    finishedAt = android.os.SystemClock.elapsedRealtime(),
-                                ),
-                        )
-                    }
-                } catch (error: Exception) {
-                    if (error !is CancellationException) runCatching { recoverMerge() }
-                    mutable.update {
-                        it.copy(
-                            peerProgress =
-                                it.peerProgress?.copy(
-                                    stage =
-                                        if (error is CancellationException) tr("同步已中断") else tr("同步未完成"),
-                                    finishedAt = android.os.SystemClock.elapsedRealtime(),
-                                    error = (classifyPeerError(error) as? Exception)?.message ?: error.message ?: tr("请稍后重试"),
-                                )
-                        )
-                    }
-                    if (error is CancellationException) throw error
-                } finally {
-                    mutable.update { it.copy(peerBusy = false) }
-                    updateBackgroundGate()
-                }
             }
+            mutable.update {
+                it.copy(
+                    peerLocalSpaces =
+                        if (error !is CancellationException && targetLocalId != null) catalog.peerLocalSpaces()
+                        else it.peerLocalSpaces,
+                    peerProgress =
+                        it.peerProgress?.copy(
+                            stage =
+                                if (error is CancellationException) tr("同步已中断") else tr("同步未完成"),
+                            finishedAt = android.os.SystemClock.elapsedRealtime(),
+                            error = (classifyPeerError(error) as? Exception)?.message ?: error.message ?: tr("请稍后重试"),
+                        )
+                )
+            }
+            if (error is CancellationException) throw error
+        } finally {
+            mutable.update { it.copy(peerBusy = false) }
+            updateBackgroundGate()
+        }
     }
 
     @Volatile private var lastRateBytes = 0L
@@ -714,13 +760,26 @@ class EidosModel(application: Application, repository: SpaceRepository) :
         }
     }
 
+    fun dismissPeerSpace() {
+        mutable.update { it.copy(pendingPeerSpace = null) }
+    }
+
+    fun openPendingPeerSpace(space: PeerSpace) {
+        val state = mutable.value
+        if (state.pendingPeerSpace != space || state.busy || state.syncing ||
+            state.peerBusy || peerJob?.isActive == true) return
+        dismissPeerSpace()
+        launchPeerSync(space.name, space.fingerprint, space.id, openFiles = true) {
+            downloadPeerSpace(space)
+        }
+    }
+
     fun connectPeerSpace(space: PeerSpace) =
         launchPeerSync(space.name, space.fingerprint, space.id) {
-            downloadPeerSpaceInternal(space)
+            downloadPeerSpace(space)
         }
 
-    /** Download + open a remote Space. Caller owns progress/job bookkeeping. */
-    private suspend fun downloadPeerSpaceInternal(space: PeerSpace) {
+    private suspend fun downloadPeerSpace(space: PeerSpace) {
         check(mutable.value.webFile == null && mutable.value.pluginFile == null) { tr("请先完成编辑") }
         val connection =
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -748,7 +807,9 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                 connection,
                 ::reportPeerTransfer,
                 ::reportGraftTransfer,
-                ::reportPeerStage,
+                allowPublish = false,
+                spaceName = space.name,
+                progress = ::reportPeerStage,
             )
             destination.finalizePeerDownload(::reportPeerStage)
             catalog.completePeerSpace(space.fingerprint, space.id, local)
@@ -756,12 +817,20 @@ class EidosModel(application: Application, repository: SpaceRepository) :
             destination.close()
         }
         activateSpace(id)
-        reportPeerStage(tr("正在刷新本地文件列表"))
+        reportPeerStage(tr(PeerSyncStage.REFRESHING.label))
         refreshFiles(includeGraft = false)
-        mutable.update { it.copy(peerMessage = tr("已同步，可离线使用"), tab = MainTab.Files) }
+        mutable.update { it.copy(peerMessage = tr("已同步，可离线使用")) }
     }
 
     fun syncPeer() = launchPeerSync { syncCurrentPeer() }
+
+    fun setPeerAutoReceive(id: String, enabled: Boolean) = launchAction {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            catalog.setAutoReceive(id, enabled)
+        }
+        mutable.update { it.copy(peerLocalSpaces = catalog.peerLocalSpaces()) }
+        PeerAutoSync.schedule(getApplication())
+    }
 
     fun syncPeerSpace(id: String) {
         val local = catalog.peerLocalSpaces().firstOrNull { it.id == id } ?: return
@@ -773,7 +842,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
 
     fun beginPeerPairing() {
         if (!mutable.value.peerBusy)
-            mutable.update { it.copy(peerProgress = null, peerMessage = null, error = null) }
+            mutable.update { it.copy(peerProgress = null, peerMessage = null, error = null, pendingPeerSpace = null) }
     }
 
     fun openPeerFiles(id: String) = launchAction {
@@ -817,10 +886,10 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                     target,
                     ::reportPeerTransfer,
                     ::reportGraftTransfer,
-                    ::reportPeerStage,
+                    progress = ::reportPeerStage,
                 )
             }
-        reportPeerStage(tr("正在刷新本地文件列表"))
+        reportPeerStage(tr(PeerSyncStage.REFRESHING.label))
         refreshFiles(includeGraft = false)
         mutable.update { it.copy(peerMessage = tr("已与 {0} 同步", connection.name)) }
     }
@@ -938,10 +1007,10 @@ class EidosModel(application: Application, repository: SpaceRepository) :
         mutable.update { it.copy(captureNotice = tr("已删除本地 Space，电脑上的副本保留")) }
     }
 
-    fun openPublish(file: SpaceFile) = launchAction {
-        mutable.update { it.copy(publish = PublishPage(file)) }
-        loadPublishPage()
-    }
+    // Eidos Publish is temporarily unavailable on mobile. Keep the dormant
+    // implementation (Publish.kt, PublishScreen.kt, SpaceRepository.publishFile)
+    // intact so it can be re-enabled by restoring the call sites; no reachable
+    // flow sets AppState.publish any more.
 
     fun closePublish() {
         if (!mutable.value.busy) mutable.update { it.copy(publish = null) }
@@ -1001,7 +1070,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
         }
     }
 
-    fun publishFile(slug: String, access: String, password: String, remove: Boolean = false) =
+    fun publishFile(slug: String, access: String, password: String, remove: Boolean = false, preview: TextDocument? = null) =
         launchAction {
             val page = mutable.value.publish ?: return@launchAction
             mutable.update {
@@ -1029,6 +1098,10 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                 }
                 check(remove || access !in listOf("private", "password") || session.privateAccess) {
                     tr("当前套餐不支持此访问方式")
+                }
+                preview?.let {
+                    check(it.path == page.file.path)
+                    repository.verifyPublication(it)
                 }
                 val binding =
                     repository.publishFile(
@@ -1229,17 +1302,29 @@ class EidosModel(application: Application, repository: SpaceRepository) :
         }
     }
 
+    private val lastFolders = mutableMapOf<String, String>()
+
     private suspend fun activateSpace(id: String) {
         require(catalog.spaces().any { it.id == id }) { tr("Space 已不存在") }
         if (repository.spaceId == id) return
         navigationVersion++
         searchVersion++
         searchJob?.cancelAndJoinSafely()
+        trashLoadJob?.cancel()
+        trashVersion++
 
         val current = mutable.value
 
+        lastFolders[current.spaceId] = current.folder
         val next = SpaceRepository(getApplication(), id)
-        val files = next.files("")
+        var folder = lastFolders[id].orEmpty()
+        val files = try {
+            next.files(folder)
+        } catch (error: IllegalArgumentException) {
+            if (folder.isEmpty()) throw error
+            folder = ""
+            next.files(folder)
+        }
         val recent = next.recent()
         val favorites = next.favorites()
         val favoriteFiles = next.favoriteFiles(favorites)
@@ -1252,6 +1337,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
         mutable.value =
             AppState(
                 fileSort = current.fileSort,
+                folder = folder,
                 tab =
                     if (current.peerProgress?.finishedAt == null && current.peerProgress != null)
                         MainTab.Sync
@@ -1394,7 +1480,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
             SyncProfile(selected.url, client.token, custom = true, server = client.origin, uuid = checkNotNull(selected.uuid), password = password)
         }
         val graft = repository.connectEncrypted(profile, remote == null)
-        mutable.update { it.copy(graft = graft, syncMessage = tr("自定义服务器已连接，可立即同步")) }
+        mutable.update { it.copy(graft = graft, customSpaces = null, syncMessage = tr("自定义服务器已连接，可立即同步")) }
     }
 
     fun downloadCustomSpace(origin: String, token: String, password: String, remote: CustomSyncRepository) = launchAction {
@@ -1513,7 +1599,9 @@ class EidosModel(application: Application, repository: SpaceRepository) :
             android.util.Log.w("EidosPluginOpen", "Default file view is unavailable: ${view.id}", error)
             return false
         }
-        mutable.update { it.copy(pluginFile = session) }
+        repository.rememberOpened(actual.path)
+        val recent = repository.recent()
+        mutable.update { it.copy(pluginFile = session, recent = recent) }
         return true
     }
 
@@ -1617,6 +1705,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
         addRecord: Boolean = false,
         query: String = "",
         usePluginDefault: Boolean = false,
+        rowId: String? = null,
     ) {
         navigationVersion++
         val file = repository.file(path)
@@ -1632,6 +1721,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                         editorGeneration = it.editorGeneration + 1,
                         webTableId = tableId,
                         webQuery = query,
+                        webRowId = rowId,
                         webAddRecord = addRecord,
                     )
                 }
@@ -1639,8 +1729,12 @@ class EidosModel(application: Application, repository: SpaceRepository) :
                 val files = repository.files(path)
                 mutable.update { it.copy(folder = path, files = files, tab = MainTab.Files) }
             }
-            else ->
-                mutable.update { it.copy(attachmentPreview = repository.filePreview(file.path)) }
+            else -> {
+                val preview = repository.filePreview(file.path)
+                repository.rememberOpened(file.path)
+                val recent = repository.recent()
+                mutable.update { it.copy(attachmentPreview = preview, recent = recent) }
+            }
         }
     }
 
@@ -1652,15 +1746,192 @@ class EidosModel(application: Application, repository: SpaceRepository) :
         mutable.update { it.copy(folder = folder, files = files, recent = recent) }
     }
 
-    fun trash(file: SpaceFile) = launchAction {
-        repository.trash(file.path)
-        documentHistory.removeAll { it == file.path || it.startsWith(file.path + "/") }
+    private var trashLoadJob: Job? = null
+    private var trashVersion = 0
+
+    fun loadTrash() {
+        val owner = repository
+        val version = ++trashVersion
+        trashLoadJob?.cancel()
+        trashLoadJob =
+            viewModelScope.launch {
+                try {
+                    val entries = owner.trashEntries()
+                    if (repository === owner && version == trashVersion)
+                        mutable.update { it.copy(trashEntries = entries) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (repository === owner && version == trashVersion)
+                        mutable.update {
+                            it.copy(error = error.message ?: tr("回收站加载失败，请重试"))
+                        }
+                }
+            }
+    }
+
+    fun restoreTrash(entry: TrashEntry, keepBoth: Boolean = false) = launchAction {
+        val owner = repository
+        trashVersion++
+        val restoredPath = owner.restoreTrash(entry.id, keepBoth)
+        if (repository !== owner) return@launchAction
+        if (restoredPath == null) {
+            val proposed = owner.trashRestoreName(entry)
+            val entries = runCatching { owner.trashEntries() }.getOrNull()
+            if (repository !== owner) return@launchAction
+            mutable.update {
+                it.copy(
+                    trashEntries = entries ?: it.trashEntries,
+                    trashRestoreName = proposed,
+                    trashConflict = if (keepBoth) it.trashConflict else entry,
+                    error =
+                        if (keepBoth) tr("恢复失败，请重试") else it.error,
+                )
+            }
+            return@launchAction
+        }
+        val restored = owner.file(restoredPath)
+        val entries = runCatching { owner.trashEntries() }.getOrNull()
+        if (repository !== owner) return@launchAction
         mutable.update {
-            if (it.webFile?.path == file.path || it.webFile?.path?.startsWith(file.path + "/") == true)
-                it.copy(webFile = null, editorGeneration = it.editorGeneration + 1)
-            else it
+            it.copy(
+                trashEntries =
+                    entries ?: it.trashEntries.filter { candidate -> candidate.id != entry.id },
+                restoredFile = restored,
+                lastTrashed =
+                    if (it.lastTrashed?.id == entry.id) null else it.lastTrashed,
+                trashConflict =
+                    if (it.trashConflict?.id == entry.id) null else it.trashConflict,
+            )
         }
         refreshFiles()
+    }
+
+    fun deleteTrash(entry: TrashEntry) = launchAction {
+        val owner = repository
+        trashVersion++
+        owner.deleteTrash(entry.id)
+        if (repository !== owner) return@launchAction
+        val entries = runCatching { owner.trashEntries() }.getOrNull()
+        if (repository !== owner) return@launchAction
+        mutable.update {
+            it.copy(
+                trashEntries =
+                    entries ?: it.trashEntries.filter { candidate -> candidate.id != entry.id },
+                lastTrashed =
+                    if (it.lastTrashed?.id == entry.id) null else it.lastTrashed,
+                trashConflict =
+                    if (it.trashConflict?.id == entry.id) null else it.trashConflict,
+            )
+        }
+    }
+
+    fun clearTrashNotice() {
+        mutable.update { it.copy(lastTrashed = null, restoredFile = null) }
+    }
+
+    /**
+     * Permanently empty the trash of the Space bound to this one-time unlock
+     * request. Fail closed: [launchAction] refuses to run while busy, the
+     * Space captured at confirmation must still be current on both the state
+     * and the repository, and the repository re-validates the exact ID set
+     * under its lock, so a list change between confirmation and execution is
+     * rejected rather than deleting a different set. A failure part-way
+     * through therefore reports the exception and refreshes the list to what
+     * actually remains instead of pretending the whole set is gone.
+     */
+    internal fun emptyTrashAfterUnlock(spaceId: String, expectedIds: Set<String>) = launchAction {
+        require(mutable.value.spaceId == spaceId) { tr("当前 Space 已变更，请重新确认清空回收站") }
+        require(expectedIds.isNotEmpty()) { tr("回收站内容已变化，请重新确认") }
+        val owner = repository
+        require(owner.spaceId == spaceId) { tr("当前 Space 已变更，请重新确认清空回收站") }
+        trashVersion++
+        try {
+            owner.emptyTrash(expectedIds)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (repository === owner) {
+                val entries = runCatching { owner.trashEntries() }.getOrNull()
+                if (repository === owner && entries != null) {
+                    val remainingIds = entries.map { it.id }.toSet()
+                    mutable.update { state ->
+                        val keepConflict = state.trashConflict?.id?.let { id -> id in remainingIds } == true
+                        state.copy(
+                            trashEntries = entries,
+                            lastTrashed =
+                                state.lastTrashed?.takeIf { entry -> entry.id in remainingIds },
+                            trashConflict =
+                                state.trashConflict?.takeIf { entry -> entry.id in remainingIds },
+                            trashRestoreName =
+                                state.trashRestoreName.takeIf { keepConflict },
+                        )
+                    }
+                }
+            }
+            throw error
+        }
+        if (repository !== owner) return@launchAction
+        val entries = runCatching { owner.trashEntries() }.getOrNull()
+        if (repository !== owner) return@launchAction
+        mutable.update { state ->
+            val keepConflict = state.trashConflict?.id?.let { id -> id !in expectedIds } == true
+            state.copy(
+                trashEntries =
+                    entries ?: state.trashEntries.filter { candidate -> candidate.id !in expectedIds },
+                lastTrashed =
+                    state.lastTrashed?.takeIf { entry -> entry.id !in expectedIds },
+                trashConflict =
+                    state.trashConflict?.takeIf { entry -> entry.id !in expectedIds },
+                trashRestoreName =
+                    state.trashRestoreName.takeIf { keepConflict },
+            )
+        }
+    }
+
+    fun dismissTrashConflict() {
+        mutable.update { it.copy(trashConflict = null, trashRestoreName = null) }
+    }
+
+    fun trash(file: SpaceFile) = launchAction {
+        val owner = repository
+        trashVersion++
+        val entry = owner.trash(file.path)
+        if (repository !== owner) return@launchAction
+        documentHistory.removeAll { it == file.path || it.startsWith(file.path + "/") }
+        val entries = runCatching { owner.trashEntries() }.getOrNull()
+        fun matches(candidate: String?) =
+            candidate == file.path || candidate?.startsWith(file.path + "/") == true
+        mutable.update {
+            val editorMatches = matches(it.webFile?.path)
+            it.copy(
+                trashEntries =
+                    entries
+                        ?: (listOf(entry) +
+                            it.trashEntries.filter { candidate -> candidate.id != entry.id }),
+                lastTrashed = entry,
+                restoredFile = null,
+                trashConflict =
+                    if (it.trashConflict?.id == entry.id) null else it.trashConflict,
+                webFile = if (editorMatches) null else it.webFile,
+                editorGeneration =
+                    if (editorMatches) it.editorGeneration + 1 else it.editorGeneration,
+                pluginFile =
+                    if (matches(it.pluginFile?.file?.path)) null else it.pluginFile,
+                publish = if (matches(it.publish?.file?.path)) null else it.publish,
+            )
+        }
+        refreshFiles()
+    }
+
+    fun duplicate(file: SpaceFile) = launchAction {
+        val path = repository.duplicateFile(file.path)
+        refreshFiles(includeGraft = false)
+        android.widget.Toast.makeText(
+            getApplication<android.app.Application>(),
+            tr("已创建副本 {0}", path.substringAfterLast('/')),
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
     }
 
     fun rename(file: SpaceFile, name: String, done: () -> Unit) = launchAction {
@@ -2045,8 +2316,12 @@ class EidosModel(application: Application, repository: SpaceRepository) :
 
     fun search(query: String) {
         val version = ++searchVersion
-        mutable.update { it.copy(search = query, searching = true) }
         searchJob?.cancel()
+        mutable.update {
+            if (query == it.search && query.isNotBlank()) it.copy(searching = true)
+            else it.copy(search = query, searching = query.isNotBlank(), matches = emptyList(), searchSkipped = emptyList())
+        }
+        if (query.isBlank()) return
         searchJob =
             viewModelScope.launch {
                 try {
@@ -2068,7 +2343,7 @@ class EidosModel(application: Application, repository: SpaceRepository) :
 
     fun openSearchMatch(match: SearchMatch, usePluginDefault: Boolean = true) = launchAction {
         searchJob?.cancelAndJoinSafely()
-        openTarget(match.file.path, match.tableId, query = match.query, usePluginDefault = usePluginDefault)
+        openTarget(match.file.path, match.tableId, query = match.query, usePluginDefault = usePluginDefault, rowId = match.rowId)
         documentHistory.clear()
     }
 }
