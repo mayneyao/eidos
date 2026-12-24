@@ -4,17 +4,22 @@ import fsp from "node:fs/promises"
 import path from "node:path"
 import { DatabaseSync, type StatementSync } from "node:sqlite"
 import { Readable } from "node:stream"
-import type {
-  GraftRepositoryBackend,
-  GraftWriteBody,
-  GraftByteRange,
-  GraftListQuery,
-  GraftListResult,
+import {
+  GraftProtocolError,
+  type GraftRepositoryBackend,
+  type GraftWriteBody,
+  type GraftByteRange,
+  type GraftListQuery,
+  type GraftListResult,
 } from "@eidos.space/graft-remote"
+
+const DEFAULT_MAX_OBJECT_BYTES = 256 * 1024 * 1024
 
 export interface PeerObjectStoreOptions {
   /** Use FULL synchronous mode and fsync every blob file. Default false (WAL + NORMAL, fsync transactional refs only). */
   durable?: boolean
+  /** Maximum bytes accepted for a single uploaded object. Default 256 MiB. */
+  maxObjectBytes?: number
 }
 
 function isTransactionalKey(key: string) {
@@ -26,6 +31,7 @@ export class PeerObjectStore implements GraftRepositoryBackend {
   private readonly db: DatabaseSync
   private readonly blobs: string
   private readonly durable: boolean
+  private readonly maxObjectBytes: number
   private readonly stmtSelect: StatementSync
   private readonly stmtUpsert: StatementSync
   private readonly stmtInsertIgnore: StatementSync
@@ -37,6 +43,7 @@ export class PeerObjectStore implements GraftRepositoryBackend {
     options: PeerObjectStoreOptions = {}
   ) {
     this.durable = options.durable === true
+    this.maxObjectBytes = options.maxObjectBytes ?? DEFAULT_MAX_OBJECT_BYTES
     this.blobs = path.join(directory, "blobs")
     fs.mkdirSync(this.blobs, { recursive: true, mode: 0o700 })
     this.db = new DatabaseSync(path.join(directory, "objects.sqlite"))
@@ -132,8 +139,12 @@ export class PeerObjectStore implements GraftRepositoryBackend {
   }
   private async store(value: GraftWriteBody, syncFile = false) {
     if (value instanceof Uint8Array) {
-      if (value.byteLength > 256 * 1024 * 1024)
-        throw new Error("Peer object exceeds 256 MiB")
+      if (value.byteLength > this.maxObjectBytes)
+        throw new GraftProtocolError(
+          413,
+          "payload_too_large",
+          "Peer object exceeds 256 MiB"
+        )
       const blob = createHash("sha256").update(value).digest("hex")
       const target = path.join(this.blobs, blob)
       const exists = await fsp.access(target).then(
@@ -166,8 +177,12 @@ export class PeerObjectStore implements GraftRepositoryBackend {
         if (next.done) break
         const chunk = next.value
         size += chunk.byteLength
-        if (size > 256 * 1024 * 1024)
-          throw new Error("Peer object exceeds 256 MiB")
+        if (size > this.maxObjectBytes)
+          throw new GraftProtocolError(
+            413,
+            "payload_too_large",
+            "Peer object exceeds 256 MiB"
+          )
         hash.update(chunk)
         await output.writeFile(chunk)
       }
