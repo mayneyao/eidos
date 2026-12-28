@@ -549,6 +549,8 @@ test("drops checked rows together at the displayed insertion line", async ({
       before[3],
       before[6],
     ])
+  // Wait for the in-flight reorder command to finish so row drag is re-enabled.
+  await expect(page.getByRole("button", { name: "Add field" })).toBeEnabled()
   const single = await point(2, 6)
   await page.mouse.move(single.x, single.y)
   await page.mouse.down()
@@ -622,6 +624,7 @@ test("keeps the appended record editor aligned with its cell", async ({
     await expect(
       page.locator(`[data-testid='glide-cell-1-${index}']`)
     ).toHaveText(`Draft ${index}`)
+    await expect(input).toBeHidden()
   }
 })
 

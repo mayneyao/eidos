@@ -5,14 +5,46 @@ on:
   pull_request:
     paths:
       - ".github/workflows/eidos-file-web-gates.yml"
-      - "apps/eidos-file-web/e2e/**"
+      - "apps/eidos-file-web/**"
+      - "packages/eidos-file/**"
+      - "packages/eidos-file-ui/**"
+      - "packages/eidos-file-serve/**"
+      - "packages/markdown/**"
+      - "packages/plugin-runtime/**"
+      - "packages/plugin-sdk/**"
+      - "patches/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".npmrc"
+      - ".node-version"
+      - "tsconfig.json"
+  push:
+    branches:
+      - dev
+    paths:
+      - ".github/workflows/eidos-file-web-gates.yml"
+      - "apps/eidos-file-web/**"
+      - "packages/eidos-file/**"
+      - "packages/eidos-file-ui/**"
+      - "packages/eidos-file-serve/**"
+      - "packages/markdown/**"
+      - "packages/plugin-runtime/**"
+      - "packages/plugin-sdk/**"
+      - "patches/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".npmrc"
+      - ".node-version"
+      - "tsconfig.json"
 
 permissions:
   contents: read
 
 concurrency:
   group: file-web-browser-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   browsers:
