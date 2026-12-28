@@ -31,7 +31,11 @@ use rusqlite::{
 use serde_json::{Map, Value as JsonValue, json};
 use sha2::{Digest, Sha256};
 
-use crate::aggregate::{compile_predicates, execute_aggregate, field_sql_expr};
+use crate::aggregate::{
+    CompiledAggregates, MAX_SQLITE_BIND_PARAMS, build_selected_groups_predicate,
+    combine_where_clauses, compile_predicates, execute_aggregate, field_sql_expr,
+    resolve_group_index,
+};
 use crate::calendar::{resolve_today_date, rewrite_calendar_query};
 use crate::contract::{
     AggregateRequest, AggregateResponse, ColumnDescriptor, CreatedCsvRow, CsvExportRequest,
@@ -2424,7 +2428,17 @@ impl RustRuntimeService {
                 "groupBy must contain at least one field",
             ));
         }
-        let (file_id, revision_str, table, table_fields, all_fields, formulas, relations, lookups) = {
+        let (
+            file_id,
+            revision_str,
+            table,
+            table_fields,
+            all_tables,
+            all_fields,
+            formulas,
+            relations,
+            lookups,
+        ) = {
             let schema = self.ensure_schema()?;
             let table = schema
                 .tables
@@ -2445,6 +2459,7 @@ impl RustRuntimeService {
                 schema.meta.revision.to_string(),
                 table,
                 table_fields,
+                schema.tables.clone(),
                 schema.fields.clone(),
                 schema.formulas.clone(),
                 schema.relations.clone(),
@@ -2452,7 +2467,7 @@ impl RustRuntimeService {
             )
         };
 
-        let (columns, _selected_fields, projection_hash) = self.build_projection(
+        let (columns, selected_fields, projection_hash) = self.build_projection(
             &table_fields,
             &all_fields,
             &formulas,
@@ -2465,7 +2480,7 @@ impl RustRuntimeService {
 
         let mut group_fields = Vec::with_capacity(req.group_by.len());
         let mut group_exprs = Vec::with_capacity(req.group_by.len());
-        let mut uses_today = false;
+        let mut group_by_uses_today = false;
         for gid in &req.group_by {
             let field = *field_by_id
                 .get(gid.as_str())
@@ -2475,7 +2490,7 @@ impl RustRuntimeService {
                 &table,
                 field,
                 &table_fields,
-                &mut uses_today,
+                &mut group_by_uses_today,
             )?);
             let mut logical = field.clone();
             logical.field_type = self.ensure_schema()?.logical_type(field)?;
@@ -2506,31 +2521,44 @@ impl RustRuntimeService {
             &ref_instant,
         )?;
 
+        let mut where_uses_today = false;
         let compiled_where = compile_predicates(
             &self.conn,
             &table,
             &table_fields,
             self.schema_cache.as_ref().unwrap(),
             &effective_query,
-            &mut uses_today,
+            &mut where_uses_today,
         )?;
+        let mut agg_uses_today = false;
+        let compiled_aggs = CompiledAggregates::compile(
+            &table,
+            &table_fields,
+            self.schema_cache.as_ref().unwrap(),
+            &req.aggregates,
+            &mut agg_uses_today,
+        )?;
+
         let table_sql =
             quote_identifier(&table.physical_name).map_err(RuntimeErrorPayload::from_core)?;
-        let mut where_sql = if compiled_where.where_sql.is_empty() {
+        let base_where_sql = if compiled_where.where_sql.is_empty() {
             String::new()
         } else {
             format!(" {}", compiled_where.where_sql)
         };
+        let base_where_params = compiled_where.params;
 
         let group_limit = req.group_limit.clamp(1, self.limits.group_page_size_max);
+        let group_uses_today = group_by_uses_today || where_uses_today || agg_uses_today;
+        let mut where_sql = base_where_sql.clone();
         let mut params = Vec::new();
-        let cte = if uses_today {
+        let cte = if group_uses_today {
             params.push(SqlValue::Text(today_str.clone()));
             format!("WITH {FORMULA_CALENDAR_CTE} ")
         } else {
             String::new()
         };
-        params.extend(compiled_where.params);
+        params.extend(base_where_params.iter().cloned());
 
         let keys: Vec<_> = group_exprs
             .iter()
@@ -2556,12 +2584,20 @@ impl RustRuntimeService {
             .join(", ");
         let mut boundaries = Vec::new();
         let group_cols_sql = group_exprs.join(", ");
+        let agg_select_suffix = if compiled_aggs.scalar_exprs.is_empty() {
+            String::new()
+        } else {
+            format!(", {}", compiled_aggs.scalar_exprs.join(", "))
+        };
         let sql = format!(
-            "{cte}SELECT {group_cols_sql}, COUNT(*) FROM {table_sql}{where_sql} GROUP BY {group_cols_sql} ORDER BY {order} LIMIT {}",
+            "{cte}SELECT {group_cols_sql}, COUNT(*){agg_select_suffix} FROM {table_sql}{where_sql} GROUP BY {group_cols_sql} ORDER BY {order} LIMIT {}",
             group_limit + 1
         );
 
-        let mut raw_groups: Vec<(Vec<JsonValue>, i64)> = Vec::new();
+        let scalar_count = compiled_aggs.scalar_exprs.len();
+        let scalar_col_offset = group_fields.len() + 1;
+        let mut raw_groups: Vec<(Vec<JsonValue>, i64, Vec<SqlValue>)> = Vec::new();
+        let mut raw_group_keys: Vec<Vec<SqlValue>> = Vec::new();
         let mut has_more_groups = false;
         {
             let mut stmt = self
@@ -2579,100 +2615,340 @@ impl RustRuntimeService {
                     has_more_groups = true;
                     break;
                 }
-                let mut boundary = Vec::new();
+                let mut boundary = Vec::with_capacity(group_fields.len());
+                let mut raw_key = Vec::with_capacity(group_fields.len());
                 let mut key = Vec::with_capacity(group_fields.len());
                 for (i, gf) in group_fields.iter().enumerate() {
                     let v = r.get::<_, SqlValue>(i).unwrap_or(SqlValue::Null);
                     boundary.push(BoundaryValue::from(v.clone()));
+                    raw_key.push(v.clone());
                     key.push(self.read_cell(v, gf)?);
                 }
                 let count: i64 = r.get(group_fields.len()).unwrap_or(0);
-                raw_groups.push((key, count));
+                let mut scalar_values = Vec::with_capacity(scalar_count);
+                for i in 0..scalar_count {
+                    scalar_values.push(
+                        r.get::<_, SqlValue>(scalar_col_offset + i)
+                            .unwrap_or(SqlValue::Null),
+                    );
+                }
+                raw_groups.push((key, count, scalar_values));
+                raw_group_keys.push(raw_key);
                 boundaries.push(boundary);
             }
         }
 
-        let mut groups = Vec::with_capacity(raw_groups.len());
-        for (key, count) in raw_groups {
-            // Build group filter node to fetch aggregates & top rows per group
-            let mut group_filters = Vec::new();
-            if let Some(existing) = &req.query.filter {
-                group_filters.push(existing.clone());
-            }
-            for (gf, kv) in group_fields.iter().zip(key.iter()) {
-                if kv.is_null() {
-                    group_filters.push(eidos_file_core::query::FilterNode::IsNull {
-                        field_id: gf.id.clone(),
-                    });
+        let distinct_by_group = if compiled_aggs.has_distinct_values && !raw_groups.is_empty() {
+            Some(compiled_aggs.execute_distinct_values_for_groups(
+                &self.conn,
+                &table_sql,
+                &base_where_sql,
+                &base_where_params,
+                &group_exprs,
+                &raw_group_keys,
+                &boundaries,
+                group_by_uses_today || where_uses_today,
+                Some(&today_str),
+            )?)
+        } else {
+            None
+        };
+
+        let group_count = raw_groups.len();
+        let mut rows_by_group: Vec<Vec<ProjectedRow>> = vec![Vec::new(); group_count];
+        let mut group_has_more: Vec<bool> = vec![false; group_count];
+        let mut group_last_boundary: Vec<Option<Vec<BoundaryValue>>> = vec![None; group_count];
+
+        if req.rows_per_group > 0 && !raw_groups.is_empty() {
+            let row_limit = req.rows_per_group.clamp(1, self.limits.page_size_max);
+            let fetch_limit = row_limit + 1;
+            let group_index_by_boundary: HashMap<&[BoundaryValue], usize> = boundaries
+                .iter()
+                .enumerate()
+                .map(|(i, b)| (b.as_slice(), i))
+                .collect();
+
+            let mut rows_uses_today = group_by_uses_today || where_uses_today;
+            let mut proj_select_exprs = Vec::with_capacity(selected_fields.len());
+            for (f, column) in selected_fields.iter().zip(&columns) {
+                if column.value_status.is_some() {
+                    proj_select_exprs.push("NULL".into());
+                } else if f.field_type == FieldType::Formula {
+                    let def = formulas.get(&f.id).ok_or_else(|| {
+                        RuntimeErrorPayload::new(
+                            "corrupt-file",
+                            format!("Missing formula {}", f.id),
+                        )
+                    })?;
+                    let compiled = self
+                        .schema_cache
+                        .as_ref()
+                        .unwrap()
+                        .formula(&def.source_text, &table_fields, Some(&f.id), None, 0)
+                        .map_err(|d| {
+                            RuntimeErrorPayload::new(d.code, d.message.unwrap_or_default())
+                        })?;
+                    if compiled.uses_today {
+                        rows_uses_today = true;
+                    }
+                    proj_select_exprs.push(format!("({})", compiled.sql));
+                } else if let Some(phys) = &f.physical_name {
+                    proj_select_exprs
+                        .push(quote_identifier(phys).map_err(RuntimeErrorPayload::from_core)?);
                 } else {
-                    group_filters.push(eidos_file_core::query::FilterNode::Eq {
-                        field_id: gf.id.clone(),
-                        value: kv.clone(),
+                    proj_select_exprs.push("NULL".into());
+                }
+            }
+
+            let manual_order_view_id =
+                self.resolve_manual_order_view(&req.table_id, &effective_query)?;
+            let row_keys = row_sort_keys(
+                &effective_query,
+                &table_fields,
+                self.ensure_schema()?,
+                &table,
+                manual_order_view_id.as_deref(),
+                &mut rows_uses_today,
+            )?;
+            let row_order_terms: Vec<String> =
+                row_keys.iter().map(|key| key.order(false)).collect();
+            let group_key_count = group_exprs.len();
+
+            let mut inner_select =
+                Vec::with_capacity(group_key_count + 2 + selected_fields.len() + row_keys.len());
+            let mut outer_select =
+                Vec::with_capacity(group_key_count + 1 + selected_fields.len() + row_keys.len());
+            for (i, expr) in group_exprs.iter().enumerate() {
+                inner_select.push(format!("({expr}) AS \"__eidos_g{i}\""));
+                outer_select.push(format!("\"__eidos_g{i}\""));
+            }
+            inner_select.push("\"_id\" AS \"__eidos_id\"".into());
+            outer_select.push("\"__eidos_id\"".into());
+            for (i, expr) in proj_select_exprs.iter().enumerate() {
+                inner_select.push(format!("{expr} AS \"__eidos_p{i}\""));
+                outer_select.push(format!("\"__eidos_p{i}\""));
+            }
+            for (i, key) in row_keys.iter().enumerate() {
+                inner_select.push(format!("({}) AS \"__eidos_s{i}\"", key.expr));
+                outer_select.push(format!("\"__eidos_s{i}\""));
+            }
+            let partition_exprs = group_exprs
+                .iter()
+                .map(|e| format!("({e})"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            inner_select.push(format!(
+                "ROW_NUMBER() OVER (PARTITION BY {partition_exprs} ORDER BY {}) AS \"__eidos_rn\"",
+                row_order_terms.join(", ")
+            ));
+
+            let key_width = group_key_count.max(1);
+            let max_groups_per_chunk = MAX_SQLITE_BIND_PARAMS
+                .saturating_sub(base_where_params.len() + 1)
+                .checked_div(key_width)
+                .unwrap_or(1)
+                .max(1);
+
+            let mut all_rows: Vec<ProjectedRow> = Vec::new();
+            let mut row_group_indices: Vec<usize> = Vec::new();
+            let mut group_row_counts: Vec<usize> = vec![0; group_count];
+            let id_col_idx = group_key_count;
+            let proj_col_offset = group_key_count + 1;
+            let sort_col_offset = proj_col_offset + selected_fields.len();
+
+            for chunk in raw_group_keys.chunks(max_groups_per_chunk) {
+                let mut row_params = Vec::new();
+                let mut ctes = Vec::new();
+                if rows_uses_today {
+                    row_params.push(SqlValue::Text(today_str.clone()));
+                    ctes.push(FORMULA_CALENDAR_CTE.to_string());
+                }
+                row_params.extend(base_where_params.iter().cloned());
+                let group_pred =
+                    build_selected_groups_predicate(&group_exprs, chunk, &mut row_params);
+                let where_sql = combine_where_clauses(&base_where_sql, &group_pred);
+
+                ctes.push(format!(
+                    "\"__eidos_ranked\" AS (SELECT {} FROM {table_sql}{where_sql})",
+                    inner_select.join(", ")
+                ));
+
+                let rows_sql = format!(
+                    "WITH {} SELECT {} FROM \"__eidos_ranked\" WHERE \"__eidos_rn\" <= {fetch_limit}",
+                    ctes.join(", "),
+                    outer_select.join(", ")
+                );
+
+                let mut stmt = self
+                    .conn
+                    .prepare(&rows_sql)
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                let mut raw_rows = stmt
+                    .query(params_from_iter(row_params.iter()))
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+
+                let mut row_key_buf = Vec::with_capacity(group_key_count);
+                while let Some(r) = raw_rows
+                    .next()
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
+                {
+                    row_key_buf.clear();
+                    for i in 0..group_key_count {
+                        let kv = r.get::<_, SqlValue>(i).map_err(|e| {
+                            RuntimeErrorPayload::new("adapter-error", e.to_string())
+                        })?;
+                        row_key_buf.push(BoundaryValue::from(kv));
+                    }
+                    let Some(gidx) =
+                        resolve_group_index(&group_index_by_boundary, &boundaries, &row_key_buf)
+                    else {
+                        continue;
+                    };
+                    if group_row_counts[gidx] == row_limit {
+                        group_has_more[gidx] = true;
+                        continue;
+                    }
+                    let row_id: String = r
+                        .get(id_col_idx)
+                        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                    let mut vals = Vec::with_capacity(selected_fields.len());
+                    for (i, field) in selected_fields.iter().enumerate() {
+                        let raw = r.get::<_, SqlValue>(proj_col_offset + i).map_err(|e| {
+                            RuntimeErrorPayload::new("adapter-error", e.to_string())
+                        })?;
+                        if field.field_type == FieldType::Formula {
+                            let res_type = formulas
+                                .get(&field.id)
+                                .map(|d| d.result_type.as_str())
+                                .unwrap_or("text");
+                            vals.push(coerce_formula_sql_value(raw, res_type)?);
+                        } else {
+                            vals.push(self.read_cell(raw, field)?);
+                        }
+                    }
+                    let boundary = (0..row_keys.len())
+                        .map(|i| {
+                            r.get::<_, SqlValue>(sort_col_offset + i)
+                                .map(BoundaryValue::from)
+                        })
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+
+                    group_row_counts[gidx] += 1;
+                    group_last_boundary[gidx] = Some(boundary);
+                    row_group_indices.push(gidx);
+                    all_rows.push(ProjectedRow {
+                        id: row_id,
+                        values: vals,
+                        resolved_relations: None,
                     });
                 }
             }
-            let bucket_query = RowQuery {
-                filter: Some(if group_filters.len() == 1 {
-                    group_filters.pop().unwrap()
-                } else {
-                    eidos_file_core::query::FilterNode::And {
-                        args: group_filters,
-                    }
-                }),
-                search: effective_query.search.clone(),
-                sort: effective_query.sort.clone(),
-                manual_order_view_id: effective_query.manual_order_view_id.clone(),
-            };
 
-            let bucket_aggs = if !req.aggregates.is_empty() {
-                let rewritten = rewrite_calendar_query(
-                    &bucket_query,
-                    &table_fields,
-                    req.calendar.as_ref(),
-                    &ref_instant,
-                )?;
-                execute_aggregate(
+            if !all_rows.is_empty() {
+                let mut active_lookups = lookups.clone();
+                for column in columns.iter().filter(|c| c.value_status.is_some()) {
+                    active_lookups.remove(&column.field_id);
+                }
+                populate_virtual_columns_inner(
+                    self.schema_cache.as_ref(),
                     &self.conn,
-                    &file_id,
-                    &revision_str,
+                    &mut all_rows,
                     &table,
-                    &table_fields,
-                    self.schema_cache.as_ref().unwrap(),
-                    Some(&rewritten),
-                    &req.aggregates,
+                    &selected_fields,
+                    &all_tables,
+                    &all_fields,
+                    &relations,
+                    &active_lookups,
+                    &formulas,
                     Some(&today_str),
-                )?
-                .results
-            } else {
-                Vec::new()
-            };
+                    0,
+                )?;
+            }
 
-            let (bucket_rows, next_row_cursor) = if req.rows_per_group > 0 {
-                let page = self.query_rows(&QueryRowsRequest {
-                    calendar: req.calendar.clone(),
-                    reference_instant: Some(ref_instant.clone()),
-                    table_id: req.table_id.clone(),
-                    query: bucket_query.clone(),
-                    projection: req.projection.clone(),
-                    limit: req.rows_per_group,
-                    offset: None,
-                    cursor: None,
-                    direction: None,
-                })?;
-                let cursor = if let Some(row_cursor) = page.next_cursor {
-                    Some(self.cursor_key.seal(&GroupRowCursorPayload {
-                        table_id: req.table_id.clone(),
-                        group_key: key.clone(),
-                        bucket_query,
-                        projection: req.projection.clone(),
-                        row_cursor,
-                    })?)
-                } else {
-                    None
+            if !req.projection.resolve_relations.is_empty() && !all_rows.is_empty() {
+                self.populate_resolved_relations(
+                    &mut all_rows,
+                    &selected_fields,
+                    &req.projection.resolve_relations,
+                    &relations,
+                    &lookups,
+                    &all_tables,
+                    &all_fields,
+                    &formulas,
+                )?;
+            }
+
+            for (gidx, row) in row_group_indices.into_iter().zip(all_rows) {
+                rows_by_group[gidx].push(row);
+            }
+        }
+
+        let mut groups = Vec::with_capacity(group_count);
+        for (gidx, (key, count, scalar_values)) in raw_groups.into_iter().enumerate() {
+            let bucket_aggs = compiled_aggs.decode_row(
+                &scalar_values,
+                distinct_by_group.as_ref().and_then(|v| v.get(gidx)),
+            );
+            let bucket_rows = std::mem::take(&mut rows_by_group[gidx]);
+            let next_row_cursor = if group_has_more[gidx] {
+                let mut group_filters = Vec::new();
+                if let Some(existing) = &req.query.filter {
+                    group_filters.push(existing.clone());
+                }
+                for (gf, kv) in group_fields.iter().zip(key.iter()) {
+                    if kv.is_null() {
+                        group_filters.push(eidos_file_core::query::FilterNode::IsNull {
+                            field_id: gf.id.clone(),
+                        });
+                    } else {
+                        group_filters.push(eidos_file_core::query::FilterNode::Eq {
+                            field_id: gf.id.clone(),
+                            value: kv.clone(),
+                        });
+                    }
+                }
+                let bucket_query = RowQuery {
+                    filter: Some(if group_filters.len() == 1 {
+                        group_filters.pop().unwrap()
+                    } else {
+                        eidos_file_core::query::FilterNode::And {
+                            args: group_filters,
+                        }
+                    }),
+                    search: effective_query.search.clone(),
+                    sort: effective_query.sort.clone(),
+                    manual_order_view_id: effective_query.manual_order_view_id.clone(),
                 };
-                (page.rows, cursor)
+                let row_binding = sha256_hex(
+                    &json!([
+                        "rows",
+                        file_id,
+                        table.id,
+                        normalized_query(&bucket_query),
+                        req.projection,
+                        req.calendar
+                    ])
+                    .to_string(),
+                );
+                let boundary = group_last_boundary[gidx].as_ref().ok_or_else(|| {
+                    RuntimeErrorPayload::new("adapter-error", "Missing group row cursor boundary")
+                })?;
+                let row_cursor = self.cursor_key.seal(&PageCursor {
+                    binding: row_binding,
+                    revision: revision_str.clone(),
+                    instant: Some(ref_instant.clone()),
+                    boundary,
+                })?;
+                Some(self.cursor_key.seal(&GroupRowCursorPayload {
+                    table_id: req.table_id.clone(),
+                    group_key: key.clone(),
+                    bucket_query,
+                    projection: req.projection.clone(),
+                    row_cursor,
+                })?)
             } else {
-                (Vec::new(), None)
+                None
             };
 
             groups.push(GroupBucket {

@@ -104,7 +104,7 @@ impl<T> PageCursor<T> {
 }
 
 // Preserve the SQLite storage class and every bit of a binary64 sort key.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum BoundaryValue {
     Null,
     Integer(i64),
