@@ -224,6 +224,11 @@ describe("Eidos Lite package identity", () => {
         filter: ["eidos-file-runtime.node"],
       },
       {
+        from: "resources/asr",
+        to: "asr",
+        filter: ["eidos-asr.node"],
+      },
+      {
         from: "resources/plugin-sandbox",
         to: "plugin-sandbox",
         filter: ["plugin-sandbox", "plugin-sandbox.exe"],
@@ -251,7 +256,9 @@ describe("Eidos Lite package identity", () => {
     expect(scripts["prepare:terminal"]).toBe(
       "node scripts/prepare-terminal.mjs"
     )
+    expect(scripts["prepare:asr"]).toBe("node scripts/prepare-asr.mjs")
     expect(scripts.test).toContain("prepare:terminal")
+    expect(scripts.test).toContain("prepare:asr")
     for (const scriptName of [
       "dev",
       "build",
@@ -260,6 +267,7 @@ describe("Eidos Lite package identity", () => {
     ]) {
       expect(scripts[scriptName]).toContain("prepare:terminal")
       expect(scripts[scriptName]).toContain("prepare:file-runtime")
+      expect(scripts[scriptName]).toContain("prepare:asr")
       expect(scripts[scriptName]).toContain("prepare:plugin-compiler")
     }
     expect(scripts["prepare:plugin-compiler"]).toBe(
@@ -343,6 +351,11 @@ describe("Eidos Lite package identity", () => {
     expect(workflow).toContain("runner: macos-15\n")
     expect(workflow).toContain("runner: macos-15-intel\n")
     expect(workflow).toContain("run: pnpm build:eidos-lite:dev")
+    expect(workflow).toContain('- "crates/eidos-asr-napi/**"')
+    expect(workflow).toContain("cargo test -p eidos-asr-napi --locked")
+    expect(workflow).toContain(
+      'pnpm --filter "@eidos.space/eidos-lite-desktop" prepare:asr'
+    )
     expect(workflow).toContain("name: Observe fresh packaged smoke")
     expect(workflow).toContain("EIDOS_LITE_SMOKE_PERFORMANCE_POLICY: observe")
     const jobs = (

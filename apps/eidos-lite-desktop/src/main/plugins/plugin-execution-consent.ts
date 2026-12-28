@@ -87,12 +87,21 @@ export async function executionReview(
         " in this Space while this approved plugin version is enabled. This permission does not grant arbitrary non-Eidos Space files."
     )
   }
-  if (manifest.ai)
-    details.push(
-      "Model access: " +
-        manifest.ai.join(", ") +
-        ". This plugin can send data to your selected default model providers and incur charges, including after you change defaults."
-    )
+  if (manifest.ai) {
+    const remoteAi = manifest.ai.filter((op) => op !== "transcribe")
+    if (remoteAi.length) {
+      details.push(
+        "Model access: " +
+          remoteAi.join(", ") +
+          ". This plugin can send data to your selected default model providers and incur charges, including after you change defaults."
+      )
+    }
+    if (manifest.ai.includes("transcribe")) {
+      details.push(
+        "Local audio transcription: transcribe. This plugin can transcribe audio files locally on this device using your configured speech model."
+      )
+    }
+  }
   if (manifest.agent) {
     if (manifest.agent.database)
       details.push(

@@ -1,10 +1,12 @@
 import {
   spaceTools,
   inspection,
+  ASR_TOOLS,
   workspace,
   type ReadWindow,
 } from "./pi-space-tools"
 import { hexisTools, type HexisRequest } from "./pi-hexis-tools"
+import { asrTools, type TranscribeRequest } from "./pi-asr-tools"
 import {
   failedPluginEntry,
   patchPlugin,
@@ -290,6 +292,7 @@ export class PiAgent {
       | Omit<PiWriteRequest, "id">
       | Omit<PiPluginRequest, "id">
       | Omit<HexisRequest, "id">
+      | Omit<TranscribeRequest, "id">
       | { type: "build-plugin"; draft: PluginDraft },
     signal?: AbortSignal
   ) {
@@ -301,7 +304,11 @@ export class PiAgent {
       const abort = () => finish("File unavailable")
       const timer = setTimeout(
         abort,
-        payload.type === "session-request" ? 605000 : 15000
+        payload.type === "session-request"
+          ? 605000
+          : payload.type === "space-transcribe"
+            ? 300000
+            : 15000
       )
       const finish = (result: string) => {
         clearTimeout(timer)
@@ -426,6 +433,10 @@ export class PiAgent {
         inspectionOnly,
         readPaths: () => this.hexisReadPaths,
       }),
+      ...asrTools({
+        request: (payload, signal) => this.request(payload, signal),
+        writable: () => !inspectionOnly,
+      }),
     ]
   }
   private async resources(inspectionOnly = false, extensions: string[] = []) {
@@ -509,6 +520,7 @@ export class PiAgent {
     const reserved = new Set([
       ...pluginTools.map((tool) => tool.name),
       ...inspection,
+      ...ASR_TOOLS,
       ...workspace,
       "build_plugin",
       "edit_plugin",
@@ -2099,6 +2111,7 @@ export class PiAgent {
         session.setActiveToolsByName([
           ...(skills.delegated ? [] : [...collaboration, "generate_image"]),
           ...inspection,
+          ...(skills.delegated ? [] : ASR_TOOLS),
           ...(this.writable ? workspace : []),
           ...(this.full ? ["bash"] : []),
           ...(this.allowPlugin ? ["build_plugin", "edit_plugin"] : []),

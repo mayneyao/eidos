@@ -285,11 +285,18 @@ export function parseManifest(input: unknown): PluginManifest {
     if (
       !Array.isArray(m.ai) ||
       !m.ai.length ||
-      m.ai.length > 2 ||
+      m.ai.length > 3 ||
       new Set(m.ai).size !== m.ai.length ||
-      m.ai.some((x) => x !== "classify" && x !== "generateImage")
+      m.ai.some(
+        (x) => x !== "classify" && x !== "generateImage" && x !== "transcribe"
+      )
     )
       invalid("Invalid AI operations")
+    if (
+      m.ai.includes("transcribe") &&
+      !(major! > 3 || (major === 3 && minor! >= 23))
+    )
+      invalid("Audio transcription requires plugin API 3.23.0 or newer")
   }
   if (m.eidosFiles !== undefined) {
     const [major, minor] = String(record(m.requires).pluginApi)

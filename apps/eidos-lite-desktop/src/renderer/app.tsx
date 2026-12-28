@@ -97,7 +97,11 @@ import {
 } from "./explorer-ignore-options"
 import { PluginEditor } from "./plugin-editor"
 import { fileViewRequest } from "./plugin-file-request"
-import { PluginWorkspace, PluginPage } from "./plugin-workspace"
+import {
+  PluginWorkspace,
+  PluginPage,
+  type PluginFileContextAction,
+} from "./plugin-workspace"
 import { PluginManager } from "./plugin-manager"
 import { PublishManagement } from "./publish-management"
 import { invalidatePublishCache } from "./publish-management-cache"
@@ -1340,6 +1344,26 @@ function WorkspaceApp({
     }
   }, [titleHovered])
   const titleActionRef = useRef({ path: "", spaceId: "", sidebarPath: "" })
+  const [pluginFileActions, setPluginFileActions] = useState<
+    PluginFileContextAction[]
+  >([])
+  const invokePluginFileActionRef = useRef<
+    (key: string, filePath: string) => void
+  >(() => {})
+  const handlePluginFileActions = useCallback(
+    (
+      actions: PluginFileContextAction[],
+      invoke: (key: string, filePath: string) => void
+    ) => {
+      setPluginFileActions(actions)
+      invokePluginFileActionRef.current = invoke
+    },
+    []
+  )
+  useEffect(() => {
+    setPluginFileActions([])
+    invokePluginFileActionRef.current = () => {}
+  }, [space?.id])
   const [contextMenu, setContextMenu] = useState<{
     sidebarTab?: WorkspaceTab
     entry: SpaceTreeEntry
@@ -5807,6 +5831,7 @@ function WorkspaceApp({
             <PluginWorkspace
               key={space.id}
               onPages={dock.setPages}
+              onFileActions={handlePluginFileActions}
               onPageInSidebar={openPluginInSidebar}
               navigationVisible={!!sidebarPagesTarget}
               navigationTarget={sidebarPagesTarget}
@@ -7190,6 +7215,47 @@ function WorkspaceApp({
           onPointerDown={(event) => event.stopPropagation()}
         >
           <ExplorerEntryContextMenuItems
+            pluginActions={(() => {
+              if (
+                contextMenu.entries.length !== 1 ||
+                contextMenu.entry.kind === "directory" ||
+                contextMenu.entry.kind === "symlink"
+              ) {
+                return undefined
+              }
+              const targetPath = contextMenu.entry.relativePath
+              const lowerPath = targetPath.toLowerCase()
+              const matching = pluginFileActions.filter(
+                (action) =>
+                  !action.extensions?.length ||
+                  action.extensions.some((ext) =>
+                    lowerPath.endsWith(ext.toLowerCase())
+                  )
+              )
+              if (!matching.length) return undefined
+              return (
+                <>
+                  {matching.map((action) => (
+                    <button
+                      key={action.key}
+                      role="menuitem"
+                      type="button"
+                      disabled={localInteractionBlocked || pathMutationBusy}
+                      onClick={() => {
+                        setContextMenu(null)
+                        invokePluginFileActionRef.current(
+                          action.key,
+                          targetPath
+                        )
+                      }}
+                    >
+                      <Puzzle />
+                      {action.title}
+                    </button>
+                  ))}
+                </>
+              )
+            })()}
             chatAction={
               addToChat &&
               contextMenu.entries.every((e) => e.kind !== "symlink") && (

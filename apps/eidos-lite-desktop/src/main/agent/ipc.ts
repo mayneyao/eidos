@@ -1,4 +1,7 @@
-import type { ImageRecordTarget } from "../../shared/agent/contracts"
+import type {
+  AsrLiveStartRequest,
+  ImageRecordTarget,
+} from "../../shared/agent/contracts"
 import type { PiImage } from "../../shared/agent/pi"
 import { saveGeneratedImage } from "./generated-image"
 import { activityStream } from "./activity-stream"
@@ -21,6 +24,7 @@ import {
   type PiPluginRequest,
   type PiHexisMutateRequest,
   type PiHexisQueryRequest,
+  type PiTranscribeRequest,
 } from "../../shared/agent/pi"
 import { compileDraft } from "./plugins/agent-plugin"
 import { AgentSkills } from "./agent-skills"
@@ -56,12 +60,14 @@ import { createWorkerManager } from "./worker-manager"
 import { createPiteChatBridge } from "./pite-chat-bridge"
 import { configurePiteBlobStore } from "../space/media-file-preview"
 import { stopSharedPiteDaemon } from "./pite-daemon"
+import { createAsrService, type AsrService } from "./asr/asr-service"
 export function registerAgentIpc(
   controller: WindowController,
   home: EidosHome,
   contributions: AgentContributions,
   publishEngine: Pick<EidosPublishEngine, "remapBindings">,
-  mainText: (message: string, values?: EidosLiteMessageValues) => string
+  mainText: (message: string, values?: EidosLiteMessageValues) => string,
+  providedAsrService?: AsrService
 ) {
   const paths = agentPaths(home.home)
   const permissions = new Map<string, SessionAccess>()
@@ -217,14 +223,66 @@ export function registerAgentIpc(
       ? path.join(app.getPath("home"), ".agents", "skills")
       : undefined
   )
+  const asrService =
+    providedAsrService ??
+    createAsrService({
+      home,
+      onProgress: (progress) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) {
+            win.webContents.send(IPC_CHANNELS.piAsrProgress, progress)
+          }
+        }
+      },
+    })
+  const asrCleanupListeners = new WeakSet<Electron.WebContents>()
   const piteBridge = createPiteChatBridge({
     controller,
     home,
     skills,
     contributions,
     publishEngine,
+    asrService,
     mainText,
   })
+  ipcMain.handle(IPC_CHANNELS.piAsrStatus, () => asrService.getStatus())
+  ipcMain.handle(
+    IPC_CHANNELS.piAsrSetLanguage,
+    (_event, language: string | null) => asrService.setDefaultLanguage(language)
+  )
+  ipcMain.handle(IPC_CHANNELS.piAsrDownload, (_event, language: string) =>
+    asrService.downloadLanguage(language)
+  )
+  ipcMain.handle(IPC_CHANNELS.piAsrRemovePack, (_event, packId: string) =>
+    asrService.removePack(packId)
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.piAsrSessionStart,
+    async (event, req: AsrLiveStartRequest) => {
+      const sender = event.sender
+      if (!asrCleanupListeners.has(sender)) {
+        asrCleanupListeners.add(sender)
+        sender.once("destroyed", () => {
+          asrService.cleanupForWebContents(sender.id)
+        })
+      }
+      return asrService.startLiveSession(req ?? {}, sender.id)
+    }
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.piAsrSessionPush,
+    (_event, sessionId: string, pcm: Float32Array | Uint8Array | ArrayBuffer) =>
+      asrService.pushLiveAudio(sessionId, pcm)
+  )
+  ipcMain.handle(IPC_CHANNELS.piAsrSessionFinish, (_event, sessionId: string) =>
+    asrService.finishLiveSession(sessionId)
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.piAsrSessionCancel,
+    (_event, sessionId: string) => {
+      asrService.cancelLiveSession(sessionId)
+    }
+  )
   ipcMain.handle(
     IPC_CHANNELS.piSkills,
     async ({ sender }, change?: SkillChange, includeSource = false) => {
@@ -572,6 +630,7 @@ export function registerAgentIpc(
                   | PiWriteRequest
                   | PiHexisQueryRequest
                   | PiHexisMutateRequest
+                  | PiTranscribeRequest
                   | EidosChangeRequest
               ) => {
                 const owner = agents.get(id)
@@ -676,6 +735,44 @@ export function registerAgentIpc(
                           .slice(0, 1500)
                       )
                   )
+                  return
+                }
+                if (data.type === "space-transcribe") {
+                  const turn = owner.turn
+                  const reply = (result: string) => {
+                    if (agents.get(id) === owner)
+                      worker.postMessage({
+                        type: "space-result",
+                        id: data.id,
+                        result:
+                          turn && turn === owner.turn
+                            ? result
+                            : "Access disabled",
+                      })
+                  }
+                  if (!turn)
+                    return reply("PERMISSION_DENIED: Space read disabled")
+                  const sessionReady = () => {
+                    try {
+                      return controller.requireSession(sender) === activeSpace
+                    } catch {
+                      return false
+                    }
+                  }
+                  if (!sessionReady()) return reply("Access disabled")
+                  void asrService
+                    .transcribeSpaceAudio(activeSpace, {
+                      path: data.path,
+                      language: data.language,
+                      includeTimestamps: data.includeTimestamps,
+                      contextPhrases: data.contextPhrases,
+                    })
+                    .then((result) => reply(JSON.stringify(result)))
+                    .catch((error) =>
+                      reply(
+                        error instanceof Error ? error.message : String(error)
+                      )
+                    )
                   return
                 }
                 if (
@@ -1154,6 +1251,7 @@ export function registerAgentIpc(
       if (!enabled) {
         cancelSettings()
         manager.stopAll()
+        asrService.dispose()
         configurePiteBlobStore(null)
         void stopSharedPiteDaemon(home).catch(() => {})
       } else {
@@ -1166,6 +1264,7 @@ export function registerAgentIpc(
     async close() {
       cancelSettings()
       manager.stopAll()
+      asrService.dispose()
       await piteBridge.close()
       await extensions.close()
     },

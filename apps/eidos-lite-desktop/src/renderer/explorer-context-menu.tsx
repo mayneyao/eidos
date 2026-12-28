@@ -97,6 +97,7 @@ export function ExplorerEntryContextMenuItems({
   expansionActions,
   selectedEditor,
   editingModeShortcut,
+  pluginActions,
   chatAction,
   publishAction,
   actions,
@@ -112,6 +113,7 @@ export function ExplorerEntryContextMenuItems({
   expansionActions?: TreeExpansionActions
   selectedEditor: string
   editingModeShortcut: string
+  pluginActions?: ReactNode
   chatAction?: ReactNode
   publishAction?: ReactNode
   actions: {
@@ -198,6 +200,7 @@ export function ExplorerEntryContextMenuItems({
               onCreate={(action) => run(() => actions.create(action))}
             />
           ),
+          pluginActions,
           <>
             {chatAction}
             {clipboardItems}

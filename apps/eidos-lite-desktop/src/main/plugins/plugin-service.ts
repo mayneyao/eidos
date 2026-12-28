@@ -58,6 +58,8 @@ import type { PluginOpenResult, PluginRpcResult } from "../../shared/plugins"
 import { normalizeMutableRelativePath } from "../space/space-paths"
 import type { PluginStore } from "./plugin-store"
 import { diskSnapshot, type PluginDocumentSession } from "./document-host"
+import { PluginFileStreams } from "./plugin-file-streams"
+import type { AsrService } from "../agent/asr/asr-service"
 export type { PluginDocumentSession } from "./document-host"
 interface Instance {
   embedded?: boolean
@@ -176,6 +178,7 @@ export class PluginService {
   readonly instances = new Map<string, Instance>()
   private readonly copies = new WorkingCopyRegistry()
   private readonly sessions = new WeakMap<PluginDocumentSession, string>()
+  private readonly fileStreams = new PluginFileStreams()
   constructor(
     readonly store: PluginStore,
     private readonly onClose: (
@@ -202,8 +205,82 @@ export class PluginService {
       owner: number,
       plugin: string,
       detail: string
-    ) => Promise<boolean>
+    ) => Promise<boolean>,
+    private readonly asrService?: AsrService
   ) {}
+  dispose(): void {
+    this.fileStreams.dispose()
+  }
+  private resolveReadableFilePath(instance: Instance, rawPath: string): string {
+    if (!rawPath.trim()) {
+      throw new PluginError("INVALID_REQUEST", "Invalid file path")
+    }
+    const hasWorkspaceFiles =
+      instance.workspaceFiles === true ||
+      (typeof instance.workspaceFiles === "object" &&
+        instance.workspaceFiles.read !== false)
+    const activeFilePath = instance.invocation?.path || instance.path
+    const isFileView = !!activeFilePath
+    if (hasWorkspaceFiles) {
+      try {
+        return normalizeMutableRelativePath(rawPath)
+      } catch {
+        throw new PluginError("INVALID_REQUEST", "Invalid file path")
+      }
+    }
+    if (isFileView) {
+      const currentDir = path.dirname(activeFilePath)
+      const filename = rawPath.startsWith("./") ? rawPath.slice(2) : rawPath
+      if (/[\\/\u0000-\u001f]|\.\./.test(filename)) {
+        throw new PluginError(
+          "PERMISSION_DENIED",
+          "Access outside file directory denied"
+        )
+      }
+      return currentDir === "." ? filename : `${currentDir}/${filename}`
+    }
+    throw new PluginError(
+      "PERMISSION_DENIED",
+      "Workspace file access was not declared"
+    )
+  }
+  private resolveWritableFilePath(instance: Instance, rawPath: string): string {
+    if (!rawPath.trim()) {
+      throw new PluginError("INVALID_REQUEST", "Invalid file path")
+    }
+    const contributionWritable = instance.invocation
+      ? instance.invocation.access === "write"
+      : instance.tableWritable === true
+    const hasWorkspaceWrite =
+      contributionWritable &&
+      (instance.workspaceFiles === true ||
+        (typeof instance.workspaceFiles === "object" &&
+          instance.workspaceFiles.write === true))
+    const activeFilePath = instance.invocation?.path || instance.path
+    const isFileView = !!activeFilePath
+    if (hasWorkspaceWrite) {
+      try {
+        return normalizeMutableRelativePath(rawPath)
+      } catch {
+        throw new PluginError("INVALID_REQUEST", "Invalid file path")
+      }
+    }
+    if (isFileView && contributionWritable) {
+      const currentDir = path.dirname(activeFilePath)
+      const filename = rawPath.startsWith("./") ? rawPath.slice(2) : rawPath
+      if (/[\\/\u0000-\u001f]|\.\./.test(filename)) {
+        throw new PluginError(
+          "PERMISSION_DENIED",
+          "Access outside file directory denied"
+        )
+      }
+      return currentDir === "." ? filename : `${currentDir}/${filename}`
+    }
+    throw new PluginError(
+      "PERMISSION_DENIED",
+      "Workspace write access was not declared"
+    )
+  }
   private async backgroundBinding(
     owner: number,
     space: string,
@@ -1097,6 +1174,7 @@ export class PluginService {
   close(owner: number, ticket: string) {
     const instance = this.instances.get(ticket)
     if (instance?.owner === owner) {
+      this.fileStreams.closeTicket(owner, ticket)
       this.cancelTableAction(owner, ticket)
       for (const resource of instance.resources?.values() ?? []) {
         if (
@@ -1115,6 +1193,7 @@ export class PluginService {
     }
   }
   closeOwner(owner: number) {
+    this.fileStreams.closeOwner(owner)
     this.backgroundGenerations.delete(owner)
     this.sidecars?.closeOwner(owner)
     this.backgrounds?.closeOwner(owner)
@@ -1259,6 +1338,10 @@ export class PluginService {
             "table.target.update",
             "fs.writeText",
             "fs.writeBinary",
+            "fs.stream.openWrite",
+            "fs.stream.write",
+            "fs.stream.commit",
+            "fs.stream.abort",
             "fs.delete",
             "fs.rename",
             "filemeta.patch",
@@ -1529,6 +1612,7 @@ export class PluginService {
           await authorize()
         }
         capabilityScope.assertActive()
+        const releaseActionTimeout = instance.invocation?.waitForHostDialog()
         let runAbort: AbortController | undefined
         let signal = capabilityScope.signal
         if (tableRunId) {
@@ -1548,6 +1632,225 @@ export class PluginService {
           capabilityScope.assertActive()
           return { response: { ...base, result } }
         } finally {
+          releaseActionTimeout?.()
+          if (tableRunId && runAbort) {
+            const active = instance.tableModelRuns?.get(tableRunId)
+            active?.delete(runAbort)
+            if (active && !active.size)
+              instance.tableModelRuns?.delete(tableRunId)
+          }
+        }
+      }
+      if (request.method === "ai.transcribe") {
+        if (!this.asrService) {
+          throw new PluginError(
+            "UNSUPPORTED_API",
+            "Local transcription is unavailable"
+          )
+        }
+        const space = session.canonical.id
+        const pkg = await this.store.read(instance.hash)
+        if (
+          instance.embedded ||
+          binding.hash !== instance.hash ||
+          !pkg.manifest.ai?.includes("transcribe") ||
+          !this.backgroundOwnerActive(owner, space)
+        ) {
+          throw new PluginError(
+            "PERMISSION_DENIED",
+            "Transcription access not approved for this plugin and Space"
+          )
+        }
+        const authorize = async () => {
+          const config = await this.store.config()
+          const grant = config.spaces[space]?.plugins[instance.pluginId]
+          capabilityScope.assertActive()
+          if (
+            !grant?.enabled ||
+            grant.agentApproval !== instance.hash ||
+            config.installed[instance.pluginId]?.hash !== instance.hash ||
+            !this.backgroundOwnerActive(owner, space)
+          ) {
+            throw new PluginError(
+              "PERMISSION_DENIED",
+              "Transcription access approval expired"
+            )
+          }
+        }
+        await authorize()
+        let tableRunId: string | undefined
+        if (instance.extension && instance.table) {
+          const envelope = object(request.params)
+          if (typeof envelope.runId !== "string" || !envelope.runId)
+            throw new PluginError("PERMISSION_DENIED", "No table action")
+          tableRunId = envelope.runId
+          capabilityParams = envelope.args
+        }
+        const p = object(capabilityParams)
+        const src = object(p.source)
+        const language =
+          p.language === undefined
+            ? undefined
+            : typeof p.language === "string"
+              ? p.language.trim() || undefined
+              : (() => {
+                  throw new PluginError(
+                    "INVALID_REQUEST",
+                    "Invalid language parameter"
+                  )
+                })()
+        const granularity =
+          p.granularity === undefined
+            ? undefined
+            : p.granularity === "text" ||
+                p.granularity === "segments" ||
+                p.granularity === "words"
+              ? p.granularity
+              : (() => {
+                  throw new PluginError(
+                    "INVALID_REQUEST",
+                    "Invalid granularity parameter"
+                  )
+                })()
+        const contextPhrases =
+          p.contextPhrases === undefined
+            ? undefined
+            : Array.isArray(p.contextPhrases) &&
+                p.contextPhrases.every((item) => typeof item === "string")
+              ? (p.contextPhrases as string[])
+              : (() => {
+                  throw new PluginError(
+                    "INVALID_REQUEST",
+                    "Invalid contextPhrases parameter"
+                  )
+                })()
+
+        capabilityScope.assertActive()
+        const releaseActionTimeout = instance.invocation?.waitForHostDialog()
+        let runAbort: AbortController | undefined
+        let signal = capabilityScope.signal
+        if (tableRunId) {
+          runAbort = new AbortController()
+          const runs =
+            instance.tableModelRuns ??
+            (instance.tableModelRuns = new Map<string, Set<AbortController>>())
+          const active = runs.get(tableRunId) ?? new Set<AbortController>()
+          active.add(runAbort)
+          runs.set(tableRunId, active)
+          signal = AbortSignal.any([capabilityScope.signal, runAbort.signal])
+        }
+        try {
+          let rawResult: {
+            text: string
+            language: string
+            detectedLanguage?: { language: string; probability: number }
+            durationSec: number
+            segments?: Array<{ start: number; end: number; text: string }>
+            words?: Array<{ start: number; end: number; text: string }>
+          }
+          if (src.kind === "file") {
+            if (typeof src.path !== "string") {
+              throw new PluginError("INVALID_REQUEST", "Invalid audio path")
+            }
+            const targetPath = this.resolveReadableFilePath(instance, src.path)
+            const root = session.canonical.root
+            if (!root) {
+              throw new PluginError(
+                "DOCUMENT_UNAVAILABLE",
+                "Space root unavailable"
+              )
+            }
+            rawResult = await this.asrService.transcribeSpaceAudio(
+              { canonical: { root } },
+              {
+                path: targetPath,
+                language,
+                contextPhrases,
+                granularity,
+                requireConfiguredDefault: !language,
+              },
+              signal
+            )
+          } else if (src.kind === "bytes") {
+            if (
+              typeof src.data !== "string" ||
+              typeof src.mimeType !== "string"
+            ) {
+              throw new PluginError("INVALID_REQUEST", "Invalid audio payload")
+            }
+            const buf = Buffer.from(src.data, "base64")
+            if (buf.byteLength > 16 * 1024 * 1024) {
+              throw new PluginError(
+                "INVALID_REQUEST",
+                "Audio payload exceeds 16 MiB"
+              )
+            }
+            rawResult = await this.asrService.transcribeAudioBuffer(
+              buf,
+              src.mimeType,
+              {
+                language,
+                contextPhrases,
+                granularity,
+                requireConfiguredDefault: !language,
+              },
+              signal
+            )
+          } else {
+            throw new PluginError("INVALID_REQUEST", "Invalid audio source")
+          }
+          if (runAbort?.signal.aborted) {
+            throw new PluginError("CANCELLED", "Transcription cancelled")
+          }
+          capabilityScope.assertActive()
+          return {
+            response: {
+              ...base,
+              result: {
+                text: rawResult.text,
+                language: rawResult.language,
+                durationSec: rawResult.durationSec,
+                ...(rawResult.detectedLanguage
+                  ? { detectedLanguage: rawResult.detectedLanguage }
+                  : {}),
+                ...(rawResult.segments ? { segments: rawResult.segments } : {}),
+                ...(rawResult.words ? { words: rawResult.words } : {}),
+              },
+            },
+          }
+        } catch (err) {
+          if (err instanceof PluginError) throw err
+          if (runAbort?.signal.aborted || signal.aborted) {
+            throw new PluginError("CANCELLED", "Transcription cancelled")
+          }
+          const msg = err instanceof Error ? err.message : String(err)
+          if (msg.startsWith("ASR_NOT_CONFIGURED:")) {
+            throw new PluginError(
+              "DEPENDENCY_MISSING",
+              msg.slice("ASR_NOT_CONFIGURED:".length).trim()
+            )
+          }
+          if (
+            msg.startsWith("INVALID_REQUEST:") ||
+            msg.startsWith("UNSUPPORTED_FORMAT:")
+          ) {
+            throw new PluginError(
+              "INVALID_REQUEST",
+              msg.replace(/^(INVALID_REQUEST|UNSUPPORTED_FORMAT):\s*/, "")
+            )
+          }
+          if (msg.startsWith("NOT_FOUND:")) {
+            throw new PluginError(
+              "DOCUMENT_UNAVAILABLE",
+              msg.slice("NOT_FOUND:".length).trim()
+            )
+          }
+          if (msg.startsWith("BUSY:")) {
+            throw new PluginError("BUSY", msg.slice("BUSY:".length).trim())
+          }
+          throw new PluginError("IO_ERROR", msg)
+        } finally {
+          releaseActionTimeout?.()
           if (tableRunId && runAbort) {
             const active = instance.tableModelRuns?.get(tableRunId)
             active?.delete(runAbort)
@@ -2574,6 +2877,124 @@ export class PluginService {
             const buf = Buffer.from(p.data, "base64")
             assertDirectWrite(targetPath)
             await session.writeBinaryFile(targetPath, buf)
+            result = null
+            break
+          }
+          case "fs.stream.stat": {
+            const p = object(params)
+            if (typeof p.path !== "string") {
+              throw new PluginError("INVALID_REQUEST", "Invalid file path")
+            }
+            const targetPath = this.resolveReadableFilePath(instance, p.path)
+            const root = session.canonical.root
+            if (!root) {
+              throw new PluginError(
+                "DOCUMENT_UNAVAILABLE",
+                "Space root unavailable"
+              )
+            }
+            result = await this.fileStreams.statFile(root, targetPath)
+            break
+          }
+          case "fs.stream.openRead": {
+            const p = object(params)
+            if (typeof p.path !== "string") {
+              throw new PluginError("INVALID_REQUEST", "Invalid file path")
+            }
+            const targetPath = this.resolveReadableFilePath(instance, p.path)
+            const root = session.canonical.root
+            if (!root) {
+              throw new PluginError(
+                "DOCUMENT_UNAVAILABLE",
+                "Space root unavailable"
+              )
+            }
+            result = await this.fileStreams.openRead(
+              owner,
+              ticket,
+              root,
+              targetPath,
+              typeof p.start === "number" ? p.start : undefined,
+              typeof p.end === "number" ? p.end : undefined
+            )
+            break
+          }
+          case "fs.stream.read": {
+            const p = object(params)
+            if (typeof p.streamId !== "string" || !p.streamId) {
+              throw new PluginError("INVALID_REQUEST", "Invalid streamId")
+            }
+            result = await this.fileStreams.read(
+              owner,
+              ticket,
+              p.streamId,
+              typeof p.maxBytes === "number" ? p.maxBytes : undefined
+            )
+            break
+          }
+          case "fs.stream.close": {
+            const p = object(params)
+            if (typeof p.streamId !== "string" || !p.streamId) {
+              throw new PluginError("INVALID_REQUEST", "Invalid streamId")
+            }
+            await this.fileStreams.closeRead(owner, ticket, p.streamId)
+            result = null
+            break
+          }
+          case "fs.stream.openWrite": {
+            const p = object(params)
+            if (typeof p.path !== "string") {
+              throw new PluginError("INVALID_REQUEST", "Invalid file path")
+            }
+            const targetPath = this.resolveWritableFilePath(instance, p.path)
+            assertDirectWrite(targetPath)
+            const root = session.canonical.root
+            if (!root) {
+              throw new PluginError(
+                "DOCUMENT_UNAVAILABLE",
+                "Space root unavailable"
+              )
+            }
+            result = await this.fileStreams.openWrite(
+              owner,
+              ticket,
+              root,
+              targetPath,
+              { keepExistingData: p.keepExistingData === true }
+            )
+            break
+          }
+          case "fs.stream.write": {
+            const p = object(params)
+            if (
+              typeof p.streamId !== "string" ||
+              !p.streamId ||
+              typeof p.data !== "string"
+            ) {
+              throw new PluginError(
+                "INVALID_REQUEST",
+                "Invalid stream write arguments"
+              )
+            }
+            await this.fileStreams.write(owner, ticket, p.streamId, p.data)
+            result = null
+            break
+          }
+          case "fs.stream.commit": {
+            const p = object(params)
+            if (typeof p.streamId !== "string" || !p.streamId) {
+              throw new PluginError("INVALID_REQUEST", "Invalid streamId")
+            }
+            await this.fileStreams.commitWrite(owner, ticket, p.streamId)
+            result = null
+            break
+          }
+          case "fs.stream.abort": {
+            const p = object(params)
+            if (typeof p.streamId !== "string" || !p.streamId) {
+              throw new PluginError("INVALID_REQUEST", "Invalid streamId")
+            }
+            await this.fileStreams.abortWrite(owner, ticket, p.streamId)
             result = null
             break
           }

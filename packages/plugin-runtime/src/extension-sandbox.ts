@@ -5,6 +5,11 @@ import type {
   FileMetadata,
   TextDocument,
   FormatterProvider,
+  PluginTranscribeInput,
+  PluginTranscribeResult,
+  PluginBlob,
+  PluginFile,
+  PluginWritableFileStream,
   TableActionProvider,
   TableActionContext,
   FileStat,
@@ -77,6 +82,7 @@ function activateGuest(
         [
           "ai.classify",
           "ai.generateImage",
+          "ai.transcribe",
           "background.requestDevice",
           "background.start",
           "background.request",
@@ -107,6 +113,92 @@ function activateGuest(
       } catch {}
     }
     items.clear()
+  }
+  const MAX_MEMORY_BLOB_BYTES = 16 * 1024 * 1024
+  const READ_STREAM_CHUNK_BYTES = 512 * 1024
+  const WRITE_STREAM_CHUNK_BYTES = 1024 * 1024
+  const pluginBlobMeta = new WeakMap<
+    object,
+    {
+      path: string
+      start: number
+      end: number
+      totalSize: number
+      type: string
+    }
+  >()
+  const bytesToBase64 = (bytes: Uint8Array): string => {
+    let binary = ""
+    for (let offset = 0; offset < bytes.length; offset += 8192)
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
+    return btoa(binary)
+  }
+  const base64ToBytes = (data: string): Uint8Array =>
+    Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+  const transcribeAudio = async (
+    input: PluginTranscribeInput,
+    runInvoke: <T>(method: string, params: unknown) => Promise<T>
+  ): Promise<PluginTranscribeResult> => {
+    if (!input || typeof input !== "object" || !input.audio) {
+      throw failure("INVALID_REQUEST", "Audio input is required")
+    }
+    if (input.signal?.aborted) {
+      throw failure("CANCELLED", "Transcription cancelled")
+    }
+    const meta = pluginBlobMeta.get(input.audio)
+    let source:
+      | { kind: "file"; path: string }
+      | { kind: "bytes"; mimeType: string; data: string }
+    if (meta && meta.start === 0 && meta.end === meta.totalSize) {
+      source = { kind: "file", path: meta.path }
+    } else {
+      const size = input.audio.size
+      if (size > MAX_MEMORY_BLOB_BYTES) {
+        throw failure(
+          "INVALID_REQUEST",
+          "Audio blob exceeds 16 MiB; save with fs.createWritable() and pass fs.getFile()"
+        )
+      }
+      const bytes =
+        typeof (input.audio as PluginBlob).bytes === "function"
+          ? await (input.audio as PluginBlob).bytes()
+          : new Uint8Array(await input.audio.arrayBuffer())
+      source = {
+        kind: "bytes",
+        mimeType: input.audio.type || "application/octet-stream",
+        data: bytesToBase64(bytes),
+      }
+    }
+    const rpcPromise = runInvoke<PluginTranscribeResult>("ai.transcribe", {
+      source,
+      ...(input.language !== undefined ? { language: input.language } : {}),
+      ...(input.contextPhrases !== undefined
+        ? { contextPhrases: input.contextPhrases }
+        : {}),
+      ...(input.granularity !== undefined
+        ? { granularity: input.granularity }
+        : {}),
+    })
+    if (!input.signal) return rpcPromise
+    return new Promise<PluginTranscribeResult>((resolve, reject) => {
+      const onAbort = () =>
+        reject(failure("CANCELLED", "Transcription cancelled"))
+      if (input.signal!.aborted) {
+        onAbort()
+        return
+      }
+      input.signal!.addEventListener("abort", onAbort, { once: true })
+      rpcPromise.then(
+        (res) => {
+          input.signal!.removeEventListener("abort", onAbort)
+          resolve(res)
+        },
+        (err) => {
+          input.signal!.removeEventListener("abort", onAbort)
+          reject(err)
+        }
+      )
+    })
   }
   const run = async (value: {
     invocation: string
@@ -195,6 +287,208 @@ function activateGuest(
           patch,
         }),
     }
+    const makePluginBlob = (
+      path: string,
+      start: number,
+      end: number,
+      totalSize: number,
+      type: string,
+      fileMeta?: { name: string; lastModified: number }
+    ): PluginBlob | PluginFile => {
+      const size = Math.max(0, end - start)
+      const blob: PluginBlob & Partial<PluginFile> = {
+        ...(fileMeta
+          ? { name: fileMeta.name, lastModified: fileMeta.lastModified }
+          : {}),
+        get size() {
+          return size
+        },
+        get type() {
+          return type
+        },
+        slice(sliceStart = 0, sliceEnd = size, contentType = ""): PluginBlob {
+          const relStart =
+            sliceStart < 0
+              ? Math.max(size + sliceStart, 0)
+              : Math.min(sliceStart, size)
+          const relEnd =
+            sliceEnd < 0
+              ? Math.max(size + sliceEnd, 0)
+              : Math.min(sliceEnd, size)
+          const nextEnd = Math.max(relStart, relEnd)
+          return makePluginBlob(
+            path,
+            start + relStart,
+            start + nextEnd,
+            totalSize,
+            contentType
+          )
+        },
+        stream(): ReadableStream<Uint8Array> {
+          let streamId: string | null = null
+          let closedStream = false
+          const closeRemote = () => {
+            if (closedStream || !streamId) return
+            closedStream = true
+            const id = streamId
+            streamId = null
+            void invoke("fs.stream.close", { streamId: id }).catch(() => {})
+          }
+          return new ReadableStream<Uint8Array>({
+            async start() {
+              const opened = await invoke<{ streamId: string }>(
+                "fs.stream.openRead",
+                { path, start, end }
+              )
+              streamId = opened.streamId
+            },
+            async pull(ctrl) {
+              if (!streamId) {
+                ctrl.close()
+                return
+              }
+              const res = await invoke<{ data: string; done: boolean }>(
+                "fs.stream.read",
+                { streamId, maxBytes: READ_STREAM_CHUNK_BYTES }
+              )
+              if (res.data) {
+                ctrl.enqueue(base64ToBytes(res.data))
+              }
+              if (res.done) {
+                closedStream = true
+                streamId = null
+                ctrl.close()
+              }
+            },
+            cancel() {
+              closeRemote()
+            },
+          })
+        },
+        async bytes(): Promise<Uint8Array> {
+          if (size > MAX_MEMORY_BLOB_BYTES) {
+            throw failure(
+              "INVALID_REQUEST",
+              "File slice exceeds 16 MiB; use stream() or slice() instead"
+            )
+          }
+          const reader = blob.stream().getReader()
+          const chunks: Uint8Array[] = []
+          let total = 0
+          try {
+            for (;;) {
+              const { value, done } = await reader.read()
+              if (done) break
+              if (value?.byteLength) {
+                chunks.push(value)
+                total += value.byteLength
+              }
+            }
+          } finally {
+            reader.releaseLock()
+          }
+          const out = new Uint8Array(total)
+          let offset = 0
+          for (const chunk of chunks) {
+            out.set(chunk, offset)
+            offset += chunk.byteLength
+          }
+          return out
+        },
+        async arrayBuffer(): Promise<ArrayBuffer> {
+          const bytes = await blob.bytes()
+          return bytes.buffer.slice(
+            bytes.byteOffset,
+            bytes.byteOffset + bytes.byteLength
+          ) as ArrayBuffer
+        },
+        async text(): Promise<string> {
+          return new TextDecoder().decode(await blob.bytes())
+        },
+      }
+      pluginBlobMeta.set(blob, { path, start, end, totalSize, type })
+      return blob
+    }
+    const createPluginWritable = (
+      streamId: string
+    ): PluginWritableFileStream => {
+      let activeWriter: WritableStreamDefaultWriter<
+        Uint8Array | ArrayBuffer | ArrayBufferView | Blob | string
+      > | null = null
+      const toUint8 = async (
+        chunk: Uint8Array | ArrayBuffer | ArrayBufferView | Blob | string
+      ): Promise<Uint8Array> => {
+        if (typeof chunk === "string") return new TextEncoder().encode(chunk)
+        if (chunk instanceof Uint8Array) return chunk
+        if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk)
+        if (ArrayBuffer.isView(chunk)) {
+          return new Uint8Array(
+            chunk.buffer,
+            chunk.byteOffset,
+            chunk.byteLength
+          )
+        }
+        if (chunk && typeof (chunk as Blob).arrayBuffer === "function") {
+          return new Uint8Array(await (chunk as Blob).arrayBuffer())
+        }
+        throw failure("INVALID_REQUEST", "Unsupported writable chunk type")
+      }
+      const stream = new WritableStream<
+        Uint8Array | ArrayBuffer | ArrayBufferView | Blob | string
+      >({
+        async write(chunk) {
+          const bytes = await toUint8(chunk)
+          for (
+            let offset = 0;
+            offset < bytes.byteLength;
+            offset += WRITE_STREAM_CHUNK_BYTES
+          ) {
+            const slice = bytes.subarray(
+              offset,
+              offset + WRITE_STREAM_CHUNK_BYTES
+            )
+            await invoke("fs.stream.write", {
+              streamId,
+              data: bytesToBase64(slice),
+            })
+          }
+        },
+        async close() {
+          await invoke("fs.stream.commit", { streamId })
+        },
+        async abort() {
+          await invoke("fs.stream.abort", { streamId }).catch(() => {})
+        },
+      })
+      const writable = stream as unknown as PluginWritableFileStream
+      const origClose = stream.close.bind(stream)
+      const origAbort = stream.abort.bind(stream)
+      writable.write = async (data) => {
+        if (!activeWriter) activeWriter = stream.getWriter()
+        await activeWriter.write(data)
+      }
+      writable.close = async () => {
+        if (activeWriter) {
+          const w = activeWriter
+          activeWriter = null
+          await w.close()
+          w.releaseLock()
+          return
+        }
+        await origClose()
+      }
+      writable.abort = async (reason?: unknown) => {
+        if (activeWriter) {
+          const w = activeWriter
+          activeWriter = null
+          await w.abort(reason)
+          w.releaseLock()
+          return
+        }
+        await origAbort(reason)
+      }
+      return writable
+    }
     const fs = {
       async readText(filePath: string): Promise<string> {
         const res = await invoke<{ text: string }>("fs.readText", {
@@ -209,19 +503,45 @@ function activateGuest(
         const res = await invoke<{ data: string }>("fs.readBinary", {
           path: filePath,
         })
-        return Uint8Array.from(atob(res.data), (c) => c.charCodeAt(0))
+        return base64ToBytes(res.data)
       },
       writeBinary(filePath: string, content: Uint8Array): Promise<void> {
         if (content.byteLength > 16 * 1024 * 1024)
           return Promise.reject(
             failure("INVALID_REQUEST", "Binary data exceeds 16 MiB")
           )
-        let binary = ""
-        for (let offset = 0; offset < content.length; offset += 8192)
-          binary += String.fromCharCode(
-            ...content.subarray(offset, offset + 8192)
-          )
-        return invoke("fs.writeBinary", { path: filePath, data: btoa(binary) })
+        return invoke("fs.writeBinary", {
+          path: filePath,
+          data: bytesToBase64(content),
+        })
+      },
+      async getFile(filePath: string): Promise<PluginFile> {
+        const stat = await invoke<{
+          path: string
+          name: string
+          size: number
+          lastModified: number
+          type: string
+        }>("fs.stream.stat", { path: filePath })
+        return makePluginBlob(stat.path, 0, stat.size, stat.size, stat.type, {
+          name: stat.name,
+          lastModified: stat.lastModified,
+        }) as PluginFile
+      },
+      async createWritable(
+        filePath: string,
+        options?: { keepExistingData?: boolean }
+      ): Promise<PluginWritableFileStream> {
+        const opened = await invoke<{ streamId: string }>(
+          "fs.stream.openWrite",
+          {
+            path: filePath,
+            ...(options?.keepExistingData !== undefined
+              ? { keepExistingData: options.keepExistingData }
+              : {}),
+          }
+        )
+        return createPluginWritable(opened.streamId)
       },
       delete(filePath: string): Promise<void> {
         return invoke("fs.delete", { path: filePath })
@@ -338,6 +658,7 @@ function activateGuest(
           ? {
               classify: (input) => invoke("ai.classify", input),
               generateImage: (input) => invoke("ai.generateImage", input),
+              transcribe: (input) => transcribeAudio(input, invoke),
             }
           : undefined,
         connections: {
@@ -567,6 +888,7 @@ function activateGuest(
             ? {
                 classify: (input) => invoke("ai.classify", input),
                 generateImage: (input) => invoke("ai.generateImage", input),
+                transcribe: (input) => transcribeAudio(input, invoke),
               }
             : undefined,
           target: {

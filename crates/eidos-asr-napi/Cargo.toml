@@ -1,0 +1,32 @@
+[package]
+name = "eidos-asr-napi"
+version = "0.1.0"
+edition = "2024"
+description = "ABI-stable Node-API (N-API) bindings for TinyASR local speech recognition"
+authors = ["mayneyao"]
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+napi = { version = "3.11.0", default-features = false, features = ["napi8"] }
+napi-derive = "3.6.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+symphonia = { version = "0.5", default-features = false, features = [
+  "aac",
+  "alac",
+  "flac",
+  "isomp4",
+  "mp3",
+  "ogg",
+  "pcm",
+  "vorbis",
+  "wav",
+] }
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "39021c5372df3d311c9968583c60331e03ab097b" }
+
+[build-dependencies]
+napi-build = "2.3.2"

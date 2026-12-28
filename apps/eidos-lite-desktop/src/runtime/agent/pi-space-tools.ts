@@ -24,6 +24,10 @@ export const inspection = [
   "eidos_query",
   "hexis_query",
 ]
+// Transcription is read-only for the parent session, but inspection-only
+// subagents and delegated sessions must not advertise it: their runs cannot
+// execute it (model downloads are a write side effect).
+export const ASR_TOOLS = ["space_transcribe"]
 export const workspace = [
   "edit",
   "write",

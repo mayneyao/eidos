@@ -108,4 +108,16 @@ test("Intel packaging verifies the target Koffi binary used for exclusive file m
   )
   assert.match(verify.run, /koffi-darwin-x64\/darwin_x64\/koffi\.node/)
   assert.match(verify.run, /lipo "\$koffi" -verify_arch x86_64/)
+  assert.match(
+    verify.run,
+    /lipo "\$app\/Contents\/Resources\/asr\/eidos-asr\.node" -verify_arch x86_64/
+  )
+  const crossCompile = mac.jobs["cross-build"].steps.find((step) =>
+    step.run?.includes("prepare-asr.mjs x86_64-apple-darwin")
+  )
+  assert.ok(crossCompile, "x64 cross-build prepares the ASR addon")
+  assert.match(
+    crossCompile.run,
+    /lipo apps\/eidos-lite-desktop\/resources\/asr\/eidos-asr\.node -verify_arch x86_64/
+  )
 })

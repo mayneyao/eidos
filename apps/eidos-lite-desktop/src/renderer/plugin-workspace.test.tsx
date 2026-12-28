@@ -630,3 +630,87 @@ it("updates open palette commands with the visible file and excludes disabled pl
   expect(container.querySelector("dialog")).toBeNull()
   await act(async () => root.unmount())
 })
+
+it("reports file/context actions via onFileActions and invokes them with target path", async () => {
+  const openPluginExtension = vi.fn().mockResolvedValue({
+    instance: {
+      ticket: "t-audio",
+      url: "eidos-plugin://t-audio",
+      editor: { label: "Audio Transcribe" },
+    },
+  })
+  const invokePluginAction = vi.fn().mockResolvedValue({})
+  const onFileActions = vi.fn()
+  const onActionComplete = vi.fn()
+  Object.assign(window, {
+    eidosLite: {
+      listPlugins: async () => ({
+        plugins: [
+          {
+            enabled: true,
+            manifest: {
+              id: "eidos.audio-transcribe",
+              name: "Audio Transcribe",
+              actions: [
+                {
+                  id: "transcribe-to-txt",
+                  title: "Transcribe to text file",
+                  context: "file",
+                  access: "write",
+                  extensions: [".wav", ".m4a"],
+                },
+              ],
+              placements: [
+                { location: "file/context", action: "transcribe-to-txt" },
+              ],
+            },
+          },
+        ],
+      }),
+      openPluginExtension,
+      invokePluginAction,
+      closePluginEditor: vi.fn().mockResolvedValue(undefined),
+      onPluginEvent: () => () => {},
+    },
+  })
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  await act(async () =>
+    root.render(
+      <PluginWorkspace
+        onPage={() => {}}
+        onDraft={() => {}}
+        onFileActions={onFileActions}
+        onActionComplete={onActionComplete}
+      />
+    )
+  )
+  expect(onFileActions).toHaveBeenCalled()
+  const [reported, invoke] = onFileActions.mock.calls.at(-1)!
+  expect(reported).toEqual([
+    {
+      key: "eidos.audio-transcribe/transcribe-to-txt",
+      plugin: "eidos.audio-transcribe",
+      pluginName: "Audio Transcribe",
+      id: "transcribe-to-txt",
+      title: "Transcribe to text file",
+      context: "file",
+      extensions: [".wav", ".m4a"],
+    },
+  ])
+  await act(async () => {
+    invoke("eidos.audio-transcribe/transcribe-to-txt", "recordings/demo.m4a")
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+  expect(openPluginExtension).toHaveBeenCalledWith("eidos.audio-transcribe")
+  expect(invokePluginAction).toHaveBeenCalledWith(
+    "t-audio",
+    "transcribe-to-txt",
+    "recordings/demo.m4a",
+    undefined
+  )
+  expect(onActionComplete).toHaveBeenCalledWith("recordings/demo.m4a")
+  await act(async () => root.unmount())
+})

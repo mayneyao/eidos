@@ -128,6 +128,14 @@ export interface PiHexisMutateRequest {
   remove?: string[]
 }
 export type PiHexisRequest = PiHexisQueryRequest | PiHexisMutateRequest
+export interface PiTranscribeRequest {
+  type: "space-transcribe"
+  id: number
+  path: string
+  language?: string
+  includeTimestamps?: boolean
+  contextPhrases?: string[]
+}
 export interface PiHexisResult {
   path: string
   values: FileMetaValues

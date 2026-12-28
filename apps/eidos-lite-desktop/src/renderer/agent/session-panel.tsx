@@ -11,6 +11,7 @@ import { navigateMenu } from "../menu-navigation"
 import { registerDraftTarget } from "./draft-target"
 import { Annotations, isAnnotation, readDraft } from "./composer/annotations"
 import { AgentComposer, type ComposerHandle } from "./composer/agent-composer"
+import { joinTranscriptParts, useVoiceInput } from "./composer/use-voice-input"
 import {
   AgentModelPicker,
   lastModelKey,
@@ -95,6 +96,7 @@ import {
   History,
   MessageSquareText,
   Folder,
+  Mic,
   Paperclip,
   Plus,
   Square,
@@ -277,6 +279,32 @@ export function SessionPanel({
   const [editRefs, setEditRefs] = useState<Reference[]>([])
   const draft = editing ? editText : newText
   const setDraft = editing ? setEditText : setNewText
+  const voiceBaseDraftRef = useRef("")
+  const voice = useVoiceInput({
+    getContextPhrases: () => {
+      const phrases: string[] = []
+      for (const ref of editing ? editRefs : newRefs) {
+        if (typeof ref !== "string" && "path" in ref && ref.path) {
+          phrases.push(ref.path)
+        }
+      }
+      return phrases
+    },
+    onLiveText: (spoken) => {
+      setDraft(joinTranscriptParts(voiceBaseDraftRef.current, spoken))
+    },
+    onCommitText: (text) => {
+      setDraft(joinTranscriptParts(voiceBaseDraftRef.current, text))
+      queueMicrotask(() => {
+        input.current?.focus()
+        input.current?.moveCaret()
+      })
+    },
+    onCancelText: () => {
+      setDraft(voiceBaseDraftRef.current)
+    },
+  })
+  const voiceBusy = voice.status !== "idle"
   const editedItem = queued.find((item) => item.id === editing)
   const drain = useRef(false)
   const drop = (id: string) =>
@@ -2608,6 +2636,31 @@ export function SessionPanel({
                 }
               }}
             />
+            {voice.error && (
+              <div className="pi-voice-notice" role="alert">
+                <span>{t(voice.error)}</span>
+                {voice.needsConfig && (
+                  <button
+                    type="button"
+                    className="pi-voice-link"
+                    onClick={() => {
+                      voice.dismissError()
+                      void window.eidosLite.openSettings("models")
+                    }}
+                  >
+                    {t("Open Settings")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={voice.dismissError}
+                  aria-label={t("Dismiss")}
+                >
+                  <X />
+                </button>
+              </div>
+            )}
             <div className="pi-actions">
               <input
                 ref={picker}
@@ -2712,6 +2765,32 @@ export function SessionPanel({
                   <ListEnd />
                 </button>
               )}
+              <button
+                type="button"
+                className="icon-button pi-voice-button"
+                data-active={voiceBusy}
+                disabled={voice.status === "finishing"}
+                aria-label={
+                  voiceBusy ? t("Stop voice input") : t("Voice input")
+                }
+                title={
+                  voice.status === "downloading"
+                    ? t("Downloading speech model · {percent}%", {
+                        percent: voice.downloadProgress?.percent ?? 0,
+                      })
+                    : voiceBusy
+                      ? t("Stop voice input")
+                      : t("Voice input")
+                }
+                onClick={() => {
+                  if (voice.status === "idle") {
+                    voiceBaseDraftRef.current = draft
+                  }
+                  voice.toggle()
+                }}
+              >
+                {voiceBusy ? <Square fill="currentColor" /> : <Mic />}
+              </button>
               {running ? (
                 <button
                   className="pi-send"

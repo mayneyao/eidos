@@ -4,7 +4,7 @@ export type PluginIconDefinition =
   | { src: string }
   | { file: string }
 
-// Public type-only SDK for Eidos Plugin API 3.22.
+// Public type-only SDK for Eidos Plugin API 3.23.
 export type PluginQuestion = { instructions: string } & (
   | { type: "choice"; criteria: Record<string, string> }
   | { type: "score"; criteria: string[] }
@@ -19,6 +19,40 @@ export type PluginAnswer =
     }
   | { type: "score"; score: number; confidence: number }
   | { type: "bool"; probability: number }
+export interface PluginTranscribeSegment {
+  /** Segment start time in seconds. */
+  start: number
+  /** Segment end time in seconds. */
+  end: number
+  text: string
+}
+export interface PluginTranscribeWord {
+  /** Word start time in seconds. */
+  start: number
+  /** Word end time in seconds. */
+  end: number
+  text: string
+}
+export interface PluginTranscribeInput {
+  /** Lazy file handle from fs.getFile() (zero-copy on host) or a standard Blob (up to 16 MiB). */
+  audio: PluginBlob | Blob
+  /** BCP-47 language tag (e.g. "zh-Hans", "en") or "auto". Omit to use the default speech model. */
+  language?: string
+  /** Optional domain terms or proper nouns to bias recognition (up to 32 phrases). */
+  contextPhrases?: string[]
+  /** Output granularity; defaults to "segments". */
+  granularity?: "text" | "segments" | "words"
+  /** Standard Web AbortSignal for cancelling long transcriptions. */
+  signal?: AbortSignal
+}
+export interface PluginTranscribeResult {
+  text: string
+  language: string
+  detectedLanguage?: { language: string; probability: number }
+  durationSec: number
+  segments?: PluginTranscribeSegment[]
+  words?: PluginTranscribeWord[]
+}
 export interface PluginAI {
   classify(input: {
     state: JsonObject
@@ -29,6 +63,8 @@ export interface PluginAI {
     /** Up to 4 images, 16 MiB total, sent with separate confirmation each call. */
     references?: Array<{ mimeType: string; data: string }>
   }): Promise<{ images: Array<{ mimeType: string; data: string }> }>
+  /** API 3.23. Transcribes audio locally using the host's configured speech model. */
+  transcribe(input: PluginTranscribeInput): Promise<PluginTranscribeResult>
 }
 
 export type EidosFileSimpleFieldType =
@@ -556,6 +592,34 @@ export interface PluginFileMeta {
   ): Promise<FileMetaValues>
 }
 
+/** Lazy read-only binary slice aligned with WHATWG Blob. */
+export interface PluginBlob {
+  readonly size: number
+  readonly type: string
+  slice(start?: number, end?: number, contentType?: string): PluginBlob
+  stream(): ReadableStream<Uint8Array>
+  /** Reads the slice into memory (up to 16 MiB). Use stream() for larger files. */
+  bytes(): Promise<Uint8Array>
+  /** Reads the slice into an ArrayBuffer (up to 16 MiB). Use stream() for larger files. */
+  arrayBuffer(): Promise<ArrayBuffer>
+  /** Decodes the slice as UTF-8 text (up to 16 MiB). */
+  text(): Promise<string>
+}
+/** Lazy read-only file handle aligned with WHATWG File. */
+export interface PluginFile extends PluginBlob {
+  readonly name: string
+  readonly lastModified: number
+}
+/** Atomic writable stream aligned with W3C FileSystemWritableFileStream. */
+export interface PluginWritableFileStream extends WritableStream<
+  Uint8Array | ArrayBuffer | ArrayBufferView | Blob | string
+> {
+  write(
+    data: Uint8Array | ArrayBuffer | ArrayBufferView | Blob | string
+  ): Promise<void>
+  close(): Promise<void>
+  abort(reason?: unknown): Promise<void>
+}
 export interface PluginFileSystem {
   /** Reads the text content of a file in the Space (up to 2 MiB). */
   readText(path: string): Promise<string>
@@ -565,6 +629,13 @@ export interface PluginFileSystem {
   readBinary(path: string): Promise<Uint8Array>
   /** Writes binary data to a file in the Space (up to 16 MiB). */
   writeBinary(path: string, content: Uint8Array): Promise<void>
+  /** API 3.23. Returns a lazy File handle supporting stream() and slice() for large files. */
+  getFile(path: string): Promise<PluginFile>
+  /** API 3.23. Opens an atomic writable stream; writes to a temporary file and commits on close(). */
+  createWritable(
+    path: string,
+    options?: { keepExistingData?: boolean }
+  ): Promise<PluginWritableFileStream>
   /** Deletes a file in the Space. */
   delete(path: string): Promise<void>
   /** Renames or moves a regular file within the Space; rejects existing targets with ALREADY_EXISTS. */

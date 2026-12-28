@@ -35,6 +35,17 @@ describe("manifest and offline envelope", () => {
       parseManifest({ ...pkg, requires: { pluginApi: "3.21.0" } })
     ).toThrow()
   })
+  it("requires API 3.23 for ai.transcribe", () => {
+    const pkg = {
+      ...manifest(),
+      requires: { pluginApi: "3.23.0" },
+      ai: ["transcribe"],
+    }
+    expect(parseManifest(pkg).ai).toEqual(["transcribe"])
+    expect(() =>
+      parseManifest({ ...pkg, requires: { pluginApi: "3.22.0" } })
+    ).toThrow("3.23")
+  })
   it("requires explicit Eidos file permissions and API 3.22", () => {
     const pkg = {
       ...manifest(),

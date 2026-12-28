@@ -25,6 +25,7 @@ on:
       - "packages/plugin-*/**"
       - "crates/eidos-plugin-sandbox/**"
       - "crates/eidos-file-runtime*/**"
+      - "crates/eidos-asr-napi/**"
       - "crates/eidos-file-core/**"
       - "tests/runtime-conformance/**"
       - "apps/plugin-sandbox/**"
@@ -132,6 +133,9 @@ jobs:
 
       - name: Prepare native file runtime
         run: pnpm --filter "@eidos.space/eidos-lite-desktop" prepare:file-runtime
+
+      - name: Prepare ASR native addon
+        run: pnpm --filter "@eidos.space/eidos-lite-desktop" prepare:asr
 
       - name: Verify clone validation is read-only
         env:
@@ -370,6 +374,7 @@ jobs:
       - name: Compare desktop runtime implementations against the shared fixtures
         run: |
           cargo test -p eidos-file-runtime --locked
+          cargo test -p eidos-asr-napi --locked
           node scripts/run-electron-node.mjs tests/runtime-conformance/run-js.mjs --backend=js
           node scripts/run-electron-node.mjs tests/runtime-conformance/run-js.mjs --backend=rust
 

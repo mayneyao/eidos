@@ -1,5 +1,6 @@
 import type { BrowserCommand } from "../shared/sidebar-browser"
 import { registerAgentIpc } from "./agent/ipc"
+import { createAsrService } from "./agent/asr/asr-service"
 import { createPublicKey, randomUUID } from "node:crypto"
 import {
   readTraceKey,
@@ -756,7 +757,17 @@ export function registerIpc(
   openPluginPackage(filePath: string): Promise<boolean>
 } {
   const home = desktopHome(app)
-  const plugins = registerPluginIpc(controller, home)
+  const asrService = createAsrService({
+    home,
+    onProgress: (progress) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.piAsrProgress, progress)
+        }
+      }
+    },
+  })
+  const plugins = registerPluginIpc(controller, home, asrService)
   const spark = new SparkService({
     origin: services.accountOrigin,
     publicKey: sparkPublicKey(services.name),
@@ -1355,7 +1366,8 @@ export function registerIpc(
     home,
     plugins.agent,
     publishEngine,
-    mainText
+    mainText,
+    asrService
   )
   const terminalCleanupSenders = new Set<number>()
   let terminalSessionsPromise: Promise<TerminalSessionManager> | null = null

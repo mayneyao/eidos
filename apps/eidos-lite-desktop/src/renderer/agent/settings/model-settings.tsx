@@ -16,7 +16,22 @@ import {
   type ProviderResult,
   type ProviderSummary,
 } from "../../../shared/agent/providers"
+import type {
+  AsrDownloadProgress,
+  AsrStatus,
+} from "../../../shared/agent/contracts"
 import { useEidosLiteI18n } from "../../i18n"
+
+const SPEECH_LANGUAGE_OPTIONS = [
+  { code: "zh", label: "TinyASR · 中文 (Chinese)" },
+  { code: "en", label: "TinyASR · English" },
+  { code: "ja", label: "TinyASR · 日本語 (Japanese)" },
+  { code: "ko", label: "TinyASR · 한국어 (Korean)" },
+  { code: "yue", label: "TinyASR · 粵語 (Cantonese)" },
+  { code: "fr", label: "TinyASR · Français" },
+  { code: "de", label: "TinyASR · Deutsch" },
+  { code: "es", label: "TinyASR · Español" },
+] as const
 import { ProviderSetup } from "./provider-setup"
 import "./model-settings.css"
 
@@ -165,6 +180,12 @@ export default function ModelSettings() {
   const [classifiers, setClassifiers] = useState<string[]>([])
   const [classifier, setClassifier] = useState("")
   const [defaultImage, setDefaultImage] = useState("")
+  const [asrStatus, setAsrStatus] = useState<AsrStatus | null>(null)
+  const [asrBusy, setAsrBusy] = useState(false)
+  const [asrProgress, setAsrProgress] = useState<AsrDownloadProgress | null>(
+    null
+  )
+  const [asrError, setAsrError] = useState("")
   const [items, setItems] = useState<ProviderSummary[]>([])
   const [catalog, setCatalog] = useState<ProviderOption[]>([])
   const [copied, setCopied] = useState(false)
@@ -275,6 +296,81 @@ export default function ModelSettings() {
         void window.eidosLite.piProviders({ type: "cancel" })
     }
   }, [])
+  useEffect(() => {
+    const api = window.eidosLite
+    if (!api?.piAsrStatus) return
+    let active = true
+    void api
+      .piAsrStatus()
+      .then((next) => {
+        if (active) setAsrStatus(next)
+      })
+      .catch(() => {})
+    const off = api.onPiAsrProgress?.((progress) => {
+      if (!active) return
+      if (progress.status === "downloading") {
+        setAsrProgress(progress)
+      } else {
+        setAsrProgress(null)
+      }
+    })
+    return () => {
+      active = false
+      off?.()
+    }
+  }, [])
+  const selectedSpeechLang = asrStatus?.defaultLanguage ?? ""
+  const selectedSpeechPack =
+    asrStatus?.availablePacks.find(
+      (pack) => pack.installed && pack.languages.includes(selectedSpeechLang)
+    ) ??
+    asrStatus?.availablePacks.find((pack) =>
+      pack.languages.some(
+        (code) =>
+          code.toLowerCase() === selectedSpeechLang.toLowerCase() ||
+          code.toLowerCase().split("-")[0] === selectedSpeechLang.toLowerCase()
+      )
+    )
+  async function updateSpeechLanguage(language: string | null) {
+    if (!window.eidosLite?.piAsrSetLanguage) return
+    setAsrBusy(true)
+    setAsrError("")
+    try {
+      const next = await window.eidosLite.piAsrSetLanguage(language)
+      setAsrStatus(next)
+    } catch (err) {
+      setAsrError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setAsrBusy(false)
+    }
+  }
+  async function downloadSpeechPack(language: string) {
+    if (!window.eidosLite?.piAsrDownload) return
+    setAsrBusy(true)
+    setAsrError("")
+    try {
+      const next = await window.eidosLite.piAsrDownload(language)
+      setAsrStatus(next)
+    } catch (err) {
+      setAsrError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setAsrProgress(null)
+      setAsrBusy(false)
+    }
+  }
+  async function removeSpeechPack(packId: string) {
+    if (!window.eidosLite?.piAsrRemovePack) return
+    setAsrBusy(true)
+    setAsrError("")
+    try {
+      const next = await window.eidosLite.piAsrRemovePack(packId)
+      setAsrStatus(next)
+    } catch (err) {
+      setAsrError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setAsrBusy(false)
+    }
+  }
   const visible = items.filter((item) => !item.ignored)
   const ignored = items.filter((item) => item.ignored)
 
@@ -361,6 +457,82 @@ export default function ModelSettings() {
             "Approved plugins can use these models. Provider charges may apply."
           )}
         </small>
+        {asrStatus && (
+          <>
+            <label>
+              <span>{t("Default speech model")}</span>
+              <select
+                aria-label={t("Default speech model")}
+                disabled={asrBusy}
+                value={selectedSpeechLang}
+                onChange={(event) =>
+                  void updateSpeechLanguage(event.target.value || null)
+                }
+              >
+                <option value="">{t("Not configured")}</option>
+                {SPEECH_LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {selectedSpeechLang && selectedSpeechPack && (
+              <div className="model-speech-meta">
+                {asrProgress ? (
+                  <small>
+                    {t("Downloading speech model · {percent}%", {
+                      percent: asrProgress.percent,
+                    })}
+                  </small>
+                ) : selectedSpeechPack.installed ? (
+                  <>
+                    <small>{t("Installed · Offline")}</small>
+                    <button
+                      type="button"
+                      className="settings-button"
+                      disabled={asrBusy}
+                      onClick={() =>
+                        void removeSpeechPack(selectedSpeechPack.id)
+                      }
+                    >
+                      {t("Remove")}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <small>
+                      {t("Not downloaded (~{mb} MB)", {
+                        mb: Math.max(
+                          1,
+                          Math.round(
+                            selectedSpeechPack.approxBytes / (1024 * 1024)
+                          )
+                        ),
+                      })}
+                    </small>
+                    <button
+                      type="button"
+                      className="settings-button"
+                      disabled={asrBusy}
+                      onClick={() =>
+                        void downloadSpeechPack(selectedSpeechLang)
+                      }
+                    >
+                      {t("Download")}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {asrError && <small role="alert">{asrError}</small>}
+            <small>
+              {t(
+                "Runs locally on this device via TinyASR. Used for voice input and audio transcription."
+              )}
+            </small>
+          </>
+        )}
       </div>
       <div className="model-list-heading">
         <h3 className="settings-subheading">{t("Providers")}</h3>

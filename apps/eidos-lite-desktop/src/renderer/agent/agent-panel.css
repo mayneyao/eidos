@@ -1384,6 +1384,7 @@
 }
 .pi-actions {
   color: var(--ink-muted);
+  min-height: 27px;
 }
 .pi-usage {
   anchor-name: --pi-usage;
@@ -1632,4 +1633,37 @@
 .pi-models .pi-manage-models:hover {
   color: var(--ink);
   background: var(--surface-hover);
+}
+
+.pi-voice-button[data-active="true"] {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.pi-voice-button svg.lucide-square {
+  width: 10px;
+  height: 10px;
+}
+.pi-voice-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 6px;
+  font-size: 12px;
+  color: var(--danger);
+}
+.pi-voice-notice > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pi-voice-link {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
 }

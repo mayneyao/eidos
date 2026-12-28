@@ -494,3 +494,24 @@ it("preserves the same Chinese groups and shortcut labels", async () => {
     await f.cleanup()
   }
 })
+
+it("renders plugin file/context actions as a dedicated group", async () => {
+  const f = await setup()
+  const onTranscribe = vi.fn()
+  try {
+    await f.render({
+      ...f.props,
+      pluginActions: (
+        <button role="menuitem" type="button" onClick={onTranscribe}>
+          Transcribe to text file
+        </button>
+      ),
+    })
+    expect(f.labels()).toContain("Transcribe to text file")
+    f.checkSeparators()
+    await act(async () => f.button("Transcribe to text file").click())
+    expect(onTranscribe).toHaveBeenCalledOnce()
+  } finally {
+    await f.cleanup()
+  }
+})
