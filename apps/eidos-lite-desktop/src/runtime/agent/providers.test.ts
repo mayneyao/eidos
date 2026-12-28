@@ -13,6 +13,10 @@ import {
 import type { ProviderAction } from "../../shared/agent/providers"
 
 it("discovers later Pi logins alongside local keys and only removes local credentials", async () => {
+  // No network assertions here: keep providerRuntime's background catalog
+  // refresh out of this test's lifetime so it cannot leak past cleanup and
+  // recreate files while the temp root is being removed (ENOTEMPTY).
+  vi.stubEnv("PI_OFFLINE", "1")
   const root = await mkdtemp(join(tmpdir(), "providers-"))
   const dir = join(root, "lite"),
     pi = join(root, "pi")
@@ -111,6 +115,7 @@ it("discovers later Pi logins alongside local keys and only removes local creden
       {}
     )
   } finally {
+    vi.unstubAllEnvs()
     await rm(root, { recursive: true, force: true })
   }
 })
@@ -487,6 +492,9 @@ it("refreshes the pi.dev catalog in the background and on demand", async () => {
 }, 30000)
 
 it("inherits custom providers, ignored list and model defaults only from the designated production dir", async () => {
+  // As above: no network assertions here, so suppress the background
+  // catalog refresh instead of letting it race the temp-root cleanup.
+  vi.stubEnv("PI_OFFLINE", "1")
   const root = await mkdtemp(join(tmpdir(), "providers-inherit-"))
   const dev = join(root, "dev"),
     prod = join(root, "prod"),
@@ -606,6 +614,7 @@ it("inherits custom providers, ignored list and model defaults only from the des
     expect(piEnvRuntime.ignored.has("openai")).toBe(false)
   } finally {
     delete process.env[env]
+    vi.unstubAllEnvs()
     await rm(root, { recursive: true, force: true })
   }
 }, 30000)

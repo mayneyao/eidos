@@ -7,6 +7,7 @@ import {
   builtins,
   builtinCommands,
   bundledSkillPath,
+  canonicalSkill,
   expandBuiltinSkillPrompt,
   isBuiltinSkill,
   parseBuiltinSkillCommand,
@@ -24,6 +25,14 @@ describe("bundled skills", () => {
     expect(bundledSkillPath("hexis")).toBe("skills/hexis/SKILL.md")
     const body = await readBundledSkillFile("eidos", "SKILL.md")
     expect(body.length).toBeGreaterThan(0)
+
+    // Pre-rename command from older sessions/preferences still resolves.
+    expect(canonicalSkill("pite:xmeta")).toBe("pite:hexis")
+    expect(canonicalSkill("lite:xmeta")).toBe("pite:hexis")
+    expect(parseBuiltinSkillCommand("/pite:xmeta check tags")).toEqual({
+      name: "hexis",
+      args: "check tags",
+    })
 
     expect(parseBuiltinSkillCommand("/pite:eidos inspect tables")).toEqual({
       name: "eidos",
