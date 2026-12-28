@@ -1,4 +1,5 @@
 import {
+  AudioLines,
   ImageIcon,
   PanelRightOpen,
   Flower,
@@ -67,6 +68,12 @@ function toolLabel(call: PiActivity) {
         : call.status === "done"
           ? "Generated image"
           : "Generate image"
+    case "space_transcribe":
+      return call.status === "running"
+        ? "Transcribing audio"
+        : call.status === "done"
+          ? "Transcribed audio"
+          : "Transcribe audio"
     case "web_search":
       return call.status === "done" ? "Searched the web" : "Web search"
     case "fetch_content":
@@ -159,6 +166,8 @@ function toolIcon(call: PiActivity) {
       return SquareTerminal
     case "generate_image":
       return ImageIcon
+    case "space_transcribe":
+      return AudioLines
     case "read":
     case "read_context":
       return BookOpen

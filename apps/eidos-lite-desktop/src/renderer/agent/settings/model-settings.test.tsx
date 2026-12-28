@@ -506,3 +506,68 @@ it("searches provider methods and clears a device code on cancellation", async (
     host.remove()
   }
 })
+
+it("configures and downloads the default local speech model in Settings -> Models", async () => {
+  const { root, host } = mount()
+  const baseStatus = {
+    modelsDir: "/tmp/tinyasr",
+    totalBytes: 0,
+    defaultLanguage: null as string | null,
+    vadInstalled: false,
+    lidInstalled: false,
+    paraInstalled: false,
+    installedPacks: [] as string[],
+    availablePacks: [
+      {
+        id: "zh",
+        label: "中文 (Chinese)",
+        languages: ["zh", "zh-Hans", "zh-Hant"],
+        approxBytes: 37_224_448,
+        installed: false,
+      },
+    ],
+  }
+  const piProviders = vi.fn(async () => ({ providers: [] }))
+  const piAsrStatus = vi.fn(async () => baseStatus)
+  const piAsrSetLanguage = vi.fn(async (language: string | null) => ({
+    ...baseStatus,
+    defaultLanguage: language,
+  }))
+  const piAsrDownload = vi.fn(async () => ({
+    ...baseStatus,
+    defaultLanguage: "zh",
+    installedPacks: ["zh"],
+    availablePacks: [{ ...baseStatus.availablePacks[0]!, installed: true }],
+  }))
+  vi.stubGlobal("eidosLite", {
+    piProviders,
+    piAsrStatus,
+    piAsrSetLanguage,
+    piAsrDownload,
+    onPiAsrProgress: () => () => {},
+  })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    const select = host.querySelector<HTMLSelectElement>(
+      'select[aria-label="Default speech model"]'
+    )!
+    expect(select).toBeTruthy()
+    expect(select.value).toBe("")
+
+    await act(async () => {
+      select.value = "zh"
+      select.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+    expect(piAsrSetLanguage).toHaveBeenCalledWith("zh")
+
+    const downloadBtn = host.querySelector<HTMLButtonElement>(
+      ".model-speech-meta button"
+    )!
+    expect(downloadBtn.textContent).toBe("Download")
+    await act(async () => downloadBtn.click())
+    expect(piAsrDownload).toHaveBeenCalledWith("zh")
+    expect(host.textContent).toContain("Installed · Offline")
+  } finally {
+    await act(async () => root.unmount())
+  }
+})

@@ -65,6 +65,12 @@
 .model-form-footer small {
   flex: 1 1 12rem;
 }
+.model-speech-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
 .model-settings small,
 .model-settings p,
 .model-provider-count {

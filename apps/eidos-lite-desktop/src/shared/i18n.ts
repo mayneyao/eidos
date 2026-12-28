@@ -38,6 +38,27 @@ const zh: Record<string, string> = {
   "Enter a valid HTTP or HTTPS address": "请输入有效的 HTTP 或 HTTPS 网址",
   Reload: "重新加载",
   "Pi extension": "Pi 扩展",
+  "Voice input": "语音输入",
+  "Stop voice input": "停止语音输入",
+  "Voice input language": "语音输入语言",
+  "Listening…": "正在聆听…",
+  "Finalizing…": "正在整理识别结果…",
+  "Downloading speech model ({language}) · {percent}%":
+    "正在下载语音模型（{language}）· {percent}%",
+  "Downloading speech model · {percent}%": "正在下载语音模型 · {percent}%",
+  "Default speech model": "默认语音模型",
+  "Configure a speech model in Settings → Models.":
+    "请先在设置 → 模型中配置语音模型。",
+  "Installed · Offline": "已安装 · 本地离线",
+  "Not downloaded (~{mb} MB)": "未下载（约 {mb} MB）",
+  "Open Settings": "打开设置",
+  "Runs locally on this device via TinyASR. Used for voice input and audio transcription.":
+    "通过 TinyASR 在本机离线运行，用于语音输入和音频文件转写。",
+  "Transcribing audio": "正在转写音频",
+  "Transcribed audio": "已转写音频",
+  "Transcribe audio": "转写音频",
+  "Microphone permission is required for voice input.":
+    "语音输入需要麦克风权限。",
   Tools: "工具",
   Commands: "命令",
   "Registered on the last Full access load":
