@@ -26,6 +26,7 @@
     "check:web": "node scripts/build-web.mjs --check",
     "build:native": "node scripts/build-native.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:tsgo": "tsgo --noEmit -p tsconfig.json",
     "test": "vitest run --config vitest.config.ts",
     "example": "node examples/node-background.mjs"
   },

@@ -85,8 +85,25 @@ pnpm test:sqlite-web-viewer
 pnpm build:docs
 pnpm typecheck
 pnpm lint
+pnpm lint:fix
 pnpm format:check
+pnpm format:write
 ```
+
+- `pnpm typecheck` runs `typecheck:tsgo` recursively across all TypeScript
+  workspace packages (including `apps/docs`, `packages/eidos-file-serve`,
+  `packages/plugin-sandbox`, `apps/eidos-android`, `apps/eidos-ios`,
+  `apps/eidos-publish`, and `apps/graft-remote`). On a fresh checkout, build
+  workspace libraries (`@eidos.space/eidos-file`, `@eidos.space/plugin-sdk`,
+  `@eidos.space/markdown`, `@eidos.space/eidos-file-ui`) before running root
+  `pnpm typecheck`. `packages/plugin-tools` is intentionally plain JavaScript
+  (`.mjs`) without a `tsconfig.json` and is verified via
+  `pnpm --filter @eidos.space/plugin-tools test`.
+- `pnpm lint` runs Oxlint with the `correctness` category enabled as `"error"`
+  by default (with temporary per-rule `"warn"` overrides for legacy violations).
+- The Husky pre-commit hook (`.husky/pre-commit`) runs `lint-staged`, which
+  executes `oxfmt` and `oxlint` on staged `.js`, `.jsx`, `.ts`, and `.tsx`
+  files, and `oxfmt` on staged `.json` and `.md` files.
 
 Android development is optional and does not run as part of the Web/desktop
 build. See `apps/eidos-android/README.md` for SDK, NDK, and Rust prerequisites.
@@ -164,7 +181,9 @@ pnpm --filter @eidos.space/eidos-file-serve build
 - Use React functional components and hooks.
 - Use Tailwind and semantic CSS variables; do not fork Eidos File UI theme
   tokens in a host.
-- Format with Oxfmt and lint with Oxlint.
+- Format with Oxfmt (`pnpm format:check` / `pnpm format:write`) and lint with
+  Oxlint (`pnpm lint`, `correctness` enabled). Staged JS/TS files are formatted
+  and linted automatically on commit via `.husky/pre-commit` (`lint-staged`).
 - Preserve user changes in dirty worktrees and use `apply_patch` for edits.
 
 ## Releases

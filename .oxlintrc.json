@@ -1,8 +1,12 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "react"],
+  "ignorePatterns": [
+    "**/generated/**",
+    "crates/eidos-plugin-sandbox/src/generated-*.js"
+  ],
   "categories": {
-    "correctness": "off"
+    "correctness": "error"
   },
   "env": {
     "builtin": true
@@ -10,6 +14,15 @@
   "rules": {
     "@typescript-eslint/no-non-null-assertion": "off",
     "typescript/consistent-type-imports": "error",
-    "react/jsx-key": "off"
+    "react/jsx-key": "off",
+    "react/exhaustive-deps": "warn",
+    "no-control-regex": "warn",
+    "no-unused-vars": "warn",
+    "no-useless-escape": "warn",
+    "no-unsafe-optional-chaining": "warn",
+    "no-unsafe-finally": "warn",
+    "no-dupe-else-if": "warn",
+    "typescript/no-this-alias": "warn",
+    "typescript/triple-slash-reference": "warn"
   }
 }

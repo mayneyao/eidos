@@ -2238,17 +2238,21 @@ export class PiAgent {
       }
       await this.snapshot()
     } catch (error) {
+      let reportedError = error
       if (this.pendingEdit) {
         editingHistory = false
         try {
           await this.restoreEdit()
         } catch (restoreError) {
-          error = restoreError
+          reportedError = restoreError
         }
       }
       this.emit({
         type: "error",
-        message: error instanceof Error ? error.message : String(error),
+        message:
+          reportedError instanceof Error
+            ? reportedError.message
+            : String(reportedError),
       })
       // Once Pi accepted the replacement, its new entry ID is authoritative
       // even if the provider failed. Keep it editable for a retry.

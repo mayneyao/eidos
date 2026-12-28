@@ -17,7 +17,7 @@
     "deploy:preview": "wrangler deploy --env preview",
     "astro": "astro",
     "typecheck": "pnpm run check:content && astro check",
-    "typecheck:tsgo": "echo 'skip'"
+    "typecheck:tsgo": "pnpm run sync:specs && node ./scripts/check-content.mjs && astro check"
   },
   "dependencies": {
     "@astrojs/sitemap": "3.7.4",

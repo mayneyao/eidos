@@ -14,6 +14,8 @@
     "dry-run:staging": "wrangler deploy --env staging --dry-run",
     "smoke:account-cli": "node scripts/account-cli-e2e.mjs",
     "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit",
+    "typecheck:tsgo": "tsgo --noEmit",
     "verify:graft-release": "node ../eidos-lite-desktop/scripts/verify-graft-release.mjs remote",
     "types": "wrangler types worker-configuration.d.ts --include-runtime false"
   },

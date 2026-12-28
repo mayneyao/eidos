@@ -2,7 +2,7 @@
   "name": "@eidos.space/ios-editor",
   "private": true,
   "type": "module",
-  "scripts": { "build:web": "vite build --config web/vite.config.ts", "typecheck": "tsc -p web/tsconfig.json --noEmit" },
+  "scripts": { "build:web": "vite build --config web/vite.config.ts", "typecheck": "tsc -p web/tsconfig.json --noEmit", "typecheck:tsgo": "tsgo -p web/tsconfig.json --noEmit" },
   "dependencies": {
     "@eidos.space/eidos-file": "workspace:*",
     "@eidos.space/eidos-file-ui": "workspace:*",
