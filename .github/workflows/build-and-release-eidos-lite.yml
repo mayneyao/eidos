@@ -6,7 +6,7 @@ on:
       - "lite-v*"
 
 permissions:
-  contents: write
+  contents: read
   actions: read
   pull-requests: read
 
@@ -429,6 +429,10 @@ jobs:
     needs: [build, build-mac-x64, deploy-update-router]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
     steps:
       - name: Checkout release tag
         uses: actions/checkout@v4
