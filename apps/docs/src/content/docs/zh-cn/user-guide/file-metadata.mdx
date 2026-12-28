@@ -126,3 +126,8 @@ sidebar:
 已有的其他元数据 `.eidos` 文件仍可直接打开使用。
 进入 Space 文件管理不会移动、合并或删除它们，也不会导入其中的字段和视图。
 已有存储键保留原映射；共享命名空间和存储键的配置仍可读取同一文件上的属性。
+
+## 搭配 Hexis CLI 与 SQLite 使用
+
+[Hexis](https://eidos.space/zh/hexis) 是用于本地文件元数据的独立 CLI 与 SQLite 扩展工具。
+Hexis 与 Eidos Lite 在磁盘上共享同一 `space.eidos.meta` 属性命名空间：在 Eidos Lite 中编辑的标签、评分和自定义属性可以直接通过 `hexis` 用 SQL 查询或批量处理，Hexis 写入的属性也会同步反映在 Eidos Lite 中。

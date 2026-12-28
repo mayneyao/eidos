@@ -19,8 +19,8 @@ import {
   type PiWriteRequest,
   type PiBuildRequest,
   type PiPluginRequest,
-  type PiXmetaMutateRequest,
-  type PiXmetaQueryRequest,
+  type PiHexisMutateRequest,
+  type PiHexisQueryRequest,
 } from "../../shared/agent/pi"
 import { compileDraft } from "./plugins/agent-plugin"
 import { AgentSkills } from "./agent-skills"
@@ -36,10 +36,10 @@ import {
   writeAgentFile,
 } from "./tools/agent-files"
 import {
-  agentXmetaErrorMessage,
+  agentHexisErrorMessage,
   mutateAgentFileMeta,
   queryAgentFileMeta,
-} from "./tools/agent-xmeta"
+} from "./tools/agent-hexis"
 import { recordSelections } from "../../shared/agent/agent-references"
 import { agentChangeSet } from "./tools/agent-change-set"
 
@@ -65,7 +65,7 @@ export function registerAgentIpc(
 ) {
   const paths = agentPaths(home.home)
   const permissions = new Map<string, SessionAccess>()
-  const xmetaReadsByTurn = new WeakMap<object, Set<string>>()
+  const hexisReadsByTurn = new WeakMap<object, Set<string>>()
   function accessFor(spaceId: string) {
     let access = permissions.get(spaceId)
     if (!access) {
@@ -570,8 +570,8 @@ export function registerAgentIpc(
                   | PiBuildRequest
                   | PiPluginRequest
                   | PiWriteRequest
-                  | PiXmetaQueryRequest
-                  | PiXmetaMutateRequest
+                  | PiHexisQueryRequest
+                  | PiHexisMutateRequest
                   | EidosChangeRequest
               ) => {
                 const owner = agents.get(id)
@@ -679,8 +679,8 @@ export function registerAgentIpc(
                   return
                 }
                 if (
-                  data.type === "xmeta-query" ||
-                  data.type === "xmeta-mutate"
+                  data.type === "hexis-query" ||
+                  data.type === "hexis-mutate"
                 ) {
                   const turn = owner.turn
                   const reply = (result: string) => {
@@ -694,9 +694,9 @@ export function registerAgentIpc(
                             : "Access disabled",
                       })
                   }
-                  if (!turn || (turn.delegated && data.type !== "xmeta-query"))
+                  if (!turn || (turn.delegated && data.type !== "hexis-query"))
                     return reply(
-                      data.type === "xmeta-query"
+                      data.type === "hexis-query"
                         ? "PERMISSION_DENIED: Space read disabled"
                         : "PERMISSION_DENIED: Space write access required"
                     )
@@ -709,14 +709,14 @@ export function registerAgentIpc(
                   }
                   if (!sessionReady()) return reply("Access disabled")
                   const queried = () => {
-                    let set = xmetaReadsByTurn.get(turn)
+                    let set = hexisReadsByTurn.get(turn)
                     if (!set) {
                       set = new Set<string>()
-                      xmetaReadsByTurn.set(turn, set)
+                      hexisReadsByTurn.set(turn, set)
                     }
                     return set
                   }
-                  if (data.type === "xmeta-query") {
+                  if (data.type === "hexis-query") {
                     const queryWritable =
                       turn.write &&
                       !turn.delegated &&
@@ -742,7 +742,7 @@ export function registerAgentIpc(
                           queried().add(result.path)
                         reply(JSON.stringify(result))
                       })
-                      .catch((error) => reply(agentXmetaErrorMessage(error)))
+                      .catch((error) => reply(agentHexisErrorMessage(error)))
                     return
                   }
                   if (!turn.write || turn.delegated || activeSpace.readOnly)
@@ -781,9 +781,9 @@ export function registerAgentIpc(
                             materializedPaths: [result.path],
                           })
                       },
-                      (error) => reply(agentXmetaErrorMessage(error))
+                      (error) => reply(agentHexisErrorMessage(error))
                     )
-                    .catch((error) => reply(agentXmetaErrorMessage(error)))
+                    .catch((error) => reply(agentHexisErrorMessage(error)))
                   return
                 }
                 if (

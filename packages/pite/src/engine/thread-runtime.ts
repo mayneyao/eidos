@@ -37,11 +37,11 @@ import { createMediaTools } from "../tools/media-tools"
 import { createPluginTools } from "../tools/plugin-tools"
 import {
   createSpaceTools,
-  resolveXmetaExposure,
+  resolveHexisExposure,
   SPACE_READ_TOOLS,
   SPACE_WRITE_TOOLS,
-  XMETA_READ_TOOLS,
-  XMETA_WRITE_TOOLS,
+  HEXIS_READ_TOOLS,
+  HEXIS_WRITE_TOOLS,
 } from "../tools/space-tools"
 import {
   buildTurnReferencePreamble,
@@ -331,10 +331,10 @@ export class ThreadRuntime {
         spaceInfo = undefined
       }
     }
-    const spaceXmeta = spaceInfo?.xmeta === true
+    const spaceHexis = spaceInfo?.hexis === true
     const spaceReadOnly = spaceInfo?.readOnly === true
-    const xmetaExposure = resolveXmetaExposure({
-      xmeta: spaceXmeta,
+    const hexisExposure = resolveHexisExposure({
+      hexis: spaceHexis,
       infoReadOnly: spaceReadOnly,
       hasReadFileMeta: Boolean(this.deps.hosts.space?.readFileMeta),
       hasPatchFileMeta: Boolean(this.deps.hosts.space?.patchFileMeta),
@@ -342,7 +342,7 @@ export class ThreadRuntime {
       threadReadOnly: this.thread.space?.readOnly === true,
       access: this.thread.permissions.space,
     })
-    const xmetaReadPaths = new Set<string>()
+    const hexisReadPaths = new Set<string>()
 
     const spaceTools =
       this.thread.space && this.deps.hosts.space
@@ -355,7 +355,7 @@ export class ThreadRuntime {
             blobStore: this.deps.blobStore,
             access: () => this.thread.permissions.space,
             spaceReadOnly: () => this.thread.space?.readOnly === true,
-            xmetaReadPaths,
+            hexisReadPaths,
             activeSkill: () => turnActiveSkill,
             dirtyPaths: () => dirtyPaths,
             selections: () => selections,
@@ -409,8 +409,8 @@ export class ThreadRuntime {
     if (this.thread.space && this.deps.hosts.space) {
       if (this.thread.permissions.space !== "none") {
         activeToolNames.push(...SPACE_READ_TOOLS)
-        if (xmetaExposure.query) {
-          activeToolNames.push(...XMETA_READ_TOOLS)
+        if (hexisExposure.query) {
+          activeToolNames.push(...HEXIS_READ_TOOLS)
         }
       }
       if (
@@ -418,8 +418,8 @@ export class ThreadRuntime {
         this.thread.permissions.space === "full"
       ) {
         activeToolNames.push(...SPACE_WRITE_TOOLS)
-        if (xmetaExposure.mutate) {
-          activeToolNames.push(...XMETA_WRITE_TOOLS)
+        if (hexisExposure.mutate) {
+          activeToolNames.push(...HEXIS_WRITE_TOOLS)
         }
       }
       for (const pt of pluginCatalog.tools) activeToolNames.push(pt.name)
@@ -434,7 +434,7 @@ export class ThreadRuntime {
         space: this.thread.space,
         permissions: this.thread.permissions,
         allowPlugin,
-        xmeta: xmetaExposure.query,
+        hexis: hexisExposure.query,
       })
 
     const settingsManager = SettingsManager.inMemory()

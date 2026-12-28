@@ -5,7 +5,7 @@ export interface SystemPromptContext {
   space?: SpaceBinding
   permissions: ThreadPermissions
   allowPlugin?: boolean
-  xmeta?: boolean
+  hexis?: boolean
 }
 
 /**
@@ -30,18 +30,18 @@ export function buildSystemPrompt(ctx: SystemPromptContext): string {
       lines.push(
         "Use space_* tools for Space documents and eidos_query/eidos_mutate for .eidos tables. Always read before editing and respect revision conflicts. Never access .eidos files via shell or SQLite."
       )
-      if (ctx.xmeta && !ctx.space.readOnly) {
+      if (ctx.hexis && !ctx.space.readOnly) {
         lines.push(
-          "Native file metadata (space.eidos.meta) is available via xmeta_query/xmeta_mutate for single existing files. Call xmeta_query without path for the schema, then xmeta_query with a path before xmeta_mutate in the same turn; only writable fields with valid values may be written. Never pass a namespace, SQL, or shell command."
+          "Native file metadata (space.eidos.meta) is available via hexis_query/hexis_mutate for single existing files. Call hexis_query without path for the schema, then hexis_query with a path before hexis_mutate in the same turn; only writable fields with valid values may be written. Never pass a namespace, SQL, or shell command."
         )
       }
     } else if (spaceMode === "read") {
       lines.push(
         "Space access is read-only. Inspect with space_* and eidos_query; do not attempt Space writes."
       )
-      if (ctx.xmeta) {
+      if (ctx.hexis) {
         lines.push(
-          "Native file metadata schema and single-file values can be read with xmeta_query (omit path for schema only); xmeta_mutate is not available in read-only access."
+          "Native file metadata schema and single-file values can be read with hexis_query (omit path for schema only); hexis_mutate is not available in read-only access."
         )
       }
     }

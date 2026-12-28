@@ -7,6 +7,7 @@ import {
   builtins,
   builtinCommands,
   bundledSkillPath,
+  canonicalSkill,
   expandBuiltinSkillPrompt,
   isBuiltinSkill,
   parseBuiltinSkillCommand,
@@ -15,15 +16,23 @@ import {
 import { SkillRegistry } from "./skill-registry"
 
 describe("bundled skills", () => {
-  it("ships bundled Space, plugin, skill-creator, and xmeta skills", async () => {
-    expect(builtins).toEqual(["plugin", "eidos", "skill-creator", "xmeta"])
-    expect(builtinCommands).toContain("pite:xmeta")
+  it("ships bundled Space, plugin, skill-creator, and hexis skills", async () => {
+    expect(builtins).toEqual(["plugin", "eidos", "skill-creator", "hexis"])
+    expect(builtinCommands).toContain("pite:hexis")
     expect(isBuiltinSkill("eidos")).toBe(true)
-    expect(isBuiltinSkill("xmeta")).toBe(true)
+    expect(isBuiltinSkill("hexis")).toBe(true)
     expect(bundledSkillPath("eidos")).toBe("skills/eidos/SKILL.md")
-    expect(bundledSkillPath("xmeta")).toBe("skills/xmeta/SKILL.md")
+    expect(bundledSkillPath("hexis")).toBe("skills/hexis/SKILL.md")
     const body = await readBundledSkillFile("eidos", "SKILL.md")
     expect(body.length).toBeGreaterThan(0)
+
+    // Pre-rename command from older sessions/preferences still resolves.
+    expect(canonicalSkill("pite:xmeta")).toBe("pite:hexis")
+    expect(canonicalSkill("lite:xmeta")).toBe("pite:hexis")
+    expect(parseBuiltinSkillCommand("/pite:xmeta check tags")).toEqual({
+      name: "hexis",
+      args: "check tags",
+    })
 
     expect(parseBuiltinSkillCommand("/pite:eidos inspect tables")).toEqual({
       name: "eidos",
@@ -37,23 +46,23 @@ describe("bundled skills", () => {
     expect(expanded.prompt).toContain("inspect tables")
   })
 
-  it("discovers and expands /pite:xmeta in headless Pite", async () => {
-    expect(parseBuiltinSkillCommand("/pite:xmeta inspect ./notes")).toEqual({
-      name: "xmeta",
+  it("discovers and expands /pite:hexis in headless Pite", async () => {
+    expect(parseBuiltinSkillCommand("/pite:hexis inspect ./notes")).toEqual({
+      name: "hexis",
       args: "inspect ./notes",
     })
-    const xmetaBody = await readBundledSkillFile("xmeta", "SKILL.md")
-    expect(xmetaBody).toContain("name: xmeta")
-    expect(xmetaBody).toContain("xmeta")
+    const hexisBody = await readBundledSkillFile("hexis", "SKILL.md")
+    expect(hexisBody).toContain("name: hexis")
+    expect(hexisBody).toContain("hexis")
 
     const expanded = await expandBuiltinSkillPrompt(
-      "/pite:xmeta inspect ./notes"
+      "/pite:hexis inspect ./notes"
     )
-    expect(expanded.activeSkill).toBe("pite:xmeta")
-    expect(expanded.prompt).toContain('<skill name="xmeta"')
+    expect(expanded.activeSkill).toBe("pite:hexis")
+    expect(expanded.prompt).toContain('<skill name="hexis"')
     expect(expanded.prompt).toContain("inspect ./notes")
 
-    const dir = await mkdtemp(join(tmpdir(), "pite-xmeta-"))
+    const dir = await mkdtemp(join(tmpdir(), "pite-hexis-"))
     try {
       const registry = new SkillRegistry(
         join(dir, "skills.json"),
@@ -61,10 +70,10 @@ describe("bundled skills", () => {
       )
       const listed = await registry.list()
       expect(listed).toContainEqual(
-        expect.objectContaining({ name: "pite:xmeta", enabled: true })
+        expect.objectContaining({ name: "pite:hexis", enabled: true })
       )
-      const turn = await registry.forTurn("/pite:xmeta inspect ./notes")
-      expect(turn.enabled).toContain("pite:xmeta")
+      const turn = await registry.forTurn("/pite:hexis inspect ./notes")
+      expect(turn.enabled).toContain("pite:hexis")
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

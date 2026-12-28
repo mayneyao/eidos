@@ -12,7 +12,7 @@ use eidos_file_runtime::{RuntimeErrorPayload, RustRuntimeService};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
-/// Reconcile the device-local cache through xmeta's own index implementation.
+/// Reconcile the device-local cache through Hexis's own index implementation.
 /// The caller runs this on Lite's private file properties utility process.
 #[napi]
 pub fn sync_files_catalog(

@@ -133,3 +133,8 @@ Custom properties describe files. The file management table cannot create or del
 Other existing metadata `.eidos` files remain directly usable.
 Opening Space file management does not move, merge, or delete them, or import their fields and views.
 Existing storage keys retain their mappings. Configurations sharing a namespace and storage key can still read the same physical file attributes.
+
+## Use with Hexis CLI and SQLite
+
+[Hexis](https://eidos.space/hexis) is the standalone CLI and SQLite extension companion for native file metadata.
+Hexis and Eidos Lite share the same `space.eidos.meta` attribute namespace on disk, so tags, ratings, and custom properties edited in Eidos Lite can be queried with SQL or updated from scripts using `hexis` — and changes written by Hexis appear in Eidos Lite.

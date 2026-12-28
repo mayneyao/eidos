@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
-import { xmetaTools, type XmetaRequest } from "./pi-xmeta-tools"
+import { hexisTools, type HexisRequest } from "./pi-hexis-tools"
 
 function setup(opts?: { writable?: boolean; inspectionOnly?: boolean }) {
   const readPaths = new Set<string>()
-  const requests: Array<Omit<XmetaRequest, "id">> = []
-  const request = vi.fn(async (payload: Omit<XmetaRequest, "id">) => {
+  const requests: Array<Omit<HexisRequest, "id">> = []
+  const request = vi.fn(async (payload: Omit<HexisRequest, "id">) => {
     requests.push(payload)
-    if (payload.type === "xmeta-query" && payload.path === undefined)
+    if (payload.type === "hexis-query" && payload.path === undefined)
       return JSON.stringify({
         configured: true,
         fields: [
@@ -15,7 +15,7 @@ function setup(opts?: { writable?: boolean; inspectionOnly?: boolean }) {
       })
     return JSON.stringify({ path: payload.path, values: { status: "Active" } })
   })
-  const tools = xmetaTools({
+  const tools = hexisTools({
     request,
     writable: () => opts?.writable ?? true,
     inspectionOnly: opts?.inspectionOnly ?? false,
@@ -25,10 +25,10 @@ function setup(opts?: { writable?: boolean; inspectionOnly?: boolean }) {
   return { tools, byName, requests, request, readPaths }
 }
 
-describe("xmeta desktop tools", () => {
-  it("query sends xmeta-query and records the read path", async () => {
+describe("hexis desktop tools", () => {
+  it("query sends hexis-query and records the read path", async () => {
     const { byName, requests, readPaths } = setup()
-    const tool = byName.get("xmeta_query")!
+    const tool = byName.get("hexis_query")!
     const result = await tool.execute(
       "1",
       { path: "notes/a.md" },
@@ -36,7 +36,7 @@ describe("xmeta desktop tools", () => {
       () => {},
       {} as never
     )
-    expect(requests).toEqual([{ type: "xmeta-query", path: "notes/a.md" }])
+    expect(requests).toEqual([{ type: "hexis-query", path: "notes/a.md" }])
     expect(result.content).toEqual([
       {
         type: "text",
@@ -54,9 +54,9 @@ describe("xmeta desktop tools", () => {
   it("query without path returns only the schema and does not authorize mutation", async () => {
     const { byName, requests, request, readPaths } = setup()
     const result = await byName
-      .get("xmeta_query")!
+      .get("hexis_query")!
       .execute("1", {}, undefined, () => {}, {} as never)
-    expect(requests).toEqual([{ type: "xmeta-query" }])
+    expect(requests).toEqual([{ type: "hexis-query" }])
     expect(result.content).toEqual([
       {
         type: "text",
@@ -72,7 +72,7 @@ describe("xmeta desktop tools", () => {
     expect(readPaths.size).toBe(0)
     await expect(
       byName
-        .get("xmeta_mutate")!
+        .get("hexis_mutate")!
         .execute(
           "2",
           { path: "notes/a.md", set: { status: "Active" } },
@@ -86,7 +86,7 @@ describe("xmeta desktop tools", () => {
 
   it("query with path merges schema fields when the host provides them", async () => {
     const readPaths = new Set<string>()
-    const tools = xmetaTools({
+    const tools = hexisTools({
       request: async () =>
         JSON.stringify({
           configured: true,
@@ -101,7 +101,7 @@ describe("xmeta desktop tools", () => {
       readPaths: () => readPaths,
     })
     const result = await tools
-      .find((tool) => tool.name === "xmeta_query")!
+      .find((tool) => tool.name === "hexis_query")!
       .execute("1", { path: "notes/a.md" }, undefined, () => {}, {} as never)
     expect(result.content).toEqual([
       {
@@ -122,14 +122,14 @@ describe("xmeta desktop tools", () => {
   it("schema-only query forwards inspectionOnly without a path", async () => {
     const { byName, requests } = setup({ inspectionOnly: true })
     await byName
-      .get("xmeta_query")!
+      .get("hexis_query")!
       .execute("1", {}, undefined, () => {}, {} as never)
-    expect(requests).toEqual([{ type: "xmeta-query", inspectionOnly: true }])
+    expect(requests).toEqual([{ type: "hexis-query", inspectionOnly: true }])
   })
 
   it("mutate requires a same-turn query first", async () => {
     const { byName, request } = setup()
-    const mutate = byName.get("xmeta_mutate")!
+    const mutate = byName.get("hexis_mutate")!
     await expect(
       mutate.execute(
         "2",
@@ -145,10 +145,10 @@ describe("xmeta desktop tools", () => {
   it("mutate patches after query and returns latest values", async () => {
     const { byName, requests } = setup()
     await byName
-      .get("xmeta_query")!
+      .get("hexis_query")!
       .execute("1", { path: "notes/a.md" }, undefined, () => {}, {} as never)
     const result = await byName
-      .get("xmeta_mutate")!
+      .get("hexis_mutate")!
       .execute(
         "2",
         { path: "notes/a.md", set: { rating: 5 }, remove: ["draft"] },
@@ -157,7 +157,7 @@ describe("xmeta desktop tools", () => {
         {} as never
       )
     expect(requests.at(-1)).toEqual({
-      type: "xmeta-mutate",
+      type: "hexis-mutate",
       path: "notes/a.md",
       set: { rating: 5 },
       remove: ["draft"],
@@ -173,11 +173,11 @@ describe("xmeta desktop tools", () => {
   it("read-only writable=false denies mutate at execution", async () => {
     const { byName, request } = setup({ writable: false })
     await byName
-      .get("xmeta_query")!
+      .get("hexis_query")!
       .execute("1", { path: "notes/a.md" }, undefined, () => {}, {} as never)
     await expect(
       byName
-        .get("xmeta_mutate")!
+        .get("hexis_mutate")!
         .execute(
           "2",
           { path: "notes/a.md", set: { rating: 5 } },
@@ -189,14 +189,14 @@ describe("xmeta desktop tools", () => {
     expect(request).toHaveBeenCalledTimes(1)
   })
 
-  it("inspectionOnly exposes only xmeta_query with inspectionOnly flag", async () => {
+  it("inspectionOnly exposes only hexis_query with inspectionOnly flag", async () => {
     const { tools, byName, requests } = setup({ inspectionOnly: true })
-    expect(tools.map((tool) => tool.name)).toEqual(["xmeta_query"])
+    expect(tools.map((tool) => tool.name)).toEqual(["hexis_query"])
     await byName
-      .get("xmeta_query")!
+      .get("hexis_query")!
       .execute("1", { path: "notes/a.md" }, undefined, () => {}, {} as never)
     expect(requests).toEqual([
-      { type: "xmeta-query", path: "notes/a.md", inspectionOnly: true },
+      { type: "hexis-query", path: "notes/a.md", inspectionOnly: true },
     ])
   })
 
@@ -211,7 +211,7 @@ describe("xmeta desktop tools", () => {
     ]) {
       await expect(
         byName
-          .get("xmeta_query")!
+          .get("hexis_query")!
           .execute("1", { path }, undefined, () => {}, {} as never)
       ).rejects.toThrow()
     }
@@ -221,9 +221,9 @@ describe("xmeta desktop tools", () => {
   it("rejects invalid patches: empty, conflicting and non-JSON values", async () => {
     const { byName, request } = setup()
     await byName
-      .get("xmeta_query")!
+      .get("hexis_query")!
       .execute("1", { path: "notes/a.md" }, undefined, () => {}, {} as never)
-    const mutate = byName.get("xmeta_mutate")!
+    const mutate = byName.get("hexis_mutate")!
     await expect(
       mutate.execute(
         "2",
@@ -256,13 +256,13 @@ describe("xmeta desktop tools", () => {
 
   it("surfaces plain host errors unchanged", async () => {
     const readPaths = new Set<string>()
-    const tools = xmetaTools({
+    const tools = hexisTools({
       request: async () => "Activate Spark to edit file metadata",
       writable: () => true,
       inspectionOnly: false,
       readPaths: () => readPaths,
     })
-    const query = tools.find((tool) => tool.name === "xmeta_query")!
+    const query = tools.find((tool) => tool.name === "hexis_query")!
     await expect(
       query.execute(
         "1",

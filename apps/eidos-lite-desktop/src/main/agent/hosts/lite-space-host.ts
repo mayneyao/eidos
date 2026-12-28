@@ -23,7 +23,7 @@ import type {
   SpaceInventory,
   SpaceOrganizeInput,
   SpaceOrganizeResult,
-  XmetaSchema,
+  HexisSchema,
 } from "@eidos.space/pite/client"
 import type { FileMetaPatch, FileMetaValues } from "@eidos.space/plugin-sdk"
 import { shell } from "electron"
@@ -40,12 +40,12 @@ import {
   type AgentReads,
 } from "../tools/agent-files"
 import {
-  XMETA_NAMESPACE,
+  HEXIS_NAMESPACE,
   requireExistingMetaFile,
   validateFileMetaPatch,
-} from "../tools/agent-xmeta"
+} from "../tools/agent-hexis"
 
-export { XMETA_NAMESPACE, requireExistingMetaFile }
+export { HEXIS_NAMESPACE, requireExistingMetaFile }
 
 export interface LiteSpaceHostDeps {
   resolveSession: (spaceId: string) => SpaceSession | undefined
@@ -110,7 +110,7 @@ export function createLiteSpaceHost(deps: LiteSpaceHostDeps): SpaceHost {
         name: session.canonical.name,
         readOnly: session.readOnly,
         hasLocalHistory: session.hasLocalHistory,
-        xmeta: true,
+        hexis: true,
       }
     },
 
@@ -121,10 +121,10 @@ export function createLiteSpaceHost(deps: LiteSpaceHostDeps): SpaceHost {
       const session = requireSession(spaceId)
       const normalized = await requireExistingMetaFile(session, relPath)
       requireUnchangedSession(spaceId, session)
-      return session.readFileMeta(normalized, XMETA_NAMESPACE)
+      return session.readFileMeta(normalized, HEXIS_NAMESPACE)
     },
 
-    async getFileMetaSchema(spaceId: string): Promise<XmetaSchema> {
+    async getFileMetaSchema(spaceId: string): Promise<HexisSchema> {
       const session = requireSession(spaceId)
       const schema = await session.getAgentFileMetaSchema()
       requireUnchangedSession(spaceId, session)

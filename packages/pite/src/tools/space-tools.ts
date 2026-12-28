@@ -12,7 +12,7 @@ import type {
   EidosReadPrecondition,
   SelectedRecordRef,
   SpaceHost,
-  XmetaSchema,
+  HexisSchema,
 } from "../hosts/space-host"
 import { isApprovalAllowed } from "../protocol/approvals"
 import {
@@ -43,24 +43,24 @@ export const SPACE_WRITE_TOOLS = [
   "eidos_mutate",
 ] as const
 
-export const XMETA_READ_TOOLS = ["xmeta_query"] as const
-export const XMETA_WRITE_TOOLS = ["xmeta_mutate"] as const
+export const HEXIS_READ_TOOLS = ["hexis_query"] as const
+export const HEXIS_WRITE_TOOLS = ["hexis_mutate"] as const
 
-export interface XmetaExposure {
+export interface HexisExposure {
   query: boolean
   mutate: boolean
 }
 
-export function resolveXmetaExposure(input: {
-  xmeta: boolean
+export function resolveHexisExposure(input: {
+  hexis: boolean
   infoReadOnly: boolean
   hasReadFileMeta: boolean
   hasPatchFileMeta: boolean
   hasFileMetaSchema?: boolean
   threadReadOnly: boolean
   access: SpaceAccessMode
-}): XmetaExposure {
-  const query = input.xmeta && input.hasReadFileMeta && input.access !== "none"
+}): HexisExposure {
+  const query = input.hexis && input.hasReadFileMeta && input.access !== "none"
   return {
     query,
     mutate: Boolean(
@@ -84,8 +84,8 @@ export interface SpaceToolContext {
   access: () => SpaceAccessMode
   /** Whether the bound Space is read-only at the Space/host level. */
   spaceReadOnly?: () => boolean
-  /** Paths read via xmeta_query in this turn, gating xmeta_mutate. */
-  xmetaReadPaths?: Set<string>
+  /** Paths read via hexis_query in this turn, gating hexis_mutate. */
+  hexisReadPaths?: Set<string>
   activeSkill: () => string | undefined
   dirtyPaths: () => readonly string[]
   selections: () => SelectedRecordRef[]
@@ -106,16 +106,16 @@ function assertScopedPath(path = "."): string {
   return value
 }
 
-function assertXmetaFilePath(path: string): string {
+function assertHexisFilePath(path: string): string {
   const value = assertScopedPath(path)
   if (value === ".") {
     throw new Error(
-      "XMETA_INVALID_PATH: xmeta tools target a single file, not the Space root"
+      "HEXIS_INVALID_PATH: hexis tools target a single file, not the Space root"
     )
   }
   if (/\.eidos$/i.test(value)) {
     throw new Error(
-      "XMETA_INVALID_PATH: Use eidos_query/eidos_mutate for .eidos files"
+      "HEXIS_INVALID_PATH: Use eidos_query/eidos_mutate for .eidos files"
     )
   }
   return value
@@ -214,11 +214,11 @@ function buildFileMetaPatch(
 
 function assertPatchAgainstSchema(
   patch: FileMetaPatch,
-  schema: XmetaSchema
+  schema: HexisSchema
 ): void {
   if (!schema.configured) {
     throw new Error(
-      "XMETA_NOT_CONFIGURED: File metadata schema is not configured; writes are disabled"
+      "HEXIS_NOT_CONFIGURED: File metadata schema is not configured; writes are disabled"
     )
   }
   const byKey = new Map(schema.fields.map((f) => [f.key, f]))
@@ -239,33 +239,33 @@ function assertPatchAgainstSchema(
 export function createSpaceTools(ctx: SpaceToolContext) {
   const canRead = () => ctx.access() !== "none"
   const canWrite = () => ctx.access() === "write" || ctx.access() === "full"
-  const xmetaReadPaths = ctx.xmetaReadPaths ?? new Set<string>()
-  const xmetaRead = (path: string) => {
+  const hexisReadPaths = ctx.hexisReadPaths ?? new Set<string>()
+  const hexisRead = (path: string) => {
     if (!ctx.spaceHost.readFileMeta) {
       throw new Error(
-        "XMETA_UNSUPPORTED: This host does not support file metadata"
+        "HEXIS_UNSUPPORTED: This host does not support file metadata"
       )
     }
     return ctx.spaceHost.readFileMeta(ctx.spaceId, path)
   }
-  const xmetaPatch = (path: string, patch: FileMetaPatch) => {
+  const hexisPatch = (path: string, patch: FileMetaPatch) => {
     if (!ctx.spaceHost.patchFileMeta) {
       throw new Error(
-        "XMETA_UNSUPPORTED: This host does not support file metadata"
+        "HEXIS_UNSUPPORTED: This host does not support file metadata"
       )
     }
     return ctx.spaceHost.patchFileMeta(ctx.spaceId, path, patch)
   }
-  const requireXmetaInfo = async () => {
+  const requireHexisInfo = async () => {
     const info = await ctx.spaceHost.getInfo(ctx.spaceId)
-    if (info.xmeta !== true) {
+    if (info.hexis !== true) {
       throw new Error(
-        "XMETA_UNSUPPORTED: This host does not support file metadata"
+        "HEXIS_UNSUPPORTED: This host does not support file metadata"
       )
     }
     return info
   }
-  const xmetaSchema = async (): Promise<XmetaSchema | undefined> => {
+  const hexisSchema = async (): Promise<HexisSchema | undefined> => {
     if (!ctx.spaceHost.getFileMetaSchema) return undefined
     return ctx.spaceHost.getFileMetaSchema(ctx.spaceId)
   }
@@ -306,18 +306,18 @@ export function createSpaceTools(ctx: SpaceToolContext) {
     }),
 
     defineTool({
-      name: "xmeta_query",
+      name: "hexis_query",
       label: "Read file metadata",
       description:
-        "Read the Space file-metadata schema and/or a single file's metadata (fixed space.eidos.meta namespace). Omit path to return only {configured, fields} without granting write access. With path, returns {configured, fields, path, values} for a single existing ordinary visible file. Only a query with a specific path counts toward xmeta_mutate in this turn.",
+        "Read the Space file-metadata schema and/or a single file's metadata (fixed space.eidos.meta namespace). Omit path to return only {configured, fields} without granting write access. With path, returns {configured, fields, path, values} for a single existing ordinary visible file. Only a query with a specific path counts toward hexis_mutate in this turn.",
       parameters: Type.Object({
         path: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
       }),
       execute: async (_id, args) => {
         const withEffectiveWritable = (
-          schema: XmetaSchema | undefined,
-          info: Awaited<ReturnType<typeof requireXmetaInfo>>
-        ): XmetaSchema => {
+          schema: HexisSchema | undefined,
+          info: Awaited<ReturnType<typeof requireHexisInfo>>
+        ): HexisSchema => {
           const base = schema ?? { configured: false, fields: [] }
           const writableNow =
             canWrite() && !info.readOnly && !ctx.spaceReadOnly?.()
@@ -330,10 +330,10 @@ export function createSpaceTools(ctx: SpaceToolContext) {
           }
         }
         if (args.path === undefined) {
-          const info = await requireXmetaInfo()
+          const info = await requireHexisInfo()
           if (!canRead())
             throw new Error("PERMISSION_DENIED: Space read disabled")
-          const schema = await xmetaSchema()
+          const schema = await hexisSchema()
           if (!canRead())
             throw new Error("PERMISSION_DENIED: Space read disabled")
           const body = withEffectiveWritable(schema, info)
@@ -342,15 +342,15 @@ export function createSpaceTools(ctx: SpaceToolContext) {
             details: { ...body } as Record<string, unknown>,
           }
         }
-        const path = assertXmetaFilePath(args.path)
-        const info = await requireXmetaInfo()
+        const path = assertHexisFilePath(args.path)
+        const info = await requireHexisInfo()
         if (!canRead())
           throw new Error("PERMISSION_DENIED: Space read disabled")
-        const schema = await xmetaSchema()
+        const schema = await hexisSchema()
         if (!canRead())
           throw new Error("PERMISSION_DENIED: Space read disabled")
-        const values = await xmetaRead(path)
-        xmetaReadPaths.add(path)
+        const values = await hexisRead(path)
+        hexisReadPaths.add(path)
         const effective = withEffectiveWritable(schema, info)
         const body = {
           configured: effective.configured,
@@ -366,10 +366,10 @@ export function createSpaceTools(ctx: SpaceToolContext) {
     }),
 
     defineTool({
-      name: "xmeta_mutate",
+      name: "hexis_mutate",
       label: "Patch file metadata",
       description:
-        "Patch native file metadata (fixed space.eidos.meta namespace) on a single existing ordinary Space file. You must call xmeta_query with the same path earlier in this turn before mutating. Only schema fields with writable=true may be set/removed. Provide set and/or remove; a key cannot be both. Returns the latest metadata after the patch.",
+        "Patch native file metadata (fixed space.eidos.meta namespace) on a single existing ordinary Space file. You must call hexis_query with the same path earlier in this turn before mutating. Only schema fields with writable=true may be set/removed. Provide set and/or remove; a key cannot be both. Returns the latest metadata after the patch.",
       executionMode: "sequential",
       parameters: Type.Object({
         path: Type.String({ minLength: 1, maxLength: 2048 }),
@@ -381,25 +381,25 @@ export function createSpaceTools(ctx: SpaceToolContext) {
         ),
       }),
       execute: async (_id, args) => {
-        const path = assertXmetaFilePath(args.path)
-        const info = await requireXmetaInfo()
+        const path = assertHexisFilePath(args.path)
+        const info = await requireHexisInfo()
         if (!ctx.spaceHost.patchFileMeta) {
           throw new Error(
-            "XMETA_UNSUPPORTED: This host does not support file metadata"
+            "HEXIS_UNSUPPORTED: This host does not support file metadata"
           )
         }
         if (!canWrite() || info.readOnly || ctx.spaceReadOnly?.()) {
           throw new Error("PERMISSION_DENIED: Space write access required")
         }
-        if (!xmetaReadPaths.has(path)) {
+        if (!hexisReadPaths.has(path)) {
           throw new Error(
-            "READ_REQUIRED: Read this file's metadata with xmeta_query before xmeta_mutate in the same turn."
+            "READ_REQUIRED: Read this file's metadata with hexis_query before hexis_mutate in the same turn."
           )
         }
-        const schema = await xmetaSchema()
+        const schema = await hexisSchema()
         if (!schema) {
           throw new Error(
-            "XMETA_UNSUPPORTED: This host does not provide a file metadata schema; writes are disabled"
+            "HEXIS_UNSUPPORTED: This host does not provide a file metadata schema; writes are disabled"
           )
         }
         if (!canWrite() || info.readOnly || ctx.spaceReadOnly?.()) {
@@ -407,8 +407,8 @@ export function createSpaceTools(ctx: SpaceToolContext) {
         }
         const patch = buildFileMetaPatch(args.set, args.remove)
         assertPatchAgainstSchema(patch, schema)
-        const values = await xmetaPatch(path, patch)
-        xmetaReadPaths.add(path)
+        const values = await hexisPatch(path, patch)
+        hexisReadPaths.add(path)
         return {
           content: [
             {

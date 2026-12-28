@@ -24,7 +24,7 @@ it("keeps disabled Lite skills disabled and lists only Pite commands", async () 
       "pite:plugin",
       "pite:eidos",
       "pite:skill-creator",
-      "pite:xmeta",
+      "pite:hexis",
     ])
     expect((await store.forTurn("/lite:plugin")).enabled).not.toContain(
       "pite:plugin"
@@ -187,7 +187,7 @@ it("persists skills and resolves only explicitly invoked, enabled instructions",
     ])
     const restored = open()
     expect(await restored.forTurn("hello", undefined, "brief")).toEqual({
-      enabled: ["pite:eidos", "pite:skill-creator", "pite:xmeta", "brief"],
+      enabled: ["pite:eidos", "pite:skill-creator", "pite:hexis", "brief"],
     })
     expect((await restored.forTurn("/skill:brief notes")).body).toBe(
       "Summarize in three lines."

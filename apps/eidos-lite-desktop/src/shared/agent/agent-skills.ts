@@ -14,7 +14,12 @@ export function isBuiltinSkill(name: string): name is BuiltinSkill {
 // Read older session blocks and preferences without rewriting the user's files.
 export function canonicalSkill(name: string) {
   const legacy = name.startsWith("lite:") ? name.slice(5) : undefined
-  return legacy && isBuiltinSkill(legacy) ? builtinCommand(legacy) : name
+  const legacyName = legacy === "xmeta" ? "hexis" : legacy
+  const canonical =
+    legacyName && isBuiltinSkill(legacyName) ? builtinCommand(legacyName) : name
+  // The file-metadata skill was renamed from xmeta to hexis. Older session
+  // blocks and preferences may still carry the previous command.
+  return canonical === "pite:xmeta" ? "pite:hexis" : canonical
 }
 export function canonicalPrompt(text: string) {
   return text.replace(/^\/(skill:)?lite:(?=\S)/, "/$1pite:")

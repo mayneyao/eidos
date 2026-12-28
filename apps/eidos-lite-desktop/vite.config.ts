@@ -33,7 +33,7 @@ const piteBuiltinSkillFiles = JSON.parse(
   )
 ) as Record<string, string[]>
 
-// xmeta is canonical in packages/pite/skills/xmeta. The legacy Pi worker
+// hexis is canonical in packages/pite/skills/hexis. The legacy Pi worker
 // reads its bundled copy from skills/<name>, so emit that asset from the
 // shared Pite source instead of a Lite-local duplicate.
 // Pi's provider modules include CommonJS and dynamic imports. Emit a self-contained
@@ -45,7 +45,7 @@ function piWorker(): Plugin {
       for (const name of builtins) {
         for (const file of ["SKILL.md", ...builtinSkillFiles[name]]) {
           const skill =
-            name === "xmeta"
+            name === "hexis"
               ? path.join(piteRoot, "skills", name, file)
               : path.join(appRoot, "src/runtime/agent/skills", name, file)
           this.addWatchFile(skill)
