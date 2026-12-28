@@ -147,6 +147,25 @@ pub(crate) fn compile_predicates(
 
 pub(crate) const MAX_SQLITE_BIND_PARAMS: usize = 20_000;
 
+/// Returns the effective maximum number of bind parameters supported by `conn`,
+/// bounded by `SQLITE_LIMIT_VARIABLE_NUMBER` and `MAX_SQLITE_BIND_PARAMS`.
+pub(crate) fn sqlite_max_bind_params(conn: &Connection) -> usize {
+    conn.limit(rusqlite::limits::Limit::SQLITE_LIMIT_VARIABLE_NUMBER)
+        .ok()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|&n| n > 0)
+        .map(|n| n.min(MAX_SQLITE_BIND_PARAMS))
+        .unwrap_or(999)
+}
+
+/// Returns the maximum number of `IN (...)` parameters that fit in a single
+/// statement on `conn`, reserving `reserved_params` slots for other bound params.
+pub(crate) fn sqlite_in_chunk_size(conn: &Connection, reserved_params: usize) -> usize {
+    sqlite_max_bind_params(conn)
+        .saturating_sub(reserved_params)
+        .max(1)
+}
+
 /// Builds a null-safe SQL predicate restricting rows to a chunk of selected group keys.
 ///
 /// Uses SQLite's indexed `IN (...)` / row-value `IN (VALUES ...)` for non-null keys
@@ -672,8 +691,10 @@ impl CompiledAggregates {
             .collect();
 
         let key_width = group_exprs.len().max(1);
-        let max_groups_per_chunk = MAX_SQLITE_BIND_PARAMS
-            .saturating_sub(base_params.len() + 1)
+        let max_groups_per_chunk = sqlite_max_bind_params(conn)
+            .saturating_sub(
+                base_params.len() + usize::from(base_uses_today || self.any_distinct_uses_today()),
+            )
             .checked_div(key_width)
             .unwrap_or(1)
             .max(1);
@@ -686,8 +707,14 @@ impl CompiledAggregates {
         let group_alias_names: Vec<String> = (0..group_exprs.len())
             .map(|i| format!("\"__eidos_g{i}\""))
             .collect();
+        let mut outer_order_terms: Vec<String> = group_alias_names
+            .iter()
+            .map(|name| format!("{name} ASC"))
+            .collect();
+        outer_order_terms.push("\"__eidos_rn\" ASC".into());
         let group_select_sql = group_select_aliases.join(", ");
         let group_alias_sql = group_alias_names.join(", ");
+        let outer_order_sql = outer_order_terms.join(", ");
 
         for (slot_idx, slot) in self.slots.iter().enumerate() {
             let AggregateSlot::DistinctValues {
@@ -724,7 +751,7 @@ impl CompiledAggregates {
                 ));
 
                 let sql = format!(
-                    "WITH {} SELECT {group_alias_sql}, \"__eidos_dv\" FROM \"__eidos_ranked\" WHERE \"__eidos_rn\" <= {fetch_limit}",
+                    "WITH {} SELECT {group_alias_sql}, \"__eidos_dv\" FROM \"__eidos_ranked\" WHERE \"__eidos_rn\" <= {fetch_limit} ORDER BY {outer_order_sql}",
                     ctes.join(", ")
                 );
                 let mut stmt = conn

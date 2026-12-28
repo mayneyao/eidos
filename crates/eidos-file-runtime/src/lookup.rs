@@ -17,6 +17,7 @@ use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, params_from_iter};
 use serde_json::{Value as JsonValue, json};
 
+use crate::aggregate::sqlite_in_chunk_size;
 use crate::contract::{ProjectedRow, RuntimeErrorPayload, RuntimeResult};
 use crate::formula::{FORMULA_CALENDAR_CTE, coerce_formula_sql_value, compile_formula_expression};
 
@@ -135,25 +136,37 @@ pub fn resolve_inverse_relation_batch(
     let tbl_sql =
         quote_identifier(&source_table.physical_name).map_err(RuntimeErrorPayload::from_core)?;
     let col_sql = quote_identifier(forward_phys).map_err(RuntimeErrorPayload::from_core)?;
-    let ph = vec!["?"; row_ids.len()].join(", ");
-    let sql = format!(
-        "SELECT je.value, t.\"_id\" FROM {tbl_sql} t, json_each(t.{col_sql}) je \
-         WHERE t.{col_sql} IS NOT NULL AND je.value IN ({ph}) ORDER BY t.\"_id\" ASC"
-    );
 
-    let mut stmt = conn
-        .prepare(&sql)
-        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-    let mut qrows = stmt
-        .query(params_from_iter(row_ids.iter()))
-        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-    while let Some(r) = qrows
-        .next()
-        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
-    {
-        let target_id: String = r.get(0).unwrap_or_default();
-        let back_id: String = r.get(1).unwrap_or_default();
-        result.entry(target_id).or_default().push(back_id);
+    // Deduplicate row_ids before chunking so no target_id can appear in multiple
+    // chunks (which would otherwise duplicate back_ids or disturb per-target ordering).
+    let mut seen: HashSet<&str> = HashSet::with_capacity(row_ids.len());
+    let unique_row_ids: Vec<&String> = row_ids
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .collect();
+    let chunk_size = sqlite_in_chunk_size(conn, 0);
+
+    for chunk in unique_row_ids.chunks(chunk_size) {
+        let ph = vec!["?"; chunk.len()].join(", ");
+        let sql = format!(
+            "SELECT je.value, t.\"_id\" FROM {tbl_sql} t, json_each(t.{col_sql}) je \
+             WHERE t.{col_sql} IS NOT NULL AND je.value IN ({ph}) ORDER BY t.\"_id\" ASC"
+        );
+
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+        let mut qrows = stmt
+            .query(params_from_iter(chunk.iter()))
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+        while let Some(r) = qrows
+            .next()
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
+        {
+            let target_id: String = r.get(0).unwrap_or_default();
+            let back_id: String = r.get(1).unwrap_or_default();
+            result.entry(target_id).or_default().push(back_id);
+        }
     }
     Ok(result)
 }
@@ -304,21 +317,26 @@ pub(crate) fn populate_virtual_columns_inner(
         {
             let table_name = quote_identifier(&target_table.physical_name)
                 .map_err(RuntimeErrorPayload::from_core)?;
-            let placeholders = vec!["?"; target_ids.len()].join(",");
-            let sql = format!("SELECT _id FROM {table_name} WHERE _id IN ({placeholders})");
             let err = |e: rusqlite::Error| RuntimeErrorPayload::new("adapter-error", e.to_string());
-            let mut stmt = conn.prepare(&sql).map_err(err)?;
-            let mut nested = stmt
-                .query_map(params_from_iter(&target_ids), |r| {
-                    Ok(ProjectedRow {
-                        id: r.get(0)?,
-                        values: vec![JsonValue::Null],
-                        resolved_relations: None,
+            let chunk_size = sqlite_in_chunk_size(conn, 0);
+            let mut nested = Vec::with_capacity(target_ids.len());
+            for chunk in target_ids.chunks(chunk_size) {
+                let placeholders = vec!["?"; chunk.len()].join(",");
+                let sql = format!("SELECT _id FROM {table_name} WHERE _id IN ({placeholders})");
+                let mut stmt = conn.prepare(&sql).map_err(err)?;
+                let mut chunk_rows = stmt
+                    .query_map(params_from_iter(chunk), |r| {
+                        Ok(ProjectedRow {
+                            id: r.get(0)?,
+                            values: vec![JsonValue::Null],
+                            resolved_relations: None,
+                        })
                     })
-                })
-                .map_err(err)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(err)?;
+                    .map_err(err)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(err)?;
+                nested.append(&mut chunk_rows);
+            }
             populate_virtual_columns_inner(
                 schema,
                 conn,
@@ -406,27 +424,33 @@ fn read_forward_relation_ids(
     let Some(phys) = rel_field.physical_name.as_deref() else {
         return Ok(out);
     };
+    if row_ids.is_empty() {
+        return Ok(out);
+    }
     let tbl_sql =
         quote_identifier(&source_table.physical_name).map_err(RuntimeErrorPayload::from_core)?;
     let col_sql = quote_identifier(phys).map_err(RuntimeErrorPayload::from_core)?;
-    let ph = vec!["?"; row_ids.len()].join(", ");
-    let sql = format!("SELECT \"_id\", {col_sql} FROM {tbl_sql} WHERE \"_id\" IN ({ph})");
-    let mut stmt = conn
-        .prepare(&sql)
-        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-    let mut qrows = stmt
-        .query(params_from_iter(row_ids.iter()))
-        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-    while let Some(r) = qrows
-        .next()
-        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
-    {
-        let id: String = r.get(0).unwrap_or_default();
-        let raw: Option<String> = r.get(1).ok();
-        let ids: Vec<String> = raw
-            .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
-            .unwrap_or_default();
-        out.insert(id, ids);
+    let chunk_size = sqlite_in_chunk_size(conn, 0);
+    for chunk in row_ids.chunks(chunk_size) {
+        let ph = vec!["?"; chunk.len()].join(", ");
+        let sql = format!("SELECT \"_id\", {col_sql} FROM {tbl_sql} WHERE \"_id\" IN ({ph})");
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+        let mut qrows = stmt
+            .query(params_from_iter(chunk.iter()))
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+        while let Some(r) = qrows
+            .next()
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
+        {
+            let id: String = r.get(0).unwrap_or_default();
+            let raw: Option<String> = r.get(1).ok();
+            let ids: Vec<String> = raw
+                .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+                .unwrap_or_default();
+            out.insert(id, ids);
+        }
     }
     Ok(out)
 }
@@ -487,42 +511,48 @@ fn fetch_target_field_values(
         return Ok(out);
     };
 
-    let mut params: Vec<SqlValue> = Vec::new();
     let cte = if uses_today {
-        params.push(SqlValue::Text(
-            today_date.unwrap_or("1970-01-01").to_string(),
-        ));
         format!("WITH {FORMULA_CALENDAR_CTE} ")
     } else {
         String::new()
     };
-    for id in target_ids {
-        params.push(SqlValue::Text(id.clone()));
-    }
-    let ph = vec!["?"; target_ids.len()].join(", ");
-    let sql = format!("{cte}SELECT \"_id\", {expr} FROM {tbl_sql} WHERE \"_id\" IN ({ph})");
-    let mut stmt = conn
-        .prepare(&sql)
-        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-    let mut qrows = stmt
-        .query(params_from_iter(params.iter()))
-        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-    while let Some(r) = qrows
-        .next()
-        .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
-    {
-        let id: String = r.get(0).unwrap_or_default();
-        let raw: SqlValue = r.get(1).unwrap_or(SqlValue::Null);
-        let val = if target_field.field_type == FieldType::Formula {
-            let rt = formulas
-                .get(&target_field.id)
-                .map(|f| f.result_type.as_str())
-                .unwrap_or("text");
-            coerce_formula_sql_value(raw, rt)?
-        } else {
-            decode_target_cell(raw, target_field)
-        };
-        out.insert(id, val);
+    let reserved = usize::from(uses_today);
+    let chunk_size = sqlite_in_chunk_size(conn, reserved);
+    for chunk in target_ids.chunks(chunk_size) {
+        let mut params: Vec<SqlValue> = Vec::with_capacity(reserved + chunk.len());
+        if uses_today {
+            params.push(SqlValue::Text(
+                today_date.unwrap_or("1970-01-01").to_string(),
+            ));
+        }
+        for id in chunk {
+            params.push(SqlValue::Text(id.clone()));
+        }
+        let ph = vec!["?"; chunk.len()].join(", ");
+        let sql = format!("{cte}SELECT \"_id\", {expr} FROM {tbl_sql} WHERE \"_id\" IN ({ph})");
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+        let mut qrows = stmt
+            .query(params_from_iter(params.iter()))
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+        while let Some(r) = qrows
+            .next()
+            .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
+        {
+            let id: String = r.get(0).unwrap_or_default();
+            let raw: SqlValue = r.get(1).unwrap_or(SqlValue::Null);
+            let val = if target_field.field_type == FieldType::Formula {
+                let rt = formulas
+                    .get(&target_field.id)
+                    .map(|f| f.result_type.as_str())
+                    .unwrap_or("text");
+                coerce_formula_sql_value(raw, rt)?
+            } else {
+                decode_target_cell(raw, target_field)
+            };
+            out.insert(id, val);
+        }
     }
     Ok(out)
 }

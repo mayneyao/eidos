@@ -32,9 +32,9 @@ use serde_json::{Map, Value as JsonValue, json};
 use sha2::{Digest, Sha256};
 
 use crate::aggregate::{
-    CompiledAggregates, MAX_SQLITE_BIND_PARAMS, build_selected_groups_predicate,
-    combine_where_clauses, compile_predicates, execute_aggregate, field_sql_expr,
-    resolve_group_index,
+    CompiledAggregates, build_selected_groups_predicate, combine_where_clauses, compile_predicates,
+    execute_aggregate, field_sql_expr, resolve_group_index, sqlite_in_chunk_size,
+    sqlite_max_bind_params,
 };
 use crate::calendar::{resolve_today_date, rewrite_calendar_query};
 use crate::contract::{
@@ -1798,25 +1798,28 @@ impl RustRuntimeService {
                 .map_err(RuntimeErrorPayload::from_core)?;
             let label_sql = quote_identifier(label_phys).map_err(RuntimeErrorPayload::from_core)?;
             let id_list: Vec<String> = ids_needed.into_iter().collect();
-            let placeholders = vec!["?"; id_list.len()].join(", ");
-            let sql = format!(
-                "SELECT \"_id\", {label_sql} FROM {target_sql} WHERE \"_id\" IN ({placeholders})"
-            );
-            let mut stmt = self
-                .conn
-                .prepare(&sql)
-                .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
             let mut found: HashMap<String, JsonValue> = HashMap::new();
-            let mut qrows = stmt
-                .query(params_from_iter(id_list.iter()))
-                .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
-            while let Some(r) = qrows
-                .next()
-                .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
-            {
-                let id: String = r.get(0).unwrap_or_default();
-                let v: SqlValue = r.get(1).unwrap_or(SqlValue::Null);
-                found.insert(id, self.read_cell(v, label_field)?);
+            let chunk_size = sqlite_in_chunk_size(&self.conn, 0);
+            for chunk in id_list.chunks(chunk_size) {
+                let placeholders = vec!["?"; chunk.len()].join(", ");
+                let sql = format!(
+                    "SELECT \"_id\", {label_sql} FROM {target_sql} WHERE \"_id\" IN ({placeholders})"
+                );
+                let mut stmt = self
+                    .conn
+                    .prepare(&sql)
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                let mut qrows = stmt
+                    .query(params_from_iter(chunk.iter()))
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
+                while let Some(r) = qrows
+                    .next()
+                    .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?
+                {
+                    let id: String = r.get(0).unwrap_or_default();
+                    let v: SqlValue = r.get(1).unwrap_or(SqlValue::Null);
+                    found.insert(id, self.read_cell(v, label_field)?);
+                }
             }
             let label_type = value_type_json(label_field, all_fields, formulas, lookups);
             for row in rows.iter_mut() {
@@ -2742,9 +2745,15 @@ impl RustRuntimeService {
                 row_order_terms.join(", ")
             ));
 
+            let mut outer_order: Vec<String> = (0..group_key_count)
+                .map(|i| format!("\"__eidos_g{i}\" ASC"))
+                .collect();
+            outer_order.push("\"__eidos_rn\" ASC".into());
+            let outer_order_sql = outer_order.join(", ");
+
             let key_width = group_key_count.max(1);
-            let max_groups_per_chunk = MAX_SQLITE_BIND_PARAMS
-                .saturating_sub(base_where_params.len() + 1)
+            let max_groups_per_chunk = sqlite_max_bind_params(&self.conn)
+                .saturating_sub(base_where_params.len() + usize::from(rows_uses_today))
                 .checked_div(key_width)
                 .unwrap_or(1)
                 .max(1);
@@ -2774,7 +2783,7 @@ impl RustRuntimeService {
                 ));
 
                 let rows_sql = format!(
-                    "WITH {} SELECT {} FROM \"__eidos_ranked\" WHERE \"__eidos_rn\" <= {fetch_limit}",
+                    "WITH {} SELECT {} FROM \"__eidos_ranked\" WHERE \"__eidos_rn\" <= {fetch_limit} ORDER BY {outer_order_sql}",
                     ctes.join(", "),
                     outer_select.join(", ")
                 );
