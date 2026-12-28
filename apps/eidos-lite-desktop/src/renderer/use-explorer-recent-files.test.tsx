@@ -87,6 +87,157 @@ it("threads ignore options through both periods and discards replies from an old
     await act(async () => root.unmount())
   }
 })
+function pagedEntries(count: number, prefix: string) {
+  return Array.from({ length: count }, (_, index) => ({
+    name: `${prefix}${index}.md`,
+    relativePath: `${prefix}${index}.md`,
+    kind: "file" as const,
+    size: 1,
+    modifiedAtMs: 1,
+  }))
+}
+it("keeps loaded Earlier pages when Retry refetches after a failure", async () => {
+  // The main process slices Earlier at a fixed page size; reproduce that
+  // contract so offsets are exercised against real page boundaries.
+  const PAGE_SIZE = 50
+  const allEarlier = pagedEntries(120, "earlier-")
+  let failures = 0
+  const list = vi.fn(async (query: ExplorerFilesQuery) => {
+    if (query.period === "recent") {
+      return {
+        entries: page.entries,
+        earlierCount: allEarlier.length,
+        total: 1,
+        hasMore: false,
+      }
+    }
+    if (query.period === "earlier" && failures > 0) {
+      failures -= 1
+      throw new Error("transient")
+    }
+    return {
+      entries: allEarlier.slice(query.offset, query.offset + PAGE_SIZE),
+      earlierCount: allEarlier.length,
+      total: allEarlier.length,
+      hasMore: query.offset + PAGE_SIZE < allEarlier.length,
+    }
+  })
+  vi.stubGlobal("eidosLite", { listExplorerFiles: list })
+  let current!: ReturnType<typeof useExplorerRecentFiles>
+  function Harness() {
+    current = useExplorerRecentFiles({
+      spaceId: "one",
+      directory: null,
+      filter: [],
+      sort: { by: "name", direction: "ascending" },
+      sinceMs: 0,
+      visible: true,
+      refreshKey: "stable",
+    })
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  try {
+    await act(async () => root.render(<Harness />))
+    await act(async () => current.setExpanded(true))
+    expect(current.earlier).toHaveLength(PAGE_SIZE)
+    await act(async () => current.loadMore())
+    expect(current.earlier).toHaveLength(PAGE_SIZE * 2)
+    // A failing refresh surfaces an error; Retry must restore both pages,
+    // not silently drop back to the first page.
+    failures = 1
+    await act(async () => current.retry())
+    await act(async () => {})
+    await act(async () => {})
+    expect(current.error).toBeTruthy()
+    await act(async () => current.retry())
+    await act(async () => {})
+    await act(async () => {})
+    expect(current.error).toBeUndefined()
+    expect(current.earlier).toHaveLength(PAGE_SIZE * 2)
+    expect(current.earlier[0]!.relativePath).toBe("earlier-0.md")
+    expect(current.earlier.at(-1)!.relativePath).toBe("earlier-99.md")
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+it("keeps the raw next offset when an insertion lands mid-refresh", async () => {
+  const PAGE_SIZE = 50
+  let allEarlier = pagedEntries(120, "earlier-")
+  const offsets: number[] = []
+  let insertAfterFirstRefreshPage = false
+  const list = vi.fn(async (query: ExplorerFilesQuery) => {
+    if (query.period === "recent") {
+      return {
+        entries: page.entries,
+        earlierCount: allEarlier.length,
+        total: 1,
+        hasMore: false,
+      }
+    }
+    offsets.push(query.offset)
+    const result = {
+      entries: allEarlier.slice(query.offset, query.offset + PAGE_SIZE),
+      earlierCount: allEarlier.length,
+      total: allEarlier.length,
+      hasMore: query.offset + PAGE_SIZE < allEarlier.length,
+    }
+    // Insertion between refresh page 1 and 2: the second page now starts
+    // one entry earlier in server coordinates, overlapping page 1 by one.
+    // The deduped list then has 99 entries for a raw offset of 100.
+    if (insertAfterFirstRefreshPage && query.offset === 0) {
+      insertAfterFirstRefreshPage = false
+      allEarlier = [pagedEntries(1, "inserted-")[0]!, ...allEarlier]
+    }
+    return result
+  })
+  vi.stubGlobal("eidosLite", { listExplorerFiles: list })
+  let current!: ReturnType<typeof useExplorerRecentFiles>
+  let refresh = "one"
+  function Harness() {
+    current = useExplorerRecentFiles({
+      spaceId: "one",
+      directory: null,
+      filter: [],
+      sort: { by: "name", direction: "ascending" },
+      sinceMs: 0,
+      visible: true,
+      refreshKey: refresh,
+    })
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  try {
+    await act(async () => root.render(<Harness />))
+    await act(async () => current.setExpanded(true))
+    await act(async () => current.loadMore())
+    expect(current.earlier).toHaveLength(PAGE_SIZE * 2)
+    insertAfterFirstRefreshPage = true
+    offsets.length = 0
+    refresh = "two"
+    await act(async () => root.render(<Harness />))
+    // 100 raw entries fetched, 1 duplicate dropped by the overlap.
+    expect(current.earlier).toHaveLength(PAGE_SIZE * 2 - 1)
+    expect(offsets).toEqual([0, PAGE_SIZE])
+    expect(
+      new Set(current.earlier.map((entry) => entry.relativePath)).size
+    ).toBe(PAGE_SIZE * 2 - 1)
+    // Append resumes at the raw offset 100, not the deduped count 99
+    // (which would re-fetch the last loaded entry as a duplicate).
+    offsets.length = 0
+    await act(async () => current.loadMore())
+    expect(offsets).toEqual([PAGE_SIZE * 2])
+    // Everything except the mid-refresh insertion, which the next full
+    // refresh picks up; crucially no entry is duplicated.
+    expect(current.earlier).toHaveLength(PAGE_SIZE * 2 - 1 + 21)
+    expect(
+      new Set(current.earlier.map((entry) => entry.relativePath)).size
+    ).toBe(PAGE_SIZE * 2 - 1 + 21)
+    expect(current.earlier.at(-1)!.relativePath).toBe("earlier-119.md")
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
 it("keeps ready data on view switches, fetches Earlier only on expansion, and rejects stale Space results", async () => {
   const pending: Array<{
     query: ExplorerFilesQuery

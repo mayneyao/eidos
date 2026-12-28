@@ -619,4 +619,48 @@ describe("eidosFileFeedPlugin", () => {
     await act(async () => externalRoot.unmount())
     external.remove()
   })
+
+  it("does not re-render loaded entries for inline host callbacks", async () => {
+    const getPage = vi.fn(async (offset: number, limit: number) =>
+      page(offset, limit, [firstRow, secondRow], 2)
+    )
+    const getRow = vi.fn(async () => firstRow)
+    const source = {
+      getPage,
+      getRow,
+    } as unknown as EidosFileEditorDataSource
+    const external = document.createElement("div")
+    document.body.appendChild(external)
+    const externalRoot = createRoot(external)
+    // Inline callbacks recreated on every host rerender (e.g. a sidebar
+    // drag in Lite) with the same table snapshot objects.
+    const makeTree = () => (
+      <EidosFileEditorView
+        source={source}
+        table={table}
+        view={view}
+        plugins={[eidosFileFeedPlugin]}
+        onOpenRecord={(rowId) => void rowId}
+        onError={() => {}}
+      />
+    )
+    await act(async () => {
+      externalRoot.render(makeTree())
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(
+      external.querySelectorAll("[data-eidos-file-feed-row]")
+    ).toHaveLength(2)
+    expect(contextMocks.relativeTimeRenders).toBeGreaterThan(0)
+    const loadedRenders = contextMocks.relativeTimeRenders
+    for (let index = 0; index < 3; index++) {
+      await act(async () => {
+        externalRoot.render(makeTree())
+      })
+    }
+    expect(contextMocks.relativeTimeRenders).toBe(loadedRenders)
+    await act(async () => externalRoot.unmount())
+    external.remove()
+  })
 })

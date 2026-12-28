@@ -1,5 +1,5 @@
 import { useEidosFileUI } from "../context"
-import { useCallback, useMemo } from "react"
+import { useCallback, useMemo, useRef } from "react"
 import { eidosFileFeedRowQuery } from "../eidos-file-view-query"
 import { Newspaper } from "lucide-react"
 import type { EidosFileRow } from "@eidos.space/eidos-file"
@@ -48,12 +48,13 @@ function EidosFileFeedRenderer(props: EidosFileViewRendererProps) {
     [source, table.table.id]
   )
   const openRecord = props.onOpenRecord ?? props.onInspectedRowChange
-  const onOpenRecord = useCallback(
-    (row: EidosFileRow) => {
-      openRecord?.(String(row._id))
-    },
-    [openRecord]
-  )
+  // Hosts pass inline open callbacks; keep the identity handed to the
+  // memoized Feed view stable and dispatch through the latest callback.
+  const openRecordRef = useRef(openRecord)
+  openRecordRef.current = openRecord
+  const onOpenRecord = useCallback((row: EidosFileRow) => {
+    openRecordRef.current?.(String(row._id))
+  }, [])
 
   if (!view) return null
   return (
