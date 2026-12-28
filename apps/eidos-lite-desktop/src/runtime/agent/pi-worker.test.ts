@@ -37,6 +37,14 @@ const sessionTools = [
   "session_send",
   "subagent",
 ]
+// Sorted tool-name lists place space_transcribe between session_send and
+// subagent; normal (non-inspection) runs advertise it, inspection-only and
+// delegated runs do not.
+const sessionToolsWithTranscribe = [
+  ...sessionTools.slice(0, 4),
+  "space_transcribe",
+  "subagent",
+]
 
 it("rejects renderer attempts to override session paths or exceed attachment bounds", () => {
   const image = { type: "image" as const, mimeType: "image/png", data: "YWJj" }
@@ -572,7 +580,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "hexis_query",
       "ls",
       "read",
-      ...sessionTools,
+      ...sessionToolsWithTranscribe,
     ])
     expect(requests[0]).not.toContain("private notes")
     const basePrompt = JSON.parse(requests[0]).messages[0].content
@@ -697,7 +705,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "ls",
       "organize",
       "read",
-      ...sessionTools,
+      ...sessionToolsWithTranscribe,
       "write",
     ])
     const orphan = new PiAgent(dir, dir, (e) => events.push(e))
@@ -740,7 +748,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "hexis_query",
       "ls",
       "read",
-      ...sessionTools,
+      ...sessionToolsWithTranscribe,
     ])
     expect(events).toContainEqual({ type: "stopped" })
     expect(events.at(-1)).toMatchObject({ type: "ready" })
@@ -765,7 +773,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "hexis_query",
       "ls",
       "read",
-      ...sessionTools,
+      ...sessionToolsWithTranscribe,
     ])
     const first = events.at(-1)
     if (first?.type !== "ready") throw Error("Expected built plugin")
@@ -844,7 +852,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "hexis_query",
       "ls",
       "read",
-      ...sessionTools,
+      ...sessionToolsWithTranscribe,
     ])
     expect(events.at(-1)).toMatchObject({
       capabilities: {
@@ -1105,7 +1113,7 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
       "hexis_query",
       "ls",
       "read",
-      ...sessionTools,
+      ...sessionToolsWithTranscribe,
     ])
     expect(events.at(-1)).toMatchObject({ type: "ready", skill: "pite:eidos" })
     await agent.run(
@@ -1184,7 +1192,9 @@ it("streams through Pi, scopes attachments to a single turn and reopens Space hi
     const inspectionTools = tableRequest.tools.filter(
       (tool: { function: { name: string } }) =>
         !sessionTools.includes(tool.function.name) &&
-        tool.function.name !== "generate_image"
+        tool.function.name !== "generate_image" &&
+        // Inspection-only subagents cannot call space_transcribe.
+        tool.function.name !== "space_transcribe"
     )
     expect(JSON.parse(requests[before + 1]).tools).toEqual(inspectionTools)
     expect(requests[before + 2]).toContain("A sample")

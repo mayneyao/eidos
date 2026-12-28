@@ -1,6 +1,7 @@
 import {
   spaceTools,
   inspection,
+  ASR_TOOLS,
   workspace,
   type ReadWindow,
 } from "./pi-space-tools"
@@ -519,6 +520,7 @@ export class PiAgent {
     const reserved = new Set([
       ...pluginTools.map((tool) => tool.name),
       ...inspection,
+      ...ASR_TOOLS,
       ...workspace,
       "build_plugin",
       "edit_plugin",
@@ -2109,6 +2111,7 @@ export class PiAgent {
         session.setActiveToolsByName([
           ...(skills.delegated ? [] : [...collaboration, "generate_image"]),
           ...inspection,
+          ...(skills.delegated ? [] : ASR_TOOLS),
           ...(this.writable ? workspace : []),
           ...(this.full ? ["bash"] : []),
           ...(this.allowPlugin ? ["build_plugin", "edit_plugin"] : []),
