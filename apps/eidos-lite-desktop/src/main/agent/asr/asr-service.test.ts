@@ -200,6 +200,87 @@ describe("AsrService", () => {
     expect(Array.from(reconstructed)).toEqual(Array.from(expected))
   })
 
+  it("serializes concurrent pushes so native calls stay in order", async () => {
+    const { service, pushMock } = await setupFixture()
+    const started = await service.startLiveSession({ language: "zh" }, 7)
+    let releaseFirst!: (value: string) => void
+    pushMock.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseFirst = resolve
+        })
+    )
+    const first = service.pushLiveAudio(
+      started.sessionId,
+      new Float32Array([1])
+    )
+    const second = service.pushLiveAudio(
+      started.sessionId,
+      new Float32Array([2])
+    )
+    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1))
+    releaseFirst(JSON.stringify({ committedText: "a" }))
+    await expect(first).resolves.toMatchObject({ committedText: "a" })
+    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(2))
+    await expect(second).resolves.toMatchObject({ committedText: "你好" })
+    service.cancelLiveSession(started.sessionId)
+  })
+
+  it("queued push after cancel never reaches the native handle", async () => {
+    const { service, pushMock, closeMock } = await setupFixture()
+    const started = await service.startLiveSession({ language: "zh" }, 8)
+    let releaseFirst!: (value: string) => void
+    pushMock.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseFirst = resolve
+        })
+    )
+    const first = service.pushLiveAudio(
+      started.sessionId,
+      new Float32Array([1])
+    )
+    const queued = service.pushLiveAudio(
+      started.sessionId,
+      new Float32Array([2])
+    )
+    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1))
+    service.cancelLiveSession(started.sessionId)
+    expect(closeMock).toHaveBeenCalled()
+    releaseFirst(JSON.stringify({ committedText: "late" }))
+    await expect(first).resolves.toMatchObject({ committedText: "late" })
+    await expect(queued).rejects.toThrow(/no longer active/)
+    expect(pushMock).toHaveBeenCalledTimes(1)
+    await expect(service.finishLiveSession(started.sessionId)).rejects.toThrow(
+      /no longer active/
+    )
+  })
+
+  it("finish waits for an in-flight push before finishing", async () => {
+    const { service, pushMock, finishMock } = await setupFixture()
+    const started = await service.startLiveSession({ language: "zh" }, 9)
+    let releaseFirst!: (value: string) => void
+    pushMock.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseFirst = resolve
+        })
+    )
+    const first = service.pushLiveAudio(
+      started.sessionId,
+      new Float32Array([1])
+    )
+    const finishing = service.finishLiveSession(started.sessionId)
+    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1))
+    expect(finishMock).not.toHaveBeenCalled()
+    releaseFirst(JSON.stringify({ committedText: "a" }))
+    await expect(first).resolves.toMatchObject({ committedText: "a" })
+    await expect(finishing).resolves.toMatchObject({
+      replacedText: "你好，世界。",
+    })
+    expect(finishMock).toHaveBeenCalledTimes(1)
+  })
+
   it("persists defaultLanguage and rejects live session when not configured", async () => {
     const { service } = await setupFixture()
     const cleared = await service.setDefaultLanguage(null)
@@ -209,5 +290,16 @@ describe("AsrService", () => {
     )
     const setZh = await service.setDefaultLanguage("zh")
     expect(setZh.defaultLanguage).toBe("zh")
+  })
+
+  it("removing the default pack clears the configured default language", async () => {
+    const { service, spaceRoot } = await setupFixture()
+    await service.setDefaultLanguage("zh")
+    const status = await service.removePack("zh")
+    expect(status.installedPacks).not.toContain("zh")
+    expect(status.defaultLanguage).toBeNull()
+    await expect(
+      fs.stat(path.join(spaceRoot, "..", "home", "models", "tinyasr", "zh.tzf"))
+    ).rejects.toThrow()
   })
 })

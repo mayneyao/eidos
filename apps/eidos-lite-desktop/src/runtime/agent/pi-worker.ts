@@ -434,6 +434,7 @@ export class PiAgent {
       }),
       ...asrTools({
         request: (payload, signal) => this.request(payload, signal),
+        writable: () => !inspectionOnly,
       }),
     ]
   }

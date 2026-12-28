@@ -1341,6 +1341,7 @@ export class PluginService {
             "fs.stream.openWrite",
             "fs.stream.write",
             "fs.stream.commit",
+            "fs.stream.abort",
             "fs.delete",
             "fs.rename",
             "filemeta.patch",

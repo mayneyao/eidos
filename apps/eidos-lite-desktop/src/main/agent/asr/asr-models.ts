@@ -82,8 +82,23 @@ export class AsrModelManager {
 
   async removePack(packId: string): Promise<AsrStatus> {
     const pack = ASR_LANGUAGE_PACKS.find((item) => item.id === packId)
-    if (pack) {
-      await fs.rm(this.assetPath(pack), { force: true }).catch(() => {})
+    if (!pack) {
+      return this.getStatus()
+    }
+    // Wait for any in-flight download of this pack to settle before deleting,
+    // otherwise the download's rename can resurrect the file after removal.
+    const inflight = this.inflight.get(pack.id)
+    if (inflight) {
+      await inflight.promise.catch(() => undefined)
+    }
+    await fs.rm(this.assetPath(pack), { force: true }).catch(() => {})
+    const defaultLanguage = await this.getDefaultLanguage()
+    if (
+      defaultLanguage &&
+      resolvePackForLanguage(defaultLanguage, await this.getInstalledPackIds())
+        .pack.id === pack.id
+    ) {
+      await this.setDefaultLanguage(null).catch(() => undefined)
     }
     return this.getStatus()
   }

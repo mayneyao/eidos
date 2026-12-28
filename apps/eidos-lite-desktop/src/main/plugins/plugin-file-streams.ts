@@ -55,6 +55,8 @@ interface ReadStreamEntry {
   position: number
   end: number
   lastActive: number
+  busy: boolean
+  closing: boolean
 }
 
 interface WriteStreamEntry {
@@ -68,27 +70,74 @@ interface WriteStreamEntry {
   handle: fs.FileHandle
   bytesWritten: number
   lastActive: number
+  busy: boolean
+  closing: boolean
 }
 
 type StreamEntry = ReadStreamEntry | WriteStreamEntry
+
+async function writeFully(
+  handle: fs.FileHandle,
+  buffer: Buffer,
+  position: number
+): Promise<number> {
+  let written = 0
+  while (written < buffer.byteLength) {
+    const { bytesWritten } = await handle.write(
+      buffer,
+      written,
+      buffer.byteLength - written,
+      position + written
+    )
+    if (bytesWritten <= 0) {
+      throw new PluginError("IO_ERROR", "File write made no progress")
+    }
+    written += bytesWritten
+  }
+  return written
+}
+
+function isValidBase64(data: string): boolean {
+  if (data.length % 4 !== 0) return false
+  let padding = 0
+  for (let i = data.length - 1; i >= 0 && data[i] === "="; i--) {
+    if (++padding > 2) return false
+  }
+  const end = data.length - padding
+  for (let i = 0; i < end; i++) {
+    const code = data.charCodeAt(i)
+    const valid =
+      (code >= 65 && code <= 90) ||
+      (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) ||
+      code === 43 ||
+      code === 47
+    if (!valid) return false
+  }
+  return true
+}
 
 export class PluginFileStreams {
   private readonly streams = new Map<string, StreamEntry>()
   private readonly sweepTimer: ReturnType<typeof setInterval>
   private readonly maxStreamsPerOwner: number
   private readonly maxWriteTotalBytes: number
+  private readonly idleTtlMs: number
 
   constructor(options?: {
     maxStreamsPerOwner?: number
     maxWriteTotalBytes?: number
+    idleTtlMs?: number
+    sweepIntervalMs?: number
   }) {
     this.maxStreamsPerOwner =
       options?.maxStreamsPerOwner ?? MAX_PLUGIN_STREAMS_PER_OWNER
     this.maxWriteTotalBytes =
       options?.maxWriteTotalBytes ?? MAX_PLUGIN_WRITE_TOTAL_BYTES
+    this.idleTtlMs = options?.idleTtlMs ?? IDLE_TTL_MS
     this.sweepTimer = setInterval(() => {
       this.sweepIdle()
-    }, SWEEP_INTERVAL_MS)
+    }, options?.sweepIntervalMs ?? SWEEP_INTERVAL_MS)
     this.sweepTimer.unref?.()
   }
 
@@ -128,6 +177,38 @@ export class PluginFileStreams {
     return entry as Extract<StreamEntry, { kind: K }>
   }
 
+  private claimEntry<K extends StreamEntry["kind"]>(
+    kind: K,
+    owner: number,
+    ticket: string,
+    streamId: string
+  ): Extract<StreamEntry, { kind: K }> {
+    const entry = this.getEntry(kind, owner, ticket, streamId)
+    if (entry.closing) {
+      throw new PluginError("INSTANCE_CLOSED", "File stream is closed")
+    }
+    if (entry.busy) {
+      throw new PluginError("BUSY", "File stream operation already in progress")
+    }
+    entry.busy = true
+    return entry
+  }
+
+  private releaseEntry(entry: StreamEntry): void {
+    entry.busy = false
+    entry.lastActive = Date.now()
+    if (entry.closing) void this.cleanupEntry(entry)
+  }
+
+  private closeEntryNow(id: string, entry: StreamEntry): void {
+    this.streams.delete(id)
+    if (entry.busy) {
+      entry.closing = true
+    } else {
+      void this.cleanupEntry(entry)
+    }
+  }
+
   private async cleanupEntry(entry: StreamEntry): Promise<void> {
     await entry.handle.close().catch(() => {})
     if (entry.kind === "write") {
@@ -138,7 +219,7 @@ export class PluginFileStreams {
   private sweepIdle(): void {
     const now = Date.now()
     for (const [id, entry] of this.streams) {
-      if (now - entry.lastActive > IDLE_TTL_MS) {
+      if (!entry.busy && now - entry.lastActive > this.idleTtlMs) {
         this.streams.delete(id)
         void this.cleanupEntry(entry)
       }
@@ -189,6 +270,7 @@ export class PluginFileStreams {
       const opened = await handle.stat()
       if (
         !opened.isFile() ||
+        opened.nlink !== 1 ||
         opened.dev !== stats.dev ||
         opened.ino !== stats.ino
       ) {
@@ -215,6 +297,8 @@ export class PluginFileStreams {
         position: safeStart,
         end: safeEnd,
         lastActive: Date.now(),
+        busy: false,
+        closing: false,
       })
       return { streamId, size: safeEnd - safeStart }
     } catch (error) {
@@ -229,35 +313,41 @@ export class PluginFileStreams {
     streamId: string,
     maxBytes?: number
   ): Promise<{ data: string; done: boolean }> {
-    const entry = this.getEntry("read", owner, ticket, streamId)
-    const remaining = entry.end - entry.position
-    if (remaining <= 0) {
-      this.streams.delete(streamId)
-      await entry.handle.close().catch(() => {})
-      return { data: "", done: true }
-    }
-    const requested =
-      typeof maxBytes === "number" && Number.isFinite(maxBytes) && maxBytes > 0
-        ? Math.min(Math.trunc(maxBytes), MAX_PLUGIN_READ_CHUNK_BYTES)
-        : MAX_PLUGIN_READ_CHUNK_BYTES
-    const toRead = Math.min(requested, remaining)
-    const buffer = Buffer.allocUnsafe(toRead)
-    const { bytesRead } = await entry.handle.read(
-      buffer,
-      0,
-      toRead,
-      entry.position
-    )
-    entry.position += bytesRead
-    const done = bytesRead === 0 || entry.position >= entry.end
-    if (done) {
-      this.streams.delete(streamId)
-      await entry.handle.close().catch(() => {})
-    }
-    return {
-      data:
-        bytesRead > 0 ? buffer.subarray(0, bytesRead).toString("base64") : "",
-      done,
+    const entry = this.claimEntry("read", owner, ticket, streamId)
+    try {
+      const remaining = entry.end - entry.position
+      if (remaining <= 0) {
+        this.streams.delete(streamId)
+        await entry.handle.close().catch(() => {})
+        return { data: "", done: true }
+      }
+      const requested =
+        typeof maxBytes === "number" &&
+        Number.isFinite(maxBytes) &&
+        maxBytes > 0
+          ? Math.min(Math.trunc(maxBytes), MAX_PLUGIN_READ_CHUNK_BYTES)
+          : MAX_PLUGIN_READ_CHUNK_BYTES
+      const toRead = Math.min(requested, remaining)
+      const buffer = Buffer.allocUnsafe(toRead)
+      const { bytesRead } = await entry.handle.read(
+        buffer,
+        0,
+        toRead,
+        entry.position
+      )
+      entry.position += bytesRead
+      const done = bytesRead === 0 || entry.position >= entry.end
+      if (done) {
+        this.streams.delete(streamId)
+        await entry.handle.close().catch(() => {})
+      }
+      return {
+        data:
+          bytesRead > 0 ? buffer.subarray(0, bytesRead).toString("base64") : "",
+        done,
+      }
+    } finally {
+      this.releaseEntry(entry)
     }
   }
 
@@ -273,6 +363,11 @@ export class PluginFileStreams {
       entry.owner !== owner ||
       entry.ticket !== ticket
     ) {
+      return
+    }
+    if (entry.busy) {
+      entry.closing = true
+      this.streams.delete(streamId)
       return
     }
     this.streams.delete(streamId)
@@ -327,8 +422,12 @@ export class PluginFileStreams {
               offset
             )
             if (bytesRead === 0) break
-            await handle.write(copyBuf, 0, bytesRead, offset)
-            offset += bytesRead
+            const written = await writeFully(
+              handle,
+              copyBuf.subarray(0, bytesRead),
+              offset
+            )
+            offset += written
           }
           bytesWritten = offset
         } finally {
@@ -347,6 +446,8 @@ export class PluginFileStreams {
         handle,
         bytesWritten,
         lastActive: Date.now(),
+        busy: false,
+        closing: false,
       })
       return { streamId }
     } catch (error) {
@@ -362,23 +463,40 @@ export class PluginFileStreams {
     streamId: string,
     base64Data: string
   ): Promise<void> {
-    const entry = this.getEntry("write", owner, ticket, streamId)
-    const chunk = Buffer.from(base64Data, "base64")
-    if (chunk.byteLength > MAX_PLUGIN_WRITE_CHUNK_BYTES) {
-      throw new PluginError(
-        "INVALID_REQUEST",
-        "Stream write chunk exceeds 2 MiB limit"
-      )
-    }
-    if (entry.bytesWritten + chunk.byteLength > this.maxWriteTotalBytes) {
-      throw new PluginError(
-        "INVALID_REQUEST",
-        "Stream write exceeds 512 MiB limit"
-      )
-    }
-    if (chunk.byteLength > 0) {
-      await entry.handle.write(chunk, 0, chunk.byteLength, entry.bytesWritten)
-      entry.bytesWritten += chunk.byteLength
+    const entry = this.claimEntry("write", owner, ticket, streamId)
+    try {
+      const maxEncodedLength = Math.ceil(MAX_PLUGIN_WRITE_CHUNK_BYTES / 3) * 4
+      if (base64Data.length > maxEncodedLength) {
+        throw new PluginError(
+          "INVALID_REQUEST",
+          "Stream write chunk exceeds 2 MiB limit"
+        )
+      }
+      if (!isValidBase64(base64Data)) {
+        throw new PluginError("INVALID_REQUEST", "Invalid base64 stream data")
+      }
+      const chunk = Buffer.from(base64Data, "base64")
+      if (chunk.byteLength > MAX_PLUGIN_WRITE_CHUNK_BYTES) {
+        throw new PluginError(
+          "INVALID_REQUEST",
+          "Stream write chunk exceeds 2 MiB limit"
+        )
+      }
+      if (entry.bytesWritten + chunk.byteLength > this.maxWriteTotalBytes) {
+        throw new PluginError(
+          "INVALID_REQUEST",
+          "Stream write exceeds 512 MiB limit"
+        )
+      }
+      if (chunk.byteLength > 0) {
+        entry.bytesWritten += await writeFully(
+          entry.handle,
+          chunk,
+          entry.bytesWritten
+        )
+      }
+    } finally {
+      this.releaseEntry(entry)
     }
   }
 
@@ -387,12 +505,24 @@ export class PluginFileStreams {
     ticket: string,
     streamId: string
   ): Promise<void> {
-    const entry = this.getEntry("write", owner, ticket, streamId)
+    const entry = this.claimEntry("write", owner, ticket, streamId)
     this.streams.delete(streamId)
     try {
       await entry.handle.close()
-      await resolvePluginFile(entry.root, entry.relativePath)
-      await fs.rename(entry.tempPath, entry.targetPath)
+      const resolved = await resolvePluginFile(entry.root, entry.relativePath)
+      if (resolved.fullPath !== entry.targetPath) {
+        throw new PluginError(
+          "PERMISSION_DENIED",
+          "File target changed during write"
+        )
+      }
+      if (resolved.stats && resolved.stats.nlink !== 1) {
+        throw new PluginError(
+          "PERMISSION_DENIED",
+          "File target changed during write"
+        )
+      }
+      await fs.rename(entry.tempPath, resolved.fullPath)
     } catch (error) {
       await fs.unlink(entry.tempPath).catch(() => {})
       throw error
@@ -413,6 +543,11 @@ export class PluginFileStreams {
     ) {
       return
     }
+    if (entry.busy) {
+      entry.closing = true
+      this.streams.delete(streamId)
+      return
+    }
     this.streams.delete(streamId)
     await this.cleanupEntry(entry)
   }
@@ -420,8 +555,7 @@ export class PluginFileStreams {
   closeTicket(owner: number, ticket: string): void {
     for (const [id, entry] of this.streams) {
       if (entry.owner === owner && entry.ticket === ticket) {
-        this.streams.delete(id)
-        void this.cleanupEntry(entry)
+        this.closeEntryNow(id, entry)
       }
     }
   }
@@ -429,8 +563,7 @@ export class PluginFileStreams {
   closeOwner(owner: number): void {
     for (const [id, entry] of this.streams) {
       if (entry.owner === owner) {
-        this.streams.delete(id)
-        void this.cleanupEntry(entry)
+        this.closeEntryNow(id, entry)
       }
     }
   }
@@ -438,8 +571,7 @@ export class PluginFileStreams {
   dispose(): void {
     clearInterval(this.sweepTimer)
     for (const [id, entry] of this.streams) {
-      this.streams.delete(id)
-      void this.cleanupEntry(entry)
+      this.closeEntryNow(id, entry)
     }
   }
 }

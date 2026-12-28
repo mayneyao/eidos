@@ -134,6 +134,9 @@ jobs:
       - name: Prepare native file runtime
         run: pnpm --filter "@eidos.space/eidos-lite-desktop" prepare:file-runtime
 
+      - name: Prepare ASR native addon
+        run: pnpm --filter "@eidos.space/eidos-lite-desktop" prepare:asr
+
       - name: Verify clone validation is read-only
         env:
           EIDOS_LITE_CROSS_PLATFORM_FIXTURE: ${{ runner.temp }}/eidos-lite-clone-fixture
@@ -371,6 +374,7 @@ jobs:
       - name: Compare desktop runtime implementations against the shared fixtures
         run: |
           cargo test -p eidos-file-runtime --locked
+          cargo test -p eidos-asr-napi --locked
           node scripts/run-electron-node.mjs tests/runtime-conformance/run-js.mjs --backend=js
           node scripts/run-electron-node.mjs tests/runtime-conformance/run-js.mjs --backend=rust
 

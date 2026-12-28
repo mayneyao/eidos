@@ -54,6 +54,11 @@ const inheritedResources = [
     filter: ["eidos-file-runtime.node"],
   },
   {
+    from: "resources/asr",
+    to: "asr",
+    filter: ["eidos-asr.node"],
+  },
+  {
     from: "resources/plugin-sandbox",
     to: "plugin-sandbox",
     filter: ["plugin-sandbox", "plugin-sandbox.exe"],

@@ -9,6 +9,8 @@ interface AsrHost {
     payload: Omit<TranscribeRequest, "id">,
     signal?: AbortSignal
   ) => Promise<string>
+  /** False for inspection-only runs: transcription downloads models. */
+  writable?: () => boolean
 }
 
 function audioFilePath(input: string): string {
@@ -45,6 +47,11 @@ export function asrTools(host: AsrHost) {
       ),
     }),
     execute: async (_id, args, signal) => {
+      if (host.writable && !host.writable()) {
+        throw Error(
+          "PERMISSION_DENIED: Transcription is unavailable in inspection-only runs"
+        )
+      }
       const normalized = audioFilePath(args.path)
       const result = await host.request(
         {

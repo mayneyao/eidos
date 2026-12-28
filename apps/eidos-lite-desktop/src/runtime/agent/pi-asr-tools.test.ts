@@ -63,4 +63,19 @@ describe("pi-asr-tools", () => {
     }
     expect(request).not.toHaveBeenCalled()
   })
+
+  it("rejects transcription in inspection-only runs without calling the host", async () => {
+    const request = vi.fn()
+    const [tool] = asrTools({ request, writable: () => false })
+    await expect(
+      tool.execute(
+        "call-ro",
+        { path: "recordings/demo.mp3" },
+        undefined,
+        undefined,
+        undefined as never
+      )
+    ).rejects.toThrow(/PERMISSION_DENIED/)
+    expect(request).not.toHaveBeenCalled()
+  })
 })

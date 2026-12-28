@@ -571,3 +571,44 @@ it("configures and downloads the default local speech model in Settings -> Model
     await act(async () => root.unmount())
   }
 })
+
+it("prefers the installed English pack over the first matching pack", async () => {
+  const { root, host } = mount()
+  const enEsItPt = {
+    id: "en-es-it-pt",
+    label: "English / ES / IT / PT",
+    languages: ["en", "es", "it", "pt"],
+    approxBytes: 32_201_841,
+    installed: false,
+  }
+  const enRuUk = {
+    id: "en-ru-uk",
+    label: "English / RU / UK",
+    languages: ["en", "ru", "uk"],
+    approxBytes: 33_400_935,
+    installed: true,
+  }
+  vi.stubGlobal("eidosLite", {
+    piProviders: vi.fn(async () => ({ providers: [] })),
+    piAsrStatus: vi.fn(async () => ({
+      modelsDir: "/tmp/tinyasr",
+      totalBytes: 0,
+      defaultLanguage: "en",
+      vadInstalled: false,
+      lidInstalled: false,
+      paraInstalled: false,
+      installedPacks: ["en-ru-uk"],
+      availablePacks: [enEsItPt, enRuUk],
+    })),
+    onPiAsrProgress: () => () => {},
+  })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    expect(host.textContent).toContain("Installed · Offline")
+    expect(host.querySelector(".model-speech-meta button")?.textContent).toBe(
+      "Remove"
+    )
+  } finally {
+    await act(async () => root.unmount())
+  }
+})

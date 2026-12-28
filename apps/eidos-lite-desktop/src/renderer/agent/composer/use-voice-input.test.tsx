@@ -341,4 +341,119 @@ describe("useVoiceInput", () => {
       host.remove()
     }
   })
+
+  it("stale cancelled start cannot clobber a restarted recording", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+
+    type StartResult = { sessionId: string; language: string; chunkMs: number }
+    let resolveFirstStart!: (value: StartResult) => void
+    const piAsrSessionStart = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<StartResult>((resolve) => {
+            resolveFirstStart = resolve
+          })
+      )
+      .mockResolvedValueOnce({
+        sessionId: "sess-2",
+        language: "en",
+        chunkMs: 320,
+      })
+    const piAsrSessionCancel = vi.fn(async () => {})
+    vi.stubGlobal("eidosLite", {
+      piAsrSessionStart,
+      piAsrSessionPush: vi.fn(async () => ({
+        committedText: "",
+        openText: "",
+        tailText: "",
+        hasPartial: false,
+        clearPartial: false,
+      })),
+      piAsrSessionFinish: vi.fn(async () => ({
+        committedText: "",
+        openText: "",
+        tailText: "",
+        hasPartial: false,
+        clearPartial: true,
+        replacedText: "Second take.",
+      })),
+      piAsrSessionCancel,
+      onPiAsrProgress: () => () => {},
+    })
+
+    const getUserMedia = vi.fn(async () => ({
+      getTracks: () => [{ stop: vi.fn() }],
+    }))
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    })
+
+    class FakeAudioContext {
+      sampleRate = 16_000
+      destination = {}
+      createMediaStreamSource() {
+        return { connect: vi.fn() }
+      }
+      createScriptProcessor() {
+        return { onaudioprocess: null, connect: vi.fn(), disconnect: vi.fn() }
+      }
+      close = vi.fn(async () => {})
+    }
+    vi.stubGlobal("AudioContext", FakeAudioContext)
+
+    const committed: string[] = []
+    let latest!: ReturnType<typeof useVoiceInput>
+    function Harness() {
+      latest = useVoiceInput({
+        onCommitText: (text) => committed.push(text),
+      })
+      return null
+    }
+
+    const host = document.body.appendChild(document.createElement("div"))
+    const root = createRoot(host)
+    try {
+      await act(async () => root.render(<Harness />))
+
+      let firstStart!: Promise<void>
+      await act(async () => {
+        firstStart = latest.start()
+      })
+      expect(latest.status).toBe("starting")
+
+      await act(async () => {
+        latest.cancel()
+      })
+      expect(latest.status).toBe("idle")
+
+      await act(async () => {
+        resolveFirstStart({
+          sessionId: "sess-1",
+          language: "en",
+          chunkMs: 320,
+        })
+        await firstStart
+      })
+      expect(piAsrSessionCancel).toHaveBeenCalledWith("sess-1")
+      expect(getUserMedia).not.toHaveBeenCalled()
+      expect(latest.status).toBe("idle")
+
+      await act(async () => {
+        await latest.start()
+      })
+      expect(latest.status).toBe("recording")
+      expect(getUserMedia).toHaveBeenCalledOnce()
+
+      await act(async () => {
+        await latest.stop()
+      })
+      expect(latest.status).toBe("idle")
+      expect(committed).toEqual(["Second take."])
+    } finally {
+      await act(async () => root.unmount())
+      host.remove()
+    }
+  })
 })

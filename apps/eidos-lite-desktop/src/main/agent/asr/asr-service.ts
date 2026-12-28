@@ -74,6 +74,9 @@ interface ActiveLiveSession {
   handle: NativeLiveSessionHandle
   webContentsId?: number
   language: string
+  queue: Promise<void>
+  closed: boolean
+  finishStarted: boolean
 }
 
 export interface AsrServiceOptions {
@@ -86,6 +89,7 @@ export interface AsrServiceOptions {
 
 const MAX_CACHED_MODELS = 2
 const MAX_CONCURRENT_TRANSCRIPTIONS = 2
+const MAX_LIVE_SESSIONS = 4
 
 const AUDIO_EXT_BY_MIME: Record<string, string> = {
   "audio/wav": ".wav",
@@ -458,11 +462,20 @@ export function createAsrService(options: AsrServiceOptions): AsrService {
         phrases.length ? phrases : null
       )
       const sessionId = randomUUID()
+      if (liveSessions.size >= MAX_LIVE_SESSIONS) {
+        handle.close()
+        throw new Error(
+          "BUSY: Too many active voice input sessions; finish or cancel one first."
+        )
+      }
       liveSessions.set(sessionId, {
         id: sessionId,
         handle,
         webContentsId,
         language: handle.lang(),
+        queue: Promise.resolve(),
+        closed: false,
+        finishStarted: false,
       })
       return {
         sessionId,
@@ -480,8 +493,25 @@ export function createAsrService(options: AsrServiceOptions): AsrService {
         throw new Error("Voice input session is no longer active.")
       }
       const samples = normalizeFloat32Pcm(pcm)
-      const raw = await entry.handle.push(samples)
-      return JSON.parse(raw) as AsrLiveStepResult
+      // A push issued after finish started is rejected; pushes already
+      // queued when finish/cancel is called keep their original ordering.
+      if (entry.finishStarted) {
+        throw new Error("Voice input session is no longer active.")
+      }
+      // Serialize pushes per session: the native AsyncTask pool can run
+      // concurrent pushes out of order, corrupting the audio stream.
+      const task = entry.queue.then(async () => {
+        if (entry.closed) {
+          throw new Error("Voice input session is no longer active.")
+        }
+        const raw = await entry.handle.push(samples)
+        return JSON.parse(raw) as AsrLiveStepResult
+      })
+      entry.queue = task.then(
+        () => undefined,
+        () => undefined
+      )
+      return task
     },
 
     async finishLiveSession(sessionId: string): Promise<AsrLiveStepResult> {
@@ -489,19 +519,32 @@ export function createAsrService(options: AsrServiceOptions): AsrService {
       if (!entry) {
         throw new Error("Voice input session is no longer active.")
       }
-      liveSessions.delete(sessionId)
-      try {
-        const raw = await entry.handle.finish()
-        return JSON.parse(raw) as AsrLiveStepResult
-      } finally {
-        entry.handle.close()
+      if (entry.finishStarted) {
+        throw new Error("Voice input session is finishing.")
       }
+      entry.finishStarted = true
+      liveSessions.delete(sessionId)
+      const task = entry.queue.then(async () => {
+        try {
+          const raw = await entry.handle.finish()
+          return JSON.parse(raw) as AsrLiveStepResult
+        } finally {
+          entry.closed = true
+          entry.handle.close()
+        }
+      })
+      entry.queue = task.then(
+        () => undefined,
+        () => undefined
+      )
+      return task
     },
 
     cancelLiveSession(sessionId: string): void {
       const entry = liveSessions.get(sessionId)
       if (!entry) return
       liveSessions.delete(sessionId)
+      entry.closed = true
       entry.handle.close()
     },
 
@@ -509,6 +552,7 @@ export function createAsrService(options: AsrServiceOptions): AsrService {
       for (const [id, entry] of liveSessions) {
         if (entry.webContentsId === webContentsId) {
           liveSessions.delete(id)
+          entry.closed = true
           entry.handle.close()
         }
       }
@@ -516,6 +560,7 @@ export function createAsrService(options: AsrServiceOptions): AsrService {
 
     dispose(): void {
       for (const entry of liveSessions.values()) {
+        entry.closed = true
         entry.handle.close()
       }
       liveSessions.clear()

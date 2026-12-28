@@ -749,7 +749,7 @@
       "packages/plugin-runtime/src/file-hook-vm.js": "4ae9bb56c38ae0ce629bb85ff070d94a9493698c6fa5838349e01f8ddb53a8aa",
       "packages/plugin-runtime/src/file-hooks.test.ts": "323360778ee5ac7cebfd2da2e3c242873f363fb8a15256009372487eef328d3a",
       "packages/plugin-runtime/src/file-hooks.ts": "b645135fd07d17c5f2e36ee5aca106004472cd24a4ad4503b5942a76e3b8153f",
-      "packages/plugin-runtime/src/file-stream-sandbox.test.ts": "b19f883276ca73eb6e0e3a86da84b4667b4d3efdae00463f69afb67aed339a6f",
+      "packages/plugin-runtime/src/file-stream-sandbox.test.ts": "a1ee17f901dd7b7443d2913a544826f1199436a11eedde9498cc66575ddb88b0",
       "packages/plugin-runtime/src/file-templates.test.ts": "c6cf267ea1853b3375491c60213667fad130d05d6076574bcfe70a63e093692b",
       "packages/plugin-runtime/src/filemeta-sandbox.test.ts": "d63d8a3dcfd16ecde6951928c3acc046810f9f16ec06d4a7a22d0c6d62278c05",
       "packages/plugin-runtime/src/guest-i18n.d.ts": "7a84e7b6237a8b3e980789a9c8c5526bc630405fe30db81271280724319b9994",

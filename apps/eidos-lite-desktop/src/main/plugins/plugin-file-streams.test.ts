@@ -106,4 +106,66 @@ describe("PluginFileStreams", () => {
     const reopened = await streams.openRead(1, "t1", root, "a.bin")
     expect(reopened.streamId).toBeTruthy()
   })
+
+  it("rejects invalid base64 and concurrent writes on the same stream", async () => {
+    const root = await makeRoot()
+    const streams = new PluginFileStreams()
+    instances.push(streams)
+
+    const { streamId } = await streams.openWrite(1, "t1", root, "out.txt")
+    await expect(
+      streams.write(1, "t1", streamId, "!!not-base64!!")
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST" })
+    // Oversize payloads are rejected on encoded length before decoding/allocation
+    await expect(
+      streams.write(1, "t1", streamId, "A".repeat(4 * 1024 * 1024))
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST" })
+
+    const first = streams.write(
+      1,
+      "t1",
+      streamId,
+      Buffer.from("first").toString("base64")
+    )
+    const second = streams.write(
+      1,
+      "t1",
+      streamId,
+      Buffer.from("second").toString("base64")
+    )
+    const settled = await Promise.allSettled([first, second])
+    expect(settled[0]?.status).toBe("fulfilled")
+    expect(settled[1]?.status).toBe("rejected")
+    expect(
+      settled[1]?.status === "rejected" ? settled[1].reason : undefined
+    ).toMatchObject({ code: "BUSY" })
+
+    await streams.commitWrite(1, "t1", streamId)
+    expect(await fs.readFile(path.join(root, "out.txt"), "utf8")).toBe("first")
+  })
+
+  it("rejects commit when the target was replaced by a symlink", async () => {
+    const root = await makeRoot()
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-pfs-out-"))
+    dirs.push(await fs.realpath(outside))
+    const outsideFile = path.join(outside, "secret.txt")
+    await fs.writeFile(outsideFile, "secret")
+    const streams = new PluginFileStreams()
+    instances.push(streams)
+
+    const { streamId } = await streams.openWrite(1, "t1", root, "out.txt")
+    await streams.write(
+      1,
+      "t1",
+      streamId,
+      Buffer.from("payload").toString("base64")
+    )
+    await fs.symlink(outsideFile, path.join(root, "out.txt"))
+
+    await expect(streams.commitWrite(1, "t1", streamId)).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    })
+    expect(await fs.readFile(outsideFile, "utf8")).toBe("secret")
+    expect(await fs.readdir(root)).toEqual(["out.txt"])
+  })
 })

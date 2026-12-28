@@ -79,6 +79,9 @@ describe("file streaming and ai.transcribe in sandbox", () => {
       `export default async function(ctx, root) {
         const f = await ctx.capabilities.fs.getFile("notes/sample.txt")
         const sliceText = await f.slice(6, 15).text()
+        const tailText = await f.slice(15).text()
+        const tailType = f.slice(15).type
+        const typedSliceType = f.slice(15, undefined, "text/x-tail").type
         const out = await ctx.capabilities.fs.createWritable("notes/copy.txt")
         await f.stream().pipeTo(out)
 
@@ -97,6 +100,9 @@ describe("file streaming and ai.transcribe in sandbox", () => {
           type: f.type,
           lastModified: f.lastModified,
           sliceText,
+          tailText,
+          tailType,
+          typedSliceType,
         })
       }`,
       (method, params) => {
@@ -183,6 +189,9 @@ describe("file streaming and ai.transcribe in sandbox", () => {
       type: "text/plain",
       lastModified: 1700000000000,
       sliceText: "streaming",
+      tailText: " world",
+      tailType: "",
+      typedSliceType: "text/x-tail",
     })
     expect(committed.get("notes/copy.txt")).toBe("hello streaming world")
     expect(committed.get("notes/direct.txt")).toBe("abcde")

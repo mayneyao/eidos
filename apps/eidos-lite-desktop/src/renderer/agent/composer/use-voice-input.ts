@@ -83,6 +83,7 @@ export function useVoiceInput({
   const partialRef = useRef("")
   const pushChainRef = useRef<Promise<void>>(Promise.resolve())
   const cancelledRef = useRef(false)
+  const generationRef = useRef(0)
   const liveCallbackRef = useRef(onLiveText)
   const commitCallbackRef = useRef(onCommitText)
   const cancelCallbackRef = useRef(onCancelText)
@@ -221,6 +222,8 @@ export function useVoiceInput({
 
   const start = useCallback(async () => {
     if (statusRef.current !== "idle") return
+    const generation = ++generationRef.current
+    const isCurrent = () => generationRef.current === generation
     setError(null)
     setNeedsConfig(false)
     setTranscript({ committed: "", partial: "" })
@@ -231,15 +234,17 @@ export function useVoiceInput({
     pushChainRef.current = Promise.resolve()
     setStatus("starting")
 
+    let startedSessionId: string | null = null
     try {
       const started = await window.eidosLite.piAsrSessionStart({
         contextPhrases: contextRef.current?.() ?? [],
       })
-      if (cancelledRef.current) {
+      startedSessionId = started.sessionId
+      if (cancelledRef.current || !isCurrent()) {
         void window.eidosLite
           .piAsrSessionCancel(started.sessionId)
           .catch(() => {})
-        setStatus("idle")
+        if (isCurrent()) setStatus("idle")
         return
       }
       sessionIdRef.current = started.sessionId
@@ -252,13 +257,15 @@ export function useVoiceInput({
           autoGainControl: true,
         },
       })
-      if (cancelledRef.current) {
+      if (cancelledRef.current || !isCurrent()) {
         for (const track of stream.getTracks()) track.stop()
         void window.eidosLite
           .piAsrSessionCancel(started.sessionId)
           .catch(() => {})
-        sessionIdRef.current = null
-        setStatus("idle")
+        if (sessionIdRef.current === started.sessionId) {
+          sessionIdRef.current = null
+        }
+        if (isCurrent()) setStatus("idle")
         return
       }
       streamRef.current = stream
@@ -339,6 +346,15 @@ export function useVoiceInput({
       setDownloadProgress(null)
       setStatus("recording")
     } catch (err) {
+      if (!isCurrent()) {
+        if (startedSessionId && sessionIdRef.current === startedSessionId) {
+          sessionIdRef.current = null
+          void window.eidosLite
+            .piAsrSessionCancel(startedSessionId)
+            .catch(() => {})
+        }
+        return
+      }
       teardownAudio()
       if (sessionIdRef.current) {
         const id = sessionIdRef.current
@@ -356,18 +372,25 @@ export function useVoiceInput({
   const stop = useCallback(async () => {
     const activeId = sessionIdRef.current
     if (!activeId) {
+      generationRef.current++
       cancelledRef.current = true
       teardownAudio()
       setStatus("idle")
       setDownloadProgress(null)
       return
     }
+    const generation = generationRef.current
+    const isCurrent = () => generationRef.current === generation
     setStatus("finishing")
     teardownAudio()
     try {
       await pushChainRef.current
-      sessionIdRef.current = null
+      if (!isCurrent()) return
+      if (sessionIdRef.current === activeId) {
+        sessionIdRef.current = null
+      }
       const finalStep = await window.eidosLite.piAsrSessionFinish(activeId)
+      if (!isCurrent()) return
       const finalText = finalStep.replacedText?.trim()
         ? finalStep.replacedText.trim()
         : joinTranscriptParts(
@@ -387,17 +410,22 @@ export function useVoiceInput({
         commitCallbackRef.current(finalText)
       }
     } catch (err) {
-      setFormattedError(err instanceof Error ? err.message : String(err))
+      if (isCurrent() && !cancelledRef.current) {
+        setFormattedError(err instanceof Error ? err.message : String(err))
+      }
     } finally {
-      committedRef.current = ""
-      partialRef.current = ""
-      setTranscript({ committed: "", partial: "" })
-      setDownloadProgress(null)
-      setStatus("idle")
+      if (isCurrent()) {
+        committedRef.current = ""
+        partialRef.current = ""
+        setTranscript({ committed: "", partial: "" })
+        setDownloadProgress(null)
+        setStatus("idle")
+      }
     }
   }, [setFormattedError, setStatus, teardownAudio])
 
   const cancel = useCallback(() => {
+    generationRef.current++
     cancelledRef.current = true
     teardownAudio()
     const activeId = sessionIdRef.current
@@ -432,6 +460,7 @@ export function useVoiceInput({
 
   useEffect(() => {
     return () => {
+      generationRef.current++
       cancelledRef.current = true
       teardownAudio()
       const activeId = sessionIdRef.current

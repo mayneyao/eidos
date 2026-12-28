@@ -97,6 +97,7 @@ jobs:
           test -d "$app"
           lipo "$app/Contents/MacOS/Eidos Lite" -verify_arch x86_64
           lipo "$app/Contents/Resources/file-runtime/eidos-file-runtime.node" -verify_arch x86_64
+          lipo "$app/Contents/Resources/asr/eidos-asr.node" -verify_arch x86_64
           esbuild="$(find "$app/Contents/Resources/app.asar.unpacked" -path '*/@esbuild/darwin-x64/bin/esbuild' -type f -print -quit)"
           test -n "$esbuild"
           lipo "$esbuild" -verify_arch x86_64

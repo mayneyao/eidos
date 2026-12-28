@@ -1361,6 +1361,10 @@ function WorkspaceApp({
     },
     []
   )
+  useEffect(() => {
+    setPluginFileActions([])
+    invokePluginFileActionRef.current = () => {}
+  }, [space?.id])
   const [contextMenu, setContextMenu] = useState<{
     sidebarTab?: WorkspaceTab
     entry: SpaceTreeEntry

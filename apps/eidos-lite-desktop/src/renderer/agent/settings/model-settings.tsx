@@ -320,13 +320,17 @@ export default function ModelSettings() {
     }
   }, [])
   const selectedSpeechLang = asrStatus?.defaultLanguage ?? ""
-  const selectedSpeechPack = asrStatus?.availablePacks.find((pack) =>
-    pack.languages.some(
-      (code) =>
-        code.toLowerCase() === selectedSpeechLang.toLowerCase() ||
-        code.toLowerCase().split("-")[0] === selectedSpeechLang.toLowerCase()
+  const selectedSpeechPack =
+    asrStatus?.availablePacks.find(
+      (pack) => pack.installed && pack.languages.includes(selectedSpeechLang)
+    ) ??
+    asrStatus?.availablePacks.find((pack) =>
+      pack.languages.some(
+        (code) =>
+          code.toLowerCase() === selectedSpeechLang.toLowerCase() ||
+          code.toLowerCase().split("-")[0] === selectedSpeechLang.toLowerCase()
+      )
     )
-  )
   async function updateSpeechLanguage(language: string | null) {
     if (!window.eidosLite?.piAsrSetLanguage) return
     setAsrBusy(true)
