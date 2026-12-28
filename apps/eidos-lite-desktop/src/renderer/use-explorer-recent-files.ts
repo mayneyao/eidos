@@ -26,7 +26,7 @@ export function useExplorerRecentFiles(options: {
   const calendarKey = JSON.stringify(options.calendarExecution)
   const context = JSON.stringify([options.spaceId, options.directory])
   const signature = explorerFilterSignature(options.filter)
-  const key = useMemo(
+  const queryKey = useMemo(
     () => ({}),
     [
       context,
@@ -34,11 +34,11 @@ export function useExplorerRecentFiles(options: {
       options.sort.by,
       options.sort.direction,
       options.sinceMs,
-      options.refreshKey,
       options.respectGitignore,
       calendarKey,
     ]
   )
+  const key = useMemo(() => ({}), [queryKey, options.refreshKey])
   const [recent, setRecent] = useState<{
     context: string
     key: object
@@ -47,13 +47,20 @@ export function useExplorerRecentFiles(options: {
   const [earlier, setEarlier] = useState<{
     context: string
     key: object
+    queryKey: object
     page: ExplorerFilesPage
+    pages: number
+    // Raw offset just past the last fetched page, in the server list's
+    // coordinates at fetch time. Append must resume from here, not from
+    // the deduped entry count, which shrinks when a refresh overlaps.
+    nextOffset: number
   } | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string>()
   const [retryToken, setRetryToken] = useState(0)
+  const retryHandled = useRef(-1)
   const ready = useRef<object | null>(null)
   const moreRequest = useRef(0)
   const moreBusy = useRef(false)
@@ -116,28 +123,54 @@ export function useExplorerRecentFiles(options: {
     moreBusy.current = false
     setLoadingMore(false)
   }, [key])
+  const earlierRef = useRef(earlier)
+  earlierRef.current = earlier
   const loadEarlier = async (append = true) => {
     if (moreBusy.current || recent?.key !== key) return
     moreBusy.current = true
     setLoadingMore(true)
     setError(undefined)
     const request = ++moreRequest.current
-    const previous = append && earlier?.key === key ? earlier.page.entries : []
+    const retained = earlierRef.current
+    const appendCurrent = append && retained?.key === key
+    const retainPages =
+      !append && retained?.context === context && retained.queryKey === queryKey
+    const targetPages = retainPages ? Math.max(1, retained.pages) : 1
+    const byPath = new Map<string, SpaceTreeEntry>()
+    if (appendCurrent) {
+      for (const entry of retained.page.entries)
+        byPath.set(entry.relativePath, entry)
+    }
+    let loadedPages = 0
+    let offset = appendCurrent ? retained.nextOffset : 0
+    let lastPage: ExplorerFilesPage | undefined
     try {
-      const page = await window.eidosLite.listExplorerFiles(
-        query("earlier", previous.length)
+      for (let index = 0; index < targetPages; index++) {
+        if (request !== moreRequest.current || latestKey.current !== key) break
+        const page = await window.eidosLite.listExplorerFiles(
+          query("earlier", offset)
+        )
+        offset += page.entries.length
+        for (const entry of page.entries) {
+          byPath.set(entry.relativePath, entry)
+        }
+        lastPage = page
+        loadedPages += 1
+        if (!page.hasMore || page.entries.length === 0) break
+      }
+      if (
+        request !== moreRequest.current ||
+        latestKey.current !== key ||
+        !lastPage
       )
-      if (request !== moreRequest.current || latestKey.current !== key) return
-      const unique = new Map(
-        [...previous, ...page.entries].map((entry) => [
-          entry.relativePath,
-          entry,
-        ])
-      )
+        return
       setEarlier({
         context,
         key,
-        page: { ...page, entries: [...unique.values()] },
+        queryKey,
+        page: { ...lastPage, entries: [...byPath.values()] },
+        pages: appendCurrent ? retained.pages + loadedPages : loadedPages,
+        nextOffset: offset,
       })
     } catch (cause) {
       if (request === moreRequest.current && latestKey.current === key)
@@ -149,6 +182,12 @@ export function useExplorerRecentFiles(options: {
       }
     }
   }
+  useEffect(() => {
+    if (retryHandled.current === retryToken) return
+    retryHandled.current = retryToken
+    if (options.visible && expanded && recent?.key === key)
+      void loadEarlier(false)
+  }, [retryToken])
   useEffect(() => {
     if (
       options.visible &&
@@ -178,7 +217,6 @@ export function useExplorerRecentFiles(options: {
     error,
     retry: () => {
       ready.current = null
-      setEarlier(null)
       setRetryToken((value) => value + 1)
     },
     loadMore: () => void loadEarlier(),

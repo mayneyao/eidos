@@ -113,7 +113,14 @@ it("keeps document navigation inside the active draggable titlebar", async () =>
   )
   expect(appSource).toContain("resizer.setPointerCapture(pointerId)")
   expect(appSource).toContain("resizer.releasePointerCapture(pointerId)")
-  expect(appSource).toContain("flushSync(() => setSidebarResizing(true))")
+  const resize = appSource.slice(
+    appSource.indexOf("const startSidebarResize ="),
+    appSource.indexOf('resizer.addEventListener("lostpointercapture", cleanup)')
+  )
+  const cleanup = resize.indexOf("const cleanup =")
+  expect(resize.slice(0, cleanup)).toContain("--space-sidebar-track-width")
+  expect(resize.slice(0, cleanup)).not.toContain("setSidebarWidth(")
+  expect(resize.slice(cleanup)).toContain("setSidebarWidth(dragWidth)")
   expect(appSource).toContain(
     'resizer.addEventListener("lostpointercapture", cleanup)'
   )
