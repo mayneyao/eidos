@@ -1210,7 +1210,6 @@ function WorkspaceApp({
   const [error, setError] = useState<string | null>(null)
   const [fileIssue, setFileIssue] = useState<EidosFileIssue | null>(null)
   const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth)
-  const [sidebarResizing, setSidebarResizing] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     storedSidebarCollapsed
   )
@@ -2522,11 +2521,20 @@ function WorkspaceApp({
         maximum
       )
       resizer.setPointerCapture(pointerId)
-      flushSync(() => setSidebarResizing(true))
       document.documentElement.classList.add("resizing-space-sidebar")
 
+      let dragWidth = startWidth
+      const applyDragWidth = (width: number) => {
+        dragWidth = width
+        container?.style.setProperty("--space-sidebar-width", `${width}px`)
+        container?.style.setProperty(
+          "--space-sidebar-track-width",
+          `${width}px`
+        )
+        resizer.setAttribute("aria-valuenow", String(width))
+      }
       const move = (pointerEvent: PointerEvent) => {
-        setSidebarWidth(
+        applyDragWidth(
           clampSidebarWidth(startWidth + pointerEvent.clientX - startX, maximum)
         )
       }
@@ -2536,7 +2544,7 @@ function WorkspaceApp({
         window.removeEventListener("pointerup", stop)
         window.removeEventListener("pointercancel", stop)
         resizer.removeEventListener("lostpointercapture", cleanup)
-        setSidebarResizing(false)
+        setSidebarWidth(dragWidth)
       }
       const stop = () => {
         cleanup()

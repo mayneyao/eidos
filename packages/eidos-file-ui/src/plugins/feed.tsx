@@ -1,7 +1,8 @@
 import { useEidosFileUI } from "../context"
-import { useCallback, useMemo } from "react"
+import { useCallback, useMemo, useRef } from "react"
 import { eidosFileFeedRowQuery } from "../eidos-file-view-query"
 import { Newspaper } from "lucide-react"
+import type { EidosFileRow } from "@eidos.space/eidos-file"
 
 import type { EidosFileViewRendererProps } from "../eidos-file-editor-view"
 import {
@@ -41,6 +42,19 @@ function EidosFileFeedRenderer(props: EidosFileViewRendererProps) {
       ),
     [feedQuery, projection, source, table.table.id]
   )
+  const loadRecord = useCallback(
+    (id: string) =>
+      source.getRow ? source.getRow(table.table.id, id) : Promise.resolve(null),
+    [source, table.table.id]
+  )
+  const openRecord = props.onOpenRecord ?? props.onInspectedRowChange
+  // Hosts pass inline open callbacks; keep the identity handed to the
+  // memoized Feed view stable and dispatch through the latest callback.
+  const openRecordRef = useRef(openRecord)
+  openRecordRef.current = openRecord
+  const onOpenRecord = useCallback((row: EidosFileRow) => {
+    openRecordRef.current?.(String(row._id))
+  }, [])
 
   if (!view) return null
   return (
@@ -52,17 +66,8 @@ function EidosFileFeedRenderer(props: EidosFileViewRendererProps) {
       searchResultIndex={props.searchResultIndex}
       recordFocus={props.recordFocus}
       loadPage={loadPage}
-      loadRecord={
-        source.getRow ? (id) => source.getRow!(table.table.id, id) : undefined
-      }
-      onOpenRecord={
-        props.onOpenRecord || props.onInspectedRowChange
-          ? (row) =>
-              (props.onOpenRecord ?? props.onInspectedRowChange)?.(
-                String(row._id)
-              )
-          : undefined
-      }
+      loadRecord={source.getRow ? loadRecord : undefined}
+      onOpenRecord={openRecord ? onOpenRecord : undefined}
       onRowCountChange={props.onSearchResultCountChange}
       onDeleteRow={props.onDeleteRow}
       undoableDelete={props.canUndoDelete}

@@ -95,7 +95,7 @@ function feedDateValue(
   return typeof value === "string" && value.length > 0 ? value : null
 }
 
-function EidosFileFeedEntry({
+const EidosFileFeedEntry = memo(function EidosFileFeedEntry({
   row,
   table,
   positionInSet,
@@ -290,7 +290,7 @@ function EidosFileFeedEntry({
       </article>
     </EidosFileRecordContextMenu>
   )
-}
+})
 
 export const EidosFileFeedView = memo(function EidosFileFeedView({
   undoableDelete = false,
@@ -332,6 +332,17 @@ export const EidosFileFeedView = memo(function EidosFileFeedView({
   const [deleteRow, setDeleteRow] = useState<EidosFileRow | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const generationRef = useRef(0)
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
+  const stableOnError = useCallback((error: unknown) => {
+    onErrorRef.current?.(error)
+  }, [])
+  const onDeleteRowRef = useRef(onDeleteRow)
+  onDeleteRowRef.current = onDeleteRow
+  const stableOnDeleteRow = useCallback((row: EidosFileRow) => {
+    const current = onDeleteRowRef.current
+    return current ? current(row) : Promise.resolve()
+  }, [])
   const [rows, setRows] = useState<EidosFileRow[]>([])
   const [total, setTotal] = useState(table.rowCount)
   const [loading, setLoading] = useState(true)
@@ -347,7 +358,18 @@ export const EidosFileFeedView = memo(function EidosFileFeedView({
       date: eidosFileFeedCreatedField(table.fields),
       content: eidosFileContentField(table),
     }),
-    [table, view, interactionMode]
+    // A new table snapshot object must not by itself invalidate the entry
+    // memo below: the derived fields only change with the field list, the
+    // content-field assignment, or the view's field configuration.
+    [
+      table.fields,
+      table.table.contentFieldId,
+      view.hiddenFields,
+      view.orderMap,
+      view.properties?.coverField,
+      view.properties?.visibleSystemFields,
+      interactionMode,
+    ]
   )
 
   const requestPage = useCallback(
@@ -509,7 +531,7 @@ export const EidosFileFeedView = memo(function EidosFileFeedView({
                   onOpen={onOpenRecord}
                   loadRecord={!disabled ? loadRecord : undefined}
                   onDelete={!disabled && onDeleteRow ? setDeleteRow : undefined}
-                  onError={onError}
+                  onError={stableOnError}
                 />
               ))}
             </div>
@@ -570,10 +592,10 @@ export const EidosFileFeedView = memo(function EidosFileFeedView({
           }}
           onDelete={async (row) => {
             if (disabled) return
-            await onDeleteRow(row)
+            await stableOnDeleteRow(row)
             await requestPage(0, "replace")
           }}
-          onError={onError}
+          onError={stableOnError}
         />
       ) : null}
       {sidePanel}
