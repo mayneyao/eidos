@@ -95,7 +95,7 @@ function feedDateValue(
   return typeof value === "string" && value.length > 0 ? value : null
 }
 
-function EidosFileFeedEntry({
+const EidosFileFeedEntry = memo(function EidosFileFeedEntry({
   row,
   table,
   positionInSet,
@@ -290,7 +290,7 @@ function EidosFileFeedEntry({
       </article>
     </EidosFileRecordContextMenu>
   )
-}
+})
 
 export const EidosFileFeedView = memo(function EidosFileFeedView({
   undoableDelete = false,
