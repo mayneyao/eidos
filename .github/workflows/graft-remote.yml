@@ -17,6 +17,9 @@ on:
       - "pnpm-workspace.yaml"
       - "pnpm-lock.yaml"
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     name: Workers protocol and deployment checks
