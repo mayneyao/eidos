@@ -9,7 +9,7 @@ import {
   type EidosFileRowValue,
 } from "@eidos.space/eidos-file"
 import type { FileMetaPatch, FileMetaValue } from "@eidos.space/plugin-sdk"
-import type { XmetaField, XmetaSchema } from "@eidos.space/pite/client"
+import type { HexisField, HexisSchema } from "@eidos.space/pite/client"
 
 /** Field types the agent file-metadata patcher can write through the canonical Runtime. */
 const AGENT_WRITABLE_TYPES = new Set([
@@ -109,13 +109,13 @@ export function agentFileMetaFields(
     .map(describeField)
 }
 
-/** Builds the shared `XmetaSchema` contract from an opened fs_meta table. */
+/** Builds the shared `HexisSchema` contract from an opened fs_meta table. */
 export function agentFileMetaSchema(
   fields: readonly EidosFileFieldInfo[]
-): XmetaSchema {
+): HexisSchema {
   return {
     configured: true,
-    fields: agentFileMetaFields(fields).map((described): XmetaField => {
+    fields: agentFileMetaFields(fields).map((described): HexisField => {
       const { field } = described
       return {
         name: field.name,

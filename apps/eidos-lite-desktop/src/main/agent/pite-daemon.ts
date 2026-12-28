@@ -13,7 +13,7 @@ import {
   type PluginDraft,
   type SpaceHost,
   type SpaceTranscribeInput,
-  type XmetaSchema,
+  type HexisSchema,
 } from "@eidos.space/pite/client"
 import { app, utilityProcess } from "electron"
 import type { FileMetaPatch, FileMetaValues } from "@eidos.space/plugin-sdk"
@@ -388,7 +388,7 @@ export class PiteDaemon {
     )
     rpc.onRequest(
       "host/space.getFileMetaSchema",
-      async (raw): Promise<XmetaSchema> => {
+      async (raw): Promise<HexisSchema> => {
         const s = space()
         if (!s.getFileMetaSchema) {
           throw new Error("getFileMetaSchema unsupported")

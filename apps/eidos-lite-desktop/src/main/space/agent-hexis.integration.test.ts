@@ -40,17 +40,17 @@ import { parseEidosFileSelectOptions } from "@eidos.space/eidos-file"
 
 const worker = path.resolve(process.cwd(), "dist-electron/runtime-worker.js")
 const vtabExtension = resolveVTabExtensionPath("fs_meta")
-const XMETA_NAMESPACE = "space.eidos.meta"
+const HEXIS_NAMESPACE = "space.eidos.meta"
 
 describe.skipIf(!existsSync(worker) || !vtabExtension)(
   "agent file metadata schema (real SpaceSession + fs_meta)",
   () => {
     it("stays unconfigured without creating a catalog, then round-trips through the UI row and native xattr", async () => {
       const root = await fs.mkdtemp(
-        path.join(os.tmpdir(), "eidos-agent-xmeta-space-")
+        path.join(os.tmpdir(), "eidos-agent-hexis-space-")
       )
       const userData = await fs.mkdtemp(
-        path.join(os.tmpdir(), "eidos-agent-xmeta-state-")
+        path.join(os.tmpdir(), "eidos-agent-hexis-state-")
       )
       const graft = new GraftClient({
         sdkTransport: new GraftInProcessTransport(),
@@ -66,7 +66,7 @@ describe.skipIf(!existsSync(worker) || !vtabExtension)(
           `Object.defineProperty(process,"parentPort",{value:{on:(_event,listener)=>process.on("message",value=>listener({data:value})),postMessage:value=>process.send(value)}});await import(${JSON.stringify(worker)});`
         )
         process.env.SQLITE_FS_META_PATH = vtabExtension!
-        await fs.writeFile(path.join(root, "note.txt"), "agent xmeta fixture")
+        await fs.writeFile(path.join(root, "note.txt"), "agent hexis fixture")
         session = await SpaceSession.create(root, userData, {
           graft,
           requireSparkFeature,
@@ -93,7 +93,7 @@ describe.skipIf(!existsSync(worker) || !vtabExtension)(
           fs.stat(path.join(root, SPACE_FILE_METADATA_PATH))
         ).rejects.toMatchObject({ code: "ENOENT" })
         await expect(
-          session.readFileMeta("note.txt", XMETA_NAMESPACE)
+          session.readFileMeta("note.txt", HEXIS_NAMESPACE)
         ).resolves.toEqual({})
 
         // Initialize the catalog the way the UI does, then the schema must
@@ -131,7 +131,7 @@ describe.skipIf(!existsSync(worker) || !vtabExtension)(
           )
         ).rejects.toThrow()
         await expect(
-          session.readFileMeta("note.txt", XMETA_NAMESPACE)
+          session.readFileMeta("note.txt", HEXIS_NAMESPACE)
         ).resolves.toEqual({})
 
         // Add the option the way the file-properties panel does, then the
@@ -242,12 +242,12 @@ describe.skipIf(!existsSync(worker) || !vtabExtension)(
         )
         expect(reviewed[reviewField.key]).toBe("待审核")
         await expect(
-          session.readFileMeta("note.txt", XMETA_NAMESPACE)
+          session.readFileMeta("note.txt", HEXIS_NAMESPACE)
         ).resolves.toMatchObject({ [reviewField.key]: "待审核" })
 
         // Native side: reading the raw xattr namespace sees the same values,
         // so agent-written and UI-written metadata are interchangeable.
-        const native = await session.readFileMeta("note.txt", XMETA_NAMESPACE)
+        const native = await session.readFileMeta("note.txt", HEXIS_NAMESPACE)
         expect(Number(native[ratingKey])).toBe(5)
         expect(native[tagsKey]).toEqual(["urgent"])
         expect(native[reviewField.key]).toBe("待审核")
@@ -272,7 +272,7 @@ describe.skipIf(!existsSync(worker) || !vtabExtension)(
         for (const args of illegal) {
           await expect(session.patchAgentFileMeta(...args)).rejects.toThrow()
         }
-        const after = await session.readFileMeta("note.txt", XMETA_NAMESPACE)
+        const after = await session.readFileMeta("note.txt", HEXIS_NAMESPACE)
         expect(Number(after[ratingKey])).toBe(5)
         expect(after[tagsKey]).toEqual(["urgent"])
         expect(after[reviewField.key]).toBe("待审核")

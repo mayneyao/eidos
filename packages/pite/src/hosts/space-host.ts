@@ -23,7 +23,7 @@ export interface SpaceInfo {
   readOnly: boolean
   hasLocalHistory: boolean
   /** Whether the host can read/write native file metadata in the fixed `space.eidos.meta` namespace. */
-  xmeta?: boolean
+  hexis?: boolean
   /** Whether the host supports local offline audio transcription via TinyASR. */
   asr?: boolean
 }
@@ -51,7 +51,7 @@ export interface SpaceTranscribeResult {
   modelPack: string
 }
 
-export interface XmetaField {
+export interface HexisField {
   name: string
   /** Storage key (`vtabStorageKey ?? physicalName ?? tableColumnName`). */
   key: string
@@ -63,9 +63,9 @@ export interface XmetaField {
   nullable?: boolean
 }
 
-export interface XmetaSchema {
+export interface HexisSchema {
   configured: boolean
-  fields: XmetaField[]
+  fields: HexisField[]
 }
 
 export interface SelectedRecordRef {
@@ -195,7 +195,7 @@ export interface SpaceHost {
     path: string,
     patch: FileMetaPatch
   ): Promise<FileMetaValues>
-  getFileMetaSchema?(spaceId: string): Promise<XmetaSchema>
+  getFileMetaSchema?(spaceId: string): Promise<HexisSchema>
   getPluginCatalog?(
     spaceId: string
   ): Promise<{ tools: PluginTool[]; skills: SkillInfo[] }>

@@ -2,15 +2,15 @@ import { defineTool } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox"
 import type { FileMetaValues } from "@eidos.space/plugin-sdk"
 import type {
-  PiXmetaQueryResult,
-  PiXmetaRequest as XmetaRequest,
+  PiHexisQueryResult,
+  PiHexisRequest as HexisRequest,
 } from "../../shared/agent/pi"
 
-export type { XmetaRequest }
+export type { HexisRequest }
 
-interface XmetaHost {
+interface HexisHost {
   request: (
-    payload: Omit<XmetaRequest, "id">,
+    payload: Omit<HexisRequest, "id">,
     signal?: AbortSignal
   ) => Promise<string>
   writable: () => boolean
@@ -26,10 +26,10 @@ function filePath(path: string): string {
     /^[~@]|[:\\\0]/.test(value) ||
     value.split("/").some((part) => !part || part.startsWith("."))
   )
-    throw Error("XMETA_INVALID_PATH: Use a visible Space-relative file path")
+    throw Error("HEXIS_INVALID_PATH: Use a visible Space-relative file path")
   if (/\.eidos$/i.test(value))
     throw Error(
-      "XMETA_INVALID_PATH: Use eidos_query/eidos_mutate for .eidos files"
+      "HEXIS_INVALID_PATH: Use eidos_query/eidos_mutate for .eidos files"
     )
   return value
 }
@@ -127,8 +127,8 @@ function parseResult(result: string, path: string) {
 
 function parseQueryResult(result: string, path?: string) {
   if (!result.startsWith("{")) throw Error(result)
-  const parsed = JSON.parse(result) as Partial<PiXmetaQueryResult>
-  const body: PiXmetaQueryResult = {
+  const parsed = JSON.parse(result) as Partial<PiHexisQueryResult>
+  const body: PiHexisQueryResult = {
     configured: parsed.configured === true,
     fields: Array.isArray(parsed.fields) ? parsed.fields : [],
   }
@@ -146,19 +146,19 @@ function parseQueryResult(result: string, path?: string) {
 
 const pathParameter = Type.String({ minLength: 1, maxLength: 2048 })
 
-export function xmetaTools(host: XmetaHost) {
+export function hexisTools(host: HexisHost) {
   const query = defineTool({
-    name: "xmeta_query",
+    name: "hexis_query",
     label: "Read file metadata",
     executionMode: "sequential",
     description:
-      "Read native file metadata (fixed space.eidos.meta namespace) for a single existing ordinary Space file. Omit path to return only the folder schema {configured, fields} (field key is the storage key; only writable:true fields may be written); a schema query does not authorize mutation. With a visible Space-relative path, returns {configured, fields, path, values}; missing metadata returns {}. Read a file before patching it with xmeta_mutate in the same turn.",
+      "Read native file metadata (fixed space.eidos.meta namespace) for a single existing ordinary Space file. Omit path to return only the folder schema {configured, fields} (field key is the storage key; only writable:true fields may be written); a schema query does not authorize mutation. With a visible Space-relative path, returns {configured, fields, path, values}; missing metadata returns {}. Read a file before patching it with hexis_mutate in the same turn.",
     parameters: Type.Object({ path: Type.Optional(pathParameter) }),
     execute: async (_id, args, signal) => {
       const path = args.path === undefined ? undefined : filePath(args.path)
       const result = await host.request(
         {
-          type: "xmeta-query",
+          type: "hexis-query",
           ...(path === undefined ? {} : { path }),
           ...(host.inspectionOnly ? { inspectionOnly: true } : {}),
         },
@@ -175,11 +175,11 @@ export function xmetaTools(host: XmetaHost) {
   })
   if (host.inspectionOnly) return [query]
   const mutate = defineTool({
-    name: "xmeta_mutate",
+    name: "hexis_mutate",
     label: "Patch file metadata",
     executionMode: "sequential",
     description:
-      "Patch native file metadata (fixed space.eidos.meta namespace) on a single existing ordinary Space file. You must call xmeta_query for the same path earlier in this turn before mutating (a schema-only query without path does not count). Use only storage keys of configured, writable:true fields. Provide set and/or remove; a key cannot be both. Returns the latest metadata after the patch.",
+      "Patch native file metadata (fixed space.eidos.meta namespace) on a single existing ordinary Space file. You must call hexis_query for the same path earlier in this turn before mutating (a schema-only query without path does not count). Use only storage keys of configured, writable:true fields. Provide set and/or remove; a key cannot be both. Returns the latest metadata after the patch.",
     parameters: Type.Object({
       path: pathParameter,
       set: Type.Optional(
@@ -195,11 +195,11 @@ export function xmetaTools(host: XmetaHost) {
       const path = filePath(args.path)
       if (!host.readPaths().has(path))
         throw Error(
-          "READ_REQUIRED: Read this file's metadata with xmeta_query before xmeta_mutate in the same turn."
+          "READ_REQUIRED: Read this file's metadata with hexis_query before hexis_mutate in the same turn."
         )
       const patch = buildPatch(args.set, args.remove)
       const result = await host.request(
-        { type: "xmeta-mutate", path, ...patch },
+        { type: "hexis-mutate", path, ...patch },
         signal
       )
       const { values } = parseResult(result, path)

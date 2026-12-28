@@ -13,7 +13,7 @@ import {
   agentFileMetaSchema,
   planAgentFileMetaPatch,
 } from "./agent-file-meta-schema"
-import type { XmetaSchema } from "@eidos.space/pite/client"
+import type { HexisSchema } from "@eidos.space/pite/client"
 import type { RestoreTextVersionRequest } from "../../shared/path-history"
 import type { SparkFeature } from "../../shared/spark"
 import { customSyncOrigin } from "../../shared/sync-encryption"
@@ -1546,7 +1546,7 @@ export class SpaceSession {
    * reports `configured: false` (single-file reads stay available, writes
    * are refused by `patchAgentFileMeta`).
    */
-  async getAgentFileMetaSchema(): Promise<XmetaSchema> {
+  async getAgentFileMetaSchema(): Promise<HexisSchema> {
     if (this.closed) throw new Error("Space is closed")
     const opened = await this.openExistingFileMetadata()
     const table = opened?.snapshot.tables.find(
@@ -3125,7 +3125,7 @@ export class SpaceSession {
       throw error
     }
     if (isMutation) {
-      // xmeta writes through on virtual table commits.
+      // Hexis writes through on virtual table commits.
       if (this.runtimeSessionByPath.get(SPACE_FILE_METADATA_PATH) === sessionId)
         this.invalidateGraftStatusCache()
       else {

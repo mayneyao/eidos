@@ -25,7 +25,7 @@ export function assertPortableFsMeta(database: DatabaseSync): void {
     /* Older extensions do not expose the capability probe. */
   }
   throw new Error(
-    "The fs_meta extension is too old. Install xmeta 0.7.0 or later with attribute index support."
+    "The fs_meta extension is too old. Install Hexis 0.7.0 or later with attribute index support."
   )
 }
 

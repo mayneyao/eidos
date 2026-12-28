@@ -22,7 +22,7 @@ export const inspection = [
   "find",
   "grep",
   "eidos_query",
-  "xmeta_query",
+  "hexis_query",
   "space_transcribe",
 ]
 export const workspace = [
@@ -30,7 +30,7 @@ export const workspace = [
   "write",
   "organize",
   "eidos_mutate",
-  "xmeta_mutate",
+  "hexis_mutate",
 ]
 
 function scoped(path = ".") {

@@ -3,7 +3,7 @@ import type { ApprovalHost } from "../hosts/approval-host"
 import type { SpaceHost } from "../hosts/space-host"
 import type { FileMetaPatch } from "@eidos.space/plugin-sdk"
 import type { SpaceAccessMode } from "../protocol/schema"
-import { createSpaceTools, resolveXmetaExposure } from "./space-tools"
+import { createSpaceTools, resolveHexisExposure } from "./space-tools"
 
 function makeHost(overrides: Partial<SpaceHost> = {}): SpaceHost & {
   readFileMeta: ReturnType<typeof vi.fn>
@@ -26,7 +26,7 @@ function makeHost(overrides: Partial<SpaceHost> = {}): SpaceHost & {
     name: "Demo",
     readOnly: false,
     hasLocalHistory: false,
-    xmeta: true,
+    hexis: true,
   }))
   const listInventory = vi.fn(async () => ({
     space: "Demo",
@@ -107,13 +107,13 @@ async function run(tool: { execute: Function }, args: unknown) {
   return tool.execute("call1", args, undefined, undefined, undefined)
 }
 
-describe("xmeta tools", () => {
+describe("hexis tools", () => {
   it("reads meta for existing file and writes after same-turn read", async () => {
     const host = makeHost()
     const accessRef = { mode: "full" as SpaceAccessMode }
     const tools = makeTools(host, accessRef)
-    const query = tools.get("xmeta_query")!
-    const mutate = tools.get("xmeta_mutate")!
+    const query = tools.get("hexis_query")!
+    const mutate = tools.get("hexis_mutate")!
 
     const readRes = (await run(query, { path: "notes/todo.md" })) as {
       content: { text: string }[]
@@ -146,7 +146,7 @@ describe("xmeta tools", () => {
     const host = makeHost()
     const tools = makeTools(host, { mode: "write" })
     await expect(
-      run(tools.get("xmeta_mutate")!, {
+      run(tools.get("hexis_mutate")!, {
         path: "notes/todo.md",
         set: { rating: 1 },
       })
@@ -157,18 +157,18 @@ describe("xmeta tools", () => {
   it("denies mutate in read access and for read-only Space", async () => {
     const host = makeHost()
     const readTools = makeTools(host, { mode: "read" })
-    await run(readTools.get("xmeta_query")!, { path: "notes/todo.md" })
+    await run(readTools.get("hexis_query")!, { path: "notes/todo.md" })
     await expect(
-      run(readTools.get("xmeta_mutate")!, {
+      run(readTools.get("hexis_mutate")!, {
         path: "notes/todo.md",
         set: { rating: 1 },
       })
     ).rejects.toThrow(/PERMISSION_DENIED/)
 
     const roTools = makeTools(host, { mode: "full" }, { spaceReadOnly: true })
-    await run(roTools.get("xmeta_query")!, { path: "notes/todo.md" })
+    await run(roTools.get("hexis_query")!, { path: "notes/todo.md" })
     await expect(
-      run(roTools.get("xmeta_mutate")!, {
+      run(roTools.get("hexis_mutate")!, {
         path: "notes/todo.md",
         set: { rating: 1 },
       })
@@ -180,7 +180,7 @@ describe("xmeta tools", () => {
     const host = makeHost()
     const noneTools = makeTools(host, { mode: "none" })
     await expect(
-      run(noneTools.get("xmeta_query")!, { path: "notes/todo.md" })
+      run(noneTools.get("hexis_query")!, { path: "notes/todo.md" })
     ).rejects.toThrow(/PERMISSION_DENIED/)
 
     const bare = makeHost()
@@ -188,21 +188,21 @@ describe("xmeta tools", () => {
     delete (bare as { patchFileMeta?: unknown }).patchFileMeta
     const bareTools = makeTools(bare, { mode: "write" })
     await expect(
-      run(bareTools.get("xmeta_query")!, { path: "notes/todo.md" })
-    ).rejects.toThrow(/XMETA_UNSUPPORTED/)
+      run(bareTools.get("hexis_query")!, { path: "notes/todo.md" })
+    ).rejects.toThrow(/HEXIS_UNSUPPORTED/)
     await expect(
-      run(bareTools.get("xmeta_mutate")!, {
+      run(bareTools.get("hexis_mutate")!, {
         path: "notes/todo.md",
         set: { rating: 1 },
       })
-    ).rejects.toThrow(/XMETA_UNSUPPORTED/)
+    ).rejects.toThrow(/HEXIS_UNSUPPORTED/)
   })
 
   it("rejects illegal paths, internal dirs, missing files and invalid patches", async () => {
     const host = makeHost()
     const tools = makeTools(host, { mode: "write" })
-    const query = tools.get("xmeta_query")!
-    const mutate = tools.get("xmeta_mutate")!
+    const query = tools.get("hexis_query")!
+    const mutate = tools.get("hexis_mutate")!
 
     await expect(run(query, { path: ".hidden/todo.md" })).rejects.toThrow()
     await expect(run(query, { path: ".env" })).rejects.toThrow()
@@ -236,17 +236,17 @@ describe("xmeta tools", () => {
     const host = makeHost()
     const accessRef = { mode: "write" as SpaceAccessMode }
     const tools = makeTools(host, accessRef)
-    await run(tools.get("xmeta_query")!, { path: "notes/todo.md" })
+    await run(tools.get("hexis_query")!, { path: "notes/todo.md" })
     accessRef.mode = "read"
     await expect(
-      run(tools.get("xmeta_mutate")!, {
+      run(tools.get("hexis_mutate")!, {
         path: "notes/todo.md",
         set: { rating: 2 },
       })
     ).rejects.toThrow(/PERMISSION_DENIED/)
     accessRef.mode = "none"
     await expect(
-      run(tools.get("xmeta_query")!, { path: "notes/todo.md" })
+      run(tools.get("hexis_query")!, { path: "notes/todo.md" })
     ).rejects.toThrow(/PERMISSION_DENIED/)
   })
 
@@ -254,7 +254,7 @@ describe("xmeta tools", () => {
     const host = makeHost()
     const accessRef = { mode: "write" as SpaceAccessMode }
     const tools = makeTools(host, accessRef)
-    await run(tools.get("xmeta_query")!, { path: "notes/todo.md" })
+    await run(tools.get("hexis_query")!, { path: "notes/todo.md" })
     host.getFileMetaSchema.mockImplementationOnce(async () => {
       accessRef.mode = "read"
       return {
@@ -271,7 +271,7 @@ describe("xmeta tools", () => {
       }
     })
     await expect(
-      run(tools.get("xmeta_mutate")!, {
+      run(tools.get("hexis_mutate")!, {
         path: "notes/todo.md",
         set: { rating: 4 },
       })
@@ -281,7 +281,7 @@ describe("xmeta tools", () => {
 
   it("exposure: mutate only with both host methods, writable info/thread and write access", () => {
     const base = {
-      xmeta: true,
+      hexis: true,
       infoReadOnly: false,
       hasReadFileMeta: true,
       hasPatchFileMeta: true,
@@ -289,45 +289,45 @@ describe("xmeta tools", () => {
       threadReadOnly: false,
       access: "write" as SpaceAccessMode,
     }
-    expect(resolveXmetaExposure(base)).toEqual({ query: true, mutate: true })
-    expect(resolveXmetaExposure({ ...base, access: "full" })).toEqual({
+    expect(resolveHexisExposure(base)).toEqual({ query: true, mutate: true })
+    expect(resolveHexisExposure({ ...base, access: "full" })).toEqual({
       query: true,
       mutate: true,
     })
-    expect(resolveXmetaExposure({ ...base, hasFileMetaSchema: false })).toEqual(
+    expect(resolveHexisExposure({ ...base, hasFileMetaSchema: false })).toEqual(
       { query: true, mutate: false }
     )
     expect(
-      resolveXmetaExposure({
+      resolveHexisExposure({
         ...base,
         hasFileMetaSchema: undefined as unknown as boolean,
       })
     ).toEqual({ query: true, mutate: false })
-    expect(resolveXmetaExposure({ ...base, access: "read" })).toEqual({
+    expect(resolveHexisExposure({ ...base, access: "read" })).toEqual({
       query: true,
       mutate: false,
     })
-    expect(resolveXmetaExposure({ ...base, access: "none" })).toEqual({
+    expect(resolveHexisExposure({ ...base, access: "none" })).toEqual({
       query: false,
       mutate: false,
     })
-    expect(resolveXmetaExposure({ ...base, xmeta: false })).toEqual({
+    expect(resolveHexisExposure({ ...base, hexis: false })).toEqual({
       query: false,
       mutate: false,
     })
-    expect(resolveXmetaExposure({ ...base, hasReadFileMeta: false })).toEqual({
+    expect(resolveHexisExposure({ ...base, hasReadFileMeta: false })).toEqual({
       query: false,
       mutate: false,
     })
-    expect(resolveXmetaExposure({ ...base, hasPatchFileMeta: false })).toEqual({
+    expect(resolveHexisExposure({ ...base, hasPatchFileMeta: false })).toEqual({
       query: true,
       mutate: false,
     })
-    expect(resolveXmetaExposure({ ...base, infoReadOnly: true })).toEqual({
+    expect(resolveHexisExposure({ ...base, infoReadOnly: true })).toEqual({
       query: true,
       mutate: false,
     })
-    expect(resolveXmetaExposure({ ...base, threadReadOnly: true })).toEqual({
+    expect(resolveHexisExposure({ ...base, threadReadOnly: true })).toEqual({
       query: true,
       mutate: false,
     })
@@ -336,7 +336,7 @@ describe("xmeta tools", () => {
   it("schema-only query does not authorize mutate; field validation blocks illegal writes", async () => {
     const host = makeHost()
     const tools = makeTools(host, { mode: "write" })
-    const schemaRes = (await run(tools.get("xmeta_query")!, {})) as {
+    const schemaRes = (await run(tools.get("hexis_query")!, {})) as {
       content: { text: string }[]
     }
     const body = JSON.parse(schemaRes.content[0]!.text)
@@ -345,14 +345,14 @@ describe("xmeta tools", () => {
     expect(body).not.toHaveProperty("path")
     expect(host.readFileMeta).not.toHaveBeenCalled()
     await expect(
-      run(tools.get("xmeta_mutate")!, {
+      run(tools.get("hexis_mutate")!, {
         path: "notes/todo.md",
         set: { rating: 1 },
       })
     ).rejects.toThrow(/READ_REQUIRED/)
 
-    await run(tools.get("xmeta_query")!, { path: "notes/todo.md" })
-    const mutate = tools.get("xmeta_mutate")!
+    await run(tools.get("hexis_query")!, { path: "notes/todo.md" })
+    const mutate = tools.get("hexis_mutate")!
     await expect(
       run(mutate, { path: "notes/todo.md", set: { nope: 1 } })
     ).rejects.toThrow(/Unknown field/)
@@ -372,7 +372,7 @@ describe("xmeta tools", () => {
       fields: [],
     })
     const tools = makeTools(host, { mode: "write" })
-    const res = (await run(tools.get("xmeta_query")!, {
+    const res = (await run(tools.get("hexis_query")!, {
       path: "notes/todo.md",
     })) as { content: { text: string }[] }
     expect(JSON.parse(res.content[0]!.text)).toMatchObject({
@@ -382,11 +382,11 @@ describe("xmeta tools", () => {
       values: { status: "draft" },
     })
     await expect(
-      run(tools.get("xmeta_mutate")!, {
+      run(tools.get("hexis_mutate")!, {
         path: "notes/todo.md",
         set: { rating: 1 },
       })
-    ).rejects.toThrow(/XMETA_NOT_CONFIGURED/)
+    ).rejects.toThrow(/HEXIS_NOT_CONFIGURED/)
     expect(host.patchFileMeta).not.toHaveBeenCalled()
   })
 
@@ -394,7 +394,7 @@ describe("xmeta tools", () => {
     const host = makeHost()
     delete (host as { getFileMetaSchema?: unknown }).getFileMetaSchema
     const tools = makeTools(host, { mode: "write" })
-    const res = (await run(tools.get("xmeta_query")!, {
+    const res = (await run(tools.get("hexis_query")!, {
       path: "notes/todo.md",
     })) as { content: { text: string }[] }
     expect(JSON.parse(res.content[0]!.text)).toEqual({
@@ -403,9 +403,9 @@ describe("xmeta tools", () => {
       path: "notes/todo.md",
       values: { status: "draft" },
     })
-    await expect(run(tools.get("xmeta_query")!, {})).resolves.toBeTruthy()
+    await expect(run(tools.get("hexis_query")!, {})).resolves.toBeTruthy()
     await expect(
-      run(tools.get("xmeta_mutate")!, {
+      run(tools.get("hexis_mutate")!, {
         path: "notes/todo.md",
         set: { rating: 1 },
       })
@@ -418,7 +418,7 @@ describe("xmeta tools", () => {
     const accessRef = { mode: "write" as SpaceAccessMode }
     const tools = makeTools(host, accessRef)
     const schemaBody = async (args: unknown) => {
-      const res = (await run(tools.get("xmeta_query")!, args)) as {
+      const res = (await run(tools.get("hexis_query")!, args)) as {
         content: { text: string }[]
       }
       return JSON.parse(res.content[0]!.text)
@@ -472,10 +472,10 @@ describe("xmeta tools", () => {
       name: "Demo",
       readOnly: true,
       hasLocalHistory: false,
-      xmeta: true,
+      hexis: true,
     })
     const tools = makeTools(host, { mode: "write" })
-    const res = (await run(tools.get("xmeta_query")!, {
+    const res = (await run(tools.get("hexis_query")!, {
       path: "notes/todo.md",
     })) as { content: { text: string }[] }
     const body = JSON.parse(res.content[0]!.text)
@@ -489,16 +489,16 @@ describe("xmeta tools", () => {
     const host = makeHost()
     const accessRef = { mode: "write" as SpaceAccessMode }
     const tools = makeTools(host, accessRef)
-    await run(tools.get("xmeta_query")!, { path: "notes/todo.md" })
+    await run(tools.get("hexis_query")!, { path: "notes/todo.md" })
     host.getInfo.mockResolvedValueOnce({
       spaceId: "sp1",
       name: "Demo",
       readOnly: true,
       hasLocalHistory: false,
-      xmeta: true,
+      hexis: true,
     })
     await expect(
-      run(tools.get("xmeta_mutate")!, {
+      run(tools.get("hexis_mutate")!, {
         path: "notes/todo.md",
         set: { rating: 3 },
       })
@@ -510,11 +510,11 @@ describe("xmeta tools", () => {
       name: "Demo",
       readOnly: false,
       hasLocalHistory: false,
-      xmeta: false,
+      hexis: false,
     })
     await expect(
-      run(tools.get("xmeta_query")!, { path: "notes/todo.md" })
-    ).rejects.toThrow(/XMETA_UNSUPPORTED/)
+      run(tools.get("hexis_query")!, { path: "notes/todo.md" })
+    ).rejects.toThrow(/HEXIS_UNSUPPORTED/)
     expect(host.listInventory).not.toHaveBeenCalled()
   })
 })

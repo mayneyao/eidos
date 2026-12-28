@@ -5,18 +5,18 @@ import { fileMetaPatch } from "../../plugins/filemeta"
 import { resolvePluginFile } from "../../space/plugin-file-mutations"
 import { normalizeMutableRelativePath } from "../../space/space-paths"
 import type {
-  PiXmetaMutateRequest,
-  PiXmetaQueryRequest,
-  PiXmetaResult,
+  PiHexisMutateRequest,
+  PiHexisQueryRequest,
+  PiHexisResult,
 } from "../../../shared/agent/pi"
-import type { XmetaSchema } from "@eidos.space/pite/client"
+import type { HexisSchema } from "@eidos.space/pite/client"
 
-export type { XmetaSchema }
+export type { HexisSchema }
 
 /** The only file-metadata namespace exposed to native agent tools. */
-export const XMETA_NAMESPACE = "space.eidos.meta"
+export const HEXIS_NAMESPACE = "space.eidos.meta"
 
-export interface XmetaSession {
+export interface HexisSession {
   canonical: { root: string }
   readOnly: boolean
   readFileMeta(path: string, namespace: string): Promise<FileMetaValues>
@@ -25,11 +25,11 @@ export interface XmetaSession {
     namespace: string,
     patch: FileMetaPatch
   ): Promise<FileMetaValues>
-  getAgentFileMetaSchema(): Promise<XmetaSchema>
+  getAgentFileMetaSchema(): Promise<HexisSchema>
   patchAgentFileMeta(
     path: string,
     patch: FileMetaPatch,
-    isCurrent: XmetaCurrentCheck
+    isCurrent: HexisCurrentCheck
   ): Promise<FileMetaValues>
 }
 
@@ -40,7 +40,7 @@ export interface XmetaSession {
  * hidden path segments, backslashes, directories and symlinks.
  */
 export async function requireExistingMetaFile(
-  session: XmetaSession,
+  session: HexisSession,
   relPath: string
 ): Promise<string> {
   if (typeof relPath !== "string" || !relPath || relPath.includes("\\")) {
@@ -75,7 +75,7 @@ export async function requireExistingMetaFile(
   return normalized
 }
 
-function xmetaError(error: unknown): string {
+function hexisError(error: unknown): string {
   if (error instanceof PluginError) {
     if (error.code === "INVALID_REQUEST")
       return `INVALID_REQUEST: ${error.message}`
@@ -93,21 +93,21 @@ function xmetaError(error: unknown): string {
   return message
 }
 
-export type XmetaCurrentCheck = () => boolean
+export type HexisCurrentCheck = () => boolean
 
-function assertCurrent(isCurrent: XmetaCurrentCheck): void {
+function assertCurrent(isCurrent: HexisCurrentCheck): void {
   if (!isCurrent())
     throw new PluginError("PERMISSION_DENIED", "Access disabled")
 }
 
-export type PiXmetaQueryResult = XmetaSchema & Partial<PiXmetaResult>
+export type PiHexisQueryResult = HexisSchema & Partial<PiHexisResult>
 
 export async function queryAgentFileMeta(
-  session: XmetaSession,
-  data: PiXmetaQueryRequest,
-  isCurrent: XmetaCurrentCheck = () => true,
+  session: HexisSession,
+  data: PiHexisQueryRequest,
+  isCurrent: HexisCurrentCheck = () => true,
   writable = false
-): Promise<PiXmetaQueryResult> {
+): Promise<PiHexisQueryResult> {
   const schema = await session.getAgentFileMetaSchema()
   assertCurrent(isCurrent)
   const effectiveWritable = writable && !session.readOnly
@@ -118,7 +118,7 @@ export async function queryAgentFileMeta(
   assertCurrent(isCurrent)
   const values = (await session.readFileMeta(
     path,
-    XMETA_NAMESPACE
+    HEXIS_NAMESPACE
   )) as FileMetaValues
   return {
     ...withWritable(schema, effectiveWritable && !session.readOnly),
@@ -127,7 +127,7 @@ export async function queryAgentFileMeta(
   }
 }
 
-function withWritable(schema: XmetaSchema, writable: boolean): XmetaSchema {
+function withWritable(schema: HexisSchema, writable: boolean): HexisSchema {
   if (writable) return schema
   return {
     ...schema,
@@ -147,11 +147,11 @@ export function validateFileMetaPatch(patch: unknown): FileMetaPatch {
 }
 
 export async function mutateAgentFileMeta(
-  session: XmetaSession,
-  data: PiXmetaMutateRequest,
+  session: HexisSession,
+  data: PiHexisMutateRequest,
   queriedPaths: ReadonlySet<string>,
-  isCurrent: XmetaCurrentCheck = () => true
-): Promise<PiXmetaResult> {
+  isCurrent: HexisCurrentCheck = () => true
+): Promise<PiHexisResult> {
   if (session.readOnly)
     throw new PluginError("PERMISSION_DENIED", "Space is read-only")
   const patch = validateFileMetaPatch({ set: data.set, remove: data.remove })
@@ -162,7 +162,7 @@ export async function mutateAgentFileMeta(
   if (!queriedPaths.has(path))
     throw new PluginError(
       "INVALID_REQUEST",
-      "READ_REQUIRED: Read this file's metadata with xmeta_query before xmeta_mutate in the same turn."
+      "READ_REQUIRED: Read this file's metadata with hexis_query before hexis_mutate in the same turn."
     )
   const values = (await session.patchAgentFileMeta(
     path,
@@ -172,6 +172,6 @@ export async function mutateAgentFileMeta(
   return { path, values }
 }
 
-export function agentXmetaErrorMessage(error: unknown): string {
-  return xmetaError(error)
+export function agentHexisErrorMessage(error: unknown): string {
+  return hexisError(error)
 }

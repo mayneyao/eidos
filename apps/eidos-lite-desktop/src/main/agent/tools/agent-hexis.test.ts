@@ -3,43 +3,43 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  agentXmetaErrorMessage,
+  agentHexisErrorMessage,
   mutateAgentFileMeta,
   queryAgentFileMeta,
-  type XmetaSession,
-} from "./agent-xmeta"
+  type HexisSession,
+} from "./agent-hexis"
 
-describe("agent xmeta bridge", () => {
+describe("agent hexis bridge", () => {
   let root: string
-  let readFileMeta: ReturnType<typeof vi.fn<XmetaSession["readFileMeta"]>>
-  let patchFileMeta: ReturnType<typeof vi.fn<XmetaSession["patchFileMeta"]>>
+  let readFileMeta: ReturnType<typeof vi.fn<HexisSession["readFileMeta"]>>
+  let patchFileMeta: ReturnType<typeof vi.fn<HexisSession["patchFileMeta"]>>
   let patchAgentFileMeta: ReturnType<
-    typeof vi.fn<XmetaSession["patchAgentFileMeta"]>
+    typeof vi.fn<HexisSession["patchAgentFileMeta"]>
   >
   let getAgentFileMetaSchema: ReturnType<
-    typeof vi.fn<XmetaSession["getAgentFileMetaSchema"]>
+    typeof vi.fn<HexisSession["getAgentFileMetaSchema"]>
   >
-  let session: XmetaSession
+  let session: HexisSession
 
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(path.join(tmpdir(), "agent-xmeta-")))
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "agent-hexis-")))
     await writeFile(path.join(root, "note.txt"), "hello")
     await mkdir(path.join(root, "folder"))
-    readFileMeta = vi.fn<XmetaSession["readFileMeta"]>(async () => ({
+    readFileMeta = vi.fn<HexisSession["readFileMeta"]>(async () => ({
       status: "review",
       rating: 3,
     }))
-    patchFileMeta = vi.fn<XmetaSession["patchFileMeta"]>(async () => ({
+    patchFileMeta = vi.fn<HexisSession["patchFileMeta"]>(async () => ({
       status: "done",
       rating: 3,
     }))
-    patchAgentFileMeta = vi.fn<XmetaSession["patchAgentFileMeta"]>(
+    patchAgentFileMeta = vi.fn<HexisSession["patchAgentFileMeta"]>(
       async () => ({
         status: "done",
         rating: 3,
       })
     )
-    getAgentFileMetaSchema = vi.fn<XmetaSession["getAgentFileMetaSchema"]>(
+    getAgentFileMetaSchema = vi.fn<HexisSession["getAgentFileMetaSchema"]>(
       async () => ({
         configured: true,
         fields: [
@@ -65,7 +65,7 @@ describe("agent xmeta bridge", () => {
   it("queries one existing file in the fixed namespace and returns values", async () => {
     await expect(
       queryAgentFileMeta(session, {
-        type: "xmeta-query",
+        type: "hexis-query",
         id: 1,
         path: "./note.txt",
       })
@@ -85,7 +85,7 @@ describe("agent xmeta bridge", () => {
     await expect(
       queryAgentFileMeta(
         session,
-        { type: "xmeta-query", id: 13 },
+        { type: "hexis-query", id: 13 },
         () => true,
         true
       )
@@ -105,7 +105,7 @@ describe("agent xmeta bridge", () => {
       fields: [],
     })
     await expect(
-      queryAgentFileMeta(session, { type: "xmeta-query", id: 14 })
+      queryAgentFileMeta(session, { type: "hexis-query", id: 14 })
     ).resolves.toEqual({ configured: false, fields: [] })
   })
 
@@ -122,11 +122,11 @@ describe("agent xmeta bridge", () => {
     })
     const error = await queryAgentFileMeta(
       session,
-      { type: "xmeta-query", id: 15 },
+      { type: "hexis-query", id: 15 },
       () => current,
       true
     ).catch((e: unknown) => e)
-    expect(agentXmetaErrorMessage(error)).toMatch(/PERMISSION_DENIED/)
+    expect(agentHexisErrorMessage(error)).toMatch(/PERMISSION_DENIED/)
     expect(readFileMeta).not.toHaveBeenCalled()
   })
 
@@ -143,7 +143,7 @@ describe("agent xmeta bridge", () => {
     await expect(
       queryAgentFileMeta(
         session,
-        { type: "xmeta-query", id: 16 },
+        { type: "hexis-query", id: 16 },
         () => true,
         true
       )
@@ -156,7 +156,7 @@ describe("agent xmeta bridge", () => {
     // A concrete file read still succeeds on a read-only Space.
     await expect(
       queryAgentFileMeta(session, {
-        type: "xmeta-query",
+        type: "hexis-query",
         id: 17,
         path: "note.txt",
       })
@@ -178,7 +178,7 @@ describe("agent xmeta bridge", () => {
     ]) {
       await expect(
         queryAgentFileMeta(session, {
-          type: "xmeta-query",
+          type: "hexis-query",
           id: 1,
           path: relPath,
         })
@@ -192,21 +192,21 @@ describe("agent xmeta bridge", () => {
       mutateAgentFileMeta(
         session,
         {
-          type: "xmeta-mutate",
+          type: "hexis-mutate",
           id: 2,
           path: "note.txt",
           set: { status: "done" },
         },
         new Set()
       )
-    ).rejects.toThrow(/xmeta_query/)
+    ).rejects.toThrow(/hexis_query/)
     expect(patchAgentFileMeta).not.toHaveBeenCalled()
 
     await expect(
       mutateAgentFileMeta(
         session,
         {
-          type: "xmeta-mutate",
+          type: "hexis-mutate",
           id: 3,
           path: "./note.txt",
           set: { status: "done" },
@@ -231,7 +231,7 @@ describe("agent xmeta bridge", () => {
     await expect(
       mutateAgentFileMeta(
         session,
-        { type: "xmeta-mutate", id: 4, path: "note.txt" },
+        { type: "hexis-mutate", id: 4, path: "note.txt" },
         queried
       )
     ).rejects.toThrow()
@@ -239,7 +239,7 @@ describe("agent xmeta bridge", () => {
       mutateAgentFileMeta(
         session,
         {
-          type: "xmeta-mutate",
+          type: "hexis-mutate",
           id: 5,
           path: "note.txt",
           set: { status: "done" },
@@ -255,17 +255,17 @@ describe("agent xmeta bridge", () => {
     session.readOnly = true
     await expect(
       queryAgentFileMeta(session, {
-        type: "xmeta-query",
+        type: "hexis-query",
         id: 6,
         path: "note.txt",
       })
     ).resolves.toMatchObject({ path: "note.txt" })
     const error = await mutateAgentFileMeta(
       session,
-      { type: "xmeta-mutate", id: 7, path: "note.txt", set: { a: 1 } },
+      { type: "hexis-mutate", id: 7, path: "note.txt", set: { a: 1 } },
       new Set(["note.txt"])
     ).catch((e: unknown) => e)
-    expect(agentXmetaErrorMessage(error)).toMatch(/PERMISSION_DENIED/)
+    expect(agentHexisErrorMessage(error)).toMatch(/PERMISSION_DENIED/)
     expect(patchAgentFileMeta).not.toHaveBeenCalled()
   })
 
@@ -277,15 +277,15 @@ describe("agent xmeta bridge", () => {
     )
     const sparkError = await mutateAgentFileMeta(
       session,
-      { type: "xmeta-mutate", id: 8, path: "note.txt", set: { a: 1 } },
+      { type: "hexis-mutate", id: 8, path: "note.txt", set: { a: 1 } },
       new Set(["note.txt"])
     ).catch((e: unknown) => e)
-    expect(agentXmetaErrorMessage(sparkError)).toContain("Activate Spark")
+    expect(agentHexisErrorMessage(sparkError)).toContain("Activate Spark")
 
     const invalid = await mutateAgentFileMeta(
       session,
       {
-        type: "xmeta-mutate",
+        type: "hexis-mutate",
         id: 9,
         path: "note.txt",
         set: { status: "done" } as never,
@@ -293,7 +293,7 @@ describe("agent xmeta bridge", () => {
       },
       new Set(["note.txt"])
     ).catch((e: unknown) => e)
-    expect(agentXmetaErrorMessage(invalid)).toMatch(/INVALID_REQUEST/)
+    expect(agentHexisErrorMessage(invalid)).toMatch(/INVALID_REQUEST/)
   })
 
   it("rejects query and write when the turn has expired after path resolution", async () => {
@@ -301,7 +301,7 @@ describe("agent xmeta bridge", () => {
     const isCurrent = () => current
     const query = queryAgentFileMeta(
       session,
-      { type: "xmeta-query", id: 10, path: "note.txt" },
+      { type: "hexis-query", id: 10, path: "note.txt" },
       isCurrent
     )
     current = false
@@ -311,27 +311,27 @@ describe("agent xmeta bridge", () => {
     current = true
     const mutate = mutateAgentFileMeta(
       session,
-      { type: "xmeta-mutate", id: 11, path: "note.txt", set: { a: 1 } },
+      { type: "hexis-mutate", id: 11, path: "note.txt", set: { a: 1 } },
       new Set(["note.txt"]),
       isCurrent
     )
     current = false
     const error = await mutate.catch((e: unknown) => e)
-    expect(agentXmetaErrorMessage(error)).toMatch(/PERMISSION_DENIED/)
+    expect(agentHexisErrorMessage(error)).toMatch(/PERMISSION_DENIED/)
     expect(patchAgentFileMeta).not.toHaveBeenCalled()
   })
 
   it("rechecks read-only after becoming current before writing", async () => {
     const error = await mutateAgentFileMeta(
       session,
-      { type: "xmeta-mutate", id: 12, path: "note.txt", set: { a: 1 } },
+      { type: "hexis-mutate", id: 12, path: "note.txt", set: { a: 1 } },
       new Set(["note.txt"]),
       () => {
         session.readOnly = true
         return true
       }
     ).catch((e: unknown) => e)
-    expect(agentXmetaErrorMessage(error)).toMatch(
+    expect(agentHexisErrorMessage(error)).toMatch(
       /PERMISSION_DENIED.*read-only/
     )
     expect(patchAgentFileMeta).not.toHaveBeenCalled()

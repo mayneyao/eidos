@@ -2,7 +2,7 @@ import type {
   AgentSessionActivity,
   FileMetaValues,
 } from "@eidos.space/plugin-sdk"
-import type { XmetaField, XmetaSchema } from "@eidos.space/pite/client"
+import type { HexisField, HexisSchema } from "@eidos.space/pite/client"
 import type { AgentQuery } from "./pi-eidos"
 import type { PluginDraft } from "./agent-plugin"
 import { canonicalSkill } from "./agent-skills"
@@ -114,20 +114,20 @@ export interface PiSpaceResponse {
   id: number
   result: string
 }
-export interface PiXmetaQueryRequest {
-  type: "xmeta-query"
+export interface PiHexisQueryRequest {
+  type: "hexis-query"
   id: number
   path?: string
   inspectionOnly?: boolean
 }
-export interface PiXmetaMutateRequest {
-  type: "xmeta-mutate"
+export interface PiHexisMutateRequest {
+  type: "hexis-mutate"
   id: number
   path: string
   set?: FileMetaValues
   remove?: string[]
 }
-export type PiXmetaRequest = PiXmetaQueryRequest | PiXmetaMutateRequest
+export type PiHexisRequest = PiHexisQueryRequest | PiHexisMutateRequest
 export interface PiTranscribeRequest {
   type: "space-transcribe"
   id: number
@@ -136,13 +136,13 @@ export interface PiTranscribeRequest {
   includeTimestamps?: boolean
   contextPhrases?: string[]
 }
-export interface PiXmetaResult {
+export interface PiHexisResult {
   path: string
   values: FileMetaValues
 }
-export type PiXmetaField = XmetaField
+export type PiHexisField = HexisField
 // Schema-only results carry configured/fields; file results add path/values.
-export type PiXmetaQueryResult = XmetaSchema & Partial<PiXmetaResult>
+export type PiHexisQueryResult = HexisSchema & Partial<PiHexisResult>
 export type PiFileResult =
   | { image: PiImage }
   | {
