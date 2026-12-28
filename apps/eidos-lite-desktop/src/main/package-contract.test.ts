@@ -224,6 +224,11 @@ describe("Eidos Lite package identity", () => {
         filter: ["eidos-file-runtime.node"],
       },
       {
+        from: "resources/asr",
+        to: "asr",
+        filter: ["eidos-asr.node"],
+      },
+      {
         from: "resources/plugin-sandbox",
         to: "plugin-sandbox",
         filter: ["plugin-sandbox", "plugin-sandbox.exe"],
@@ -260,6 +265,7 @@ describe("Eidos Lite package identity", () => {
     ]) {
       expect(scripts[scriptName]).toContain("prepare:terminal")
       expect(scripts[scriptName]).toContain("prepare:file-runtime")
+      expect(scripts[scriptName]).toContain("prepare:asr")
       expect(scripts[scriptName]).toContain("prepare:plugin-compiler")
     }
     expect(scripts["prepare:plugin-compiler"]).toBe(

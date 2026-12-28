@@ -24,6 +24,31 @@ export interface SpaceInfo {
   hasLocalHistory: boolean
   /** Whether the host can read/write native file metadata in the fixed `space.eidos.meta` namespace. */
   xmeta?: boolean
+  /** Whether the host supports local offline audio transcription via TinyASR. */
+  asr?: boolean
+}
+
+export interface SpaceTranscribeInput {
+  path: string
+  language?: string
+  includeTimestamps?: boolean
+  contextPhrases?: string[]
+}
+
+export interface SpaceTranscribeSegment {
+  start: number
+  end: number
+  text: string
+}
+
+export interface SpaceTranscribeResult {
+  path: string
+  language: string
+  detectedLanguage?: { language: string; probability: number }
+  durationSec: number
+  text: string
+  segments?: SpaceTranscribeSegment[]
+  modelPack: string
 }
 
 export interface XmetaField {
@@ -183,4 +208,8 @@ export interface SpaceHost {
     event: "context" | "completed",
     payload: Record<string, unknown>
   ): Promise<string>
+  transcribeAudio?(
+    spaceId: string,
+    req: SpaceTranscribeInput
+  ): Promise<SpaceTranscribeResult>
 }

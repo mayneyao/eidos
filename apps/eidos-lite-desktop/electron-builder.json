@@ -46,6 +46,11 @@
       "filter": ["eidos-file-runtime.node"]
     },
     {
+      "from": "resources/asr",
+      "to": "asr",
+      "filter": ["eidos-asr.node"]
+    },
+    {
       "from": "resources/plugin-sandbox",
       "to": "plugin-sandbox",
       "filter": ["plugin-sandbox", "plugin-sandbox.exe"]
@@ -110,7 +115,8 @@
     "hardenedRuntime": true,
     "extendInfo": {
       "NSBluetoothAlwaysUsageDescription": "Allow Eidos Lite to discover and connect to BLE devices that you explicitly grant to plugins.",
-      "NSBluetoothPeripheralUsageDescription": "Allow Eidos Lite to connect to BLE devices selected for plugins."
+      "NSBluetoothPeripheralUsageDescription": "Allow Eidos Lite to connect to BLE devices selected for plugins.",
+      "NSMicrophoneUsageDescription": "Allow Eidos Lite to use the microphone for local speech-to-text input in Agent."
     },
     "gatekeeperAssess": false,
     "notarize": true,

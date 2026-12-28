@@ -23,6 +23,8 @@ import type {
   SpaceInventory,
   SpaceOrganizeInput,
   SpaceOrganizeResult,
+  SpaceTranscribeInput,
+  SpaceTranscribeResult,
   XmetaSchema,
 } from "@eidos.space/pite/client"
 import type { FileMetaPatch, FileMetaValues } from "@eidos.space/plugin-sdk"
@@ -32,6 +34,7 @@ import type { SpaceSession } from "../../space/space-session"
 import type { AgentSkills } from "../agent-skills"
 import { saveGeneratedImage } from "../generated-image"
 import type { AgentContributions } from "../plugins/agent-contributions"
+import type { AsrService } from "../asr/asr-service"
 import { agentChangeSet } from "../tools/agent-change-set"
 import {
   organizeAgentFiles,
@@ -53,6 +56,7 @@ export interface LiteSpaceHostDeps {
   skills: AgentSkills
   contributions: AgentContributions
   publishEngine: Pick<EidosPublishEngine, "remapBindings">
+  asrService?: AsrService
   onSpaceChanged?: (spaceId: string, materializedPaths: string[]) => void
   onLossyConfirm?: (
     spaceId: string,
@@ -111,7 +115,19 @@ export function createLiteSpaceHost(deps: LiteSpaceHostDeps): SpaceHost {
         readOnly: session.readOnly,
         hasLocalHistory: session.hasLocalHistory,
         xmeta: true,
+        asr: Boolean(deps.asrService),
       }
+    },
+
+    async transcribeAudio(
+      spaceId: string,
+      req: SpaceTranscribeInput
+    ): Promise<SpaceTranscribeResult> {
+      if (!deps.asrService) {
+        throw new Error("ASR_UNAVAILABLE: Local transcription is not enabled")
+      }
+      const session = requireSession(spaceId)
+      return deps.asrService.transcribeSpaceAudio(session, req)
     },
 
     async readFileMeta(

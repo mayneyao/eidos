@@ -12,6 +12,7 @@ import {
   type PluginBuildHost,
   type PluginDraft,
   type SpaceHost,
+  type SpaceTranscribeInput,
   type XmetaSchema,
 } from "@eidos.space/pite/client"
 import { app, utilityProcess } from "electron"
@@ -322,6 +323,14 @@ export class PiteDaemon {
     rpc.onRequest("host/space.getInfo", (raw) =>
       space().getInfo((raw as { spaceId: string }).spaceId)
     )
+    rpc.onRequest("host/space.transcribeAudio", (raw) => {
+      const p = raw as { spaceId: string; req: SpaceTranscribeInput }
+      const host = space()
+      if (!host.transcribeAudio) {
+        throw new Error("ASR_UNAVAILABLE: Local transcription is not enabled")
+      }
+      return host.transcribeAudio(p.spaceId, p.req)
+    })
     rpc.onRequest("host/space.listInventory", (raw) =>
       space().listInventory((raw as { spaceId: string }).spaceId)
     )

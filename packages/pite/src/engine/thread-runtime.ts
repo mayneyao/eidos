@@ -36,6 +36,7 @@ import type { BlobStore } from "../storage/blob-store"
 import { createMediaTools } from "../tools/media-tools"
 import { createPluginTools } from "../tools/plugin-tools"
 import {
+  ASR_READ_TOOLS,
   createSpaceTools,
   resolveXmetaExposure,
   SPACE_READ_TOOLS,
@@ -411,6 +412,9 @@ export class ThreadRuntime {
         activeToolNames.push(...SPACE_READ_TOOLS)
         if (xmetaExposure.query) {
           activeToolNames.push(...XMETA_READ_TOOLS)
+        }
+        if (spaceInfo?.asr === true && this.deps.hosts.space.transcribeAudio) {
+          activeToolNames.push(...ASR_READ_TOOLS)
         }
       }
       if (

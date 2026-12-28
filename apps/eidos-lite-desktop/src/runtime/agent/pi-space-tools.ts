@@ -23,6 +23,7 @@ export const inspection = [
   "grep",
   "eidos_query",
   "xmeta_query",
+  "space_transcribe",
 ]
 export const workspace = [
   "edit",

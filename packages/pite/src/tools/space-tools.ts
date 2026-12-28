@@ -45,6 +45,7 @@ export const SPACE_WRITE_TOOLS = [
 
 export const XMETA_READ_TOOLS = ["xmeta_query"] as const
 export const XMETA_WRITE_TOOLS = ["xmeta_mutate"] as const
+export const ASR_READ_TOOLS = ["space_transcribe"] as const
 
 export interface XmetaExposure {
   query: boolean
@@ -745,6 +746,55 @@ export function createSpaceTools(ctx: SpaceToolContext) {
             path: change.path,
             tableId: receipt.tableId,
             total: receipt.inserted ?? receipt.updated ?? receipt.total,
+          },
+        }
+      },
+    }),
+
+    defineTool({
+      name: "space_transcribe",
+      label: "Transcribe audio",
+      executionMode: "sequential",
+      description:
+        "Transcribe a local audio or video file (.wav, .mp3, .m4a, .mp4, .flac, .ogg, .aac) in the current Space completely offline using TinyASR. Pass language (e.g. 'zh', 'en', 'ja', 'ko') or omit / pass 'auto' to detect automatically.",
+      parameters: Type.Object({
+        path: Type.String({ minLength: 1, maxLength: 2048 }),
+        language: Type.Optional(Type.String({ minLength: 1, maxLength: 32 })),
+        includeTimestamps: Type.Optional(Type.Boolean()),
+        contextPhrases: Type.Optional(
+          Type.Array(Type.String({ minLength: 1, maxLength: 128 }), {
+            maxItems: 32,
+          })
+        ),
+      }),
+      execute: async (_id, args) => {
+        if (!canRead())
+          throw new Error("PERMISSION_DENIED: Space read disabled")
+        if (!ctx.spaceHost.transcribeAudio) {
+          throw new Error("ASR_UNAVAILABLE: Local transcription is not enabled")
+        }
+        const targetPath = assertScopedPath(args.path)
+        if (targetPath === ".") {
+          throw new Error(
+            "INVALID_REQUEST: Specify a Space-relative audio path"
+          )
+        }
+        const result = await ctx.spaceHost.transcribeAudio(ctx.spaceId, {
+          path: targetPath,
+          ...(args.language ? { language: args.language } : {}),
+          ...(args.includeTimestamps !== undefined
+            ? { includeTimestamps: args.includeTimestamps }
+            : {}),
+          ...(args.contextPhrases?.length
+            ? { contextPhrases: args.contextPhrases }
+            : {}),
+        })
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(result) }],
+          details: {
+            path: result.path,
+            language: result.language,
+            durationSec: result.durationSec,
           },
         }
       },

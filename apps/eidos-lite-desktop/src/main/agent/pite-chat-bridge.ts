@@ -29,6 +29,7 @@ import {
   type PiteDaemon,
 } from "./pite-daemon"
 import type { AgentContributions } from "./plugins/agent-contributions"
+import type { AsrService } from "./asr/asr-service"
 
 export interface PiteChatBridgeDeps {
   controller: WindowController
@@ -36,6 +37,7 @@ export interface PiteChatBridgeDeps {
   skills: AgentSkills
   contributions: AgentContributions
   publishEngine: Pick<EidosPublishEngine, "remapBindings">
+  asrService?: AsrService
   mainText: (message: string, values?: EidosLiteMessageValues) => string
   daemonOverride?: PiteDaemon
 }
@@ -123,6 +125,7 @@ export function createPiteChatBridge(deps: PiteChatBridgeDeps) {
       skills: deps.skills,
       contributions: deps.contributions,
       publishEngine: deps.publishEngine,
+      asrService: deps.asrService,
       onSpaceChanged: (spaceId, materializedPaths) => {
         const session = findSessionBySpaceId(spaceId)
         if (!session) return

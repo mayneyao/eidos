@@ -5,6 +5,7 @@ import {
   type ReadWindow,
 } from "./pi-space-tools"
 import { xmetaTools, type XmetaRequest } from "./pi-xmeta-tools"
+import { asrTools, type TranscribeRequest } from "./pi-asr-tools"
 import {
   failedPluginEntry,
   patchPlugin,
@@ -290,6 +291,7 @@ export class PiAgent {
       | Omit<PiWriteRequest, "id">
       | Omit<PiPluginRequest, "id">
       | Omit<XmetaRequest, "id">
+      | Omit<TranscribeRequest, "id">
       | { type: "build-plugin"; draft: PluginDraft },
     signal?: AbortSignal
   ) {
@@ -301,7 +303,11 @@ export class PiAgent {
       const abort = () => finish("File unavailable")
       const timer = setTimeout(
         abort,
-        payload.type === "session-request" ? 605000 : 15000
+        payload.type === "session-request"
+          ? 605000
+          : payload.type === "space-transcribe"
+            ? 300000
+            : 15000
       )
       const finish = (result: string) => {
         clearTimeout(timer)
@@ -425,6 +431,9 @@ export class PiAgent {
         writable: () => this.writable,
         inspectionOnly,
         readPaths: () => this.xmetaReadPaths,
+      }),
+      ...asrTools({
+        request: (payload, signal) => this.request(payload, signal),
       }),
     ]
   }

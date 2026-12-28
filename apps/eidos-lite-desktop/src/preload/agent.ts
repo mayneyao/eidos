@@ -65,4 +65,29 @@ export const agentBridge: AgentBridge = {
       ipcRenderer.removeListener(IPC_CHANNELS.piEvent, receive)
     }
   },
+  piAsrStatus: () => ipcRenderer.invoke(IPC_CHANNELS.piAsrStatus),
+  piAsrSetLanguage: (language) =>
+    ipcRenderer.invoke(IPC_CHANNELS.piAsrSetLanguage, language),
+  piAsrDownload: (language) =>
+    ipcRenderer.invoke(IPC_CHANNELS.piAsrDownload, language),
+  piAsrRemovePack: (packId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.piAsrRemovePack, packId),
+  piAsrSessionStart: (req) =>
+    ipcRenderer.invoke(IPC_CHANNELS.piAsrSessionStart, req),
+  piAsrSessionPush: (sessionId, pcm) =>
+    ipcRenderer.invoke(IPC_CHANNELS.piAsrSessionPush, sessionId, pcm),
+  piAsrSessionFinish: (sessionId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.piAsrSessionFinish, sessionId),
+  piAsrSessionCancel: (sessionId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.piAsrSessionCancel, sessionId),
+  onPiAsrProgress: (listener) => {
+    const receive = (
+      _: Electron.IpcRendererEvent,
+      ...args: Parameters<typeof listener>
+    ) => listener(...args)
+    ipcRenderer.on(IPC_CHANNELS.piAsrProgress, receive)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.piAsrProgress, receive)
+    }
+  },
 }

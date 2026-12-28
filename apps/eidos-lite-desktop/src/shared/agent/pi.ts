@@ -128,6 +128,14 @@ export interface PiXmetaMutateRequest {
   remove?: string[]
 }
 export type PiXmetaRequest = PiXmetaQueryRequest | PiXmetaMutateRequest
+export interface PiTranscribeRequest {
+  type: "space-transcribe"
+  id: number
+  path: string
+  language?: string
+  includeTimestamps?: boolean
+  contextPhrases?: string[]
+}
 export interface PiXmetaResult {
   path: string
   values: FileMetaValues

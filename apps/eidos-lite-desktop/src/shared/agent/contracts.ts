@@ -30,6 +30,49 @@ export interface ImageRecordTarget {
   revision: string
   fileId: string
 }
+export interface AsrLanguagePackStatus {
+  id: string
+  label: string
+  languages: string[]
+  approxBytes: number
+  installed: boolean
+}
+export interface AsrStatus {
+  modelsDir: string
+  totalBytes: number
+  defaultLanguage: string | null
+  vadInstalled: boolean
+  lidInstalled: boolean
+  paraInstalled: boolean
+  installedPacks: string[]
+  availablePacks: AsrLanguagePackStatus[]
+}
+export interface AsrDownloadProgress {
+  assetId: string
+  language: string
+  downloadedBytes: number
+  totalBytes: number
+  percent: number
+  status: "downloading" | "ready" | "error"
+}
+export interface AsrLiveStartRequest {
+  language?: string
+  contextPhrases?: string[]
+}
+export interface AsrLiveStartResult {
+  sessionId: string
+  language: string
+  chunkMs: number
+}
+export interface AsrLiveStepResult {
+  committedText: string
+  openText: string
+  tailText: string
+  hasPartial?: boolean
+  clearPartial?: boolean
+  replacedText?: string
+  eou?: { at: number; p: number }
+}
 export interface AgentBridge {
   saveGeneratedImage(
     spaceId: string,
@@ -65,6 +108,18 @@ export interface AgentBridge {
     mode: SpaceAccess
   ): Promise<boolean>
   onPiEvent(listener: (spaceId: string, event: PiEvent) => void): () => void
+  piAsrStatus(): Promise<AsrStatus>
+  piAsrSetLanguage(language: string | null): Promise<AsrStatus>
+  piAsrDownload(language: string): Promise<AsrStatus>
+  piAsrRemovePack(packId: string): Promise<AsrStatus>
+  piAsrSessionStart(req: AsrLiveStartRequest): Promise<AsrLiveStartResult>
+  piAsrSessionPush(
+    sessionId: string,
+    pcm: Float32Array
+  ): Promise<AsrLiveStepResult>
+  piAsrSessionFinish(sessionId: string): Promise<AsrLiveStepResult>
+  piAsrSessionCancel(sessionId: string): Promise<void>
+  onPiAsrProgress(listener: (progress: AsrDownloadProgress) => void): () => void
 }
 
 export const AGENT_CHANNELS = {
@@ -83,4 +138,13 @@ export const AGENT_CHANNELS = {
   piSkillsChanged: "eidos-lite:pi-skills-changed",
   piSetAccess: "eidos-lite:pi-set-access",
   piEvent: "eidos-lite:pi-event",
+  piAsrStatus: "eidos-lite:pi-asr-status",
+  piAsrSetLanguage: "eidos-lite:pi-asr-set-language",
+  piAsrDownload: "eidos-lite:pi-asr-download",
+  piAsrRemovePack: "eidos-lite:pi-asr-remove-pack",
+  piAsrSessionStart: "eidos-lite:pi-asr-session-start",
+  piAsrSessionPush: "eidos-lite:pi-asr-session-push",
+  piAsrSessionFinish: "eidos-lite:pi-asr-session-finish",
+  piAsrSessionCancel: "eidos-lite:pi-asr-session-cancel",
+  piAsrProgress: "eidos-lite:pi-asr-progress",
 } as const

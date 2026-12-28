@@ -10,6 +10,8 @@ import type {
   SelectedRecordRef,
   SpaceHost,
   SpaceInfo,
+  SpaceTranscribeInput,
+  SpaceTranscribeResult,
   XmetaSchema,
 } from "../hosts/space-host"
 import type { ApprovalDecision, ApprovalRequest } from "../protocol/approvals"
@@ -139,6 +141,19 @@ export class RemoteSpaceHost implements SpaceHost {
       { spaceId },
       {
         timeoutMs: DEFAULT_HOST_TIMEOUT_MS,
+      }
+    )
+  }
+
+  transcribeAudio(
+    spaceId: string,
+    req: SpaceTranscribeInput
+  ): Promise<SpaceTranscribeResult> {
+    return this.rpc.request<SpaceTranscribeResult>(
+      "host/space.transcribeAudio",
+      { spaceId, req },
+      {
+        timeoutMs: APPROVAL_TIMEOUT_MS,
       }
     )
   }

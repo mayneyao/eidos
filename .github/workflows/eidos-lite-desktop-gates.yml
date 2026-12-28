@@ -25,6 +25,7 @@ on:
       - "packages/plugin-*/**"
       - "crates/eidos-plugin-sandbox/**"
       - "crates/eidos-file-runtime*/**"
+      - "crates/eidos-asr-napi/**"
       - "crates/eidos-file-core/**"
       - "tests/runtime-conformance/**"
       - "apps/plugin-sandbox/**"
