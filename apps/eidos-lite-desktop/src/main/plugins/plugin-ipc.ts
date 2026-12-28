@@ -1,4 +1,5 @@
 import { pluginModels } from "../agent/plugin-ai"
+import type { AsrService } from "../agent/asr/asr-service"
 import { compileDraft } from "../agent/plugins/agent-plugin"
 import { IPC_CHANNELS as LITE_CHANNELS } from "../../shared/contracts"
 import path from "node:path"
@@ -75,7 +76,8 @@ async function compilePluginSource(source: string) {
 
 export function registerPluginIpc(
   controller: WindowController,
-  home = desktopHome(app)
+  home = desktopHome(app),
+  asrService?: AsrService
 ): {
   publishPackage(hash: string, viewId: string): Promise<Uint8Array>
   close(): void
@@ -290,7 +292,8 @@ export function registerPluginIpc(
         noLink: true,
       })
       return response === 1
-    }
+    },
+    asrService
   )
   const owners = new Set<number>()
   const updatePluginLocale = (preferences: {
@@ -1974,6 +1977,7 @@ export function registerPluginIpc(
       for (const pending of pendingReloads.values()) clearTimeout(pending.timer)
       pendingReloads.clear()
       for (const owner of owners) service.closeOwner(owner)
+      service.dispose()
     },
     async verifyPackagedSmoke() {
       // Check both catalog discovery and the packaged execution decoder.

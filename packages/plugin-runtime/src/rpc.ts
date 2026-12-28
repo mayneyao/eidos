@@ -16,6 +16,7 @@ export interface PluginRequest {
   method:
     | "ai.classify"
     | "ai.generateImage"
+    | "ai.transcribe"
     | "eidosFiles.open"
     | "eidosFiles.read"
     | "eidosFiles.createTable"
@@ -102,6 +103,14 @@ export interface PluginRequest {
     | "fs.writeText"
     | "fs.readBinary"
     | "fs.writeBinary"
+    | "fs.stream.stat"
+    | "fs.stream.openRead"
+    | "fs.stream.read"
+    | "fs.stream.close"
+    | "fs.stream.openWrite"
+    | "fs.stream.write"
+    | "fs.stream.commit"
+    | "fs.stream.abort"
     | "fs.delete"
     | "fs.rename"
     | "fs.list"
@@ -142,6 +151,7 @@ export function parseRequest(value: unknown): PluginRequest {
     ![
       "ai.classify",
       "ai.generateImage",
+      "ai.transcribe",
       "eidosFiles.open",
       "eidosFiles.read",
       "eidosFiles.createTable",
@@ -228,6 +238,14 @@ export function parseRequest(value: unknown): PluginRequest {
       "fs.writeText",
       "fs.readBinary",
       "fs.writeBinary",
+      "fs.stream.stat",
+      "fs.stream.openRead",
+      "fs.stream.read",
+      "fs.stream.close",
+      "fs.stream.openWrite",
+      "fs.stream.write",
+      "fs.stream.commit",
+      "fs.stream.abort",
       "fs.delete",
       "fs.rename",
       "fs.list",

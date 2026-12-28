@@ -1,5 +1,6 @@
 import { viewResource } from "@eidos.space/plugin-runtime/view"
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -50,8 +51,18 @@ const commandIcons: Record<string, typeof Command> = {
   "host/install-github-plugin": GitFork,
 }
 const githubInstallCommand = "host/install-github-plugin"
+export interface PluginFileContextAction {
+  key: string
+  plugin: string
+  pluginName: string
+  id: string
+  title: string
+  context: "file" | "document"
+  extensions?: string[]
+}
 export function PluginWorkspace({
   onPages,
+  onFileActions,
   onPageInSidebar,
   onPage,
   document,
@@ -67,6 +78,10 @@ export function PluginWorkspace({
 }: {
   onPage(key: string): void
   onPages?(pages: { key: string; title: string }[]): void
+  onFileActions?(
+    actions: PluginFileContextAction[],
+    invoke: (key: string, filePath: string) => void
+  ): void
   onPageInSidebar?(key: string, title: string): void
   document?: { path: string; draft?: TextChange }
   onDraft(path: string, draft: TextChange | null): void
@@ -202,6 +217,38 @@ export function PluginWorkspace({
   useEffect(() => {
     if (listing) onPages?.(pages)
   }, [listing, locale, onPages])
+  const fileContextActions: PluginFileContextAction[] = plugins.flatMap(
+    ({ manifest }) =>
+      (manifest.actions ?? [])
+        .filter(
+          (a): a is typeof a & { context: "file" | "document" } =>
+            (a.context === "file" || a.context === "document") &&
+            !!manifest.placements?.some(
+              (p) => p.location === "file/context" && p.action === a.id
+            )
+        )
+        .map((a) => ({
+          key: `${manifest.id}/${a.id}`,
+          plugin: manifest.id,
+          pluginName: manifest.name,
+          id: a.id,
+          title: a.title,
+          context: a.context,
+          extensions: a.extensions,
+        }))
+  )
+  const invokeFileActionRef = useRef<(key: string, filePath: string) => void>(
+    () => {}
+  )
+  const stableInvokeFileAction = useCallback(
+    (key: string, filePath: string) => {
+      invokeFileActionRef.current(key, filePath)
+    },
+    []
+  )
+  useEffect(() => {
+    if (listing) onFileActions?.(fileContextActions, stableInvokeFileAction)
+  }, [listing, locale, onFileActions, stableInvokeFileAction])
   const actions = plugins
     .flatMap(({ manifest }) =>
       (manifest.actions ?? [])
@@ -325,6 +372,50 @@ export function PluginWorkspace({
       invoking.current = false
       if (mounted.current) setBusy(false)
     }
+  }
+  invokeFileActionRef.current = (key: string, filePath: string) => {
+    const action = fileContextActions.find((a) => a.key === key)
+    if (!action || busy || disabled || invoking.current) return
+    invoking.current = true
+    const draft =
+      action.context === "document" && document?.path === filePath
+        ? document.draft
+        : undefined
+    setBusy(true)
+    setStatus(null)
+    void (async () => {
+      try {
+        const result = await window.eidosLite.openPluginExtension(action.plugin)
+        if (!result.instance) throw new Error("Extension unavailable")
+        const instance = result.instance
+        if (!mounted.current) {
+          await window.eidosLite.closePluginEditor(instance.ticket)
+          return
+        }
+        targets.current.set(instance.ticket, filePath)
+        setExtensions((current) => ({ ...current, [action.plugin]: instance }))
+        const finished = await window.eidosLite.invokePluginAction(
+          instance.ticket,
+          action.id,
+          filePath,
+          draft
+        )
+        if (
+          mounted.current &&
+          action.context === "document" &&
+          finished.draft !== undefined
+        ) {
+          onDraft(filePath, finished.draft)
+        }
+        if (mounted.current) await onActionComplete?.(filePath)
+      } catch (error) {
+        if (mounted.current)
+          setStatus(error instanceof Error ? error.message : String(error))
+      } finally {
+        invoking.current = false
+        if (mounted.current) setBusy(false)
+      }
+    })()
   }
   const mac = /Mac/.test(navigator.platform)
   const shortcuts = pluginShortcutBindings(

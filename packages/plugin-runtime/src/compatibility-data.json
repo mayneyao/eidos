@@ -1,7 +1,7 @@
 {
   "hosts": {
     "eidos-lite": {
-      "pluginApi": "3.22.0",
+      "pluginApi": "3.23.0",
       "features": [
         "data.file",
         "data.eidos/table",

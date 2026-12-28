@@ -1,19 +1,21 @@
 import type { PluginAI } from "@eidos.space/plugin-sdk"
 import { validGeneratedImages, type PiImage } from "./pi"
 
+export type ModelOperation = Exclude<keyof PluginAI, "transcribe">
+
 export type ModelCall = {
-  [K in keyof PluginAI]: {
+  [K in ModelOperation]: {
     operation: K
     input: Parameters<PluginAI[K]>[0]
   } & (K extends "generateImage" ? { references?: PiImage[] } : object)
-}[keyof PluginAI]
+}[ModelOperation]
 export type ModelJob = {
   type: "plugin-ai"
   agentDir: string
   providerDirs: string[]
   call: ModelCall
 }
-export type ModelResult = Awaited<ReturnType<PluginAI[keyof PluginAI]>>
+export type ModelResult = Awaited<ReturnType<PluginAI[ModelOperation]>>
 export type ModelReply =
   | { result: ModelResult }
   | { error: "missing" | "failed" | "references" }
@@ -29,7 +31,7 @@ function record(v: unknown): v is Record<string, unknown> {
 const label = (v: unknown) =>
   typeof v === "string" && !!v.trim() && v.length <= 4096
 export function parseModelCall(
-  operation: keyof PluginAI,
+  operation: ModelOperation,
   input: unknown
 ): ModelCall | null {
   if (!record(input)) return null
