@@ -13,6 +13,7 @@ import {
   summarizeFileContent,
 } from "./explorer-card-summary"
 
+const virtualizerSpies = vi.hoisted(() => ({ scrollToIndex: vi.fn() }))
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: (options: {
     count: number
@@ -30,7 +31,7 @@ vi.mock("@tanstack/react-virtual", () => ({
         : [],
     getTotalSize: () => options.count * 100,
     measureElement: () => {},
-    scrollToIndex: () => {},
+    scrollToIndex: virtualizerSpies.scrollToIndex,
   }),
 }))
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -277,6 +278,56 @@ it("keeps loaded pages and excerpts when selection receives an equivalent Space 
     await ui.render()
     expect(ui.list.mock.calls.length).toBeGreaterThan(requests)
   } finally {
+    await ui.close()
+  }
+})
+it("preserves loaded Earlier pages and does not jump back to the active file on background refresh", async () => {
+  const ui = await setup("Kept excerpt", 105)
+  try {
+    ui.props.activePath = "old/80.md"
+    ui.props.revealToken = 1
+    await ui.render()
+    await act(async () =>
+      ui.host
+        .querySelector<HTMLButtonElement>(".explorer-earlier-toggle")!
+        .click()
+    )
+    await act(async () =>
+      ui.host.querySelector<HTMLButtonElement>(".explorer-load-more")!.click()
+    )
+    expect(ui.host.querySelectorAll(".explorer-file-card")).toHaveLength(103)
+    expect(ui.card("old/80.md")).toBeDefined()
+    virtualizerSpies.scrollToIndex.mockClear()
+    ui.props.entries = [
+      ...ui.entries.map((entry) => ({
+        ...entry,
+        modifiedAtMs: entry.modifiedAtMs + 5,
+      })),
+      {
+        name: "new.md",
+        relativePath: "new.md",
+        kind: "file",
+        size: 10,
+        modifiedAtMs: Date.now(),
+      },
+    ]
+    await ui.render()
+    expect(ui.host.querySelectorAll(".explorer-file-card")).toHaveLength(104)
+    expect(ui.card("old/80.md")).toBeDefined()
+    expect(virtualizerSpies.scrollToIndex).not.toHaveBeenCalled()
+    ui.props.revealToken = 2
+    await ui.render()
+    expect(virtualizerSpies.scrollToIndex).toHaveBeenCalledWith(
+      expect.any(Number),
+      { align: "auto" }
+    )
+    virtualizerSpies.scrollToIndex.mockClear()
+    ui.props.sort = { by: "modified", direction: "ascending" }
+    await ui.render()
+    expect(ui.host.querySelectorAll(".explorer-file-card")).toHaveLength(54)
+    expect(virtualizerSpies.scrollToIndex).not.toHaveBeenCalled()
+  } finally {
+    virtualizerSpies.scrollToIndex.mockClear()
     await ui.close()
   }
 })

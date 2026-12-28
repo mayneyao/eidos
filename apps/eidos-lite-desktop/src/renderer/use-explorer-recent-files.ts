@@ -26,7 +26,7 @@ export function useExplorerRecentFiles(options: {
   const calendarKey = JSON.stringify(options.calendarExecution)
   const context = JSON.stringify([options.spaceId, options.directory])
   const signature = explorerFilterSignature(options.filter)
-  const key = useMemo(
+  const queryKey = useMemo(
     () => ({}),
     [
       context,
@@ -34,11 +34,11 @@ export function useExplorerRecentFiles(options: {
       options.sort.by,
       options.sort.direction,
       options.sinceMs,
-      options.refreshKey,
       options.respectGitignore,
       calendarKey,
     ]
   )
+  const key = useMemo(() => ({}), [queryKey, options.refreshKey])
   const [recent, setRecent] = useState<{
     context: string
     key: object
@@ -47,7 +47,9 @@ export function useExplorerRecentFiles(options: {
   const [earlier, setEarlier] = useState<{
     context: string
     key: object
+    queryKey: object
     page: ExplorerFilesPage
+    pages: number
   } | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -122,22 +124,44 @@ export function useExplorerRecentFiles(options: {
     setLoadingMore(true)
     setError(undefined)
     const request = ++moreRequest.current
-    const previous = append && earlier?.key === key ? earlier.page.entries : []
+    const appendCurrent = append && earlier?.key === key
+    const retainPages =
+      !append && earlier?.context === context && earlier.queryKey === queryKey
+    const targetPages = retainPages ? Math.max(1, earlier.pages) : 1
+    const byPath = new Map<string, SpaceTreeEntry>()
+    if (appendCurrent) {
+      for (const entry of earlier.page.entries)
+        byPath.set(entry.relativePath, entry)
+    }
+    let loadedPages = 0
+    let offset = byPath.size
+    let lastPage: ExplorerFilesPage | undefined
     try {
-      const page = await window.eidosLite.listExplorerFiles(
-        query("earlier", previous.length)
+      for (let index = 0; index < targetPages; index++) {
+        if (request !== moreRequest.current || latestKey.current !== key) return
+        const page = await window.eidosLite.listExplorerFiles(
+          query("earlier", offset)
+        )
+        for (const entry of page.entries) {
+          if (!byPath.has(entry.relativePath)) offset += 1
+          byPath.set(entry.relativePath, entry)
+        }
+        lastPage = page
+        loadedPages += 1
+        if (!page.hasMore || page.entries.length === 0) break
+      }
+      if (
+        request !== moreRequest.current ||
+        latestKey.current !== key ||
+        !lastPage
       )
-      if (request !== moreRequest.current || latestKey.current !== key) return
-      const unique = new Map(
-        [...previous, ...page.entries].map((entry) => [
-          entry.relativePath,
-          entry,
-        ])
-      )
+        return
       setEarlier({
         context,
         key,
-        page: { ...page, entries: [...unique.values()] },
+        queryKey,
+        page: { ...lastPage, entries: [...byPath.values()] },
+        pages: appendCurrent ? earlier.pages + loadedPages : loadedPages,
       })
     } catch (cause) {
       if (request === moreRequest.current && latestKey.current === key)
