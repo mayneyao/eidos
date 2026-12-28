@@ -16,7 +16,9 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - ".npmrc"
       - ".node-version"
+      - "tsconfig.json"
   push:
     branches:
       - dev
@@ -33,7 +35,9 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - ".npmrc"
       - ".node-version"
+      - "tsconfig.json"
 
 permissions:
   contents: read
