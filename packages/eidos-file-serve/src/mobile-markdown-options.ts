@@ -1,3 +1,4 @@
+import type { EidosFileUILocale } from "@eidos.space/eidos-file-ui"
 import type { MarkdownEditorProps } from "@eidos.space/markdown"
 
 /** Shared touch interactions for standalone files and record content. */
@@ -48,9 +49,7 @@ export const mobileMarkdownOptions = {
   },
 } satisfies Partial<MarkdownEditorProps>
 
-export function getMobileMarkdownOptions(
-  locale: import("@eidos.space/eidos-file-ui").EidosFileUILocale
-) {
+export function getMobileMarkdownOptions(locale: EidosFileUILocale) {
   return {
     ...mobileMarkdownOptions,
     locale,

@@ -16,7 +16,8 @@
     "build": "vite build && node ../../scripts/generated-assets.mjs serve",
     "dev": "vite",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "typecheck:tsgo": "tsgo --noEmit"
   },
   "dependencies": {
     "@eidos.space/eidos-file": "workspace:*",

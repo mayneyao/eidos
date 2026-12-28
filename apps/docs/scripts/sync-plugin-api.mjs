@@ -1,11 +1,18 @@
-import ts from "typescript"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
-import { pages } from "./plugin-api-pages.mjs"
-import { notes } from "./plugin-api-notes.mjs"
+import { format as formatWithOxfmt } from "oxfmt"
+import ts from "typescript"
+
 import { apiHosts } from "./plugin-api-hosts.mjs"
+import { notes } from "./plugin-api-notes.mjs"
+import { pages } from "./plugin-api-pages.mjs"
 
 const root = new URL("../../../", import.meta.url)
+const oxfmtOptions = JSON.parse(
+  await readFile(new URL(".oxfmtrc.json", root), "utf8")
+)
+delete oxfmtOptions.$schema
+delete oxfmtOptions.ignorePatterns
 const sdkPath = "packages/plugin-sdk/src/index.ts"
 const errorPath = "packages/plugin-runtime/src/errors.ts"
 const parse = async (path) =>
@@ -143,9 +150,17 @@ for (const locale of ["en", "zh-cn"]) {
       `apps/docs/src/content/docs/${zh ? "zh-cn/" : ""}plugins/api/${slug}.mdx`,
       root
     )
+    const destinationPath = fileURLToPath(destination)
+    const formatted = await formatWithOxfmt(destinationPath, text, oxfmtOptions)
+    if (formatted.errors.length) {
+      throw new Error(
+        `Failed to format ${destinationPath}:\n${formatted.errors.map((error) => error.message).join("\n")}`
+      )
+    }
+    text = formatted.code
     if (check) {
       const actual = await readFile(destination, "utf8").catch(() => "")
-      if (actual !== text) failures.push(fileURLToPath(destination))
+      if (actual !== text) failures.push(destinationPath)
     } else {
       await mkdir(new URL("./", destination), { recursive: true })
       await writeFile(destination, text)

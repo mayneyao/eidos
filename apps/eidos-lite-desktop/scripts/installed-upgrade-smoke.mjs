@@ -23,7 +23,7 @@ assert.ok(
 )
 assert.equal(
   Boolean(args["target-tag"]),
-  !Boolean(args.candidate),
+  !args.candidate,
   "Supply --target-tag or --candidate"
 )
 assert.ok(

@@ -11,6 +11,8 @@
     "dry-run:production": "wrangler deploy --env=\"\" --dry-run --strict",
     "dry-run:staging": "wrangler deploy --env staging --dry-run",
     "test": "vitest run --config vitest.bootstrap.config.ts && vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit",
+    "typecheck:tsgo": "tsgo --noEmit",
     "types": "wrangler types worker-configuration.d.ts --include-runtime false"
   },
   "devDependencies": {

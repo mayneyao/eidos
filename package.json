@@ -62,7 +62,11 @@
     "prepare": "husky"
   },
   "lint-staged": {
-    "**/*.{js,jsx,ts,tsx,json,md}": "oxfmt --no-error-on-unmatched-pattern"
+    "**/*.{js,jsx,ts,tsx}": [
+      "oxfmt --no-error-on-unmatched-pattern",
+      "oxlint"
+    ],
+    "**/*.{json,md}": "oxfmt --no-error-on-unmatched-pattern"
   },
   "devDependencies": {
     "@types/node": "^20.19.1",
