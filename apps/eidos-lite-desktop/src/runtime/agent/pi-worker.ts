@@ -4,7 +4,7 @@ import {
   workspace,
   type ReadWindow,
 } from "./pi-space-tools"
-import { xmetaTools, type XmetaRequest } from "./pi-xmeta-tools"
+import { hexisTools, type HexisRequest } from "./pi-hexis-tools"
 import {
   failedPluginEntry,
   patchPlugin,
@@ -210,7 +210,7 @@ export class PiAgent {
   private pluginDraft?: PluginDraft
   private readSequence = 0
   private pending = new Map<number, (result: string) => void>()
-  private xmetaReadPaths = new Set<string>()
+  private hexisReadPaths = new Set<string>()
   receive(response: PiSpaceResponse) {
     this.pending.get(response.id)?.(response.result)
   }
@@ -289,7 +289,7 @@ export class PiAgent {
       | Omit<EidosChangeRequest, "id">
       | Omit<PiWriteRequest, "id">
       | Omit<PiPluginRequest, "id">
-      | Omit<XmetaRequest, "id">
+      | Omit<HexisRequest, "id">
       | { type: "build-plugin"; draft: PluginDraft },
     signal?: AbortSignal
   ) {
@@ -420,11 +420,11 @@ export class PiAgent {
           }
         },
       }),
-      ...xmetaTools({
+      ...hexisTools({
         request: (payload, signal) => this.request(payload, signal),
         writable: () => this.writable,
         inspectionOnly,
-        readPaths: () => this.xmetaReadPaths,
+        readPaths: () => this.hexisReadPaths,
       }),
     ]
   }
@@ -2054,7 +2054,7 @@ export class PiAgent {
         this.readWindow = this.full ? undefined : {}
         this.historyEnabled = historyEnabled
         this.writable = command.access === "write" || this.full
-        this.xmetaReadPaths.clear()
+        this.hexisReadPaths.clear()
         const explicit = command.text.startsWith("/pi:")
         const slash = /^\/(?:pi:)?([\w-]+)(?:\s|$)/.exec(command.text)?.[1]
         const extensionCommand =

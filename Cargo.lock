@@ -4184,7 +4184,7 @@ dependencies = [
 [[package]]
 name = "sqlite3ext-sys"
 version = "0.0.1"
-source = "git+https://github.com/mayneyao/xmeta?rev=97c49713720956a32adaf3ac2403e1af03a612cc#97c49713720956a32adaf3ac2403e1af03a612cc"
+source = "git+https://github.com/mayneyao/hexis?rev=97c49713720956a32adaf3ac2403e1af03a612cc#97c49713720956a32adaf3ac2403e1af03a612cc"
 dependencies = [
  "bindgen 0.60.1",
 ]
@@ -5482,7 +5482,7 @@ dependencies = [
 [[package]]
 name = "xmeta"
 version = "0.7.0"
-source = "git+https://github.com/mayneyao/xmeta?rev=97c49713720956a32adaf3ac2403e1af03a612cc#97c49713720956a32adaf3ac2403e1af03a612cc"
+source = "git+https://github.com/mayneyao/hexis?rev=97c49713720956a32adaf3ac2403e1af03a612cc#97c49713720956a32adaf3ac2403e1af03a612cc"
 dependencies = [
  "chrono",
  "clap 4.6.0",

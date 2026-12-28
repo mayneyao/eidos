@@ -65,7 +65,7 @@ function SkillRow({
           ? Blocks
           : name === "pite:skill-creator"
             ? PenLine
-            : name === "pite:xmeta"
+            : name === "pite:hexis"
               ? Tags
               : FileText
   const [expanded, setExpanded] = useState(false)

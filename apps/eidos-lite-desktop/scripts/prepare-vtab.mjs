@@ -91,7 +91,7 @@ async function main() {
   }
 
   // 3. Download from GitHub Release
-  const downloadUrl = `https://github.com/mayneyao/xmeta/releases/download/${version}/${assetName}`
+  const downloadUrl = `https://github.com/mayneyao/hexis/releases/download/${version}/${assetName}`
   console.log(
     `Downloading sqlite-fs-meta (${version}) for ${platform}-${arch} from:`
   )
@@ -107,7 +107,7 @@ async function main() {
   const arrayBuffer = await response.arrayBuffer()
   const buffer = Buffer.from(arrayBuffer)
   const checksumsResponse = await fetch(
-    `https://github.com/mayneyao/xmeta/releases/download/${version}/SHA256SUMS`
+    `https://github.com/mayneyao/hexis/releases/download/${version}/SHA256SUMS`
   )
   if (!checksumsResponse.ok)
     throw new Error(

@@ -9,7 +9,7 @@ import {
   PiteEngine,
   type ApprovalRequest,
   type Thread,
-  type XmetaSchema,
+  type HexisSchema,
 } from "@eidos.space/pite"
 import type { PluginError } from "@eidos.space/plugin-runtime/rpc"
 import type { FileMetaPatch, FileMetaValues } from "@eidos.space/plugin-sdk"
@@ -899,7 +899,7 @@ describe("PiteDaemon & pluginModels (Phase C multiplexed engine)", () => {
 
   it("forwards host/space.getFileMetaSchema with only spaceId (ignores any path) to the attached SpaceHost", async () => {
     const schemaCalls: string[] = []
-    const schema: XmetaSchema = {
+    const schema: HexisSchema = {
       configured: true,
       fields: [
         {

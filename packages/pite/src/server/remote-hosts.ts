@@ -10,7 +10,7 @@ import type {
   SelectedRecordRef,
   SpaceHost,
   SpaceInfo,
-  XmetaSchema,
+  HexisSchema,
 } from "../hosts/space-host"
 import type { ApprovalDecision, ApprovalRequest } from "../protocol/approvals"
 import type { JsonRpcConnection } from "../protocol/jsonrpc"
@@ -133,8 +133,8 @@ export class RemoteSpaceHost implements SpaceHost {
     )
   }
 
-  getFileMetaSchema(spaceId: string): Promise<XmetaSchema> {
-    return this.rpc.request<XmetaSchema>(
+  getFileMetaSchema(spaceId: string): Promise<HexisSchema> {
+    return this.rpc.request<HexisSchema>(
       "host/space.getFileMetaSchema",
       { spaceId },
       {

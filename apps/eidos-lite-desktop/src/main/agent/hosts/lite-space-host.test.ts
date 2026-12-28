@@ -84,10 +84,10 @@ describe("createLiteSpaceHost file meta", () => {
     await rm(otherRoot, { recursive: true, force: true })
   })
 
-  it("advertises xmeta support in getInfo", async () => {
+  it("advertises hexis support in getInfo", async () => {
     await expect(host.getInfo("space-a")).resolves.toMatchObject({
       spaceId: "space-a",
-      xmeta: true,
+      hexis: true,
       readOnly: false,
     })
     await expect(host.getInfo("missing")).rejects.toThrow(

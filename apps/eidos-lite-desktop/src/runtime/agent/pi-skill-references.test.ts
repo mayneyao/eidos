@@ -59,21 +59,21 @@ it("exposes only the active built-in skill's bundled references", async () => {
   ).rejects.toThrow("Unavailable bundled skill file")
 })
 
-it("ships /pite:xmeta from the shared Pite source", async () => {
-  expect(builtinSkillName("pite:xmeta")).toBe("xmeta")
-  expect(builtinSkillName("/xmeta")).toBeUndefined()
-  const skill = await readBundledSkillFile("xmeta", "SKILL.md")
-  expect(skill).toContain("name: xmeta")
-  expect(skill).toContain("xmeta_query")
-  expect(skill).toContain("xmeta_mutate")
+it("ships /pite:hexis from the shared Pite source", async () => {
+  expect(builtinSkillName("pite:hexis")).toBe("hexis")
+  expect(builtinSkillName("/hexis")).toBeUndefined()
+  const skill = await readBundledSkillFile("hexis", "SKILL.md")
+  expect(skill).toContain("name: hexis")
+  expect(skill).toContain("hexis_query")
+  expect(skill).toContain("hexis_mutate")
   await expect(
-    readBundledSkillFile("xmeta", "references/unknown.md")
+    readBundledSkillFile("hexis", "references/unknown.md")
   ).rejects.toThrow("Unavailable bundled skill file")
-  // xmeta has no Lite-local copy; the bundled read resolves to the shared
+  // hexis has no Lite-local copy; the bundled read resolves to the shared
   // Pite source in the source tree.
   const shared = await readFile(
     new URL(
-      "../../../../../packages/pite/skills/xmeta/SKILL.md",
+      "../../../../../packages/pite/skills/hexis/SKILL.md",
       import.meta.url
     ),
     "utf8"

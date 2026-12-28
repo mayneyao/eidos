@@ -47,8 +47,8 @@ export function useAgentSkills(includeSource = false) {
           ? t("Create an Eidos plugin")
           : item.name === "pite:eidos"
             ? t("Work with Eidos tables, views and formulas")
-            : item.name === "pite:xmeta"
-              ? t("Work with file metadata using xmeta")
+            : item.name === "pite:hexis"
+              ? t("Work with file metadata using Hexis")
               : item.description,
   }))
   return { skills, loading: !list && !failure, failure, setList, reload }

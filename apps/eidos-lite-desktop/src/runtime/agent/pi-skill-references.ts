@@ -24,14 +24,14 @@ export function bundledSkillDirectory(name: BuiltinSkill) {
   const local = dirname(
     fileURLToPath(new URL("./skills/" + name + "/SKILL.md", import.meta.url))
   )
-  // xmeta has a single source in packages/pite/skills/xmeta and no legacy
-  // Lite copy. Packaged builds emit it under skills/xmeta (see vite.config);
+  // hexis has a single source in packages/pite/skills/hexis and no legacy
+  // Lite copy. Packaged builds emit it under skills/hexis (see vite.config);
   // in the source tree, fall back to the shared Pite directory.
-  if (name === "xmeta" && !existsSync(resolve(local, "SKILL.md"))) {
+  if (name === "hexis" && !existsSync(resolve(local, "SKILL.md"))) {
     return dirname(
       fileURLToPath(
         new URL(
-          "../../../../../packages/pite/skills/xmeta/SKILL.md",
+          "../../../../../packages/pite/skills/hexis/SKILL.md",
           import.meta.url
         )
       )

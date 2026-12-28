@@ -3,7 +3,7 @@ import { JsonRpcConnection } from "../protocol/jsonrpc"
 import { InMemoryTransport } from "../protocol/transport"
 import { RemoteSpaceHost } from "./remote-hosts"
 import type { FileMetaPatch, FileMetaValues } from "@eidos.space/plugin-sdk"
-import type { XmetaSchema } from "../hosts/space-host"
+import type { HexisSchema } from "../hosts/space-host"
 
 describe("RemoteSpaceHost file meta", () => {
   const cleanups: Array<() => Promise<void>> = []
@@ -104,7 +104,7 @@ describe("RemoteSpaceHost file meta", () => {
 
   it("getFileMetaSchema issues host/space.getFileMetaSchema with only {spaceId} and returns schema", async () => {
     const seen: unknown[] = []
-    const schema: XmetaSchema = {
+    const schema: HexisSchema = {
       configured: true,
       fields: [
         {
