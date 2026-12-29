@@ -16,7 +16,7 @@ rusqlite = { workspace = true, features = ["hooks"] }
 napi = { version = "3.11.0", default-features = false, features = ["napi8"] }
 napi-derive = "3.6.0"
 serde_json = "1.0"
-xmeta = { git = "https://github.com/mayneyao/hexis", rev = "97c49713720956a32adaf3ac2403e1af03a612cc" }
+hexis = { git = "https://github.com/mayneyao/hexis", rev = "de37951c917577b406e6505fa280e6d2a1644af6" }
 
 [build-dependencies]
 napi-build = "2.3.2"

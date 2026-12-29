@@ -1,0 +1,26 @@
+name: Hexis Windows NTFS
+on:
+  push:
+    branches: [release/lite-0.47.0]
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'apps/eidos-lite-desktop/scripts/*hexis*'
+      - 'apps/eidos-lite-desktop/scripts/prepare-vtab.mjs'
+      - '.github/workflows/hexis-windows.yml'
+permissions:
+  contents: read
+jobs:
+  migration:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: dtolnay/rust-toolchain@stable
+      - run: node apps/eidos-lite-desktop/scripts/prepare-vtab.mjs
+      - run: node apps/eidos-lite-desktop/scripts/hexis-windows-smoke.mjs
