@@ -86,9 +86,23 @@ try {
   console.log(
     "PASS SQL UPDATE, DELETE, multi-file rollback and conflict diagnostics"
   )
+  const crowded = fixture(
+    "crowded",
+    JSON.stringify({ keep: "v".repeat(34000) })
+  )
+  const crowdedStream = stream(crowded)
+  db.prepare("SELECT fs_meta_patch(?,?,?,'[]')").get(
+    crowded,
+    "space.eidos.other",
+    JSON.stringify({ sibling: "s".repeat(34000) })
+  )
+  assert.throws(() => patch(crowded, { rating: 2 }))
+  assert.equal(stream(crowded), crowdedStream)
+  assert.equal(read(crowded).keep.length, 34000)
+  console.log("PASS shared NTFS EA capacity exhaustion")
   const locked = fixture("locked")
   const child = spawn(
-    "powershell.exe",
+    "pwsh.exe",
     [
       "-NoProfile",
       "-NonInteractive",
