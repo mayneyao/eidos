@@ -1,7 +1,7 @@
 {
   "hosts": {
     "eidos-lite": {
-      "pluginApi": "3.23.0",
+      "pluginApi": "3.24.0",
       "features": [
         "data.file",
         "data.eidos/table",
@@ -33,6 +33,7 @@
         "ui.openFile.sidebar",
         "browser.workers",
         "browser.network",
+        "browser.microphone",
         "network.public",
         "theme.lite"
       ]

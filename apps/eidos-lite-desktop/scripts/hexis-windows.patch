@@ -1,0 +1,73 @@
+diff --git a/src/meta/ea.rs b/src/meta/ea.rs
+index c0b079f..48b113b 100644
+--- a/src/meta/ea.rs
++++ b/src/meta/ea.rs
+@@ -161,14 +161,11 @@ pub(super) fn write(path: &Path, name: &str, value: Option<&[u8]>) -> io::Result
+     validate(name)?;
+     let file = open_target(path, true, false)?;
+-    if legacy(path, name, false)?.is_some() {
+-        return Err(Error::new(
+-            ErrorKind::AlreadyExists,
+-            format!("Legacy ADS {name} present. Run hexis migrate before editing"),
+-        ));
+-    }
++    // Lite only: refuse oversized edits before changing the legacy representation.
++    let encoded = encode(name, value)?;
++    migrate_ads(path, name, false)?;
+     if value.is_none() && query(&file, name)?.is_none() {
+         return Ok(());
+     }
+-    set(&file, &encode(name, value)?)
++    set(&file, &encoded)
+ }
+
+diff --git a/src/vtab.rs b/src/vtab.rs
+index e3d1c98..139ed6b 100644
+--- a/src/vtab.rs
++++ b/src/vtab.rs
+@@ -1160,4 +1160,16 @@ unsafe extern "C" fn vtab_rowid(p_cursor: *mut sqlite3_vtab_cursor, p_rowid: *mu
+ }
+
++fn failed_write(vtab: &mut FsMetaVTab, error: std::io::Error) -> c_int {
++    // A failed write must not trigger a second migration attempt on rollback.
++    vtab.journal.pop();
++    vtab.dirty_rel_paths.pop();
++    let message = format!("File properties unchanged: {error}").replace('%', "%%");
++    if let Ok(text) = CString::new(message) {
++        // SQLite takes ownership of this allocation when xUpdate returns an error.
++        vtab.base.zErrMsg = unsafe { sqlite3ext_mprintf(text.as_ptr()) };
++    }
++    SQLITE_ERROR
++}
++
+ unsafe extern "C" fn vtab_update(
+     p_vtab: *mut sqlite3_vtab,
+@@ -1204,6 +1216,6 @@ unsafe extern "C" fn vtab_update(
+         vtab.journal.push((full_path.clone(), before));
+         vtab.dirty_rel_paths.push(rel_path.to_string());
+-        if clear_metadata(&full_path, &vtab.config.namespace).is_err() {
+-            return SQLITE_ERROR;
++        if let Err(error) = clear_metadata(&full_path, &vtab.config.namespace) {
++            return failed_write(vtab, error);
+         }
+         return SQLITE_OK as c_int;
+@@ -1255,8 +1267,7 @@ unsafe extern "C" fn vtab_update(
+                 vtab.journal.push((full_path.clone(), before));
+                 vtab.dirty_rel_paths.push(rel_path.to_string());
+-                return if write_metadata(&full_path, &vtab.config.namespace, &meta).is_ok() {
+-                    SQLITE_OK
+-                } else {
+-                    SQLITE_ERROR
++                return match write_metadata(&full_path, &vtab.config.namespace, &meta) {
++                    Ok(()) => SQLITE_OK,
++                    Err(error) => failed_write(vtab, error),
+                 };
+             }
+@@ -1303,5 +1314,5 @@ unsafe extern "C" fn vtab_update(
+         vtab.journal.push((full_path.clone(), before));
+         vtab.dirty_rel_paths.push(rel_path.to_string());
+-        if write_metadata(&full_path, &vtab.config.namespace, &meta).is_err() {
+-            return SQLITE_ERROR as c_int;
++        if let Err(error) = write_metadata(&full_path, &vtab.config.namespace, &meta) {
++            return failed_write(vtab, error);
+         }

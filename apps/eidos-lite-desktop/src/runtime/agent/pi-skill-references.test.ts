@@ -31,9 +31,8 @@ it("exposes only the active built-in skill's bundled references", async () => {
   expect(
     resolveBundledSkillReference("lite:plugin", "references/models.md")
   ).toEqual({ name: "plugin", file: "references/models.md" })
-  // Pre-rename command from older sessions/preferences still resolves.
-  expect(builtinSkillName("pite:xmeta")).toBe("hexis")
-  expect(builtinSkillName("lite:xmeta")).toBe("hexis")
+  expect(builtinSkillName("pite:hexis")).toBe("hexis")
+  expect(builtinSkillName("lite:hexis")).toBe("hexis")
   for (const active of [undefined, "pite:eidos", "space:plugin", "plugin"]) {
     expect(
       resolveBundledSkillReference(

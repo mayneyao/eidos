@@ -6056,6 +6056,7 @@ function WorkspaceApp({
                 <PluginPage
                   key={`${space.id}/${pluginPage}/${pluginPageRevision}`}
                   pageKey={pluginPage}
+                  visible={!pluginsVisible}
                   onNavigate={navigatePluginPage}
                   onClose={closeCurrentPage}
                   onTitleChange={(label) =>
@@ -6779,31 +6780,34 @@ function WorkspaceApp({
           select={selectTab}
           navigation={maximizedDock ? navigationControls : null}
         >
-          {dock.pluginPages.map((page) => (
-            <div
-              key={space.id + "/" + page.key}
-              className="workspace-plugin-page"
-              hidden={
-                !dockVisible ||
-                dock.active?.kind !== "plugin" ||
-                dock.active.resource !== page.key
-              }
-            >
-              <PluginPage
-                pageKey={page.key}
-                resultBinding={dock.pluginResult(page.key)}
-                onOpenFile={openFileInSidebar}
-                onClose={() =>
-                  dock.close({ kind: "plugin", resource: page.key })
-                }
-                onNavigate={(key, reuse) => {
-                  const next = dock.pages?.find((p) => p.key === key)
-                  if (next) openPluginInSidebar(key, next.title)
-                  else navigatePluginPage(key, reuse)
-                }}
-              />
-            </div>
-          ))}
+          {dock.pluginPages.map((page) => {
+            const pageVisible =
+              dockVisible &&
+              dock.active?.kind === "plugin" &&
+              dock.active.resource === page.key
+            return (
+              <div
+                key={space.id + "/" + page.key}
+                className="workspace-plugin-page"
+                hidden={!pageVisible}
+              >
+                <PluginPage
+                  pageKey={page.key}
+                  visible={pageVisible}
+                  resultBinding={dock.pluginResult(page.key)}
+                  onOpenFile={openFileInSidebar}
+                  onClose={() =>
+                    dock.close({ kind: "plugin", resource: page.key })
+                  }
+                  onNavigate={(key, reuse) => {
+                    const next = dock.pages?.find((p) => p.key === key)
+                    if (next) openPluginInSidebar(key, next.title)
+                    else navigatePluginPage(key, reuse)
+                  }}
+                />
+              </div>
+            )
+          })}
           {dock.browserPages.map((page) => (
             <SidebarBrowser
               key={page.resource}

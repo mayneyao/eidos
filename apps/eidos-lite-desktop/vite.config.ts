@@ -332,16 +332,34 @@ export default defineConfig(({ mode, command }) => {
     ],
     resolve: { alias: aliases, dedupe: ["react", "react-dom"] },
     optimizeDeps: {
-      // The diff worker also imports the root entry. Discover all entries before
-      // opening a diff so late optimization cannot replace the React singleton.
+      // The default scan only crawls the HTML shells, so deps used only by
+      // lazily imported chunks (Agent, workbench, tree, diff worker) were
+      // discovered mid-session; that re-optimization changes the deps
+      // browserHash and already-loaded chunks then fail with 504 "Outdated
+      // Optimize Dep". Warming the scanner with those lazy roots — plus the
+      // shared UI index, which transitively pulls in its deps — makes the
+      // first pass complete. Entries only feed the scanner; chunks stay lazy.
+      entries: [
+        "index.html",
+        "file-properties.html",
+        "src/renderer/agent/agent-panel.tsx",
+        "src/renderer/space-file-tree.tsx",
+        "src/renderer/version-text-diff-worker.ts",
+        "src/renderer/eidos-file-workbench.tsx",
+        "../../packages/eidos-file-ui/src/index.ts",
+      ],
       include: [
         "react",
         "react-dom",
         "react/jsx-runtime",
+        "react-dom/client",
         "@pierre/diffs",
         "@pierre/diffs/react",
         "@pierre/diffs/edit",
+        "@pierre/trees/react",
+        "@pierre/trees",
       ],
+      exclude: ["electron"],
     },
     build: {
       target: "chrome150",

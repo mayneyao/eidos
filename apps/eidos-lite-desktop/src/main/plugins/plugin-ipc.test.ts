@@ -50,6 +50,12 @@ vi.mock("electron", () => ({
     removeHandler: (channel: string) => mock.handlers.delete(channel),
   },
   protocol: { handle: vi.fn(), unhandle: vi.fn() },
+  session: {
+    defaultSession: {
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn(),
+    },
+  },
   BrowserWindow: {
     getAllWindows: () => mock.windows,
     fromWebContents: (sender: { id: number }) =>

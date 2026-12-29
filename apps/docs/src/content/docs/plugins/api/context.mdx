@@ -940,7 +940,7 @@ Related types: [EidosFileSchemaSnapshot](/plugins/api/context/#eidosfileschemasn
 
 ## Lifetime
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L460)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L466)
 
 ### Lifetime.signal
 
@@ -960,7 +960,7 @@ Related types: [Disposable](/plugins/api/types/#disposable).
 
 ## CommonCapabilities
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L464)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L470)
 
 ### CommonCapabilities.ai
 
@@ -1034,7 +1034,7 @@ Related types: [PluginAI](/plugins/api/context/#pluginai), [PluginSidecar](/plug
 
 ## CommonContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L558)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L564)
 
 ```ts
 interface CommonContext extends Lifetime {
@@ -1058,7 +1058,7 @@ Related types: [PluginI18n](/plugins/api/context/#plugini18n), [CommonCapabiliti
 
 ## PluginI18n
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L562)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L568)
 
 ### PluginI18n.locale
 
@@ -1097,7 +1097,7 @@ Related types: [Disposable](/plugins/api/types/#disposable).
 
 ## ViewCapabilities
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L841)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L847)
 
 ```ts
 interface ViewCapabilities extends CommonCapabilities {
@@ -1163,7 +1163,7 @@ Related types: [EidosFiles](/plugins/api/context/#eidosfiles), [AgentDatabase](/
 
 ## ViewContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L858)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L864)
 
 ```ts
 interface ViewContext extends CommonContext {
@@ -1195,7 +1195,7 @@ Related types: [ViewBinding](/plugins/api/types/#viewbinding), [ViewCapabilities
 
 ## TextFileViewContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L863)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L869)
 
 ```ts
 export type TextFileViewContext = ViewContext & {
@@ -1215,7 +1215,7 @@ Related types: [ViewContext](/plugins/api/context/#viewcontext), [ViewBinding](/
 
 ## TableFileViewContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L867)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L873)
 
 ```ts
 export type TableFileViewContext = ViewContext & {
@@ -1237,7 +1237,7 @@ Related types: [ViewContext](/plugins/api/context/#viewcontext), [ViewBinding](/
 
 ## ActionContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L876)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L882)
 
 ```ts
 interface ActionContext extends CommonContext {
@@ -1264,7 +1264,7 @@ Related types: [ActionBinding](/plugins/api/types/#actionbinding), [CommonCapabi
 
 ## ExtensionContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L883)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L889)
 
 ```ts
 interface ExtensionContext extends Lifetime {
@@ -1299,7 +1299,7 @@ Related types: [PluginI18n](/plugins/api/context/#plugini18n), [FileHookHandler]
 
 ## TableActionContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L916)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L922)
 
 ### TableActionContext.i18n
 
@@ -1323,7 +1323,7 @@ Related types: [PluginI18n](/plugins/api/context/#plugini18n), [TableActionCapab
 
 ## Mount
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L961)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L967)
 
 ```ts
 export type Mount = (
@@ -1336,7 +1336,7 @@ Related types: [ViewContext](/plugins/api/context/#viewcontext), [Disposable](/p
 
 ## Activate
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L965)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L971)
 
 ```ts
 export type Activate = (

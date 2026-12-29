@@ -29,7 +29,8 @@ export const SANDBOX_CSP =
   "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: eidos-space-media:; font-src data:; media-src blob: eidos-space-media: eidos-media: data:; connect-src eidos-space-media:; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-scripts"
 export function sandboxCsp(
   browser?: PluginManifest["browser"],
-  workerFetch = false
+  workerFetch = false,
+  microphone = false
 ): string {
   const origins = browser?.networkOrigins?.join(" ")
   return SANDBOX_CSP.replace(
@@ -49,6 +50,12 @@ export function sandboxCsp(
     .replace(
       "media-src blob: eidos-space-media: eidos-media: data:",
       `media-src blob: eidos-space-media: eidos-media: data:${origins ? ` ${origins}` : ""}`
+    )
+    .replace(
+      /; sandbox allow-scripts$/,
+      microphone === true && browser?.microphone === true
+        ? "; sandbox allow-scripts allow-same-origin"
+        : "; sandbox allow-scripts"
     )
 }
 export type BrowserBinding = {

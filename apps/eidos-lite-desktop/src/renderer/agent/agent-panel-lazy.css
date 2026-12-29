@@ -1,0 +1,48 @@
+.version-panel.pi-panel.pi-lazy-load-failed {
+  grid-template-rows: var(--version-header-height) minmax(0, 1fr);
+  min-height: 0;
+}
+.workbench > .version-panel.pi-panel.pi-main.pi-lazy-load-failed {
+  grid-column: 4;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.version-panel.pi-panel.pi-lazy-load-failed[hidden] {
+  display: none;
+}
+.pi-lazy-load-failed-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  min-height: 0;
+  overflow: auto;
+  padding: 1.5rem max(22px, calc((100% - 46rem) / 2));
+  color: var(--ink);
+  text-align: center;
+}
+.pi-lazy-load-failed-body > p {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  margin: 0;
+  max-width: 42ch;
+  color: var(--ink-muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.pi-lazy-load-failed-body > p svg {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  color: var(--danger);
+}
+.pi-lazy-load-failed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}

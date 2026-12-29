@@ -222,6 +222,8 @@ const api: EidosLiteApi = {
     ipcRenderer.invoke(PLUGIN_CHANNELS.request, ticket, request),
   closePluginEditor: (ticket) =>
     ipcRenderer.invoke(PLUGIN_CHANNELS.close, ticket),
+  revokePluginMicrophone: (ticket) =>
+    ipcRenderer.invoke(PLUGIN_CHANNELS.revokeMicrophone, ticket),
   onTextDraftPrepareClose: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, token: string) =>
       listener(token)

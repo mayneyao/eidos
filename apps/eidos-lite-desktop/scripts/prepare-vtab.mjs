@@ -5,7 +5,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const DEFAULT_VERSION = "v0.7.0"
+const DEFAULT_VERSION = "v0.8.0"
 const version = process.env.SQLITE_FS_META_VERSION || DEFAULT_VERSION
 
 function getCliArg(prefix) {
@@ -58,6 +58,14 @@ const versionMarker = path.join(destinationDirectory, ".version")
 
 async function main() {
   await fs.mkdir(destinationDirectory, { recursive: true })
+  if (platform === "win32") {
+    if (version !== DEFAULT_VERSION || process.env.SQLITE_FS_META_PATH)
+      throw new Error(
+        "Windows requires the pinned Hexis build with ADS migration"
+      )
+    const { prepareWindows } = await import("./build-hexis-windows.mjs")
+    return prepareWindows(destination, versionMarker, version)
+  }
 
   // 1. Explicit path override via environment variable
   if (process.env.SQLITE_FS_META_PATH) {

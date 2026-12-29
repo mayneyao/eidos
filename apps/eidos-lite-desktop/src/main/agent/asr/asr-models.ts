@@ -91,14 +91,29 @@ export class AsrModelManager {
     if (inflight) {
       await inflight.promise.catch(() => undefined)
     }
-    await fs.rm(this.assetPath(pack), { force: true }).catch(() => {})
+    // Capture relevance before removal: would the default language have
+    // resolved to this pack alone? Invalid legacy defaults are ignored.
     const defaultLanguage = await this.getDefaultLanguage()
-    if (
-      defaultLanguage &&
-      resolvePackForLanguage(defaultLanguage, await this.getInstalledPackIds())
-        .pack.id === pack.id
-    ) {
-      await this.setDefaultLanguage(null).catch(() => undefined)
+    let relevant = false
+    if (defaultLanguage) {
+      try {
+        relevant =
+          resolvePackForLanguage(defaultLanguage, new Set([pack.id])).pack
+            .id === pack.id
+      } catch {
+        relevant = false
+      }
+    }
+    await fs.rm(this.assetPath(pack), { force: true })
+    if (relevant && defaultLanguage) {
+      const stillInstalled = await this.getInstalledPackIds()
+      if (
+        !stillInstalled.has(
+          resolvePackForLanguage(defaultLanguage, stillInstalled).pack.id
+        )
+      ) {
+        await this.setDefaultLanguage(null).catch(() => undefined)
+      }
     }
     return this.getStatus()
   }

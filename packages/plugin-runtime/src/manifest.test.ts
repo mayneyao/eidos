@@ -46,6 +46,79 @@ describe("manifest and offline envelope", () => {
       parseManifest({ ...pkg, requires: { pluginApi: "3.22.0" } })
     ).toThrow("3.23")
   })
+  it("requires API 3.24 and a page view for browser.microphone", () => {
+    const pageView = {
+      id: "recorder",
+      title: "Recorder",
+      entry: "./main.ts",
+      kind: "page",
+    }
+    const pkg = {
+      apiVersion: 1,
+      id: "local.voice",
+      name: "Voice",
+      version: "1.0.0",
+      requires: { pluginApi: "3.24.0" },
+      browser: { microphone: true as const },
+      views: [pageView],
+      placements: [{ location: "navigation", view: "recorder" }],
+    }
+    expect(parseManifest(pkg).browser?.microphone).toBe(true)
+    expect(
+      parseManifest({
+        ...pkg,
+        requires: { pluginApi: "3.24.1" },
+        browser: {
+          workers: true,
+          network: true,
+          networkOrigins: ["https://example.com"],
+          microphone: true,
+        },
+        views: [pageView, ...manifest().views],
+        placements: [
+          { location: "navigation", view: "recorder" },
+          ...manifest().placements,
+        ],
+      }).browser?.microphone
+    ).toBe(true)
+    expect(
+      decodePackage(
+        encodePackage(parseManifest(pkg), {
+          "./main.ts": "export default function mount() {}",
+        })
+      ).manifest.browser?.microphone
+    ).toBe(true)
+    for (const requires of [
+      undefined,
+      { pluginApi: "2.24.0" },
+      { pluginApi: "3.23.0" },
+      { pluginApi: "3.23.9" },
+    ])
+      expect(() => parseManifest({ ...pkg, requires })).toThrow()
+    for (const microphone of [false, "true", 1, null, {}])
+      expect(() => parseManifest({ ...pkg, browser: { microphone } })).toThrow(
+        "Expected microphone: true"
+      )
+    expect(() =>
+      parseManifest({
+        ...manifest(),
+        requires: { pluginApi: "3.24.0" },
+        browser: { microphone: true },
+      })
+    ).toThrow("page view")
+    expect(() =>
+      parseManifest({
+        apiVersion: 1,
+        id: "local.voice",
+        name: "Voice",
+        version: "1.0.0",
+        requires: { pluginApi: "3.24.0" },
+        extension: "./ext.ts",
+        actions: [{ id: "run", title: "Run", context: "workspace" }],
+        browser: { microphone: true },
+      })
+    ).toThrow("page view")
+  })
   it("requires explicit Eidos file permissions and API 3.22", () => {
     const pkg = {
       ...manifest(),

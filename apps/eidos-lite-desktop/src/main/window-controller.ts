@@ -1,4 +1,5 @@
 import { installHtmlPreviewGuestGuard } from "./html-preview-view"
+import { shouldAllowPluginFrameNavigation } from "./plugins/plugin-permissions"
 import type { AgentBackground } from "./agent/agent-background"
 import { SystemFileClipboard } from "./system-file-clipboard"
 import { ClipboardExportStore } from "./clipboard-export-store"
@@ -687,6 +688,16 @@ export class WindowController {
   onSpaceReleased: (ownerId: number) => void = () => {}
   pluginSpaceOpened?: (ownerId: number, spaceId: string) => Promise<void>
   pluginSpaceClosed?: (ownerId: number) => void
+  canLoadPluginFrame?: (ownerId: number, url: string) => boolean
+  isWorkbenchWebContents(webContents: WebContents): boolean {
+    const window = BrowserWindow.fromWebContents(webContents)
+    return (
+      !!window &&
+      !window.isDestroyed() &&
+      window.webContents === webContents &&
+      this.windowKind.has(window)
+    )
+  }
   fileHookRunner?: (
     session: SpaceSession,
     event: FileHookEvent
@@ -2434,20 +2445,13 @@ export class WindowController {
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
     window.webContents.on("will-navigate", (event) => event.preventDefault())
     window.webContents.on("will-frame-navigate", (event) => {
-      if (event.isMainFrame) return
-      // A guest may not navigate to a URL containing document contents.
-      let initial = false
-      try {
-        const url = event.frame?.url
-        initial = !url || url === "about:blank"
-      } catch {
-        // Chromium may already have disposed an iframe removed during navigation.
-        event.preventDefault()
-        return
-      }
       if (
-        !initial ||
-        !/^eidos-plugin:\/\/[a-f0-9-]+\/index\.html$/.test(event.url)
+        !shouldAllowPluginFrameNavigation(
+          window.webContents.mainFrame,
+          event,
+          window.webContents.id,
+          this.canLoadPluginFrame
+        )
       )
         event.preventDefault()
     })

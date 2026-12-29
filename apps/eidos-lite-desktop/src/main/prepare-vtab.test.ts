@@ -20,7 +20,6 @@ it.each([
     "libfs_meta.so",
   ],
   ["linux", "x64", "libfs_meta-x86_64-unknown-linux-gnu.so", "libfs_meta.so"],
-  ["win32", "x64", "fs_meta-x86_64-pc-windows-msvc.dll", "fs_meta.dll"],
 ])(
   "verifies %s/%s release checksums before installing the extension",
   async (platform, arch, asset, binary) => {
@@ -38,6 +37,7 @@ it.each([
       import { createHash } from 'node:crypto';
       const data = Buffer.from('extension fixture');
       globalThis.fetch = async url => {
+        if (!String(url).includes("/v0.8.0/")) throw Error("Unexpected Hexis version");
         if (String(url).endsWith('/SHA256SUMS')) return new Response(${valid ? "createHash('sha256').update(data).digest('hex')" : "'0'.repeat(64)"} + '  ' + ${JSON.stringify(asset)});
         if (!String(url).endsWith('/' + ${JSON.stringify(asset)})) throw Error('Wrong platform asset: ' + url);
         return new Response(data);

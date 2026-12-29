@@ -2323,5 +2323,18 @@
   "Actual Size": "実際のサイズ",
   "Zoom In": "ズームイン",
   "Zoom Out": "ズームアウト",
-  "Toggle Full Screen": "フルスクリーンを切り替える"
+  "Toggle Full Screen": "フルスクリーンを切り替える",
+  "Classification": "分類",
+  "Speech": "音声",
+  "Speech actions": "音声操作",
+  "Provider actions": "プロバイダーの操作",
+  "Search languages": "言語を検索",
+  "Search languages…": "言語を検索…",
+  "No matching languages": "一致する言語がありません",
+  "No default speech language": "デフォルトの音声言語なし",
+  "Remove speech model": "音声モデルを削除",
+  "TinyASR · Offline": "TinyASR · オフライン",
+  "TinyASR · {mb} MB": "TinyASR · {mb} MB",
+  "Download speech model": "音声モデルをダウンロード",
+  "TinyASR · {percent}%": "TinyASR · {percent}%"
 }

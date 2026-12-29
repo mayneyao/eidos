@@ -2323,5 +2323,18 @@
   "Actual Size": "Tamanho real",
   "Zoom In": "Aumentar zoom",
   "Zoom Out": "Reduzir zoom",
-  "Toggle Full Screen": "Alternar Tela Cheia"
+  "Toggle Full Screen": "Alternar Tela Cheia",
+  "Classification": "Classificação",
+  "Speech": "Fala",
+  "Speech actions": "Ações de fala",
+  "Provider actions": "Ações do provedor",
+  "Search languages": "Buscar idiomas",
+  "Search languages…": "Buscar idiomas…",
+  "No matching languages": "Nenhum idioma correspondente",
+  "No default speech language": "Nenhum idioma de fala padrão",
+  "Remove speech model": "Remover modelo de fala",
+  "TinyASR · Offline": "TinyASR · Offline",
+  "TinyASR · {mb} MB": "TinyASR · {mb} MB",
+  "Download speech model": "Baixar modelo de fala",
+  "TinyASR · {percent}%": "TinyASR · {percent}%"
 }
