@@ -6,7 +6,9 @@ disable-model-invocation: true
 
 # Hexis in a Space
 
-Hexis stores file metadata natively on ordinary files (extended attributes / NTFS alternate data streams) in the fixed `space.eidos.meta` namespace, without changing file contents. The writable fields are declared by the Space's existing `.eidos/files.eidos` catalog schema; there is no namespace, SQL, shell, or schema-editing argument in Pite.
+Hexis stores file metadata natively on ordinary files (extended attributes on macOS and Linux, NTFS extended attributes on Windows) in the fixed `space.eidos.meta` namespace, without changing file contents. The writable fields are declared by the Space's existing `.eidos/files.eidos` catalog schema; there is no namespace, SQL, shell, or schema-editing argument in Pite.
+
+On Windows, Lite migrates legacy properties on the first edit or clear. If a conflict blocks the edit, report it and stop. Never remove the legacy stream or run a migration command yourself.
 
 ## Tools first
 

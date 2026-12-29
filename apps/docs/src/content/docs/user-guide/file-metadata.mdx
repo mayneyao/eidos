@@ -108,8 +108,10 @@ Scanning does not follow symbolic links and excludes private directories such as
 | Data                                                          | Location                                                                                              |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Field definitions, options, saved views, filters, and sorting | `.eidos/files.eidos` inside the Space                                                                 |
-| Each file's tags, ratings, and other custom values            | The file's own attributes: extended attributes on macOS/Linux, NTFS alternate data streams on Windows |
+| Each file's tags, ratings, and other custom values            | The file's own attributes: extended attributes on macOS/Linux, NTFS extended attributes (EA) on Windows |
 | File contents                                                 | The original physical file                                                                            |
+
+On Windows, reading legacy NTFS alternate data streams (ADS) leaves them untouched. On the first edit or clear, Lite copies the original properties to extended attributes (EA) and verifies the bytes before removing the stream. If the copies differ, Lite blocks the change and keeps both. Back up files with a tool that preserves both formats before editing. Older versions cannot see EA properties, even after undoing an edit.
 
 Editing a custom value does not change the file's content bytes.
 The private `.eidos` directory stays out of the Explorer, file search, and the management table's scan results.

@@ -186,7 +186,7 @@ For verification requiring zero source writes, run the whole development process
 under an OS write-denial policy for that root. Keep the profile and `EIDOS_HOME`
 outside it. Packaged apps ignore this development setting.
 
-Files uses Hexis 0.7.0 to index each Space in the device's local cache directory. Opening Files builds a missing index. Filtering, sorting and paging reuse it. Lite updates the index after local edits. Use Refresh beside the folder breadcrumbs to pick up changes made in other apps.
+Files uses Hexis 0.8.0 to index each Space in the device’s local cache directory. Opening Files builds a missing
 
 Plugin API 3.1 includes `sidebar/explorer` and `ctx.capabilities.filemeta` for native namespace file metadata, authorized by `workspace.filemeta`. The filemeta bridge uses `fs_meta_read` and `fs_meta_patch` (`metadata-api`). Development and tests can supply a locally built binary:
 

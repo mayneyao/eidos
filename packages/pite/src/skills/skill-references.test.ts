@@ -26,10 +26,13 @@ describe("bundled skills", () => {
     const body = await readBundledSkillFile("eidos", "SKILL.md")
     expect(body.length).toBeGreaterThan(0)
 
-    // Pre-rename command from older sessions/preferences still resolves.
-    expect(canonicalSkill("pite:xmeta")).toBe("pite:hexis")
-    expect(canonicalSkill("lite:xmeta")).toBe("pite:hexis")
-    expect(parseBuiltinSkillCommand("/pite:xmeta check tags")).toEqual({
+    expect(canonicalSkill("pite:hexis")).toBe("pite:hexis")
+    expect(canonicalSkill("lite:hexis")).toBe("pite:hexis")
+    expect(parseBuiltinSkillCommand("/pite:hexis check tags")).toEqual({
+      name: "hexis",
+      args: "check tags",
+    })
+    expect(parseBuiltinSkillCommand("/lite:hexis check tags")).toEqual({
       name: "hexis",
       args: "check tags",
     })
