@@ -1,13 +1,7 @@
 import { lazy, Suspense, type ComponentProps } from "react"
-const LazyAgentPanel = lazy(async () => ({
-  default: (await import("./agent-panel")).AgentPanel,
-}))
+import { LazyAgentPanel } from "./agent-panel-lazy"
 export function AgentPanel(props: ComponentProps<typeof LazyAgentPanel>) {
-  return (
-    <Suspense fallback={null}>
-      <LazyAgentPanel {...props} />
-    </Suspense>
-  )
+  return <LazyAgentPanel {...props} />
 }
 const LazyAgentPluginDetails = lazy(async () => ({
   default: (await import("./settings/agent-plugin-details")).AgentPluginDetails,

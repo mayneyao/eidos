@@ -47,6 +47,19 @@ const zh: Record<string, string> = {
     "正在下载语音模型（{language}）· {percent}%",
   "Downloading speech model · {percent}%": "正在下载语音模型 · {percent}%",
   "Default speech model": "默认语音模型",
+  Classification: "分类",
+  Speech: "语音",
+  "Speech actions": "语音操作",
+  "Provider actions": "供应商操作",
+  "Search languages": "搜索语言",
+  "Search languages…": "搜索语言…",
+  "No matching languages": "没有匹配的语言",
+  "No default speech language": "未设置默认语音语言",
+  "Remove speech model": "移除语音模型",
+  "TinyASR · Offline": "TinyASR · 本地离线",
+  "TinyASR · {mb} MB": "TinyASR · {mb} MB",
+  "TinyASR · {percent}%": "TinyASR · {percent}%",
+  "Download speech model": "下载语音模型",
   "Configure a speech model in Settings → Models.":
     "请先在设置 → 模型中配置语音模型。",
   "Installed · Offline": "已安装 · 本地离线",
@@ -1782,6 +1795,14 @@ const zh: Record<string, string> = {
   "Copied to clipboard": "已复制到剪贴板",
   "No external network access (100% offline)": "无外部网络访问（100% 离线）",
   "Isolated iframe sandbox (null origin)": "独立 iframe 沙箱（null 源）",
+  "Can request microphone access": "可请求麦克风权限",
+  "Revoking microphone access…": "正在撤销麦克风访问…",
+  "Microphone access revoked": "已撤销麦克风访问",
+  "Microphone stopped. Could not clear saved permission.":
+    "麦克风已停止，但无法清除已保存的权限。",
+  Revoke: "撤销",
+  "Revoke microphone access": "撤销麦克风访问",
+  "Retry revoking microphone access": "重试撤销麦克风访问",
   "Default sandbox quota": "默认沙箱配额",
   "Enable this plugin in this Space to configure its settings.":
     "在当前 Space 启用此插件以配置其设置。",
@@ -2954,6 +2975,9 @@ const zh: Record<string, string> = {
   "Eidos Lite · Device pairing request": "Eidos Lite · 设备配对请求",
   "“{name}” is waiting for this computer to approve. Accept or reject it in Eidos Lite.":
     "“{name}” 正在等待电脑授权。请在 Eidos Lite 中接受或拒绝。",
+  "Could not load agent panel": "无法加载智能体面板",
+  "The agent panel could not be loaded. Your files are unaffected — try again, or return to the file tree.":
+    "智能体面板加载失败。文件不受影响——请重试，或返回文件树。",
 }
 
 const catalogs: Partial<Record<EidosLiteLocale, Record<string, string>>> = {

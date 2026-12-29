@@ -33,7 +33,7 @@ it("selects and clears a classifier without moving the image default", async () 
   try {
     await act(async () => root.render(<ModelSettings />))
     const select = host.querySelector<HTMLSelectElement>(
-      'select[aria-label="Default classification model"]'
+      'select[aria-label="Classification"]'
     )!
     for (const value of [id, ""]) {
       await act(async () => {
@@ -46,9 +46,8 @@ it("selects and clears a classifier without moving the image default", async () 
       })
       expect(select.value).toBe(value)
       expect(
-        host.querySelector<HTMLSelectElement>(
-          'select[aria-label="Default image model"]'
-        )!.value
+        host.querySelector<HTMLSelectElement>('select[aria-label="Image"]')!
+          .value
       ).toBe(image)
     }
   } finally {
@@ -67,7 +66,7 @@ it("sets and clears the default image model independently of chat", async () => 
   try {
     await act(async () => root.render(<ModelSettings />))
     const select = host.querySelector<HTMLSelectElement>(
-      'select[aria-label="Default image model"]'
+      'select[aria-label="Image"]'
     )!
     for (const id of [model, ""]) {
       await act(async () => {
@@ -262,7 +261,16 @@ it("discovers without an ID and lets users retry manually without retyping crede
       output: null,
       qwenThinking: false,
     })
-    await click('.model-provider-details [aria-label="Refresh models"]')
+    await click('.model-provider-details [aria-label="Provider actions"]')
+    await act(async () =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          'button[role="menuitem"]'
+        ),
+      ]
+        .find((button) => button.textContent?.includes("Refresh models"))!
+        .click()
+    )
     expect(piProviders).toHaveBeenLastCalledWith({
       type: "discover",
       provider: "lite-local",
@@ -304,7 +312,15 @@ it("moves an inherited provider out of the list and restores it without deleting
     await act(async () => root.render(<ModelSettings />))
     expect(host.textContent).toContain("DEEPSEEK_API_KEY")
     await click(".model-provider-toggle")
-    await click(".model-provider-details .settings-button-quiet")
+    expect(
+      host.querySelector(".model-provider-details .settings-button-quiet")
+    ).toBeNull()
+    await click(`.model-provider-details [aria-label="Provider actions"]`)
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('button[role="menuitem"]')!
+        .click()
+    )
     expect(piProviders).toHaveBeenLastCalledWith({
       type: "ignore",
       provider: "deepseek",
@@ -368,18 +384,30 @@ it("checks reachability without a paid call or picking the first model", async (
     await act(async () => root.render(<ModelSettings />))
     await click(".model-provider-toggle")
     expect(
-      host.querySelector<HTMLSelectElement>(".model-probe select")?.value
+      host.querySelector<HTMLSelectElement>(".model-provider-test-select")
+        ?.value
     ).toBe("")
+    // No model chosen: ONLY Test connection is a visible button.
     expect(
-      host.querySelector<HTMLButtonElement>(".model-probe button")?.disabled
-    ).toBe(true)
-    await click(
-      ".model-provider-details .settings-row-actions .settings-button:not(.settings-button-quiet)"
+      [
+        ...host.querySelectorAll<HTMLButtonElement>(
+          ".model-provider-test-actions > button.settings-button"
+        ),
+      ].map((button) => button.textContent)
+    ).toEqual(["Test connection"])
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>(
+          ".model-provider-test-actions > button.settings-button"
+        )!
+        .click()
     )
     expect(piProviders.mock.calls.map(([action]) => action)).toEqual([
       { type: "list" },
       { type: "verify", provider: "google" },
     ])
+    expect(host.querySelectorAll(".model-provider-test-row")).toHaveLength(1)
+    expect(host.querySelector(".model-provider-actions")).toBeNull()
     expect(host.querySelector('[role="status"]')?.textContent).toContain(
       "Model list available"
     )
@@ -430,25 +458,46 @@ it("clears saved keys and asks before testing an inherited provider", async () =
     )
     await click(".model-list-heading .settings-button")
     await click(".model-provider-toggle")
-    expect(host.textContent).toContain("Sign in again")
+    expect(host.textContent).not.toContain("Sign in again")
+    await click(`.model-provider-details [aria-label="Provider actions"]`)
+    expect(
+      document.querySelector(".model-overflow-menu")?.textContent
+    ).toContain("Sign in again")
+    await act(async () => {
+      document.dispatchEvent(new Event("pointerdown", { bubbles: true }))
+    })
     expect(host.textContent).not.toContain("Remove")
-    const select = host.querySelector<HTMLSelectElement>(".model-probe select")!
+    const select = host.querySelector<HTMLSelectElement>(
+      ".model-provider-test-select"
+    )!
     expect(select.value).toBe("recent")
     await act(async () => {
       select.value = "first"
       select.dispatchEvent(new Event("change", { bubbles: true }))
     })
-    await click(".model-probe button")
+    await click(".model-provider-test-actions .settings-button")
     expect(piProviders).toHaveBeenCalledTimes(2)
-    await click(".model-provider-details .settings-button-quiet + button")
+    await click(".model-provider-test-actions .settings-button-quiet + button")
     expect(piProviders).toHaveBeenLastCalledWith({
       type: "test",
       provider: "openai-codex",
       model: "first",
     })
-    await click(
-      ".model-provider-details .settings-row-actions button:last-child"
-    )
+    // Model selected: ONLY Test model is a visible button; Test
+    // connection lives in the overflow menu.
+    expect(
+      [
+        ...host.querySelectorAll<HTMLButtonElement>(
+          ".model-provider-test-actions > button.settings-button"
+        ),
+      ].map((button) => button.textContent)
+    ).toEqual(["Test model"])
+    await click(`.model-provider-details [aria-label="Provider actions"]`)
+    const verifyItem = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.includes("Test connection"))!
+    expect(verifyItem).toBeTruthy()
+    await act(async () => verifyItem.click())
     expect(piProviders).toHaveBeenLastCalledWith({
       type: "verify",
       provider: "openai-codex",
@@ -509,6 +558,20 @@ it("searches provider methods and clears a device code on cancellation", async (
 
 it("configures and downloads the default local speech model in Settings -> Models", async () => {
   const { root, host } = mount()
+  const click = (selector: string) =>
+    act(async () => host.querySelector<HTMLElement>(selector)!.click())
+  const typeSearch = async (value: string) => {
+    const input = document.querySelector<HTMLInputElement>(
+      'input[role="combobox"][aria-label="Search languages"]'
+    )!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(input, value)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  }
   const baseStatus = {
     modelsDir: "/tmp/tinyasr",
     totalBytes: 0,
@@ -525,6 +588,20 @@ it("configures and downloads the default local speech model in Settings -> Model
         approxBytes: 37_224_448,
         installed: false,
       },
+      {
+        id: "yue",
+        label: "粵語 (Cantonese)",
+        languages: ["yue"],
+        approxBytes: 39_741_030,
+        installed: false,
+      },
+      {
+        id: "fr-de",
+        label: "Français / Deutsch",
+        languages: ["fr", "de"],
+        approxBytes: 32_274_593,
+        installed: false,
+      },
     ],
   }
   const piProviders = vi.fn(async () => ({ providers: [] }))
@@ -535,9 +612,12 @@ it("configures and downloads the default local speech model in Settings -> Model
   }))
   const piAsrDownload = vi.fn(async () => ({
     ...baseStatus,
-    defaultLanguage: "zh",
+    defaultLanguage: "zh-Hant",
     installedPacks: ["zh"],
-    availablePacks: [{ ...baseStatus.availablePacks[0]!, installed: true }],
+    availablePacks: baseStatus.availablePacks.map((pack) => ({
+      ...pack,
+      installed: pack.id === "zh",
+    })),
   }))
   vi.stubGlobal("eidosLite", {
     piProviders,
@@ -548,27 +628,77 @@ it("configures and downloads the default local speech model in Settings -> Model
   })
   try {
     await act(async () => root.render(<ModelSettings />))
-    const select = host.querySelector<HTMLSelectElement>(
-      'select[aria-label="Default speech model"]'
+    const trigger = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Speech"]'
     )!
-    expect(select).toBeTruthy()
-    expect(select.value).toBe("")
+    expect(trigger).toBeTruthy()
+    expect(trigger.textContent).toContain("Not configured")
 
+    // Rows carry at most an "Installed" badge: the clear row and
+    // uninstalled languages show no badge, and there is no footer hint.
+    expect(document.body.textContent).not.toContain("Not downloaded")
+    expect(document.body.textContent).not.toContain(
+      "Download only when you use voice input."
+    )
+    // Search by Traditional Chinese autonym; selecting only sets the
+    // default, it must not download.
+    await act(async () => trigger.click())
+    await typeSearch("繁體")
+    const options = document.querySelectorAll<HTMLElement>('[role="option"]')
+    expect([...options].map((option) => option.textContent)).toEqual([
+      expect.stringContaining("繁體中文"),
+    ])
+    await act(async () => options[0]!.click())
+    expect(piAsrSetLanguage).toHaveBeenCalledWith("zh-Hant")
+    expect(piAsrDownload).not.toHaveBeenCalled()
+
+    // Search by Cantonese alias text.
+    await act(async () => trigger.click())
+    await typeSearch("粵語")
+    const cantonese = document.querySelector<HTMLElement>('[role="option"]')!
+    expect(cantonese.textContent).toContain("Cantonese")
+    await act(async () => cantonese.click())
+    expect(piAsrSetLanguage).toHaveBeenCalledWith("yue")
+
+    // Search by autonym for French.
+    await act(async () => trigger.click())
+    await typeSearch("Français")
+    await act(async () =>
+      document.querySelector<HTMLElement>('[role="option"]')!.click()
+    )
+    expect(piAsrSetLanguage).toHaveBeenCalledWith("fr")
+
+    // Escape closes and restores focus to the trigger; no match is empty.
+    await act(async () => trigger.click())
+    await typeSearch("zzzz")
+    expect(document.body.textContent).toContain("No matching languages")
+    const search = document.querySelector<HTMLInputElement>(
+      'input[role="combobox"]'
+    )!
     await act(async () => {
-      select.value = "zh"
-      select.dispatchEvent(new Event("change", { bubbles: true }))
+      search.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      )
     })
-    expect(piAsrSetLanguage).toHaveBeenCalledWith("zh")
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
 
+    expect(host.querySelector(".model-speech-copy")?.textContent).toContain(
+      "TinyASR · 31 MB"
+    )
     const downloadBtn = host.querySelector<HTMLButtonElement>(
-      ".model-speech-meta button"
+      ".model-speech-download"
     )!
-    expect(downloadBtn.textContent).toBe("Download")
+    expect(downloadBtn.textContent).toContain("Download")
     await act(async () => downloadBtn.click())
-    expect(piAsrDownload).toHaveBeenCalledWith("zh")
-    expect(host.textContent).toContain("Installed · Offline")
+    expect(piAsrDownload).toHaveBeenCalledWith("fr")
+    expect(host.querySelector(".speech-picker-trigger small")).toBeNull()
+    expect(host.querySelector(".model-speech-copy")?.textContent).toContain(
+      "TinyASR · Offline"
+    )
+    expect(host.textContent).toContain("TinyASR · Offline")
   } finally {
     await act(async () => root.unmount())
+    host.remove()
   }
 })
 
@@ -588,6 +718,16 @@ it("prefers the installed English pack over the first matching pack", async () =
     approxBytes: 33_400_935,
     installed: true,
   }
+  const piAsrRemovePack = vi.fn(async () => ({
+    modelsDir: "/tmp/tinyasr",
+    totalBytes: 0,
+    defaultLanguage: null,
+    vadInstalled: false,
+    lidInstalled: false,
+    paraInstalled: false,
+    installedPacks: [] as string[],
+    availablePacks: [{ ...enEsItPt }, { ...enRuUk, installed: false }],
+  }))
   vi.stubGlobal("eidosLite", {
     piProviders: vi.fn(async () => ({ providers: [] })),
     piAsrStatus: vi.fn(async () => ({
@@ -600,15 +740,67 @@ it("prefers the installed English pack over the first matching pack", async () =
       installedPacks: ["en-ru-uk"],
       availablePacks: [enEsItPt, enRuUk],
     })),
+    piAsrRemovePack,
     onPiAsrProgress: () => () => {},
   })
   try {
     await act(async () => root.render(<ModelSettings />))
-    expect(host.textContent).toContain("Installed · Offline")
-    expect(host.querySelector(".model-speech-meta button")?.textContent).toBe(
-      "Remove"
+    expect(host.querySelector(".speech-picker-trigger small")).toBeNull()
+    expect(host.querySelector(".model-speech-copy")?.textContent).toContain(
+      "TinyASR · Offline"
     )
+    expect(host.textContent).toContain("TinyASR · Offline")
+    // Removal is secondary: behind the overflow menu, not a button stack.
+    expect(host.querySelector(".model-speech-download")).toBeNull()
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>('[aria-label="Speech actions"]')!
+        .click()
+    )
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('button[role="menuitem"]')!
+        .click()
+    )
+    expect(piAsrRemovePack).toHaveBeenCalledWith("en-ru-uk")
   } finally {
     await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+it("keeps concise default labels without wrapping or text walls", async () => {
+  const { root, host } = mount()
+  vi.stubGlobal("eidosLite", {
+    piProviders: vi.fn(async () => ({ providers: [] })),
+    piAsrStatus: vi.fn(async () => ({
+      modelsDir: "/tmp/tinyasr",
+      totalBytes: 0,
+      defaultLanguage: null,
+      vadInstalled: false,
+      lidInstalled: false,
+      paraInstalled: false,
+      installedPacks: [],
+      availablePacks: [],
+    })),
+    onPiAsrProgress: () => () => {},
+  })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    expect(host.textContent).not.toContain("Default image model")
+    expect(host.textContent).not.toContain("Default classification model")
+    expect(host.textContent).not.toContain("Runs locally on this device")
+    const labels = [...host.querySelectorAll(".model-default-label")].map(
+      (node) => node.textContent
+    )
+    expect(labels).toEqual(["Image", "Classification", "Speech"])
+    expect(host.querySelectorAll(".model-default-row")).toHaveLength(3)
+    expect(host.querySelector(".model-speech-meta")).toBeNull()
+    expect(
+      host.querySelector(".model-speech-row .model-default-value")
+    ).toBeTruthy()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
   }
 })

@@ -2323,5 +2323,18 @@
   "Actual Size": "실제 크기",
   "Zoom In": "확대",
   "Zoom Out": "축소",
-  "Toggle Full Screen": "전체 화면 전환"
+  "Toggle Full Screen": "전체 화면 전환",
+  "Classification": "분류",
+  "Speech": "음성",
+  "Speech actions": "음성 작업",
+  "Provider actions": "제공업체 작업",
+  "Search languages": "언어 검색",
+  "Search languages…": "언어 검색…",
+  "No matching languages": "일치하는 언어가 없습니다",
+  "No default speech language": "기본 음성 언어 없음",
+  "Remove speech model": "음성 모델 제거",
+  "TinyASR · Offline": "TinyASR · 오프라인",
+  "TinyASR · {mb} MB": "TinyASR · {mb} MB",
+  "Download speech model": "음성 모델 다운로드",
+  "TinyASR · {percent}%": "TinyASR · {percent}%"
 }

@@ -1,12 +1,16 @@
 import { ProviderIcon } from "../provider-icon"
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import {
   CircleCheck,
   Check,
   Copy,
   ChevronRight,
+  Download,
+  EyeOff,
+  LogIn,
   Plus,
   RefreshCw,
+  Trash2,
   X,
 } from "lucide-react"
 import {
@@ -22,17 +26,13 @@ import type {
 } from "../../../shared/agent/contracts"
 import { useEidosLiteI18n } from "../../i18n"
 
-const SPEECH_LANGUAGE_OPTIONS = [
-  { code: "zh", label: "TinyASR · 中文 (Chinese)" },
-  { code: "en", label: "TinyASR · English" },
-  { code: "ja", label: "TinyASR · 日本語 (Japanese)" },
-  { code: "ko", label: "TinyASR · 한국어 (Korean)" },
-  { code: "yue", label: "TinyASR · 粵語 (Cantonese)" },
-  { code: "fr", label: "TinyASR · Français" },
-  { code: "de", label: "TinyASR · Deutsch" },
-  { code: "es", label: "TinyASR · Español" },
-] as const
 import { ProviderSetup } from "./provider-setup"
+import { SpeechLanguagePicker } from "./speech-language-picker"
+import {
+  buildSpeechLanguageOptions,
+  findSpeechLanguageOption,
+} from "./speech-language-options"
+import { ModelOverflowMenu } from "./model-overflow-menu"
 import "./model-settings.css"
 
 const contextPresets = [8, 16, 32, 64, 128, 256, 512, 1024].map((k) => ({
@@ -175,7 +175,7 @@ function ContextSetting({
 }
 
 export default function ModelSettings() {
-  const { t } = useEidosLiteI18n()
+  const { t, locale } = useEidosLiteI18n()
   const [imageModels, setImageModels] = useState<string[]>([])
   const [classifiers, setClassifiers] = useState<string[]>([])
   const [classifier, setClassifier] = useState("")
@@ -319,18 +319,19 @@ export default function ModelSettings() {
       off?.()
     }
   }, [])
-  const selectedSpeechLang = asrStatus?.defaultLanguage ?? ""
-  const selectedSpeechPack =
-    asrStatus?.availablePacks.find(
-      (pack) => pack.installed && pack.languages.includes(selectedSpeechLang)
-    ) ??
-    asrStatus?.availablePacks.find((pack) =>
-      pack.languages.some(
-        (code) =>
-          code.toLowerCase() === selectedSpeechLang.toLowerCase() ||
-          code.toLowerCase().split("-")[0] === selectedSpeechLang.toLowerCase()
-      )
-    )
+  const speechOptions = useMemo(
+    () =>
+      asrStatus
+        ? buildSpeechLanguageOptions(asrStatus.availablePacks, locale)
+        : [],
+    [asrStatus, locale]
+  )
+  const selectedSpeechOption = findSpeechLanguageOption(
+    speechOptions,
+    asrStatus?.defaultLanguage
+  )
+  const selectedSpeechLang = selectedSpeechOption?.code ?? ""
+  const selectedSpeechPack = selectedSpeechOption?.pack
   async function updateSpeechLanguage(language: string | null) {
     if (!window.eidosLite?.piAsrSetLanguage) return
     setAsrBusy(true)
@@ -384,12 +385,13 @@ export default function ModelSettings() {
   return (
     <div className="model-settings">
       <h3 className="settings-subheading">{t("Default models")}</h3>
-      <div className="settings-group model-setup model-key-form">
-        <label>
-          <span>{t("Default image model")}</span>
+      <div className="settings-group model-defaults">
+        <div className="settings-row model-default-row">
+          <span className="model-default-label">{t("Image")}</span>
           {imageModels.length ? (
             <select
-              aria-label={t("Default image model")}
+              className="model-default-select"
+              aria-label={t("Image")}
               disabled={!!busy}
               value={defaultImage}
               title={defaultImage}
@@ -408,24 +410,27 @@ export default function ModelSettings() {
               ))}
             </select>
           ) : (
-            <span>
-              {busy === "list"
-                ? t("Loading…")
-                : t(
-                    "Connect an image provider such as Google Gemini or OpenRouter."
-                  )}
+            <span
+              className="model-default-empty"
+              title={
+                busy === "list"
+                  ? undefined
+                  : t(
+                      "Connect an image provider such as Google Gemini or OpenRouter."
+                    )
+              }
+            >
+              {busy === "list" ? t("Loading…") : t("Not configured")}
             </span>
           )}
-        </label>
-        {!!imageModels.length && (
-          <small>{t("Ask Pite to generate or edit an image in chat.")}</small>
-        )}
-        <label>
-          <span>{t("Default classification model")}</span>
+        </div>
+        <div className="settings-row model-default-row">
+          <span className="model-default-label">{t("Classification")}</span>
           {classifiers.length ? (
             <select
+              className="model-default-select"
               disabled={!!busy}
-              aria-label={t("Default classification model")}
+              aria-label={t("Classification")}
               value={classifier}
               title={classifier}
               onChange={(e) =>
@@ -443,95 +448,99 @@ export default function ModelSettings() {
               ))}
             </select>
           ) : (
-            <span>
-              {busy === "list"
-                ? t("Loading…")
-                : t(
-                    "Connect a classifier provider such as TypeSafe or OpenRouter."
-                  )}
+            <span
+              className="model-default-empty"
+              title={
+                busy === "list"
+                  ? undefined
+                  : t(
+                      "Connect a classifier provider such as TypeSafe or OpenRouter."
+                    )
+              }
+            >
+              {busy === "list" ? t("Loading…") : t("Not configured")}
             </span>
           )}
-        </label>
-        <small>
-          {t(
-            "Approved plugins can use these models. Provider charges may apply."
-          )}
-        </small>
+        </div>
         {asrStatus && (
-          <>
-            <label>
-              <span>{t("Default speech model")}</span>
-              <select
-                aria-label={t("Default speech model")}
-                disabled={asrBusy}
-                value={selectedSpeechLang}
-                onChange={(event) =>
-                  void updateSpeechLanguage(event.target.value || null)
-                }
-              >
-                <option value="">{t("Not configured")}</option>
-                {SPEECH_LANGUAGE_OPTIONS.map((opt) => (
-                  <option key={opt.code} value={opt.code}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {selectedSpeechLang && selectedSpeechPack && (
-              <div className="model-speech-meta">
-                {asrProgress ? (
-                  <small>
-                    {t("Downloading speech model · {percent}%", {
-                      percent: asrProgress.percent,
-                    })}
-                  </small>
-                ) : selectedSpeechPack.installed ? (
-                  <>
-                    <small>{t("Installed · Offline")}</small>
-                    <button
-                      type="button"
-                      className="settings-button"
-                      disabled={asrBusy}
-                      onClick={() =>
-                        void removeSpeechPack(selectedSpeechPack.id)
-                      }
-                    >
-                      {t("Remove")}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <small>
-                      {t("Not downloaded (~{mb} MB)", {
-                        mb: Math.max(
-                          1,
-                          Math.round(
-                            selectedSpeechPack.approxBytes / (1024 * 1024)
-                          )
-                        ),
-                      })}
-                    </small>
-                    <button
-                      type="button"
-                      className="settings-button"
-                      disabled={asrBusy}
-                      onClick={() =>
-                        void downloadSpeechPack(selectedSpeechLang)
-                      }
-                    >
-                      {t("Download")}
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-            {asrError && <small role="alert">{asrError}</small>}
-            <small>
-              {t(
-                "Runs locally on this device via TinyASR. Used for voice input and audio transcription."
+          <div className="settings-row model-default-row model-speech-row">
+            <span className="model-default-label model-speech-copy">
+              <span>{t("Speech")}</span>
+              {selectedSpeechLang && selectedSpeechPack && (
+                <small
+                  className="model-speech-subtitle"
+                  role={asrProgress ? "status" : undefined}
+                  aria-label={
+                    asrProgress
+                      ? t("Downloading speech model · {percent}%", {
+                          percent: asrProgress.percent,
+                        })
+                      : undefined
+                  }
+                >
+                  {asrProgress
+                    ? t("TinyASR · {percent}%", {
+                        percent: asrProgress.percent,
+                      })
+                    : selectedSpeechPack.installed
+                      ? t("TinyASR · Offline")
+                      : t("TinyASR · {mb} MB", {
+                          mb: Math.max(
+                            1,
+                            Math.round(
+                              selectedSpeechPack.approxBytes / (1024 * 1024)
+                            )
+                          ),
+                        })}
+                </small>
               )}
-            </small>
-          </>
+            </span>
+            <span className="model-default-value">
+              <SpeechLanguagePicker
+                label={t("Speech")}
+                packs={asrStatus.availablePacks}
+                value={asrStatus.defaultLanguage}
+                disabled={asrBusy}
+                onChange={(language) => void updateSpeechLanguage(language)}
+              />
+              {!asrProgress &&
+                selectedSpeechLang &&
+                selectedSpeechPack &&
+                (selectedSpeechPack.installed ? (
+                  <ModelOverflowMenu
+                    label={t("Speech actions")}
+                    disabled={asrBusy}
+                    items={[
+                      {
+                        key: "remove-pack",
+                        label: t("Remove speech model"),
+                        icon: <Trash2 size={13} aria-hidden="true" />,
+                        destructive: true,
+                        onSelect: () =>
+                          void removeSpeechPack(selectedSpeechPack.id),
+                      },
+                    ]}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="settings-button model-speech-download"
+                    aria-label={t("Download speech model")}
+                    title={t("Download speech model")}
+                    disabled={asrBusy}
+                    onClick={() => void downloadSpeechPack(selectedSpeechLang)}
+                  >
+                    <Download size={13} aria-hidden="true" />
+                    {t("Download")}
+                  </button>
+                ))}
+            </span>
+          </div>
+        )}
+        {asrError && (
+          <p className="model-row-note" role="alert">
+            {asrError}
+          </p>
         )}
       </div>
       <div className="model-list-heading">
@@ -700,9 +709,10 @@ export default function ModelSettings() {
                         })}
                       </small>
                     )}
-                    {models.length > 0 && (
-                      <div className="model-probe">
+                    <div className="model-provider-test-row">
+                      {models.length > 0 && (
                         <select
+                          className="model-provider-test-select"
                           aria-label={t("Test model")}
                           disabled={!!busy || !!action}
                           value={model}
@@ -725,31 +735,201 @@ export default function ModelSettings() {
                             </option>
                           ))}
                         </select>
-                        {!action && (
-                          <button
-                            className="settings-button"
-                            disabled={!!busy || !model}
-                            onClick={() => {
-                              resetFeedback()
-                              setConfirm({
-                                type: "test",
-                                provider: item.id,
-                                model,
-                              })
-                            }}
-                          >
-                            {busy === "test" ? t("Testing…") : t("Test model")}
-                          </button>
+                      )}
+                      <span className="model-provider-test-actions">
+                        {action ? (
+                          <>
+                            <button
+                              className="settings-button settings-button-quiet"
+                              onClick={() => setConfirm(undefined)}
+                            >
+                              {t("Cancel")}
+                            </button>
+                            <button
+                              className={
+                                action.type === "remove"
+                                  ? "settings-button settings-button-danger"
+                                  : "settings-button"
+                              }
+                              onClick={() => void run(action)}
+                            >
+                              {action.type === "test"
+                                ? t("Test model")
+                                : t("Remove")}
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            {model ? (
+                              <button
+                                className="settings-button"
+                                disabled={!!busy}
+                                onClick={() => {
+                                  resetFeedback()
+                                  setConfirm({
+                                    type: "test",
+                                    provider: item.id,
+                                    model,
+                                  })
+                                }}
+                              >
+                                {busy === "test"
+                                  ? t("Testing…")
+                                  : t("Test model")}
+                              </button>
+                            ) : (
+                              <button
+                                className="settings-button"
+                                disabled={!!busy || !item.count}
+                                onClick={() =>
+                                  void run({
+                                    type: "verify",
+                                    provider: item.id,
+                                  })
+                                }
+                              >
+                                {busy === "verify"
+                                  ? t("Testing…")
+                                  : t("Test connection")}
+                              </button>
+                            )}
+                            <ModelOverflowMenu
+                              label={t("Provider actions")}
+                              disabled={!!busy}
+                              items={[
+                                ...(model && item.count
+                                  ? [
+                                      {
+                                        key: "verify",
+                                        label: t("Test connection"),
+                                        icon: (
+                                          <CircleCheck
+                                            size={13}
+                                            aria-hidden="true"
+                                          />
+                                        ),
+                                        disabled: !!busy,
+                                        onSelect: () =>
+                                          void run({
+                                            type: "verify",
+                                            provider: item.id,
+                                          }),
+                                      },
+                                    ]
+                                  : []),
+                                ...(item.baseUrl
+                                  ? [
+                                      {
+                                        key: "discover",
+                                        label: t("Refresh models"),
+                                        icon: (
+                                          <RefreshCw
+                                            size={13}
+                                            aria-hidden="true"
+                                            className={
+                                              busy === "discover"
+                                                ? "animate-spin"
+                                                : undefined
+                                            }
+                                          />
+                                        ),
+                                        disabled: !!busy,
+                                        onSelect: () =>
+                                          void run({
+                                            type: "discover",
+                                            provider: item.id,
+                                          }),
+                                      },
+                                    ]
+                                  : []),
+                                ...(catalog.some(
+                                  (p) => p.id === item.id && p.login
+                                )
+                                  ? [
+                                      {
+                                        key: "login",
+                                        label: t("Sign in again"),
+                                        icon: (
+                                          <LogIn size={13} aria-hidden="true" />
+                                        ),
+                                        disabled: !!busy,
+                                        onSelect: () =>
+                                          void run({
+                                            type: "login",
+                                            provider: item.id,
+                                          }),
+                                      },
+                                    ]
+                                  : []),
+                                ...(!item.local
+                                  ? [
+                                      {
+                                        key: "ignore",
+                                        label: t("Ignore in Eidos Lite"),
+                                        icon: (
+                                          <EyeOff
+                                            size={13}
+                                            aria-hidden="true"
+                                          />
+                                        ),
+                                        disabled: !!busy,
+                                        onSelect: () =>
+                                          void run({
+                                            type: "ignore",
+                                            provider: item.id,
+                                          }),
+                                      },
+                                    ]
+                                  : []),
+                                ...(item.local
+                                  ? [
+                                      {
+                                        key: "remove",
+                                        label: t("Remove"),
+                                        icon: (
+                                          <Trash2
+                                            size={13}
+                                            aria-hidden="true"
+                                          />
+                                        ),
+                                        destructive: true,
+                                        disabled: !!busy,
+                                        onSelect: () => {
+                                          resetFeedback()
+                                          setConfirm({
+                                            type: "remove",
+                                            provider: item.id,
+                                          })
+                                        },
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            />
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    {(action || hint || error || status) && (
+                      <div className="model-provider-status-line">
+                        {action && (
+                          <small>
+                            {action.type === "test"
+                              ? t(
+                                  "Send a short test request? Usage charges may apply."
+                                )
+                              : t("Remove this credential from Eidos Lite?")}
+                          </small>
+                        )}
+                        {hint && <small role="status">{hint}</small>}
+                        {error && <p role="alert">{error}</p>}
+                        {status && (
+                          <p role="status">
+                            <CircleCheck size={14} aria-hidden="true" />
+                            {status}
+                          </p>
                         )}
                       </div>
-                    )}
-                    {hint && <small role="status">{hint}</small>}
-                    {error && <p role="alert">{error}</p>}
-                    {status && (
-                      <p role="status">
-                        <CircleCheck size={14} aria-hidden="true" />
-                        {status}
-                      </p>
                     )}
                     {item.contexts && (
                       <ContextSetting
@@ -759,109 +939,6 @@ export default function ModelSettings() {
                         run={run}
                       />
                     )}
-                    {action && (
-                      <small>
-                        {action.type === "test"
-                          ? t(
-                              "Send a short test request? Usage charges may apply."
-                            )
-                          : t("Remove this credential from Eidos Lite?")}
-                      </small>
-                    )}
-                    <div className="settings-row-actions">
-                      {action ? (
-                        <>
-                          <button
-                            className="settings-button settings-button-quiet"
-                            onClick={() => setConfirm(undefined)}
-                          >
-                            {t("Cancel")}
-                          </button>
-                          <button
-                            className="settings-button"
-                            onClick={() => void run(action)}
-                          >
-                            {action.type === "test"
-                              ? t("Test model")
-                              : t("Remove")}
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          {item.baseUrl && (
-                            <button
-                              className="icon-button"
-                              title={t("Refresh models")}
-                              aria-label={t("Refresh models")}
-                              disabled={!!busy}
-                              onClick={() =>
-                                void run({
-                                  type: "discover",
-                                  provider: item.id,
-                                })
-                              }
-                            >
-                              <RefreshCw
-                                size={13}
-                                className={
-                                  busy === "discover"
-                                    ? "animate-spin"
-                                    : undefined
-                                }
-                              />
-                            </button>
-                          )}
-                          {!item.local && (
-                            <button
-                              className="settings-button settings-button-quiet"
-                              disabled={!!busy}
-                              onClick={() =>
-                                void run({ type: "ignore", provider: item.id })
-                              }
-                            >
-                              {t("Ignore in Eidos Lite")}
-                            </button>
-                          )}
-                          {catalog.some((p) => p.id === item.id && p.login) && (
-                            <button
-                              className="settings-button"
-                              disabled={!!busy}
-                              onClick={() =>
-                                void run({ type: "login", provider: item.id })
-                              }
-                            >
-                              {t("Sign in again")}
-                            </button>
-                          )}
-                          <button
-                            className="settings-button"
-                            disabled={!!busy || !item.count}
-                            onClick={() =>
-                              void run({ type: "verify", provider: item.id })
-                            }
-                          >
-                            {busy === "verify"
-                              ? t("Testing…")
-                              : t("Test connection")}
-                          </button>
-                          {item.local && (
-                            <button
-                              className="settings-button settings-button-quiet"
-                              disabled={!!busy}
-                              onClick={() => {
-                                resetFeedback()
-                                setConfirm({
-                                  type: "remove",
-                                  provider: item.id,
-                                })
-                              }}
-                            >
-                              {t("Remove")}
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
                   </div>
                 )}
               </div>
