@@ -217,6 +217,7 @@ browser?: {
     workers?: boolean;
     network?: true;
     networkOrigins?: string[];
+    microphone?: true;
 };
 ```
 
@@ -264,7 +265,7 @@ theme?: ThemeDeclaration;
 
 ## ThemeDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L323)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L329)
 
 ### ThemeDeclaration.stylesheet
 
@@ -274,7 +275,7 @@ stylesheet: string
 
 ## FileTemplateDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L327)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L333)
 
 ### FileTemplateDeclaration.id
 
@@ -308,7 +309,7 @@ content: string
 
 ## ViewDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L367)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L373)
 
 ### ViewDeclaration.id
 
@@ -362,7 +363,7 @@ icon?: PluginIconDefinition;
 
 ## ViewConfiguration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L380)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L386)
 
 ### ViewConfiguration.type
 
@@ -385,7 +386,7 @@ properties: Record<
 
 ## ActionDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L384)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L390)
 
 ### ActionDeclaration.id
 
@@ -427,7 +428,7 @@ icon?: PluginIconDefinition;
 
 ## FormatterDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L393)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L399)
 
 ### FormatterDeclaration.id
 
@@ -449,7 +450,7 @@ extensions: string[];
 
 ## FileHookDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L400)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L406)
 
 ### FileHookDeclaration.id
 
@@ -485,7 +486,7 @@ access?: "read" | "write";
 
 ## Placement
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L438)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L444)
 
 ```ts
 export type Placement =
@@ -538,7 +539,7 @@ export type Placement =
 
 ## BluetoothServicePermission
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L526)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L532)
 
 ### BluetoothServicePermission.uuid
 
@@ -566,7 +567,7 @@ notify?: boolean;
 
 ## SettingDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1088)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1094)
 
 ```ts
 export type SettingDeclaration = {

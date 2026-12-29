@@ -83,6 +83,7 @@ export interface PluginSpaceConfig {
       enabled: boolean
       backgroundApproval?: string
       agentApproval?: string
+      microphoneApproval?: string
       database?: AgentDatabaseGrant
       sidecarApproval?: { hash: string; identity: string }
     }
@@ -140,7 +141,12 @@ export interface PluginEditorChoice {
   icon?: PluginManifest["icon"] | null
 }
 export interface PluginOpenResult {
-  instance: { ticket: string; url: string; editor: PluginEditorChoice } | null
+  instance: {
+    ticket: string
+    url: string
+    editor: PluginEditorChoice
+    microphone?: true
+  } | null
   warning?: string
 }
 export interface PluginRpcResult {
@@ -351,6 +357,7 @@ export interface PluginApi {
     request: PluginRequest
   ): Promise<PluginRpcResult>
   closePluginEditor(ticket: string): Promise<void>
+  revokePluginMicrophone(ticket: string): Promise<void>
   reportFileOpened(spaceId: string, path: string): Promise<void>
 }
 export const PLUGIN_CHANNELS = {
@@ -405,6 +412,8 @@ export const PLUGIN_CHANNELS = {
   openFileInSidebar: "eidos-lite:plugins-open-file-in-sidebar",
   request: "eidos-lite:plugins-request",
   close: "eidos-lite:plugins-close",
+  revokeMicrophone: "eidos-lite:plugins-revoke-microphone",
 } as const
 
 export * from "./plugin-version"
+export * from "./plugin-frame-policy"

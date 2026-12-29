@@ -2,6 +2,7 @@ import { expect, it } from "vitest"
 import type { PluginManifest } from "@eidos.space/plugin-sdk"
 import {
   checkPluginCompatibility,
+  pluginFeatures,
   pluginHostInfo,
   usesWorkerFetch,
 } from "./compatibility"
@@ -95,7 +96,7 @@ it("checks every composed Eidos capability for each host", () => {
   })
 })
 it("checks minimum API independently of SDK and plugin versions", () => {
-  expect(pluginHostInfo("eidos-lite").pluginApiVersion).toBe("3.23.0")
+  expect(pluginHostInfo("eidos-lite").pluginApiVersion).toBe("3.24.0")
   expect(pluginHostInfo("eidos-lite").features).toContain("ui.openFile.sidebar")
   expect(pluginHostInfo("eidos-cli").features).not.toContain(
     "ui.openFile.sidebar"
@@ -127,7 +128,8 @@ it("checks minimum API independently of SDK and plugin versions", () => {
     ["3.21.0", true],
     ["3.22.0", true],
     ["3.23.0", true],
-    ["3.24.0", false],
+    ["3.24.0", true],
+    ["3.25.0", false],
   ] as const) {
     expect(
       checkPluginCompatibility(
@@ -136,6 +138,56 @@ it("checks minimum API independently of SDK and plugin versions", () => {
       ).compatible
     ).toBe(compatible)
   }
+})
+it("gates browser.microphone to Eidos Lite API 3.24 while failing closed on other hosts", () => {
+  const micPlugin: PluginManifest = {
+    apiVersion: 1,
+    id: "test.microphone",
+    name: "Microphone",
+    version: "1.0.0",
+    requires: { pluginApi: "3.24.0" },
+    browser: { microphone: true },
+    views: [{ id: "rec", title: "Recorder", kind: "page", entry: "./main.js" }],
+    placements: [{ location: "navigation", view: "rec" }],
+  }
+  expect(pluginFeatures(micPlugin)).toContain("browser.microphone")
+  expect(pluginFeatures(manifest)).not.toContain("browser.microphone")
+  expect(pluginHostInfo("eidos-lite").features).toEqual(
+    expect.arrayContaining([
+      "browser.microphone",
+      "browser.workers",
+      "browser.network",
+      "ai",
+      "eidosFiles",
+      "ui.openFile.sidebar",
+    ])
+  )
+  expect(pluginHostInfo("eidos-cli").features).not.toContain(
+    "browser.microphone"
+  )
+  expect(checkPluginCompatibility(micPlugin, "eidos-lite")).toMatchObject({
+    compatible: true,
+    reason: "COMPATIBLE",
+    missingFeatures: [],
+  })
+  expect(checkPluginCompatibility(micPlugin, "eidos-cli")).toMatchObject({
+    compatible: false,
+    missingFeatures: expect.arrayContaining(["browser.microphone"]),
+  })
+  expect(
+    checkPluginCompatibility(
+      {
+        ...manifest,
+        requires: { pluginApi: "3.7.0" },
+        browser: { microphone: true },
+      },
+      "eidos-cli"
+    )
+  ).toMatchObject({
+    compatible: false,
+    reason: "HOST_FEATURES",
+    missingFeatures: ["browser.microphone"],
+  })
 })
 it("advertises atomic storage only in Lite and retains the declared feature requirement", () => {
   const atomic: PluginManifest = {

@@ -519,6 +519,115 @@ it("discards a late page open and closes its unused capability", async () => {
   await act(async () => root.unmount())
 })
 
+it("tears down a microphone PluginPage when hidden and reopens a fresh instance when visible again", async () => {
+  const uuids = [
+    "123e4567-e89b-12d3-a456-426614174001",
+    "123e4567-e89b-12d3-a456-426614174002",
+  ]
+  let opened = 0
+  const openPluginPage = vi.fn(
+    async (key: string): Promise<PluginOpenResult> => {
+      const uuid = uuids[opened++]!
+      return {
+        instance: {
+          ticket: `mic-${opened}`,
+          url: `eidos-plugin://${uuid}/index.html`,
+          microphone: true,
+          editor: { key, label: "Voice Diary", pluginName: "Voice Diary" },
+        },
+      }
+    }
+  )
+  let emitPluginEvent:
+    | ((payload: {
+        ticket: string
+        event: {
+          protocol: string
+          apiVersion: 1
+          observation: string
+          value: unknown
+        }
+      }) => void)
+    | undefined
+  const close = vi.fn(async (ticket: string) => {
+    emitPluginEvent?.({
+      ticket,
+      event: {
+        protocol: "eidos-plugin",
+        apiVersion: 1,
+        observation: "host.closed",
+        value: null,
+      },
+    })
+  })
+  Object.assign(window, {
+    eidosLite: {
+      openPluginPage,
+      closePluginEditor: close,
+      onPluginEvent: (listener: typeof emitPluginEvent) => {
+        emitPluginEvent = listener
+        return () => {}
+      },
+    },
+  })
+  const container = document.createElement("div")
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await act(async () =>
+      root.render(
+        <PluginPage
+          pageKey="voice.diary/page"
+          visible
+          onClose={() => {}}
+          onNavigate={() => {}}
+        />
+      )
+    )
+    const firstFrame = container.querySelector("iframe")!
+    expect(firstFrame.getAttribute("src")).toBe(
+      `eidos-plugin://${uuids[0]}/index.html`
+    )
+    expect(firstFrame.getAttribute("sandbox")).toBe(
+      "allow-scripts allow-same-origin"
+    )
+
+    await act(async () =>
+      root.render(
+        <PluginPage
+          pageKey="voice.diary/page"
+          visible={false}
+          onClose={() => {}}
+          onNavigate={() => {}}
+        />
+      )
+    )
+    expect(container.querySelector("iframe")).toBeNull()
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(close).toHaveBeenCalledWith("mic-1")
+
+    await act(async () =>
+      root.render(
+        <PluginPage
+          pageKey="voice.diary/page"
+          visible
+          onClose={() => {}}
+          onNavigate={() => {}}
+        />
+      )
+    )
+    expect(openPluginPage).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    const secondFrame = container.querySelector("iframe")!
+    expect(secondFrame.getAttribute("src")).toBe(
+      `eidos-plugin://${uuids[1]}/index.html`
+    )
+    expect(secondFrame).not.toBe(firstFrame)
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+
 it("updates open palette commands with the visible file and excludes disabled plugins", async () => {
   HTMLDialogElement.prototype.showModal = vi.fn()
   HTMLDialogElement.prototype.close = vi.fn()

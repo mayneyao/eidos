@@ -91,6 +91,8 @@ function parseScope(value: unknown): PluginSpaceConfig {
       plugins[id].backgroundApproval = binding.backgroundApproval
     if (validHash(binding.agentApproval))
       plugins[id].agentApproval = binding.agentApproval
+    if (validHash(binding.microphoneApproval))
+      plugins[id].microphoneApproval = binding.microphoneApproval
     if (binding.database) {
       const { hash, path, fileId, context, completed } = object(
         binding.database
@@ -464,17 +466,36 @@ export class PluginStore {
     this.metadata.set(hash, Promise.resolve(catalogMetadata(pkg)))
     if (!persist) {
       this.remember(hash, pkg)
-      if (!(await this.config()).installed[pkg.manifest.id])
-        throw new PluginError(
-          "INVALID_REQUEST",
-          "Trial requires an installed plugin"
-        )
+      await this.update((config) => {
+        const installed = config.installed[pkg.manifest.id]
+        if (!installed)
+          throw new PluginError(
+            "INVALID_REQUEST",
+            "Trial requires an installed plugin"
+          )
+        const currentHash = this.trials.get(pkg.manifest.id) ?? installed.hash
+        if (currentHash !== hash) {
+          for (const space of Object.values(config.spaces)) {
+            const entry = space.plugins[pkg.manifest.id]
+            if (entry) delete entry.microphoneApproval
+          }
+        }
+      })
       this.trials.set(pkg.manifest.id, hash)
       return hash
     }
     await this.update((config) => {
+      const previousHash =
+        this.trials.get(pkg.manifest.id) ??
+        config.installed[pkg.manifest.id]?.hash
       const installed = !!config.installed[pkg.manifest.id]
       config.installed[pkg.manifest.id] = { hash }
+      if (previousHash && previousHash !== hash) {
+        for (const space of Object.values(config.spaces)) {
+          const entry = space.plugins[pkg.manifest.id]
+          if (entry) delete entry.microphoneApproval
+        }
+      }
       if (spaceId && !installed && !pkg.manifest.theme)
         (config.spaces[spaceId] ??= emptyScope()).plugins[pkg.manifest.id] = {
           enabled: true,
@@ -551,6 +572,54 @@ export class PluginStore {
   }
   async approveBackground(id: string, spaceId: string, hash: string) {
     return this.approveExecution(id, spaceId, hash, "backgroundApproval")
+  }
+  async microphoneApproved(
+    id: string,
+    spaceId: string,
+    hash: string
+  ): Promise<boolean> {
+    if (!validHash(hash)) return false
+    const config = await this.config()
+    const binding = config.spaces[spaceId]?.plugins[id]
+    return (
+      binding?.enabled === true &&
+      binding.agentApproval === hash &&
+      config.installed[id]?.hash === hash &&
+      (this.trials.get(id) ?? config.installed[id]?.hash) === hash &&
+      binding.microphoneApproval === hash
+    )
+  }
+  async approveMicrophone(
+    id: string,
+    spaceId: string,
+    hash: string
+  ): Promise<void> {
+    if (!validHash(hash))
+      throw new PluginError("INVALID_REQUEST", "Invalid microphone approval")
+    await this.update((config) => {
+      const binding = config.spaces[spaceId]?.plugins[id]
+      if (
+        !binding?.enabled ||
+        binding.agentApproval !== hash ||
+        config.installed[id]?.hash !== hash ||
+        (this.trials.get(id) ?? config.installed[id]?.hash) !== hash
+      )
+        throw new PluginError("STALE_REVISION", "Microphone grant changed")
+      binding.microphoneApproval = hash
+    })
+  }
+  async revokeMicrophone(id: string, spaceId?: string): Promise<void> {
+    await this.update((config) => {
+      if (spaceId !== undefined) {
+        const binding = config.spaces[spaceId]?.plugins[id]
+        if (binding) delete binding.microphoneApproval
+        return
+      }
+      for (const space of Object.values(config.spaces)) {
+        const binding = space.plugins[id]
+        if (binding) delete binding.microphoneApproval
+      }
+    })
   }
   async approveExecution(
     id: string,

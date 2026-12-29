@@ -940,7 +940,7 @@ readAttachment(input: {
 
 ## Lifetime
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L460)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L466)
 
 ### Lifetime.signal
 
@@ -960,7 +960,7 @@ readonly subscriptions: {
 
 ## CommonCapabilities
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L464)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L470)
 
 ### CommonCapabilities.ai
 
@@ -1034,7 +1034,7 @@ readonly ui: HostUI;
 
 ## CommonContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L558)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L564)
 
 ```ts
 interface CommonContext extends Lifetime {
@@ -1058,7 +1058,7 @@ readonly capabilities: CommonCapabilities;
 
 ## PluginI18n
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L562)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L568)
 
 ### PluginI18n.locale
 
@@ -1097,7 +1097,7 @@ onDidChangeLocale(listener: (event: {
 
 ## ViewCapabilities
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L841)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L847)
 
 ```ts
 interface ViewCapabilities extends CommonCapabilities {
@@ -1163,7 +1163,7 @@ readonly eidos?: EidosCapabilities;
 
 ## ViewContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L858)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L864)
 
 ```ts
 interface ViewContext extends CommonContext {
@@ -1195,7 +1195,7 @@ readonly capabilities: ViewCapabilities;
 
 ## TextFileViewContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L863)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L869)
 
 ```ts
 export type TextFileViewContext = ViewContext & {
@@ -1215,7 +1215,7 @@ export type TextFileViewContext = ViewContext & {
 
 ## TableFileViewContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L867)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L873)
 
 ```ts
 export type TableFileViewContext = ViewContext & {
@@ -1237,7 +1237,7 @@ export type TableFileViewContext = ViewContext & {
 
 ## ActionContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L876)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L882)
 
 ```ts
 interface ActionContext extends CommonContext {
@@ -1264,7 +1264,7 @@ readonly capabilities: CommonCapabilities & {
 
 ## ExtensionContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L883)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L889)
 
 ```ts
 interface ExtensionContext extends Lifetime {
@@ -1299,7 +1299,7 @@ readonly capabilities: {
 
 ## TableActionContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L916)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L922)
 
 ### TableActionContext.i18n
 
@@ -1323,7 +1323,7 @@ readonly capabilities: TableActionCapabilities;
 
 ## Mount
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L961)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L967)
 
 ```ts
 export type Mount = (
@@ -1336,7 +1336,7 @@ export type Mount = (
 
 ## Activate
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L965)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L971)
 
 ```ts
 export type Activate = (

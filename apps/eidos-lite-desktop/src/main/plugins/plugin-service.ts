@@ -41,9 +41,8 @@ import {
   pluginLanguageData,
   localizePluginManifest,
 } from "@eidos.space/plugin-runtime/i18n"
-import type { PluginPackage } from "@eidos.space/plugin-sdk"
-import { extensionHtml } from "@eidos.space/plugin-runtime/extension-sandbox"
 import type {
+  PluginPackage,
   TextDocument,
   Disposable,
   ActionDeclaration,
@@ -54,14 +53,26 @@ import type {
   FileExportRequest,
   FileExportResult,
 } from "@eidos.space/plugin-sdk"
+import { extensionHtml } from "@eidos.space/plugin-runtime/extension-sandbox"
 import type { PluginOpenResult, PluginRpcResult } from "../../shared/plugins"
 import { normalizeMutableRelativePath } from "../space/space-paths"
 import type { PluginStore } from "./plugin-store"
 import { diskSnapshot, type PluginDocumentSession } from "./document-host"
 import { PluginFileStreams } from "./plugin-file-streams"
+import { declaresBrowserMicrophone } from "./plugin-execution-consent"
+import {
+  parsePluginInstanceUrl,
+  type PluginMicrophoneAuthorization,
+} from "./plugin-permissions"
 import type { AsrService } from "../agent/asr/asr-service"
 export type { PluginDocumentSession } from "./document-host"
 interface Instance {
+  viewId?: string
+  standalonePage?: boolean
+  microphone?: boolean
+  microphoneEligible?: boolean
+  microphoneScope?: AbortController
+  revokedCsp?: string
   embedded?: boolean
   resources?: Map<
     string,
@@ -464,7 +475,11 @@ export class PluginService {
         pkg.manifest.actions?.some(
           (a) => a.context === "table" && a.access === "write"
         ),
-      csp: sandboxCsp(pkg.manifest.browser, usesWorkerFetch(pkg.manifest)),
+      csp: sandboxCsp(
+        pkg.manifest.browser,
+        usesWorkerFetch(pkg.manifest),
+        false
+      ),
       resource,
       scope,
       pluginId: id,
@@ -871,6 +886,20 @@ export class PluginService {
         sessionId: pkg.manifest.agent?.observe ? data.sessionId : undefined,
       }
     }
+    const standalonePage = !table && !explorer && !embedded && !result
+    let microphone = false
+    if (
+      standalonePage &&
+      declaresBrowserMicrophone(pkg.manifest) &&
+      this.backgroundOwnerActive(owner, session.canonical.id)
+    ) {
+      const config = await this.store.config()
+      const grant = config.spaces[session.canonical.id]?.plugins[id!]
+      microphone =
+        grant?.enabled === true &&
+        grant.agentApproval === binding.hash &&
+        config.installed[id!]?.hash === binding.hash
+    }
     const agentDatabase =
       !!pkg.manifest.agent?.database &&
       !table &&
@@ -885,16 +914,38 @@ export class PluginService {
     const eidosFiles = !!pkg.manifest.eidosFiles && !embedded && !result
     if (!table && !explorer && !result)
       await this.store.setPageRoute(session.canonical.id, key, route)
+    for (const [oldTicket, old] of this.instances)
+      if (old.owner === owner && old.session !== session)
+        this.close(owner, oldTicket)
     if (
       [...this.instances.values()].filter((i) => i.owner === owner).length >= 16
     )
       throw new PluginError("INVALID_REQUEST", "Too many plugin instances")
     const ticket = randomUUID(),
       resource = randomUUID(),
-      scope = new Scope()
+      scope = new Scope(),
+      microphoneScope = microphone ? new AbortController() : undefined
+    if (microphoneScope) {
+      scope.subscriptions.add({
+        dispose() {
+          microphoneScope.abort()
+        },
+      })
+    }
+    const revokedCsp = sandboxCsp(
+      pkg.manifest.browser,
+      usesWorkerFetch(pkg.manifest),
+      false
+    )
     this.instances.set(ticket, {
       owner,
       session,
+      viewId: view.id,
+      standalonePage,
+      microphone,
+      microphoneEligible: microphone,
+      microphoneScope,
+      revokedCsp,
       workspaceFiles: pkg.manifest.workspace?.files,
       workspaceFileMeta: pkg.manifest.workspace?.filemeta,
       html: viewHtml(pkg.modules[view.entry]!, {
@@ -927,7 +978,11 @@ export class PluginService {
       embedded,
       capabilities: view.capabilities,
       tableWritable: view.access === "write",
-      csp: sandboxCsp(pkg.manifest.browser, usesWorkerFetch(pkg.manifest)),
+      csp: sandboxCsp(
+        pkg.manifest.browser,
+        usesWorkerFetch(pkg.manifest),
+        microphone
+      ),
       resource,
       scope,
       pluginId: id,
@@ -941,6 +996,7 @@ export class PluginService {
       instance: {
         ticket,
         url: `eidos-plugin://${resource}/index.html`,
+        ...(microphone ? { microphone: true as const } : {}),
         editor: {
           key,
           label: this.displayManifest(pkg).views!.find(
@@ -1054,7 +1110,11 @@ export class PluginService {
         capabilities: view.capabilities,
         connections: !!Object.keys(pkg.manifest.connections ?? {}).length,
       }),
-      csp: sandboxCsp(pkg.manifest.browser, usesWorkerFetch(pkg.manifest)),
+      csp: sandboxCsp(
+        pkg.manifest.browser,
+        usesWorkerFetch(pkg.manifest),
+        false
+      ),
       document: copy?.bind(scope, embedded ? "read" : (view.access ?? "read")),
       pluginId: id,
       hash: binding.hash,
@@ -1135,26 +1195,147 @@ export class PluginService {
     }
     return copy
   }
+  private instanceEntryForUrl(url: string): [string, Instance] | null {
+    const parsed = parsePluginInstanceUrl(url)
+    if (!parsed) return null
+    for (const entry of this.instances.entries()) {
+      if (
+        entry[1].resource === parsed.resource &&
+        !entry[1].scope.signal.aborted
+      )
+        return entry
+    }
+    return null
+  }
   html(url: string): string | null {
-    const parsed = new URL(url)
-    if (
-      parsed.protocol !== "eidos-plugin:" ||
-      parsed.pathname !== "/index.html" ||
-      parsed.search ||
-      parsed.hash
-    )
-      return null
-    return (
-      [...this.instances.values()].find((i) => i.resource === parsed.hostname)
-        ?.html ?? null
-    )
+    return this.instanceEntryForUrl(url)?.[1].html ?? null
   }
   csp(url: string): string {
-    return (
-      [...this.instances.values()].find(
-        (i) => i.resource === new URL(url).hostname
-      )?.csp ?? sandboxCsp()
-    )
+    return this.instanceEntryForUrl(url)?.[1].csp ?? sandboxCsp()
+  }
+  allowsMicrophoneUrl(url: string): boolean {
+    return this.instanceEntryForUrl(url)?.[1].microphone === true
+  }
+  ownsResourceUrl(owner: number, url: string): boolean {
+    const entry = this.instanceEntryForUrl(url)
+    return !!entry && entry[1].owner === owner
+  }
+  async revokeMicrophone(
+    owner: number,
+    session: PluginDocumentSession,
+    ticket: string
+  ): Promise<void> {
+    const instance = this.instances.get(ticket)
+    if (
+      !instance ||
+      instance.owner !== owner ||
+      instance.session !== session ||
+      instance.scope.signal.aborted ||
+      !instance.microphoneEligible
+    ) {
+      throw new PluginError(
+        "PERMISSION_DENIED",
+        "Microphone access cannot be revoked for this plugin instance"
+      )
+    }
+    // Synchronously revoke this live instance's (and any sibling instances' in
+    // the same owner/Space) microphone grant and abort any in-flight consent
+    // prompt while keeping the instance open in opaque mode so the renderer's
+    // remounted opaque iframe continues working without microphone access.
+    for (const candidate of this.instances.values()) {
+      if (
+        candidate.owner === owner &&
+        candidate.session === session &&
+        candidate.pluginId === instance.pluginId &&
+        !candidate.scope.signal.aborted
+      ) {
+        candidate.microphone = false
+        if (candidate.revokedCsp) candidate.csp = candidate.revokedCsp
+        candidate.microphoneScope?.abort()
+      }
+    }
+    await this.store.revokeMicrophone(instance.pluginId, session.canonical.id)
+  }
+  async authorizeMicrophoneAccess(
+    owner: number,
+    requestingUrl: string,
+    activeSpaceId: string
+  ): Promise<PluginMicrophoneAuthorization | null> {
+    if (!activeSpaceId) return null
+    const entry = this.instanceEntryForUrl(requestingUrl)
+    if (!entry) return null
+    const [ticket, instance] = entry
+    if (
+      instance.scope.signal.aborted ||
+      !instance.microphoneScope ||
+      instance.microphoneScope.signal.aborted ||
+      instance.owner !== owner ||
+      instance.session.canonical.id !== activeSpaceId ||
+      !this.backgroundOwnerActive(owner, activeSpaceId) ||
+      instance.microphone !== true ||
+      instance.standalonePage !== true ||
+      instance.embedded ||
+      instance.extension ||
+      instance.table ||
+      instance.path ||
+      instance.eidos ||
+      instance.media ||
+      instance.resultSession ||
+      instance.draftSession
+    ) {
+      return null
+    }
+    const micSignal = instance.microphoneScope.signal
+    try {
+      const [config, binding] = await Promise.all([
+        this.store.config(),
+        this.store.binding(instance.pluginId, activeSpaceId),
+      ])
+      if (
+        this.instances.get(ticket) !== instance ||
+        instance.scope.signal.aborted ||
+        micSignal.aborted ||
+        instance.microphone !== true
+      ) {
+        return null
+      }
+      const grant = config.spaces[activeSpaceId]?.plugins[instance.pluginId]
+      if (
+        !binding?.enabled ||
+        binding.hash !== instance.hash ||
+        !grant?.enabled ||
+        grant.agentApproval !== instance.hash ||
+        config.installed[instance.pluginId]?.hash !== instance.hash ||
+        !this.backgroundOwnerActive(owner, activeSpaceId)
+      ) {
+        return null
+      }
+      const pkg = await this.store.read(instance.hash)
+      if (
+        this.instances.get(ticket) !== instance ||
+        instance.scope.signal.aborted ||
+        micSignal.aborted ||
+        instance.microphone !== true ||
+        pkg.manifest.id !== instance.pluginId ||
+        !declaresBrowserMicrophone(pkg.manifest) ||
+        !instance.viewId ||
+        !pkg.manifest.views?.some(
+          (view) => view.id === instance.viewId && viewResource(view) === "page"
+        )
+      ) {
+        return null
+      }
+      return {
+        ticket,
+        pluginId: instance.pluginId,
+        pluginName: this.displayManifest(pkg).name,
+        hash: instance.hash,
+        spaceId: activeSpaceId,
+        signal: micSignal,
+      }
+    } catch {
+      return null
+    }
   }
   cancelTableAction(owner: number, ticket: string, runId?: string) {
     const instance = this.instances.get(ticket)

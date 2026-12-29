@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseManifest } from "./manifest"
-import { sandboxCsp } from "./sandbox"
+import { SANDBOX_CSP, sandboxCsp } from "./sandbox"
 const manifest = {
   apiVersion: 1,
   id: "test.map",
@@ -101,5 +101,70 @@ describe("browser capabilities", () => {
       expect(() =>
         parseManifest({ ...manifest, browser: { networkOrigins: [origin] } })
       ).toThrow()
+  })
+  it("keeps sandbox opaque unless both microphone flag and browser.microphone are true", () => {
+    expect(SANDBOX_CSP).toMatch(/; sandbox allow-scripts$/)
+    expect(SANDBOX_CSP).not.toContain("allow-same-origin")
+    for (const csp of [
+      sandboxCsp(),
+      sandboxCsp({ microphone: true }),
+      sandboxCsp({ microphone: true }, false, false),
+      sandboxCsp({ microphone: true }, true, false),
+      sandboxCsp(undefined, false, true),
+      sandboxCsp({}, false, true),
+      sandboxCsp({ workers: true }, true, true),
+    ]) {
+      expect(csp).toMatch(/; sandbox allow-scripts$/)
+      expect(csp).not.toContain("allow-same-origin")
+    }
+    const base = sandboxCsp(
+      {
+        workers: true,
+        networkOrigins: ["https://tiles.openfreemap.org"],
+        microphone: true,
+      },
+      false,
+      false
+    )
+    const granted = sandboxCsp(
+      {
+        workers: true,
+        networkOrigins: ["https://tiles.openfreemap.org"],
+        microphone: true,
+      },
+      false,
+      true
+    )
+    expect(granted).toBe(`${base} allow-same-origin`)
+    expect(granted).toContain("default-src 'none';")
+    expect(granted).toContain("script-src 'unsafe-inline' 'wasm-unsafe-eval';")
+    expect(granted).toContain("worker-src blob:;")
+    expect(granted).toContain(
+      "connect-src eidos-space-media: https://tiles.openfreemap.org;"
+    )
+    expect(granted).toContain("frame-src 'none';")
+    expect(granted).toContain("object-src 'none';")
+    expect(granted).toContain("base-uri 'none';")
+    expect(granted).toContain("form-action 'none';")
+    expect(granted).toMatch(/; sandbox allow-scripts allow-same-origin$/)
+
+    const workerFetchBase = sandboxCsp(
+      {
+        networkOrigins: ["https://tiles.openfreemap.org"],
+        microphone: true,
+      },
+      true,
+      false
+    )
+    const workerFetchGranted = sandboxCsp(
+      {
+        networkOrigins: ["https://tiles.openfreemap.org"],
+        microphone: true,
+      },
+      true,
+      true
+    )
+    expect(workerFetchGranted).toBe(`${workerFetchBase} allow-same-origin`)
+    expect(workerFetchGranted).toContain("connect-src eidos-space-media:;")
   })
 })

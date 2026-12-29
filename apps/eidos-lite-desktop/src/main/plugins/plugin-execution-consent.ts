@@ -14,6 +14,12 @@ export interface ExecutionReview {
   detail: string
 }
 
+export function declaresBrowserMicrophone(
+  manifest: Pick<PluginManifest, "browser">
+): boolean {
+  return manifest.browser?.microphone === true
+}
+
 /** Consent binds the reviewed package, actual program bytes, argv and Space root. */
 export async function nativeExecutionIdentity(
   hash: string,
@@ -101,6 +107,11 @@ export async function executionReview(
         "Local audio transcription: transcribe. This plugin can transcribe audio files locally on this device using your configured speech model."
       )
     }
+  }
+  if (declaresBrowserMicrophone(manifest)) {
+    details.push(
+      "Microphone access: Standalone pages in this plugin can request audio-only microphone access in this Space. Installing or enabling does not pre-approve microphone capture; you can approve each request once or choose to remember it for this Space and plugin revision, and revoke it at any time. Camera and screen capture are never allowed."
+    )
   }
   if (manifest.agent) {
     if (manifest.agent.database)
@@ -194,7 +205,12 @@ export async function grantReviewedExecution(
 ) {
   const scope = (await store.config()).spaces[space]?.plugins[manifest.id]
   if (!scope?.enabled) return
-  if (manifest.agent || manifest.ai || manifest.eidosFiles)
+  if (
+    manifest.agent ||
+    manifest.ai ||
+    manifest.eidosFiles ||
+    declaresBrowserMicrophone(manifest)
+  )
     await store.approveExecution(manifest.id, space, hash, "agentApproval")
   if (review.background) await store.approveBackground(manifest.id, space, hash)
   if (

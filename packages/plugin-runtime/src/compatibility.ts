@@ -53,6 +53,7 @@ export function pluginFeatures(manifest: PluginManifest): string[] {
       features.add(rule.feature)
   }
   if (manifest.browser?.workers) features.add("browser.workers")
+  if (manifest.browser?.microphone) features.add("browser.microphone")
   if (manifest.background?.fileHistory) features.add("background.fileHistory")
   if (manifest.storage?.atomic) features.add("storage.atomic")
   if (manifest.sidecar?.maxOutputFrameBytes !== undefined)

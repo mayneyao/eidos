@@ -662,6 +662,7 @@ export function PluginWorkspace({
 export function PluginPage({
   pageKey,
   resultBinding,
+  visible = true,
   onClose,
   onNavigate,
   onOpenFile,
@@ -669,6 +670,7 @@ export function PluginPage({
 }: {
   pageKey: string
   resultBinding?: PluginResult
+  visible?: boolean
   onClose(): void
   onNavigate(key: string, reuse?: boolean): void
   onOpenFile?(path: string): void
@@ -728,6 +730,7 @@ export function PluginPage({
         <PluginEditor
           key={instance.ticket}
           instance={instance}
+          visible={visible}
           closeOnUnmount={false}
           onDraft={() => {}}
           onNavigate={onNavigate}

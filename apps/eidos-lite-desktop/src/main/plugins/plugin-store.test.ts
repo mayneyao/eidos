@@ -123,6 +123,94 @@ it("binds Eidos file access to the approved Space and package revision", async (
   expect(config.spaces.a.plugins[imageManifest.id].agentApproval).toBe(next)
 })
 
+it("persists separate microphoneApproval per Space and clears on disable, uninstall, revoke, update, and rollback", async () => {
+  const micManifest: PluginManifest = {
+    apiVersion: 1,
+    requires: { pluginApi: "3.24.0" },
+    id: "example.mic-store",
+    name: "Mic Store",
+    version: "1.0.0",
+    browser: { microphone: true },
+    views: [{ id: "main", title: "Mic", kind: "page", entry: "./main.ts" }],
+    placements: [{ location: "navigation", view: "main" }],
+  }
+  const micBytes = (version = "1.0.0", body = "one") =>
+    encodePackage(
+      { ...micManifest, version },
+      { "./main.ts": "export default function mount() { return " + body + " }" }
+    )
+  const v1Bytes = micBytes("1.0.0", "one")
+  const v2Bytes = micBytes("1.0.1", "two")
+  const v1 = await store.install(v1Bytes, "a")
+
+  // Requires explicit agentApproval first; no automatic upgrade.
+  await expect(
+    store.approveMicrophone(micManifest.id, "a", v1)
+  ).rejects.toMatchObject({ code: "STALE_REVISION" })
+  await store.approveExecution(micManifest.id, "a", v1, "agentApproval")
+  expect(await store.microphoneApproved(micManifest.id, "a", v1)).toBe(false)
+
+  await store.approveMicrophone(micManifest.id, "a", v1)
+  const reopened = new PluginStore(directory)
+  expect(await reopened.microphoneApproved(micManifest.id, "a", v1)).toBe(true)
+  expect(await reopened.microphoneApproved(micManifest.id, "b", v1)).toBe(false)
+  expect(
+    (await reopened.config()).spaces.a.plugins[micManifest.id]
+      .microphoneApproval
+  ).toBe(v1)
+
+  // Explicit revoke clears microphoneApproval while preserving enabled + agentApproval.
+  await reopened.revokeMicrophone(micManifest.id, "a")
+  expect(await reopened.microphoneApproved(micManifest.id, "a", v1)).toBe(false)
+  expect(
+    (await reopened.config()).spaces.a.plugins[micManifest.id].agentApproval
+  ).toBe(v1)
+  expect(
+    (await reopened.config()).spaces.a.plugins[micManifest.id].enabled
+  ).toBe(true)
+
+  // Re-remember, then update to v2 and roll back to v1: rollback MUST NOT resurrect old microphoneApproval.
+  await reopened.approveMicrophone(micManifest.id, "a", v1)
+  expect(await reopened.microphoneApproved(micManifest.id, "a", v1)).toBe(true)
+  const v2 = await reopened.install(v2Bytes, "a")
+  expect(
+    (await reopened.config()).spaces.a.plugins[micManifest.id]
+      .microphoneApproval
+  ).toBeUndefined()
+  expect(await reopened.microphoneApproved(micManifest.id, "a", v2)).toBe(false)
+  const rolledBack = await reopened.install(v1Bytes, "a")
+  expect(rolledBack).toBe(v1)
+  expect(await reopened.microphoneApproved(micManifest.id, "a", v1)).toBe(false)
+
+  // Dev trial rebuild and trial rollback also clear microphoneApproval.
+  await reopened.approveMicrophone(micManifest.id, "a", v1)
+  expect(await reopened.microphoneApproved(micManifest.id, "a", v1)).toBe(true)
+  await reopened.install(v2Bytes, undefined, false)
+  expect(
+    (await reopened.config()).spaces.a.plugins[micManifest.id]
+      .microphoneApproval
+  ).toBeUndefined()
+  await reopened.install(v1Bytes, undefined, false)
+  expect(await reopened.microphoneApproved(micManifest.id, "a", v1)).toBe(false)
+  await reopened.install(v1Bytes, "a")
+
+  // Disable clears microphoneApproval.
+  await reopened.approveMicrophone(micManifest.id, "a", v1)
+  await reopened.enable(micManifest.id, false, "a")
+  expect(
+    (await reopened.config()).spaces.a.plugins[micManifest.id]
+      .microphoneApproval
+  ).toBeUndefined()
+  await reopened.enable(micManifest.id, true, "a")
+  await reopened.approveExecution(micManifest.id, "a", v1, "agentApproval")
+  expect(await reopened.microphoneApproved(micManifest.id, "a", v1)).toBe(false)
+
+  // Uninstall clears microphoneApproval across all Spaces.
+  await reopened.approveMicrophone(micManifest.id, "a", v1)
+  await reopened.uninstall(micManifest.id)
+  expect(await reopened.microphoneApproved(micManifest.id, "a", v1)).toBe(false)
+})
+
 it("persists validated plugin settings per Space", async () => {
   await store.install(
     encodePackage(

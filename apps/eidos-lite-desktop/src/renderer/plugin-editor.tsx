@@ -1,4 +1,13 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import { Mic, MicOff } from "lucide-react"
 import {
   parseRequest,
   PluginError,
@@ -6,7 +15,12 @@ import {
   type TextChange,
   type PluginRequest,
 } from "@eidos.space/plugin-runtime/rpc"
-import type { PluginOpenResult, PluginRpcResult } from "../shared/plugins"
+import {
+  isAllowedPluginMessageOrigin,
+  resolvePluginFramePolicy,
+  type PluginOpenResult,
+  type PluginRpcResult,
+} from "../shared/plugins"
 import { useEidosLiteI18n } from "./i18n"
 import { textDraftLifecycle } from "./text-draft-lifecycle"
 import { acceptDraft } from "./agent/draft-target"
@@ -23,8 +37,27 @@ const PluginResource = lazy(async () => {
   return { default: module.PluginResource }
 })
 
+function isDocumentHidden(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    (document.hidden || document.visibilityState === "hidden")
+  )
+}
+
+function isElementHiddenByAncestor(element: HTMLElement | null): boolean {
+  let current: HTMLElement | null = element
+  while (current) {
+    if (current.hidden || current.getAttribute("data-active") === "false") {
+      return true
+    }
+    current = current.parentElement
+  }
+  return false
+}
+
 export function PluginEditor({
   instance,
+  visible = true,
   closeOnUnmount = true,
   onDraft,
   onFallback,
@@ -40,6 +73,7 @@ export function PluginEditor({
   onError,
 }: {
   instance: Instance
+  visible?: boolean
   closeOnUnmount?: boolean
   onDraft(change: TextChange | null, path?: string): void
   onFallback(): void
@@ -57,8 +91,99 @@ export function PluginEditor({
   const { t, locale } = useEidosLiteI18n()
   const allowAI = useRef(allowModelRequest)
   allowAI.current = allowModelRequest
+  const sectionRef = useRef<HTMLElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const explorerSurface = hostEvent?.observation === "host.explorer"
+  const [microphoneRevokedTicket, setMicrophoneRevokedTicket] = useState<
+    string | null
+  >(null)
+  const [microphoneRevokeStatus, setMicrophoneRevokeStatus] = useState<{
+    ticket: string
+    state: "revoking" | "revoked" | "failed"
+  } | null>(null)
+  const [navigationBlockedTicket, setNavigationBlockedTicket] = useState<
+    string | null
+  >(null)
+  const [tornDownTicket, setTornDownTicket] = useState<string | null>(null)
+  const microphoneRevoked = microphoneRevokedTicket === instance.ticket
+  const revokeState =
+    microphoneRevokeStatus?.ticket === instance.ticket
+      ? microphoneRevokeStatus.state
+      : microphoneRevoked
+        ? "revoked"
+        : null
+  const navigationBlocked = navigationBlockedTicket === instance.ticket
+  const tornDown = tornDownTicket === instance.ticket
+  const policy = useMemo(
+    () =>
+      resolvePluginFramePolicy(
+        { url: instance.url, microphone: instance.microphone },
+        microphoneRevoked
+      ),
+    [instance.url, instance.microphone, microphoneRevoked]
+  )
+  const policyRef = useRef(policy)
+  policyRef.current = policy
+  const localeRef = useRef(locale)
+  localeRef.current = locale
+  const loads = useRef(0)
+  const lease = useRef<string | null>(null)
+  const frameGenerationRef = useRef(0)
+  const connectedRef = useRef(false)
+  const closedTicketRef = useRef<string | null>(null)
+  const hostClosedTicketRef = useRef<string | null>(null)
+  const navigationBlockedTicketRef = useRef<string | null>(null)
+  const tornDownTicketRef = useRef<string | null>(null)
+  const retriedTicketRef = useRef<string | null>(null)
+  const pendingRevokeRef = useRef<{
+    ticket: string
+    promise: Promise<void>
+  } | null>(null)
+  const closeTicketOnce = (ticket: string) => {
+    if (closedTicketRef.current === ticket) return
+    closedTicketRef.current = ticket
+    const pendingRevoke = pendingRevokeRef.current
+    const doClose = () => {
+      void window.eidosLite.closePluginEditor?.(ticket)?.catch(() => {})
+    }
+    if (pendingRevoke && pendingRevoke.ticket === ticket) {
+      void pendingRevoke.promise.then(doClose, doClose)
+      return
+    }
+    doClose()
+  }
+  const isFrameActive = (ticket: string) =>
+    hostClosedTicketRef.current !== ticket &&
+    navigationBlockedTicketRef.current !== ticket &&
+    tornDownTicketRef.current !== ticket
+  const postToFrame = (
+    message: unknown,
+    expectedSource?: MessageEventSource | null,
+    expectedGeneration?: number
+  ) => {
+    if (!isFrameActive(instance.ticket)) return
+    if (
+      expectedGeneration !== undefined &&
+      frameGenerationRef.current !== expectedGeneration
+    ) {
+      return
+    }
+    const target = frame.current?.contentWindow
+    if (!target) return
+    if (expectedSource && target !== expectedSource) return
+    target.postMessage(message, policyRef.current.postMessageTargetOrigin)
+  }
+  const postToFrameRef = useRef(postToFrame)
+  postToFrameRef.current = postToFrame
+  const sendLocaleMessage = () => {
+    const currentLocale = localeRef.current
+    postToFrameRef.current({
+      protocol: PLUGIN_PROTOCOL,
+      apiVersion: 1,
+      observation: "host.locale",
+      value: currentLocale === "zh" ? "zh-CN" : currentLocale,
+    })
+  }
   // The browsing-context name is available synchronously to the sandbox,
   // before mounting or waiting for the host.theme round trip.
   const initialTheme = useMemo(
@@ -67,23 +192,8 @@ export function PluginEditor({
     [instance.ticket, explorerSurface]
   )
   useEffect(() => {
-    const element = frame.current
-    const sendLocale = () =>
-      element?.contentWindow?.postMessage(
-        {
-          protocol: PLUGIN_PROTOCOL,
-          apiVersion: 1,
-          observation: "host.locale",
-          value: locale === "zh" ? "zh-CN" : locale,
-        },
-        "*"
-      )
-    sendLocale()
-    element?.addEventListener("load", sendLocale)
-    return () => element?.removeEventListener("load", sendLocale)
+    sendLocaleMessage()
   }, [locale, instance.ticket])
-  const loads = useRef(0)
-  const lease = useRef<string | null>(null)
   const callbacks = useRef({
     onDraft,
     onRetry,
@@ -122,22 +232,126 @@ export function PluginEditor({
   }, [error])
   useEffect(() => {
     if (hostEvent)
-      frame.current?.contentWindow?.postMessage(
-        { protocol: PLUGIN_PROTOCOL, apiVersion: 1, ...hostEvent },
-        "*"
-      )
-  }, [hostEvent])
-  useEffect(() => {
-    frame.current?.contentWindow?.postMessage(
-      {
+      postToFrameRef.current({
         protocol: PLUGIN_PROTOCOL,
         apiVersion: 1,
-        observation: "host.table",
-        value: null,
-      },
-      "*"
-    )
+        ...hostEvent,
+      })
+  }, [hostEvent])
+  useEffect(() => {
+    postToFrameRef.current({
+      protocol: PLUGIN_PROTOCOL,
+      apiVersion: 1,
+      observation: "host.table",
+      value: null,
+    })
   }, [tableRevision])
+  useLayoutEffect(() => {
+    if (!policy.microphoneGranted && !tornDown) return
+    const tearDownForHidden = () => {
+      if (
+        !policyRef.current.microphoneGranted ||
+        tornDownTicketRef.current === instance.ticket
+      ) {
+        return
+      }
+      tornDownTicketRef.current = instance.ticket
+      frameGenerationRef.current += 1
+      connectedRef.current = false
+      setTornDownTicket(instance.ticket)
+      closeTicketOnce(instance.ticket)
+    }
+    const checkVisibility = () => {
+      const surfaceVisible =
+        visible &&
+        !isDocumentHidden() &&
+        !isElementHiddenByAncestor(sectionRef.current)
+      if (!surfaceVisible) {
+        tearDownForHidden()
+        return
+      }
+      if (
+        tornDownTicketRef.current === instance.ticket &&
+        hostClosedTicketRef.current !== instance.ticket &&
+        navigationBlockedTicketRef.current !== instance.ticket &&
+        retriedTicketRef.current !== instance.ticket
+      ) {
+        retriedTicketRef.current = instance.ticket
+        callbacks.current.onRetry()
+      }
+    }
+    checkVisibility()
+    document.addEventListener("visibilitychange", checkVisibility)
+    window.addEventListener("pagehide", tearDownForHidden)
+    const observer =
+      typeof MutationObserver === "function"
+        ? new MutationObserver(checkVisibility)
+        : null
+    if (observer) {
+      let ancestor: HTMLElement | null = sectionRef.current
+      while (ancestor) {
+        observer.observe(ancestor, {
+          attributes: true,
+          attributeFilter: ["hidden", "data-active"],
+        })
+        ancestor = ancestor.parentElement
+      }
+    }
+    return () => {
+      document.removeEventListener("visibilitychange", checkVisibility)
+      window.removeEventListener("pagehide", tearDownForHidden)
+      observer?.disconnect()
+    }
+  }, [instance.ticket, visible, policy.microphoneGranted, tornDown])
+  const requestRevokeMicrophone = (ticket: string) => {
+    if (
+      closedTicketRef.current === ticket ||
+      pendingRevokeRef.current?.ticket === ticket
+    ) {
+      return
+    }
+    const revoke = window.eidosLite.revokePluginMicrophone
+    if (!revoke) {
+      setMicrophoneRevokeStatus({ ticket, state: "failed" })
+      return
+    }
+    setMicrophoneRevokeStatus({ ticket, state: "revoking" })
+    const promise = Promise.resolve().then(() => revoke(ticket))
+    pendingRevokeRef.current = { ticket, promise }
+    void promise.then(
+      () => {
+        if (pendingRevokeRef.current?.promise === promise) {
+          pendingRevokeRef.current = null
+        }
+        if (lease.current === ticket) {
+          setMicrophoneRevokeStatus({ ticket, state: "revoked" })
+        }
+      },
+      () => {
+        if (pendingRevokeRef.current?.promise === promise) {
+          pendingRevokeRef.current = null
+        }
+        if (lease.current === ticket) {
+          setMicrophoneRevokeStatus({ ticket, state: "failed" })
+        }
+      }
+    )
+  }
+  const handleRevokeMicrophone = () => {
+    const ticket = instance.ticket
+    if (
+      !policyRef.current.microphoneGranted ||
+      !isFrameActive(ticket) ||
+      closedTicketRef.current === ticket
+    ) {
+      return
+    }
+    frameGenerationRef.current += 1
+    loads.current = 0
+    connectedRef.current = false
+    setMicrophoneRevokedTicket(ticket)
+    requestRevokeMicrophone(ticket)
+  }
   useEffect(() => {
     lease.current = instance.ticket
     const ownsSave = () => {
@@ -151,15 +365,12 @@ export function PluginEditor({
     const save = () => {
       // Embedded resources route Save to the enclosing file view.
       if (!ownsSave()) return
-      frame.current?.contentWindow?.postMessage(
-        {
-          protocol: PLUGIN_PROTOCOL,
-          apiVersion: 1,
-          observation: "host.save",
-          value: null,
-        },
-        "*"
-      )
+      postToFrameRef.current({
+        protocol: PLUGIN_PROTOCOL,
+        apiVersion: 1,
+        observation: "host.save",
+        value: null,
+      })
     }
     const keydown = (event: KeyboardEvent) => {
       if (
@@ -177,25 +388,23 @@ export function PluginEditor({
     window.addEventListener("keydown", keydown)
     window.addEventListener("eidos-plugin:save", save)
     loads.current = 0
+    connectedRef.current = false
+    frameGenerationRef.current += 1
     setError(null)
     setClosed(false)
     setProposal(undefined)
     setUnavailable(false)
     setResources({})
-    let connected = false
     const sendTheme = () => {
-      if (connected)
-        frame.current?.contentWindow?.postMessage(
-          {
-            protocol: PLUGIN_PROTOCOL,
-            apiVersion: 1,
-            observation: "host.theme",
-            value: pluginTheme(
-              frame.current?.closest(".plugin-explorer") ? "explorer" : "editor"
-            ),
-          },
-          "*"
-        )
+      if (connectedRef.current)
+        postToFrameRef.current({
+          protocol: PLUGIN_PROTOCOL,
+          apiVersion: 1,
+          observation: "host.theme",
+          value: pluginTheme(
+            frame.current?.closest(".plugin-explorer") ? "explorer" : "editor"
+          ),
+        })
     }
     // A theme package can be applied or cleared without changing light/dark mode.
     const themeObserver = new MutationObserver((changes) => {
@@ -221,7 +430,7 @@ export function PluginEditor({
     appearance?.addEventListener("change", sendTheme)
     let pending = 0
     const timeout = setTimeout(() => {
-      if (!connected)
+      if (!connectedRef.current && isFrameActive(instance.ticket))
         setError(
           callbacks.current.t(
             "Plugin did not connect. Retry or use the built-in editor."
@@ -229,7 +438,13 @@ export function PluginEditor({
         )
     }, 10_000)
     const receive = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow || pending >= 64) return
+      if (
+        !isFrameActive(instance.ticket) ||
+        event.source !== frame.current?.contentWindow ||
+        !isAllowedPluginMessageOrigin(policyRef.current, event.origin) ||
+        pending >= 64
+      )
+        return
       if (
         event.data?.protocol === PLUGIN_PROTOCOL &&
         event.data?.apiVersion === 1 &&
@@ -254,6 +469,7 @@ export function PluginEditor({
         )
       }
       const source = event.source as Window
+      const generation = frameGenerationRef.current
       pending++
       // A preview or network call can wait for user input. Only table writes
       // participate in the close/save barrier; otherwise closing would deadlock.
@@ -283,7 +499,7 @@ export function PluginEditor({
           ((request.method.startsWith("table.") ||
             request.method.startsWith("eidos.")) &&
             callbacks.current.onTableRequest)) &&
-        !closed
+        hostClosedTicketRef.current !== instance.ticket
           ? window.eidosLite
               .pluginRequest(instance.ticket, request)
               .then(async (authorization) => {
@@ -292,7 +508,10 @@ export function PluginEditor({
                     authorization.response.error.code,
                     authorization.response.error.message
                   )
-                if (lease.current !== instance.ticket)
+                if (
+                  lease.current !== instance.ticket ||
+                  frameGenerationRef.current !== generation
+                )
                   throw new Error("Table view closed")
                 if (
                   request.method === "eidos.connection.status" ||
@@ -339,16 +558,18 @@ export function PluginEditor({
                 const result = await callbacks.current.onTableRequest(request)
                 if (
                   lease.current === instance.ticket &&
+                  frameGenerationRef.current === generation &&
                   request.method.endsWith("pluginConfig.write")
                 )
-                  frame.current?.contentWindow?.postMessage(
+                  postToFrameRef.current(
                     {
                       protocol: PLUGIN_PROTOCOL,
                       apiVersion: 1,
                       observation: "host.table",
                       value: null,
                     },
-                    "*"
+                    source,
+                    generation
                   )
                 return result
               })
@@ -365,7 +586,13 @@ export function PluginEditor({
           : dispatch()
         )
           .then((result) => {
-            if (lease.current !== instance.ticket) return
+            if (
+              lease.current !== instance.ticket ||
+              frameGenerationRef.current !== generation ||
+              !isFrameActive(instance.ticket) ||
+              source !== frame.current?.contentWindow
+            )
+              return
             if (result.resource) {
               const change = result.resource
               setResources((previous) => {
@@ -388,16 +615,17 @@ export function PluginEditor({
               request.method === "view.ready" &&
               "result" in result.response
             ) {
-              connected = true
+              connectedRef.current = true
               sendTheme()
               if (hostEventRef.current)
-                source.postMessage(
+                postToFrameRef.current(
                   {
                     protocol: PLUGIN_PROTOCOL,
                     apiVersion: 1,
                     ...hostEventRef.current,
                   },
-                  "*"
+                  source,
+                  generation
                 )
               clearTimeout(timeout)
             }
@@ -411,7 +639,7 @@ export function PluginEditor({
               setNotification(result.notification)
               callbacks.current.onNotification?.(result.notification)
             }
-            source.postMessage(result.response, "*")
+            postToFrameRef.current(result.response, source, generation)
             if (result.navigation)
               callbacks.current.onNavigate?.(
                 result.navigation.key,
@@ -420,7 +648,13 @@ export function PluginEditor({
             if (result.openFile) callbacks.current.onOpenFile?.(result.openFile)
           })
           .catch((cause: unknown) => {
-            if (lease.current !== instance.ticket) return
+            if (
+              lease.current !== instance.ticket ||
+              frameGenerationRef.current !== generation ||
+              !isFrameActive(instance.ticket) ||
+              source !== frame.current?.contentWindow
+            )
+              return
             const message =
               cause instanceof Error ? cause.message : "Plugin request failed"
             if (
@@ -428,7 +662,7 @@ export function PluginEditor({
               !request.method.startsWith("eidos.connection.")
             )
               setError(`${request.method}: ${message}`)
-            source.postMessage(
+            postToFrameRef.current(
               {
                 protocol: PLUGIN_PROTOCOL,
                 apiVersion: 1,
@@ -438,7 +672,8 @@ export function PluginEditor({
                   message,
                 },
               },
-              "*"
+              source,
+              generation
             )
           })
           .finally(() => {
@@ -466,6 +701,8 @@ export function PluginEditor({
         return
       }
       if (ticket === instance.ticket && event.observation === "host.closed") {
+        if (tornDownTicketRef.current === instance.ticket) return
+        hostClosedTicketRef.current = instance.ticket
         setClosed(true)
         setError(
           (previous) =>
@@ -479,7 +716,7 @@ export function PluginEditor({
       if (ticket === instance.ticket && lease.current === ticket) {
         if (event.draft !== undefined)
           callbacks.current.onDraft(event.draft, event.draftPath)
-        frame.current?.contentWindow?.postMessage(event, "*")
+        postToFrameRef.current(event)
       }
     })
     return () => {
@@ -494,14 +731,84 @@ export function PluginEditor({
       // React StrictMode replays effects without disposing the actual frame.
       queueMicrotask(() => {
         if (closeOnUnmount && lease.current !== instance.ticket)
-          void window.eidosLite
-            .closePluginEditor(instance.ticket)
-            .catch(() => {})
+          closeTicketOnce(instance.ticket)
       })
     }
   }, [instance.ticket])
+  const hiddenBeforeMount =
+    policy.microphoneGranted && (!visible || isDocumentHidden())
+  const frameMounted =
+    !closed && !navigationBlocked && !tornDown && !hiddenBeforeMount
+  const frameKey = `${instance.ticket}:${policy.microphoneGranted ? "mic" : "opaque"}`
   return (
-    <section className="plugin-editor" aria-label={instance.editor.label}>
+    <section
+      ref={sectionRef}
+      className="plugin-editor"
+      aria-label={instance.editor.label}
+    >
+      {policy.microphoneEligible && frameMounted && (
+        <div
+          className="plugin-microphone-bar"
+          data-microphone-state={
+            policy.microphoneGranted
+              ? "enabled"
+              : revokeState === "failed"
+                ? "revoke-failed"
+                : revokeState === "revoking"
+                  ? "revoking"
+                  : "revoked"
+          }
+        >
+          <span
+            className="plugin-microphone-status"
+            role={revokeState === "failed" ? "alert" : "status"}
+          >
+            {policy.microphoneGranted ? (
+              <>
+                <span className="plugin-microphone-dot" aria-hidden="true" />
+                <Mic size={13} aria-hidden="true" />
+                <span>{t("Can request microphone access")}</span>
+              </>
+            ) : revokeState === "failed" ? (
+              <>
+                <MicOff size={13} aria-hidden="true" />
+                <span>
+                  {t("Microphone stopped. Could not clear saved permission.")}
+                </span>
+              </>
+            ) : revokeState === "revoking" ? (
+              <>
+                <MicOff size={13} aria-hidden="true" />
+                <span>{t("Revoking microphone access…")}</span>
+              </>
+            ) : (
+              <>
+                <MicOff size={13} aria-hidden="true" />
+                <span>{t("Microphone access revoked")}</span>
+              </>
+            )}
+          </span>
+          {policy.microphoneGranted ? (
+            <button
+              type="button"
+              className="plugin-microphone-revoke"
+              aria-label={t("Revoke microphone access")}
+              onClick={handleRevokeMicrophone}
+            >
+              {t("Revoke")}
+            </button>
+          ) : revokeState === "failed" ? (
+            <button
+              type="button"
+              className="plugin-microphone-revoke"
+              aria-label={t("Retry revoking microphone access")}
+              onClick={() => requestRevokeMicrophone(instance.ticket)}
+            >
+              {t("Retry")}
+            </button>
+          ) : null}
+        </div>
+      )}
       {!closed && !error && proposal && (
         <div className="plugin-draft-review">
           <div dir="auto">{proposal.text}</div>
@@ -555,7 +862,7 @@ export function PluginEditor({
           </button>
         </div>
       )}
-      {!closed && (
+      {frameMounted && (
         <div
           style={{
             position: "relative",
@@ -566,22 +873,31 @@ export function PluginEditor({
           }}
         >
           <iframe
+            key={frameKey}
             name={initialTheme}
             style={{ height: "100%", display: "block" }}
             ref={frame}
             title={instance.editor.label}
             src={instance.url}
-            sandbox="allow-scripts"
+            sandbox={policy.sandbox}
             referrerPolicy="no-referrer"
             onLoad={() => {
-              if (++loads.current > 1)
+              if (++loads.current > 1) {
+                navigationBlockedTicketRef.current = instance.ticket
+                frameGenerationRef.current += 1
+                connectedRef.current = false
+                setNavigationBlockedTicket(instance.ticket)
                 setError(
                   t(
                     "Plugin navigation was blocked. Retry or use the built-in editor."
                   )
                 )
+                closeTicketOnce(instance.ticket)
+                return
+              }
+              sendLocaleMessage()
             }}
-            allow="fullscreen; camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; usb 'none'; serial 'none'; bluetooth 'none'"
+            allow={policy.allow}
             allowFullScreen
             onError={() => setError(t("Plugin failed to load."))}
           />

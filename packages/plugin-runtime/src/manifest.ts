@@ -448,7 +448,7 @@ export function parseManifest(input: unknown): PluginManifest {
   }
   if (m.browser !== undefined) {
     const browser = record(m.browser)
-    fields(browser, [], ["workers", "network", "networkOrigins"])
+    fields(browser, [], ["workers", "network", "networkOrigins", "microphone"])
     if (browser.network !== undefined && browser.network !== true)
       invalid("Expected network: true")
     if (browser.network === true) {
@@ -457,6 +457,15 @@ export function parseManifest(input: unknown): PluginManifest {
         .map(Number)
       if (!(version[0]! > 3 || (version[0] === 3 && version[1]! >= 5)))
         invalid("browser.network requires plugin API 3.5.0 or newer")
+    }
+    if (browser.microphone !== undefined && browser.microphone !== true)
+      invalid("Expected microphone: true")
+    if (browser.microphone === true) {
+      const version = String(record(m.requires).pluginApi)
+        .split(".")
+        .map(Number)
+      if (!(version[0]! > 3 || (version[0] === 3 && version[1]! >= 24)))
+        invalid("browser.microphone requires plugin API 3.24.0 or newer")
     }
     if (browser.workers !== undefined && typeof browser.workers !== "boolean")
       invalid("Invalid worker capability")
@@ -598,6 +607,12 @@ export function parseManifest(input: unknown): PluginManifest {
     invalid("Invalid plugin version")
   if (m.extension !== undefined) entryPath(m.extension)
   const views = collection(m.views)
+  if (
+    m.browser !== undefined &&
+    record(m.browser).microphone === true &&
+    !views.some((v) => v.kind === "page")
+  )
+    invalid("browser.microphone requires a page view")
   if (m.agent !== undefined) {
     const version = String(record(m.requires).pluginApi).split(".").map(Number)
     if (!(version[0]! > 3 || (version[0] === 3 && version[1]! >= 14)))

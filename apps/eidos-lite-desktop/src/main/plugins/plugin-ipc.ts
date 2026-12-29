@@ -16,8 +16,10 @@ import {
   ipcMain,
   protocol,
   safeStorage,
+  session,
   type IpcMainInvokeEvent,
   type MessageBoxOptions,
+  type Session,
 } from "electron"
 import {
   decodePackage,
@@ -43,9 +45,11 @@ import { PluginSidecarHost } from "./plugin-sidecar"
 import {
   approveBackgroundExecution,
   approveNativeExecution,
+  declaresBrowserMicrophone,
   executionReview,
   grantReviewedExecution,
 } from "./plugin-execution-consent"
+import { installPluginSessionPermissions } from "./plugin-permissions"
 import { PluginBluetoothPicker } from "./plugin-bluetooth"
 import { PluginFileHooks } from "./plugin-file-hooks"
 import { PluginService } from "./plugin-service"
@@ -77,7 +81,11 @@ async function compilePluginSource(source: string) {
 export function registerPluginIpc(
   controller: WindowController,
   home = desktopHome(app),
-  asrService?: AsrService
+  asrService?: AsrService,
+  permissionSession?: Pick<
+    Session,
+    "setPermissionCheckHandler" | "setPermissionRequestHandler"
+  >
 ): {
   publishPackage(hash: string, viewId: string): Promise<Uint8Array>
   close(): void
@@ -320,6 +328,25 @@ export function registerPluginIpc(
       timer: ReturnType<typeof setTimeout>
     }
   >()
+  const targetSession = permissionSession ?? session?.defaultSession
+  const uninstallPermissions = targetSession
+    ? installPluginSessionPermissions({
+        session: targetSession,
+        controller,
+        authorizeMicrophoneAccess: (owner, requestingUrl, activeSpaceId) =>
+          service.authorizeMicrophoneAccess(
+            owner,
+            requestingUrl,
+            activeSpaceId
+          ),
+        isMicrophoneRemembered: (auth) =>
+          store.microphoneApproved(auth.pluginId, auth.spaceId, auth.hash),
+        rememberMicrophone: (auth) =>
+          store.approveMicrophone(auth.pluginId, auth.spaceId, auth.hash),
+      })
+    : () => {}
+  controller.canLoadPluginFrame = (owner, url) =>
+    service.ownsResourceUrl(owner, url)
   protocol.handle("eidos-plugin", (request) => {
     if (request.url === "eidos-plugin://file-hooks/index.html")
       return new Response("<!doctype html><html><body></body></html>", {
@@ -327,15 +354,22 @@ export function registerPluginIpc(
           "content-type": "text/html; charset=utf-8",
           "content-security-policy":
             "default-src 'none'; script-src 'unsafe-inline'; frame-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'",
+          "permissions-policy":
+            "camera=(), microphone=(), display-capture=(), geolocation=(), usb=(), serial=(), bluetooth=()",
           "cache-control": "no-store",
         },
       })
     const html = service.html(request.url)
+    const allowMicrophone =
+      html !== null && service.allowsMicrophoneUrl(request.url)
     return new Response(html ?? "Plugin instance is closed", {
       status: html === null ? 404 : 200,
       headers: {
         "content-type": "text/html; charset=utf-8",
         "content-security-policy": service.csp(request.url),
+        "permissions-policy": allowMicrophone
+          ? "camera=(), microphone=(self), display-capture=(), geolocation=(), usb=(), serial=(), bluetooth=()"
+          : "camera=(), microphone=(), display-capture=(), geolocation=(), usb=(), serial=(), bluetooth=()",
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
@@ -1033,7 +1067,12 @@ export function registerPluginIpc(
     )
     const executionApproved =
       !!spaceId &&
-      (!(pkg.manifest.agent || pkg.manifest.ai || pkg.manifest.eidosFiles) ||
+      (!(
+        pkg.manifest.agent ||
+        pkg.manifest.ai ||
+        pkg.manifest.eidosFiles ||
+        declaresBrowserMicrophone(pkg.manifest)
+      ) ||
         scope?.agentApproval === packageHash(bytes)) &&
       (!execution.background ||
         (await store.backgroundApproved(
@@ -1059,7 +1098,8 @@ export function registerPluginIpc(
           !pkg.manifest.sidecar &&
           !pkg.manifest.agent &&
           !pkg.manifest.ai &&
-          !pkg.manifest.eidosFiles))
+          !pkg.manifest.eidosFiles &&
+          !declaresBrowserMicrophone(pkg.manifest)))
     ) {
       if (pkg.manifest.theme && activateAfterInstall)
         await store.selectTheme(pkg.manifest.id)
@@ -1138,7 +1178,7 @@ export function registerPluginIpc(
               )
               .join(", ")}`
           : ""
-      }${pkg.manifest.browser?.network && pkg.manifest.browser.networkOrigins === undefined ? "\nNetwork access: all public HTTPS services (no private/local networks)." : pkg.manifest.browser?.networkOrigins?.length ? `\nNetwork access: ${pkg.manifest.browser.networkOrigins.join(", ")}` : ""}${pkg.manifest.browser?.workers ? "\nRuns bundled browser workers." : ""}${pkg.manifest.storage ? `\nDevice-local plugin storage: up to ${Math.ceil(pkg.manifest.storage.maxBytes / 1024 / 1024)} MiB.` : ""}${pkg.manifest.workspace?.filemeta ? `\nFile properties (${pkg.manifest.workspace.filemeta.write ? "read/write" : "read"}): ${pkg.manifest.workspace.filemeta.namespaces.join(", ")}` : ""}${pkg.manifest.placements?.some((p) => p.location === "sidebar/explorer") ? "\nProvides a sidebar file explorer. Select it from the Space heading." : ""}`,
+      }${pkg.manifest.browser?.network && pkg.manifest.browser.networkOrigins === undefined ? "\nNetwork access: all public HTTPS services (no private/local networks)." : pkg.manifest.browser?.networkOrigins?.length ? `\nNetwork access: ${pkg.manifest.browser.networkOrigins.join(", ")}` : ""}${pkg.manifest.browser?.workers ? "\nRuns bundled browser workers." : ""}${declaresBrowserMicrophone(pkg.manifest) ? "\nCan request audio-only microphone access (requires separate approval when used)." : ""}${pkg.manifest.storage ? `\nDevice-local plugin storage: up to ${Math.ceil(pkg.manifest.storage.maxBytes / 1024 / 1024)} MiB.` : ""}${pkg.manifest.workspace?.filemeta ? `\nFile properties (${pkg.manifest.workspace.filemeta.write ? "read/write" : "read"}): ${pkg.manifest.workspace.filemeta.namespaces.join(", ")}` : ""}${pkg.manifest.placements?.some((p) => p.location === "sidebar/explorer") ? "\nProvides a sidebar file explorer. Select it from the Space heading." : ""}`,
       detail: themeReview
         ? `${pkg.manifest.id}\n\n${themeReview}`
         : `${pkg.manifest.id}\n\n${isUpdate ? "Updating replaces the installed version on this device." : "Installed once for this device."} ${enableInSpace ? "Will be enabled in this Space after installation." : spaceId ? (isUpdate ? "Remains enabled or disabled as configured for this Space." : "Enable in this Space after installation.") : "Open a Space to enable it."} Updates apply to every Space using this plugin.\n\n${[...(pkg.manifest.views ?? []), ...(pkg.manifest.actions ?? [])].some((item) => item.access === "write") ? "This plugin can read and modify documents opened with its views or selected for its actions." : "This plugin can read documents opened with its views or selected for its actions."}${pkg.manifest.workspace?.files ? (pkg.manifest.workspace.files === true || (typeof pkg.manifest.workspace.files === "object" && pkg.manifest.workspace.files.write) ? "\nThis plugin can read and write files throughout this Space." : "\nThis plugin can read files throughout this Space.") : ""}${pkg.manifest.formatters?.length ? "\nIts formatters receive the selected document text. Eidos applies their results as undoable draft changes without saving." : ""}${hookReview}\nNamed resources are not granted by installation.`,
@@ -1943,6 +1983,19 @@ export function registerPluginIpc(
     const owner = caller(event)
     if (typeof ticket === "string") service.close(owner, ticket)
   })
+  ipcMain.handle(
+    PLUGIN_CHANNELS.revokeMicrophone,
+    async (event, ticket: unknown) => {
+      const owner = caller(event)
+      if (typeof ticket !== "string" || !ticket)
+        throw new PluginError("INVALID_REQUEST", "Invalid plugin ticket")
+      await service.revokeMicrophone(
+        owner,
+        controller.requireSession(event.sender),
+        ticket
+      )
+    }
+  )
   return {
     agent: agentTools,
     async openPackage(filePath) {
@@ -1965,6 +2018,8 @@ export function registerPluginIpc(
       stopLocale()
       controller.pluginSpaceOpened = undefined
       controller.pluginSpaceClosed = undefined
+      controller.canLoadPluginFrame = undefined
+      uninstallPermissions()
       backgrounds.close()
       sidecars.close()
       fileHooks.close()

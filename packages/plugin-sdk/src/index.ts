@@ -4,7 +4,7 @@ export type PluginIconDefinition =
   | { src: string }
   | { file: string }
 
-// Public type-only SDK for Eidos Plugin API 3.23.
+// Public type-only SDK for Eidos Plugin API 3.24.
 export type PluginQuestion = { instructions: string } & (
   | { type: "choice"; criteria: Record<string, string> }
   | { type: "score"; criteria: string[] }
@@ -305,7 +305,13 @@ export interface PluginManifest {
   }
   placements?: Placement[]
   settings?: Record<string, SettingDeclaration>
-  browser?: { workers?: boolean; network?: true; networkOrigins?: string[] }
+  browser?: {
+    workers?: boolean
+    network?: true
+    networkOrigins?: string[]
+    /** API 3.24. Lite-only page view microphone access via standard Web MediaDevices APIs. */
+    microphone?: true
+  }
   storage?: { maxBytes: number; atomic?: true }
   /** Explicit permission to access files in the current Space. */
   workspace?: {

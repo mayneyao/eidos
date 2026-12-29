@@ -469,3 +469,50 @@ it("a real native process can stop and restart under a fresh host without repeat
     for (const host of pids) host.close()
   }
 })
+
+it("approves declared browser.microphone once per Space and plugin revision and revokes on disable or update", async () => {
+  const micManifest: PluginManifest = {
+    apiVersion: 1,
+    requires: { pluginApi: "3.24.0" },
+    id: "example.voice-notes",
+    name: "Voice Notes",
+    version: "1.0.0",
+    browser: { microphone: true },
+    views: [{ id: "main", title: "Voice", kind: "page", entry: "./main.ts" }],
+    placements: [{ location: "navigation", view: "main" }],
+  }
+  const micBytes = (version = "1.0.0") =>
+    encodePackage(
+      { ...micManifest, version },
+      { "./main.ts": "export default function mount() {}" }
+    )
+  const micHash = await store.install(micBytes(), "space")
+  const review = await executionReview(micManifest, micHash, root)
+  expect(review.detail).toContain("audio-only microphone access")
+  expect(review.detail).toContain("does not pre-approve microphone capture")
+  await grantReviewedExecution(store, micManifest, micHash, "space", review)
+  const reopened = new PluginStore(store.directory)
+  expect(
+    (await reopened.config()).spaces.space.plugins[micManifest.id].agentApproval
+  ).toBe(micHash)
+  // No automatic upgrade: install/enable review must never pre-grant microphoneApproval.
+  expect(
+    (await reopened.config()).spaces.space.plugins[micManifest.id]
+      .microphoneApproval
+  ).toBeUndefined()
+  expect(
+    await reopened.microphoneApproved(micManifest.id, "space", micHash)
+  ).toBe(false)
+  await reopened.enable(micManifest.id, false, "space")
+  expect(
+    (await reopened.config()).spaces.space.plugins[micManifest.id].agentApproval
+  ).toBeUndefined()
+  await reopened.enable(micManifest.id, true, "space")
+  expect(
+    (await reopened.config()).spaces.space.plugins[micManifest.id].agentApproval
+  ).toBeUndefined()
+  const updatedHash = await reopened.install(micBytes("1.0.1"), "space")
+  expect(
+    (await reopened.config()).spaces.space.plugins[micManifest.id].agentApproval
+  ).not.toBe(updatedHash)
+})
