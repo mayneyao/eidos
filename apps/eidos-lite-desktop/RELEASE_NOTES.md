@@ -1,16 +1,21 @@
 ## What's new
 
-### Update file metadata with Pite
+### Voice input and local transcription
 
-Ask Pite to check a file’s tags or give it a rating with `/pite:xmeta`. Pite uses the fields and options configured in your Space and checks values before saving. Updates require write access and Spark.
+Dictate a message in the Agent composer or ask Pite to transcribe an audio file in your Space. In **Settings → Models**, search for your speech language and download its pack. Speech recognition runs on your device.
 
-## Improvements
+### Microphone access for plugins
 
-- **Model catalog** — Built-in providers refresh their model lists from the remote catalog in the background, and refreshing in **Settings → Models** forces an update. If the network refresh fails, the previously cached list stays available instead of leaving you with no models.
-- **LAN sync** — You can invite a paired phone to open a specific Space. If you keep editing on the desktop while the phone connects, it can still start from the version you reviewed.
+When a plugin page requests the microphone, you can allow it once or remember your choice for that plugin version in the current Space. Revoke access from the plugin view at any time. Plugins can also transcribe audio locally and stream large files.
+
+### File properties on Windows
+
+Use `/pite:hexis` to work with file properties in Pite.
+
+On Windows, reading legacy NTFS alternate data streams (ADS) leaves them untouched. On the first edit or clear, Lite copies the original properties to extended attributes (EA) and verifies the bytes before removing the stream. If the copies differ, Lite blocks the change and keeps both. Back up files with a tool that preserves both formats before editing. Older versions cannot see EA properties, even after undoing an edit.
 
 ## Bug fixes
 
-- **Record drafts** — Switching views or files while a record body edit was still unsaved could lose the edit (#457). Lite now saves the pending draft before navigating away.
-- **Remote images** — Images loaded from URLs whose size isn't known upfront now display correctly, and Grid reuses generated thumbnails instead of regenerating them.
-- **LAN transfers** — Lite clears temporary uploads when a file exceeds the size limit. Conflict messages identify the Space and device, and differences between device clocks no longer block a clean merge.
+- Recent keeps previously loaded pages during background refreshes. Retrying **Earlier** picks up where you left off.
+- Dragging the sidebar no longer redraws every Feed entry.
+- If the Agent panel fails to load, you can retry without losing the rest of the workspace.
