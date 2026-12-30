@@ -93,6 +93,39 @@ root.append(video)
 
 默认文件访问受绑定文件及目录范围限制。浏览整个 Space 时，在清单中声明 `workspace.files.read`；写文件还需要相应写权限和贡献项的 `access: "write"`。如果文件已有受管理的工作副本，直接写入、删除或重命名可能返回 `BUSY`；编辑当前文本继续使用 document。
 
+## 流式处理大文件（Lite API 3.23）
+
+`readText`、`readBinary` 和 `writeBinary` 会把整个文件读入内存（上限分别为 2 MiB / 16 MiB）。处理更大的文件时，把 `"requires": { "pluginApi": "3.23.0" }` 写入清单，声明 `workspace.files` 的读写权限，并给执行写入的 View 或 Action 设置 `access: "write"`：
+
+```ts
+import type { PluginFileSystem } from "@eidos.space/plugin-sdk"
+
+async function copyLargeFile(
+  fs: PluginFileSystem,
+  sourcePath: string,
+  destinationPath: string
+) {
+  const source = await fs.getFile(sourcePath) // lazy handle: no bytes read yet
+  const firstKiB = await source.slice(0, 1024).bytes() // inspect a byte range cheaply
+  void firstKiB
+
+  const writable = await fs.createWritable(destinationPath)
+  try {
+    // pipeTo closes the writable when the source ends, which commits the file.
+    await source.stream().pipeTo(writable)
+  } catch (error) {
+    await writable.abort(error).catch(() => {})
+    throw error
+  }
+}
+```
+
+`getFile()` 返回的是懒读取的 `PluginFile`（包含 `name`、`size`、`type`、`lastModified`），而不是文件内容本身。`slice(start, end, contentType?)` 返回覆盖某个字节范围的 `PluginBlob`：负数偏移从当前 slice 末尾倒数，越界偏移会被截断到范围边界；除非传入 `contentType`，否则 slice 的 `type` 为 `""`。`stream()` 返回 `ReadableStream<Uint8Array>`。内存读取方法（`bytes()`、`arrayBuffer()`、`text()`）仍会在 slice 超过 16 MiB 时以 `INVALID_REQUEST` 拒绝；大文件请改用 `stream()` 或更小的 slice。
+
+`createWritable(path, options?)` 先把数据写入目标目录中的临时文件。写入期间目标文件保持不变（旧内容还在，或仍不存在）；只有调用 `close()` 时才以重命名方式提交。`abort(reason?)` 会删除临时文件，目标文件不受影响；如果两者都不调用，流归属方关闭时会丢弃临时文件。传入 `{ keepExistingData: true }` 时，会先把目标现有内容拷入临时文件再在其后追加，默认从空文件开始。流不支持 seek 或截断，只能顺序写入，每条流最多 512 MiB，每个窗口最多同时打开 8 条流。
+
+宿主失败会以带 `code` 属性的 `Error` 拒绝，常见取值包括：`PERMISSION_DENIED`（未声明 `workspace.files`、贡献项缺 `access: "write"`，或嵌入实例为只读）、`DOCUMENT_UNAVAILABLE`（源文件不存在）、`BUSY`（目标已有打开的工作副本——应改走 document 编辑再保存——或打开的流过多）、`INSTANCE_CLOSED`（流已关闭或过期）、`INVALID_REQUEST`（内存 slice 或流超出大小限制）。用 `(error as { code?: string }).code` 读取代码，并把错误信息展示给用户，不要盲目重试。
+
 ## 给文件保存评分或标签
 
 文件属性独立于文件内容。例如，你可以给笔记写入评分，而不修改 Markdown 正文。Lite 的此项能力要求 API `3.1.0`。

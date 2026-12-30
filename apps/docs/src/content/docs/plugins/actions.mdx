@@ -62,6 +62,62 @@ Load the manifest and enable the plugin in Lite. Open Cmd+K, search for **Hello:
 
 To open a declared page, check and call `capabilities.ui.navigate(viewId, route)` in the handler. For a persistent WebSocket or Bluetooth connection, send a message to a [background task](/plugins/background/); the command itself does not own a persistent lifetime.
 
+## Run on the selected file (`file/context`)
+
+A `workspace` command runs anywhere. With `context: "file"` and a `file/context` placement, the command appears in a file's context menu and its handler receives that file as `binding`. Only `file` and `document` actions may declare `extensions`. Keep the `extension` entry from the first example. Replace `requires`, `actions` and `placements` and add `workspace` as shown below. Streaming needs API `3.23.0`.
+
+```json
+{
+  "requires": { "pluginApi": "3.23.0" },
+  "workspace": { "files": { "read": true, "write": true } },
+  "actions": [
+    {
+      "id": "copy-file",
+      "title": "Copy file (.copy)",
+      "context": "file",
+      "access": "write",
+      "extensions": [".txt"]
+    }
+  ],
+  "placements": [{ "location": "file/context", "action": "copy-file" }]
+}
+```
+
+Replace the previous registration inside `activate` with this handler, which streams the selected file to a sibling `.copy` file:
+
+```ts
+ctx.subscriptions.add(
+  ctx.capabilities.actions.register(
+    "copy-file",
+    async ({ binding, capabilities }) => {
+      if (binding.kind !== "file" || !binding.file.path)
+        throw new Error("No file selected")
+      const fs = capabilities.fs
+      if (!fs) throw new Error("Filesystem access required")
+      const sourcePath = binding.file.path
+      const destinationPath = `${sourcePath}.copy`
+      if (await fs.stat(destinationPath)) {
+        await capabilities.ui.notify("Copy already exists")
+        return
+      }
+      const source = await fs.getFile(sourcePath)
+      const writable = await fs.createWritable(destinationPath)
+      try {
+        await source.stream().pipeTo(writable)
+        await capabilities.ui.notify(`Copied to ${destinationPath}`)
+      } catch (error) {
+        await writable.abort(error).catch(() => {})
+        await capabilities.ui.notify(
+          `Copy failed: ${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    }
+  )
+)
+```
+
+`binding.file` is display information only (its `path` is Space-relative); the host rechecks permissions from its own state. The declaration above matters: without `workspace.files.write`, `createWritable` is limited to the bound file's directory, and without `access: "write"` on the action it is denied entirely. See [Files and text](/plugins/files/) for atomic close/abort semantics and error codes.
+
 ## Provide a text formatter
 
 A formatter handles text cleanup explicitly requested by the user. To remove trailing spaces, add this manifest fragment:

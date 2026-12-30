@@ -153,7 +153,7 @@ hooks?: FileHookDeclaration[];
 
 支持宿主: <Badge text="Lite" variant="note" />
 
-API 3.22。在 ai 数组中声明 classify 或 generateImage。授权绑定当前 Space 和插件包版本。调用使用设置 → 模型里的当前默认模型，可能产生费用。发送参考图时仍会逐次确认。
+只声明需要的操作。API 3.22 支持 `classify` 和 `generateImage`，API 3.23 新增本地语音转写 `transcribe`。授权限于当前 Space 和插件包版本。调用模型服务商可能产生费用，发送参考图仍需逐次确认。
 
 ```ts
 ai?: Array<keyof PluginAI>;
@@ -211,6 +211,8 @@ settings?: Record<string, SettingDeclaration>;
 ```
 
 ### PluginManifest.browser
+
+Lite API 3.24 支持设置 `microphone: true`，让独立页面申请录音。录音需要用户单独授权。参见[录音与本地转写](/zh-cn/plugins/audio/)。
 
 ```ts
 browser?: {

@@ -62,6 +62,62 @@ export default activate
 
 如果命令要打开自己声明的页面，在处理函数中检查并调用 `capabilities.ui.navigate(viewId, route)`。如果操作需要持续持有 WebSocket 或蓝牙连接，让命令向[后台任务](/zh-cn/plugins/background/)发送消息；命令本身不承担常驻生命周期。
 
+## 对选中文件执行操作（`file/context`）
+
+`workspace` 命令可以在任何地方运行。声明 `context: "file"` 并放入 `file/context` 位置后，命令会出现在文件的右键菜单中，处理函数通过 `binding` 收到该文件。只有 `file` 和 `document` 类型的 action 可以声明 `extensions`。保留首个示例中的 `extension`，按下方片段替换 `requires`、`actions` 和 `placements`，并添加 `workspace`。流式读写需要 API `3.23.0`。
+
+```json
+{
+  "requires": { "pluginApi": "3.23.0" },
+  "workspace": { "files": { "read": true, "write": true } },
+  "actions": [
+    {
+      "id": "copy-file",
+      "title": "Copy file (.copy)",
+      "context": "file",
+      "access": "write",
+      "extensions": [".txt"]
+    }
+  ],
+  "placements": [{ "location": "file/context", "action": "copy-file" }]
+}
+```
+
+用下方代码替换 `activate` 内原来的命令注册代码，它把选中文件流式复制为同目录的 `.copy` 文件：
+
+```ts
+ctx.subscriptions.add(
+  ctx.capabilities.actions.register(
+    "copy-file",
+    async ({ binding, capabilities }) => {
+      if (binding.kind !== "file" || !binding.file.path)
+        throw new Error("No file selected")
+      const fs = capabilities.fs
+      if (!fs) throw new Error("Filesystem access required")
+      const sourcePath = binding.file.path
+      const destinationPath = `${sourcePath}.copy`
+      if (await fs.stat(destinationPath)) {
+        await capabilities.ui.notify("Copy already exists")
+        return
+      }
+      const source = await fs.getFile(sourcePath)
+      const writable = await fs.createWritable(destinationPath)
+      try {
+        await source.stream().pipeTo(writable)
+        await capabilities.ui.notify(`Copied to ${destinationPath}`)
+      } catch (error) {
+        await writable.abort(error).catch(() => {})
+        await capabilities.ui.notify(
+          `Copy failed: ${error instanceof Error ? error.message : String(error)}`
+        )
+      }
+    }
+  )
+)
+```
+
+`binding.file` 只是展示信息（其中的 `path` 是相对 Space 的路径），宿主会根据自身状态重新核查权限。上述声明不可省略：没有 `workspace.files.write` 时，`createWritable` 只能写绑定文件所在目录；action 缺少 `access: "write"` 时则会被直接拒绝。原子提交（close）与放弃（abort）的语义及错误代码见[文件与文本](/zh-cn/plugins/files/)。
+
 ## 为文本提供格式化器
 
 格式化器适合用户主动执行的文本整理。例如，删除每行末尾的空格。在上面的清单中添加：
