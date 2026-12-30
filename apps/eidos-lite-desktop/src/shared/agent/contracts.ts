@@ -59,6 +59,10 @@ export interface AsrLiveStartRequest {
   language?: string
   contextPhrases?: string[]
 }
+export const MICROPHONE_PERMISSION_DENIED_PREFIX =
+  "MICROPHONE_PERMISSION_DENIED:"
+export const MICROPHONE_PERMISSION_GUIDANCE_MESSAGE =
+  "Microphone access was denied for voice input. On macOS, open System Settings → Privacy & Security → Microphone and enable Eidos Lite, then try again."
 export interface AsrLiveStartResult {
   sessionId: string
   language: string

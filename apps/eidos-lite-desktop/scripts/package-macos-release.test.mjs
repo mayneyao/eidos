@@ -15,9 +15,19 @@ import { gzipSync } from "node:zlib"
 import { stringify } from "yaml"
 import { finalizeDmg } from "./finalize-macos-dmg.mjs"
 import {
+  MACOS_MICROPHONE_ENTITLEMENT,
+  assertMicrophoneEntitlements,
+  macOutputDirectory,
   packageWithRetry,
+  parseCodesignEntitlements,
   verifyMacUpdateInfo,
+  verifySignedMacEntitlements,
 } from "./package-macos-release.mjs"
+
+test("checks signed bundles in electron-builder's mac output directories", () => {
+  assert.equal(macOutputDirectory("x64"), "mac")
+  assert.equal(macOutputDirectory("arm64"), "mac-arm64")
+})
 
 function runner(results) {
   let calls = 0
@@ -181,4 +191,108 @@ test("macOS metadata checks ship ZIP first and rejects stale DMG metadata or blo
     )
   )
   await assert.rejects(verify, /blockmap does not cover .*\.dmg/)
+})
+
+test("codesign entitlement parsing reads the macOS entitlements block", () => {
+  const parsed = parseCodesignEntitlements(`
+[Dict]
+\t[Key] com.apple.security.device.audio-input
+\t[Value]
+\t\t[Bool] true
+\t[Key] com.apple.security.cs.allow-jit
+\t[Value]
+\t\t[Bool] true
+`)
+  assert.equal(parsed[MACOS_MICROPHONE_ENTITLEMENT], true)
+  assert.equal(parsed["com.apple.security.cs.allow-jit"], true)
+})
+
+test("signed-app entitlement check requires audio-input on main app and helpers", () => {
+  const complete = {
+    [MACOS_MICROPHONE_ENTITLEMENT]: true,
+    "com.apple.security.cs.allow-jit": true,
+    "com.apple.security.cs.allow-unsigned-executable-memory": true,
+    "com.apple.security.cs.disable-library-validation": true,
+  }
+  const allBundles = {
+    main: { ...complete },
+    helper: { ...complete },
+    "helper-renderer": { ...complete },
+    "helper-gpu": { ...complete },
+    "helper-plugin": { ...complete },
+  }
+  assert.doesNotThrow(() => assertMicrophoneEntitlements(allBundles))
+
+  const missingMain = {
+    ...allBundles,
+    main: { ...complete, [MACOS_MICROPHONE_ENTITLEMENT]: false },
+  }
+  assert.throws(
+    () => assertMicrophoneEntitlements(missingMain),
+    /missing required entitlement com\.apple\.security\.device\.audio-input in main app/
+  )
+
+  const missingHelper = {
+    ...allBundles,
+    "helper-renderer": {
+      ...complete,
+      [MACOS_MICROPHONE_ENTITLEMENT]: false,
+    },
+  }
+  assert.throws(
+    () => assertMicrophoneEntitlements(missingHelper),
+    /missing required entitlement com\.apple\.security\.device\.audio-input in Eidos Lite Helper \(Renderer\)\.app/
+  )
+})
+
+test("signed-app verification inspects the packaged .app bundles on disk", async (t) => {
+  const directory = await temporaryDirectory(t)
+  const appPath = path.join(directory, "Eidos Lite.app")
+  const frameworksPath = path.join(appPath, "Contents", "Frameworks")
+  const helpers = [
+    "Eidos Lite Helper.app",
+    "Eidos Lite Helper (Renderer).app",
+    "Eidos Lite Helper (GPU).app",
+    "Eidos Lite Helper (Plugin).app",
+  ]
+  await Promise.all(
+    [appPath, ...helpers.map((name) => path.join(frameworksPath, name))].map(
+      async (bundle) => {
+        const { mkdir } = await import("node:fs/promises")
+        await mkdir(bundle, { recursive: true })
+      }
+    )
+  )
+  const inspected = []
+  const runCodesign = async (_command, args) => {
+    const bundlePath = args.at(-1)
+    inspected.push(bundlePath)
+    const missingAudio = bundlePath === path.join(frameworksPath, helpers[1])
+    return {
+      stdout: [
+        "[Dict]",
+        "\t[Key] com.apple.security.cs.allow-jit",
+        "\t[Value]",
+        "\t\t[Bool] true",
+        "\t[Key] com.apple.security.cs.allow-unsigned-executable-memory",
+        "\t[Value]",
+        "\t\t[Bool] true",
+        "\t[Key] com.apple.security.cs.disable-library-validation",
+        "\t[Value]",
+        "\t\t[Bool] true",
+        ...(missingAudio
+          ? []
+          : [
+              "\t[Key] com.apple.security.device.audio-input",
+              "\t[Value]",
+              "\t\t[Bool] true",
+            ]),
+      ].join("\n"),
+    }
+  }
+  await assert.rejects(
+    verifySignedMacEntitlements(appPath, runCodesign),
+    /missing required entitlement com\.apple\.security\.device\.audio-input in Eidos Lite Helper \(Renderer\)\.app/
+  )
+  assert.equal(inspected.length, 5)
 })

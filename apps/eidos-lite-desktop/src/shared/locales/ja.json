@@ -2336,5 +2336,6 @@
   "TinyASR · Offline": "TinyASR · オフライン",
   "TinyASR · {mb} MB": "TinyASR · {mb} MB",
   "Download speech model": "音声モデルをダウンロード",
-  "TinyASR · {percent}%": "TinyASR · {percent}%"
+  "TinyASR · {percent}%": "TinyASR · {percent}%",
+  "Microphone access was denied for voice input. On macOS, open System Settings → Privacy & Security → Microphone and enable Eidos Lite, then try again.": "音声入力のマイクアクセスが拒否されました。macOS では「システム設定 → プライバシーとセキュリティ → マイク」を開いて Eidos Lite を有効にし、再度お試しください。"
 }

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { AsrDownloadProgress } from "../../../shared/agent/contracts"
+import {
+  MICROPHONE_PERMISSION_DENIED_PREFIX,
+  MICROPHONE_PERMISSION_GUIDANCE_MESSAGE,
+  type AsrDownloadProgress,
+} from "../../../shared/agent/contracts"
 import voiceWorkletUrl from "./voice-capture-worklet.js?url"
 
 export type VoiceInputStatus =
@@ -12,6 +16,22 @@ export type VoiceInputStatus =
 const TARGET_SAMPLE_RATE = 16_000
 const CHUNK_SAMPLES = 3_200 // ~200ms at 16 kHz
 const NOT_CONFIGURED_PREFIX = "ASR_NOT_CONFIGURED:"
+const LEGACY_MICROPHONE_MESSAGE =
+  "Microphone permission is required for voice input."
+
+export function formatVoiceInputError(
+  rawMessage: string,
+  errorName?: string
+): string {
+  if (
+    rawMessage.includes(MICROPHONE_PERMISSION_DENIED_PREFIX) ||
+    rawMessage.includes(LEGACY_MICROPHONE_MESSAGE) ||
+    errorName === "NotAllowedError"
+  ) {
+    return MICROPHONE_PERMISSION_GUIDANCE_MESSAGE
+  }
+  return rawMessage
+}
 
 export function downsampleTo16k(
   input: Float32Array,
@@ -145,16 +165,19 @@ export function useVoiceInput({
     })
   }, [setStatus])
 
-  const setFormattedError = useCallback((rawMessage: string) => {
-    if (rawMessage.includes(NOT_CONFIGURED_PREFIX)) {
-      setNeedsConfig(true)
-      const idx = rawMessage.indexOf(NOT_CONFIGURED_PREFIX)
-      setError(rawMessage.slice(idx + NOT_CONFIGURED_PREFIX.length).trim())
-    } else {
-      setNeedsConfig(false)
-      setError(rawMessage)
-    }
-  }, [])
+  const setFormattedError = useCallback(
+    (rawMessage: string, errorName?: string) => {
+      if (rawMessage.includes(NOT_CONFIGURED_PREFIX)) {
+        setNeedsConfig(true)
+        const idx = rawMessage.indexOf(NOT_CONFIGURED_PREFIX)
+        setError(rawMessage.slice(idx + NOT_CONFIGURED_PREFIX.length).trim())
+      } else {
+        setNeedsConfig(false)
+        setError(formatVoiceInputError(rawMessage, errorName))
+      }
+    },
+    []
+  )
 
   const enqueueChunk = useCallback(
     (chunk: Float32Array) => {
@@ -212,7 +235,10 @@ export function useVoiceInput({
           }
         } catch (err) {
           if (!cancelledRef.current) {
-            setFormattedError(err instanceof Error ? err.message : String(err))
+            setFormattedError(
+              err instanceof Error ? err.message : String(err),
+              err instanceof Error ? err.name : undefined
+            )
           }
         }
       })
@@ -364,7 +390,10 @@ export function useVoiceInput({
       setDownloadProgress(null)
       setStatus("idle")
       if (!cancelledRef.current) {
-        setFormattedError(err instanceof Error ? err.message : String(err))
+        setFormattedError(
+          err instanceof Error ? err.message : String(err),
+          err instanceof Error ? err.name : undefined
+        )
       }
     }
   }, [enqueueChunk, setFormattedError, setStatus, teardownAudio])
@@ -411,7 +440,10 @@ export function useVoiceInput({
       }
     } catch (err) {
       if (isCurrent() && !cancelledRef.current) {
-        setFormattedError(err instanceof Error ? err.message : String(err))
+        setFormattedError(
+          err instanceof Error ? err.message : String(err),
+          err instanceof Error ? err.name : undefined
+        )
       }
     } finally {
       if (isCurrent()) {

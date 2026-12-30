@@ -17,7 +17,7 @@ describe("AsrService", () => {
     )
   })
 
-  async function setupFixture() {
+  async function setupFixture(options?: { microphoneAllowed?: boolean }) {
     const root = await fs.realpath(
       await fs.mkdtemp(path.join(os.tmpdir(), "eidos-asr-svc-"))
     )
@@ -97,7 +97,7 @@ describe("AsrService", () => {
     const service = createAsrService({
       home: { home: homeDir },
       addonLoader: () => mockAddon,
-      requestMicrophoneAccess: async () => true,
+      requestMicrophoneAccess: async () => options?.microphoneAllowed ?? true,
       modelManager: new AsrModelManager({ homeDir }),
     })
 
@@ -111,6 +111,13 @@ describe("AsrService", () => {
       closeMock,
     }
   }
+
+  it("rejects live dictation with coded microphone guidance when denied", async () => {
+    const { service } = await setupFixture({ microphoneAllowed: false })
+    await expect(service.startLiveSession({ language: "en" })).rejects.toThrow(
+      "MICROPHONE_PERMISSION_DENIED: Microphone access was denied for voice input. On macOS, open System Settings → Privacy & Security → Microphone and enable Eidos Lite, then try again."
+    )
+  })
 
   it("auto-detects language and transcribes a valid Space audio file", async () => {
     const { service, spaceRoot, detectFileMock, transcribeFileMock } =
