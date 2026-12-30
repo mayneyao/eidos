@@ -3,7 +3,11 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AsrDownloadProgress } from "../../../shared/agent/contracts"
-import { downsampleTo16k, useVoiceInput } from "./use-voice-input"
+import {
+  downsampleTo16k,
+  formatVoiceInputError,
+  useVoiceInput,
+} from "./use-voice-input"
 
 describe("useVoiceInput", () => {
   afterEach(() => {
@@ -184,6 +188,25 @@ describe("useVoiceInput", () => {
       await act(async () => root.unmount())
       host.remove()
     }
+  })
+
+  it("normalizes raw Electron microphone errors to localized guidance", () => {
+    const wrapper =
+      "Error invoking remote method 'eidos-lite:pi-asr-session-start': Error: MICROPHONE_PERMISSION_DENIED: Microphone access was denied for voice input. On macOS, open System Settings → Privacy & Security → Microphone and enable Eidos Lite, then try again."
+    expect(formatVoiceInputError(wrapper)).toBe(
+      "Microphone access was denied for voice input. On macOS, open System Settings → Privacy & Security → Microphone and enable Eidos Lite, then try again."
+    )
+    expect(
+      formatVoiceInputError(
+        "Error invoking remote method 'eidos-lite:pi-asr-session-start': Error: Microphone permission is required for voice input."
+      )
+    ).toBe(
+      "Microphone access was denied for voice input. On macOS, open System Settings → Privacy & Security → Microphone and enable Eidos Lite, then try again."
+    )
+    expect(formatVoiceInputError("NotAllowedError", "NotAllowedError")).toBe(
+      "Microphone access was denied for voice input. On macOS, open System Settings → Privacy & Security → Microphone and enable Eidos Lite, then try again."
+    )
+    expect(formatVoiceInputError("boom")).toBe("boom")
   })
 
   it("sets needsConfig when speech model is not configured in Settings", async () => {

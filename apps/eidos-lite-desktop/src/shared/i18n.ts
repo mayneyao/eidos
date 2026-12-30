@@ -72,6 +72,8 @@ const zh: Record<string, string> = {
   "Transcribe audio": "转写音频",
   "Microphone permission is required for voice input.":
     "语音输入需要麦克风权限。",
+  "Microphone access was denied for voice input. On macOS, open System Settings → Privacy & Security → Microphone and enable Eidos Lite, then try again.":
+    "语音输入的麦克风权限被拒绝。在 macOS 上，请打开“系统设置 → 隐私与安全性 → 麦克风”，启用 Eidos Lite 后重试。",
   Tools: "工具",
   Commands: "命令",
   "Registered on the last Full access load":

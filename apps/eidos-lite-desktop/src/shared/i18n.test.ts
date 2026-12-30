@@ -111,4 +111,23 @@ describe("Eidos Lite internationalization", () => {
       })
     ).toBe("允许“Pixel 6a”连接这台电脑？")
   })
+
+  it("localizes macOS microphone guidance for voice input", () => {
+    const message =
+      "Microphone access was denied for voice input. On macOS, open System Settings → Privacy & Security → Microphone and enable Eidos Lite, then try again."
+    expect(translateEidosLite("en", message)).toBe(message)
+    expect(translateEidosLite("zh", message)).toContain("隐私与安全性 → 麦克风")
+    expect(translateEidosLite("zh", message)).toContain("Eidos Lite")
+    expect(translateEidosLite("pt-BR", message)).toContain("Microfone")
+    expect(translateEidosLite("ja", message)).toContain("マイク")
+    expect(translateEidosLite("ko", message)).toContain("마이크")
+    for (const locale of ["en", "zh", "pt-BR", "ja", "ko"] as const) {
+      expect(translateEidosLite(locale, message)).not.toContain(
+        "Error invoking remote method"
+      )
+      expect(translateEidosLite(locale, message)).not.toContain(
+        "eidos-lite:pi-asr-session-start"
+      )
+    }
+  })
 })

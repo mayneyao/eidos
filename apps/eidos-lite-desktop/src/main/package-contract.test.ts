@@ -441,6 +441,39 @@ describe("Eidos Lite package identity", () => {
     expect(mac.forceCodeSigning).toBe(true)
     expect(mac.hardenedRuntime).toBe(true)
     expect(mac.notarize).toBe(true)
+    expect(mac.entitlements).toBe("build/entitlements.mac.plist")
+    expect(mac.entitlementsInherit).toBe("build/entitlements.mac.inherit.plist")
+    expect(mac.extendInfo).toMatchObject({
+      NSMicrophoneUsageDescription: expect.stringContaining("microphone"),
+    })
+    for (const entitlementsPath of [
+      "build/entitlements.mac.plist",
+      "build/entitlements.mac.inherit.plist",
+    ]) {
+      const plist = await fs.readFile(
+        path.resolve(appRoot, entitlementsPath),
+        "utf8"
+      )
+      expect(plist).toContain(
+        "<key>com.apple.security.device.audio-input</key>\n    <true/>"
+      )
+      expect(plist).toContain(
+        "<key>com.apple.security.cs.allow-jit</key>\n    <true/>"
+      )
+      expect(plist).toContain(
+        "<key>com.apple.security.cs.allow-unsigned-executable-memory</key>\n    <true/>"
+      )
+      expect(plist).toContain(
+        "<key>com.apple.security.cs.disable-library-validation</key>\n    <true/>"
+      )
+      expect(plist).not.toContain("com.apple.security.app-sandbox")
+    }
+    const macReleaseScript = await fs.readFile(
+      path.resolve(appRoot, "scripts/package-macos-release.mjs"),
+      "utf8"
+    )
+    expect(macReleaseScript).toContain("verifySignedMacEntitlements")
+    expect(macReleaseScript).toContain("com.apple.security.device.audio-input")
     expect(win.forceCodeSigning).toBe(false)
     expect(linux.target).toEqual(["AppImage", "deb"])
     expect(linux.executableName).toBe("eidos-lite-desktop")

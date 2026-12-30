@@ -9,6 +9,10 @@ import type {
   AsrLiveStepResult,
   AsrStatus,
 } from "../../../shared/agent/contracts"
+import {
+  MICROPHONE_PERMISSION_DENIED_PREFIX,
+  MICROPHONE_PERMISSION_GUIDANCE_MESSAGE,
+} from "../../../shared/agent/contracts"
 import type { EidosHome } from "../../eidos-home"
 import { resolvePluginFile } from "../../space/plugin-file-mutations"
 import { normalizeMutableRelativePath } from "../../space/space-paths"
@@ -439,7 +443,9 @@ export function createAsrService(options: AsrServiceOptions): AsrService {
     ): Promise<AsrLiveStartResult> {
       const micAllowed = await requestMic()
       if (!micAllowed) {
-        throw new Error("Microphone permission is required for voice input.")
+        throw new Error(
+          `${MICROPHONE_PERMISSION_DENIED_PREFIX} ${MICROPHONE_PERMISSION_GUIDANCE_MESSAGE}`
+        )
       }
       const requestedLang =
         req.language?.trim() || (await models.getDefaultLanguage())

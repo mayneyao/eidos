@@ -113,6 +113,8 @@
     "icon": "assets/logo.icns",
     "forceCodeSigning": true,
     "hardenedRuntime": true,
+    "entitlements": "build/entitlements.mac.plist",
+    "entitlementsInherit": "build/entitlements.mac.inherit.plist",
     "extendInfo": {
       "NSBluetoothAlwaysUsageDescription": "Allow Eidos Lite to discover and connect to BLE devices that you explicitly grant to plugins.",
       "NSBluetoothPeripheralUsageDescription": "Allow Eidos Lite to connect to BLE devices selected for plugins.",
