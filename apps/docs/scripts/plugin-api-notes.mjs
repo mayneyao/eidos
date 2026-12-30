@@ -5,8 +5,24 @@ export const notes = {
     "独立 Eidos 文件视图可提议使用本插件声明的 Skill，并附带最多 12,000 字符的上下文。用户预览后自行决定是否添加到侧边对话、是否发送。",
   ],
   "PluginManifest.ai": [
-    "API 3.22. Declare classify or generateImage in the ai array. Approval covers the current Space and package revision. Calls use the current defaults in Settings → Models and may incur charges. Calls that send reference images still require confirmation each time.",
-    "API 3.22。在 ai 数组中声明 classify 或 generateImage。授权绑定当前 Space 和插件包版本。调用使用设置 → 模型里的当前默认模型，可能产生费用。发送参考图时仍会逐次确认。",
+    "Declare only the operations you use. API 3.22 supports `classify` and `generateImage`. API 3.23 adds `transcribe` for local speech recognition. Approval covers the current Space and package revision. Provider calls may incur charges. Sending reference images requires confirmation each time.",
+    "只声明需要的操作。API 3.22 支持 `classify` 和 `generateImage`，API 3.23 新增本地语音转写 `transcribe`。授权限于当前 Space 和插件包版本。调用模型服务商可能产生费用，发送参考图仍需逐次确认。",
+  ],
+  "PluginManifest.browser": [
+    "Lite API 3.24. Set `microphone: true` to let a standalone page request audio capture. Recording requires separate user consent. See [Record and transcribe audio](/plugins/audio/).",
+    "Lite API 3.24 支持设置 `microphone: true`，让独立页面申请录音。录音需要用户单独授权。参见[录音与本地转写](/zh-cn/plugins/audio/)。",
+  ],
+  "PluginAI.transcribe": [
+    "Lite API 3.23. Declare `transcribe` in `ai`. Pass a complete `fs.getFile()` handle for large files. In-memory audio is limited to 16 MiB. See [audio formats, models and examples](/plugins/audio/).",
+    "Lite API 3.23。在 `ai` 中声明 `transcribe`。大文件请传入 `fs.getFile()` 返回的完整句柄。内存音频上限为 16 MiB。参见[音频格式、模型和示例](/zh-cn/plugins/audio/)。",
+  ],
+  "PluginFileSystem.getFile": [
+    "Lite API 3.23. The handle reads lazily. Use `slice()` for a byte range or `stream()` for incremental reads. See [streaming files](/plugins/files/).",
+    "Lite API 3.23。返回的句柄按需读取数据。用 `slice()` 选取字节范围，或用 `stream()` 分块读取。参见[流式读写](/zh-cn/plugins/files/)。",
+  ],
+  "PluginFileSystem.createWritable": [
+    "Lite API 3.23. Requires write access. Call `close()` to commit or `abort()` to discard pending changes. See [streaming files](/plugins/files/).",
+    "Lite API 3.23。需要写权限。调用 `close()` 提交，或调用 `abort()` 放弃尚未提交的更改。参见[流式读写](/zh-cn/plugins/files/)。",
   ],
   "PluginAI.classify": [
     "Pass JSON state and 1–128 named questions within 1 MiB. Answers use the same keys. Configure a default classification model first.",

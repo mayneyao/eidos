@@ -281,6 +281,8 @@ Returns: `Promise<{     images: Array<{         mimeType: string;         data: 
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
+Lite API 3.23. Declare `transcribe` in `ai`. Pass a complete `fs.getFile()` handle for large files. In-memory audio is limited to 16 MiB. See [audio formats, models and examples](/plugins/audio/).
+
 ```ts
 transcribe(input: PluginTranscribeInput): Promise<PluginTranscribeResult>;
 ```

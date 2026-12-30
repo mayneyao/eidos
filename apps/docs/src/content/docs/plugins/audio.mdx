@@ -1,0 +1,206 @@
+---
+title: "Record and transcribe audio"
+description: "Use a Lite page to record a short clip, release the microphone and transcribe speech locally."
+---
+
+Build a one-minute voice note in Eidos Lite 0.47.0. Click **Record**, speak, then click **Stop** to see the transcript. This example keeps the clip in memory. Closing the page discards it.
+
+| Task | Minimum Plugin API | Manifest declaration |
+| --- | --- | --- |
+| Transcribe audio locally | `3.23.0` | `"ai": ["transcribe"]` |
+| Record from a standalone page | `3.24.0` | `"browser": { "microphone": true }` |
+
+These features require Lite desktop. For CLI, mobile or embedded views, offer a separate build that omits unsupported declarations. A plugin that only transcribes existing files needs no microphone permission.
+
+## 1. Set up the page
+
+Start with a [plugin project](/plugins/guide/). Install the matching SDK and Tools, then replace `plugin.json` with the manifest below.
+
+```sh
+npm install -D @eidos.space/plugin-sdk@0.13.0 @eidos.space/plugin-tools@0.13.0
+```
+
+```json
+{
+  "apiVersion": 1,
+  "id": "example.voice-diary",
+  "name": "Voice Diary",
+  "version": "0.1.0",
+  "requires": { "pluginApi": "3.24.0" },
+  "browser": { "microphone": true },
+  "ai": ["transcribe"],
+  "views": [
+    {
+      "id": "main",
+      "title": "Voice Diary",
+      "kind": "page",
+      "entry": "./src/main.ts"
+    }
+  ],
+  "placements": [{ "location": "navigation", "view": "main" }]
+}
+```
+
+## 2. Record and transcribe
+
+Put both TypeScript blocks in `src/main.ts`. Call `getUserMedia` from a click handler. Wait for the recorder’s final data chunk before decoding. Release all tracks on stop, even if the page closes during the permission prompt.
+
+```ts
+import type { Mount } from "@eidos.space/plugin-sdk"
+
+const mount: Mount = (ctx, root) => {
+  const ai = ctx.capabilities.ai
+  if (!ai?.transcribe) throw new Error("Transcription unavailable")
+  const button = document.createElement("button")
+  const output = document.createElement("p")
+  root.append(button, output)
+  button.textContent = "Record"
+
+  let active: MediaRecorder | undefined
+  let timer: number | undefined
+  let disposed = false
+  const release = (stream: MediaStream) =>
+    stream.getTracks().forEach(track => track.stop())
+
+  function reset() {
+    button.textContent = "Record"
+    button.disabled = false
+  }
+
+  button.onclick = async () => {
+    button.disabled = true
+    if (active) {
+      if (active.state !== "inactive") active.stop()
+      return
+    }
+    let stream: MediaStream | undefined
+    try {
+      output.textContent = ""
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (disposed) return release(stream)
+      const recorder = new MediaRecorder(stream)
+      const chunks: Blob[] = []
+      let failed = false
+      recorder.ondataavailable = e => chunks.push(e.data)
+      recorder.onerror = () => { failed = true }
+      recorder.onstop = async () => {
+        window.clearTimeout(timer)
+        release(recorder.stream)
+        active = undefined
+        if (disposed) return
+        button.disabled = true
+        try {
+          if (failed) throw new Error("Recording failed")
+          output.textContent = "Transcribing…"
+          const audio = await toWav(new Blob(chunks, { type: recorder.mimeType }))
+          if (disposed) return
+          const result = await ai.transcribe({ audio, signal: ctx.signal })
+          if (!disposed) output.textContent = result.text
+        } catch (error) {
+          if (!disposed) output.textContent = String(error)
+        } finally {
+          if (!disposed) reset()
+        }
+      }
+      recorder.start()
+      active = recorder
+      button.textContent = "Stop"
+      button.disabled = false
+      timer = window.setTimeout(() => {
+        if (recorder.state === "recording") recorder.stop()
+      }, 60000)
+    } catch (error) {
+      if (stream) release(stream)
+      if (!disposed) {
+        output.textContent = String(error)
+        reset()
+      }
+    }
+  }
+
+  function dispose() {
+    disposed = true
+    window.clearTimeout(timer)
+    button.onclick = null
+    if (active) {
+      if (active.state !== "inactive") active.stop()
+      release(active.stream)
+    }
+  }
+  ctx.signal.addEventListener("abort", dispose, { once: true })
+  return { dispose }
+}
+export default mount
+```
+
+<details>
+<summary>Required helper for src/main.ts — convert WebM/Opus to WAV</summary>
+
+Chromium often records WebM/Opus. Lite cannot transcribe that format directly. This helper decodes the actual audio and writes 16 kHz mono PCM samples into a WAV container. Changing a filename or MIME type alone cannot convert the audio.
+
+```ts
+async function toWav(blob: Blob): Promise<Blob> {
+  const context = new AudioContext({ sampleRate: 16000 })
+  const decoded = await context.decodeAudioData(await blob.arrayBuffer())
+    .finally(() => context.close())
+  const sampleRate = decoded.sampleRate
+  const length = decoded.length
+  const pcm = new Float32Array(length)
+  for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+    const data = decoded.getChannelData(channel)
+    for (let i = 0; i < length; i++) pcm[i] += data[i]! / decoded.numberOfChannels
+  }
+  const bytes = new ArrayBuffer(44 + length * 2)
+  const view = new DataView(bytes)
+  const writeText = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i))
+  }
+  writeText(0, "RIFF")
+  view.setUint32(4, bytes.byteLength - 8, true)
+  writeText(8, "WAVEfmt ")
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true) // PCM
+  view.setUint16(22, 1, true) // mono
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  writeText(36, "data")
+  view.setUint32(40, length * 2, true)
+  for (let i = 0; i < length; i++) {
+    const sample = Math.max(-1, Math.min(1, pcm[i]!))
+    view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true)
+  }
+  return new Blob([bytes], { type: "audio/wav" })
+}
+```
+
+</details>
+
+## 3. Test permissions in Lite
+
+Run `npx eidos-plugin check . --target lite` and `npx eidos-plugin pack .`. Install the package in a test Space, review its permissions and open the page from navigation. Choose a default speech language in **Settings → Models** and install the model. The first download needs a network connection. Recognition runs locally.
+
+- **Deny** — Installation allows the page to ask. Click Record and deny the request. The page should display an error and allow a retry. Check OS microphone settings if access remains blocked.
+- **Allow once or remember** — Record twice to compare the prompts. A remembered grant applies only to the current Space and package hash. A changed package needs fresh approval. Camera and screen capture remain blocked.
+- **Revoke** — Use the microphone control above the plugin page. Lite reloads the sandbox, so in-memory state is lost. Hiding the page also tears down the recording instance. Save anything you need before navigating away.
+
+Only an enabled standalone `page` can request audio. File views, actions and background instances cannot record. Avoid gating the Record button on `navigator.permissions.query()`. The sandbox can report `denied` before Lite has shown its prompt.
+
+## Transcribe an existing file
+
+For a page that only transcribes Space files, remove `browser`, keep `ai`, set `requires.pluginApi` to `3.23.0` and add `"workspace": { "files": { "read": true } }`. In an async click handler, pass the complete file handle to the host.
+
+```ts
+const { ai, fs } = ctx.capabilities
+if (!ai || !fs) throw new Error("Missing transcription or file access")
+const audio = await fs.getFile("meetings/demo.wav")
+const result = await ai.transcribe({
+  audio, language: "auto", granularity: "words", signal: ctx.signal
+})
+output.textContent = result.text
+```
+
+Use a visible Space path ending in `.wav`, `.mp3`, `.m4a`, `.mp4`, `.flac`, `.ogg`, `.aac` or `.m4v` with a supported audio codec. An in-memory `Blob` or a partial slice must fit within 16 MiB. For larger audio, pass the whole [file handle](/plugins/files/) to avoid copying its bytes into the page.
+
+Omit `language` to use the default model. If you get `DEPENDENCY_MISSING`, configure the model or supply a language code. `"auto"` may download language detection and speech models. On `BUSY`, wait for another transcription to finish. Aborting the signal stops the page waiting, but the host may still finish the job. See [PluginAI.transcribe](/plugins/api/context/#pluginaitranscribe) for result types.

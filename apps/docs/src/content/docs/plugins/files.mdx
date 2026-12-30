@@ -93,6 +93,39 @@ Omitting the path selects the bound file. For large media, use the streaming URL
 
 Default access is bounded by the file binding and its directory scope. To browse the Space, declare `workspace.files.read`. Writes also require the corresponding write permission and contribution `access: "write"`. Direct writes, deletes, or renames can return `BUSY` for managed working copies. Keep using document for current-text edits.
 
+## Stream large files (Lite API 3.23)
+
+`readText`, `readBinary`, and `writeBinary` load the whole file into memory (2 MiB / 16 MiB limits). For larger files, set `"requires": { "pluginApi": "3.23.0" }`, declare `workspace.files` read and write, and give the View or Action performing the write `access: "write"`:
+
+```ts
+import type { PluginFileSystem } from "@eidos.space/plugin-sdk"
+
+async function copyLargeFile(
+  fs: PluginFileSystem,
+  sourcePath: string,
+  destinationPath: string
+) {
+  const source = await fs.getFile(sourcePath) // lazy handle: no bytes read yet
+  const firstKiB = await source.slice(0, 1024).bytes() // inspect a byte range cheaply
+  void firstKiB
+
+  const writable = await fs.createWritable(destinationPath)
+  try {
+    // pipeTo closes the writable when the source ends, which commits the file.
+    await source.stream().pipeTo(writable)
+  } catch (error) {
+    await writable.abort(error).catch(() => {})
+    throw error
+  }
+}
+```
+
+`getFile()` returns a lazy `PluginFile` (`name`, `size`, `type`, `lastModified`) instead of file contents. `slice(start, end, contentType?)` returns a `PluginBlob` over a byte range: negative offsets count back from the end of the current slice, out-of-range offsets are clamped, and `type` is `""` unless you pass `contentType`. `stream()` returns a `ReadableStream<Uint8Array>`. The in-memory readers (`bytes()`, `arrayBuffer()`, `text()`) still reject slices over 16 MiB with `INVALID_REQUEST`; use `stream()` or smaller slices for large files.
+
+`createWritable(path, options?)` writes to a temporary file in the target directory. Nothing reaches the destination until `close()` commits it with a rename, so readers keep seeing the old file (or no file) while you write. `abort(reason?)` deletes the temporary file and leaves the destination untouched; if you close neither, the temporary file is discarded when the stream's owner closes. Pass `{ keepExistingData: true }` to copy the current destination into the temporary file first and append after it; the default starts empty. There is no seek or truncate: writes are sequential, up to 512 MiB per stream, and at most 8 streams may be open per window.
+
+Host failures reject with an `Error` carrying a `code` property, such as `PERMISSION_DENIED` (missing `workspace.files` declaration, contribution without `access: "write"`, or a read-only embedded instance), `DOCUMENT_UNAVAILABLE` (source file does not exist), `BUSY` (target has an open working copy — edit through `document` and save instead — or too many open streams), `INSTANCE_CLOSED` (stream already closed or expired), and `INVALID_REQUEST` (oversized in-memory slice or stream). Read it with `(error as { code?: string }).code` and show the message to the user rather than retrying blindly.
+
 ## Save a rating or tags on a file
 
 File metadata is separate from file contents. You can rate a note without changing its Markdown. In Lite, this capability requires API `3.1.0`.

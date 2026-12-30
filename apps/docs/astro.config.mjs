@@ -209,6 +209,7 @@ export default defineConfig({
                   translations: { "zh-CN": "数据与宿主服务" },
                   items: [
                     "plugins/files",
+                    "plugins/audio",
                     "plugins/resources",
                     "plugins/services",
                   ],

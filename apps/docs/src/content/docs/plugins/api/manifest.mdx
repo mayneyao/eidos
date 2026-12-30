@@ -153,7 +153,7 @@ hooks?: FileHookDeclaration[];
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
-API 3.22. Declare classify or generateImage in the ai array. Approval covers the current Space and package revision. Calls use the current defaults in Settings → Models and may incur charges. Calls that send reference images still require confirmation each time.
+Declare only the operations you use. API 3.22 supports `classify` and `generateImage`. API 3.23 adds `transcribe` for local speech recognition. Approval covers the current Space and package revision. Provider calls may incur charges. Sending reference images requires confirmation each time.
 
 ```ts
 ai?: Array<keyof PluginAI>;
@@ -211,6 +211,8 @@ settings?: Record<string, SettingDeclaration>;
 ```
 
 ### PluginManifest.browser
+
+Lite API 3.24. Set `microphone: true` to let a standalone page request audio capture. Recording requires separate user consent. See [Record and transcribe audio](/plugins/audio/).
 
 ```ts
 browser?: {

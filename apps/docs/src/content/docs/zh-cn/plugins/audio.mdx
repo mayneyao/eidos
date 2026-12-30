@@ -1,0 +1,206 @@
+---
+title: "录音与本地转写"
+description: "在 Lite 插件页面录制一段语音，释放麦克风并在本机转写。"
+---
+
+在 Eidos Lite 0.47.0 里做一个最长录制一分钟的语音便签。点击 **Record** 开始说话，点击 **Stop** 查看转写结果。示例只在内存中保留录音，关闭页面后不会保存。
+
+| 任务 | 最低插件 API 版本 | 清单声明 |
+| --- | --- | --- |
+| 本地转写 | `3.23.0` | `"ai": ["transcribe"]` |
+| 独立页面录音 | `3.24.0` | `"browser": { "microphone": true }` |
+
+这两项能力仅在 Lite 桌面端提供。面向 CLI、移动端或嵌入视图时，请提供不声明这些能力的独立版本。只转写已有文件无需申请麦克风。
+
+## 1. 创建页面
+
+先[创建插件项目](/zh-cn/plugins/guide/)，安装配套的 SDK 和 Tools，再用下面的清单替换 `plugin.json`。
+
+```sh
+npm install -D @eidos.space/plugin-sdk@0.13.0 @eidos.space/plugin-tools@0.13.0
+```
+
+```json
+{
+  "apiVersion": 1,
+  "id": "example.voice-diary",
+  "name": "Voice Diary",
+  "version": "0.1.0",
+  "requires": { "pluginApi": "3.24.0" },
+  "browser": { "microphone": true },
+  "ai": ["transcribe"],
+  "views": [
+    {
+      "id": "main",
+      "title": "Voice Diary",
+      "kind": "page",
+      "entry": "./src/main.ts"
+    }
+  ],
+  "placements": [{ "location": "navigation", "view": "main" }]
+}
+```
+
+## 2. 录音并转写
+
+把下面两段 TypeScript 依次放入 `src/main.ts`。在点击事件中调用 `getUserMedia`，等录音器交付最后一个数据块后再解码。停止录音时释放所有音轨。如果用户在授权期间关闭页面，收到音轨后也要立即释放。
+
+```ts
+import type { Mount } from "@eidos.space/plugin-sdk"
+
+const mount: Mount = (ctx, root) => {
+  const ai = ctx.capabilities.ai
+  if (!ai?.transcribe) throw new Error("Transcription unavailable")
+  const button = document.createElement("button")
+  const output = document.createElement("p")
+  root.append(button, output)
+  button.textContent = "Record"
+
+  let active: MediaRecorder | undefined
+  let timer: number | undefined
+  let disposed = false
+  const release = (stream: MediaStream) =>
+    stream.getTracks().forEach(track => track.stop())
+
+  function reset() {
+    button.textContent = "Record"
+    button.disabled = false
+  }
+
+  button.onclick = async () => {
+    button.disabled = true
+    if (active) {
+      if (active.state !== "inactive") active.stop()
+      return
+    }
+    let stream: MediaStream | undefined
+    try {
+      output.textContent = ""
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (disposed) return release(stream)
+      const recorder = new MediaRecorder(stream)
+      const chunks: Blob[] = []
+      let failed = false
+      recorder.ondataavailable = e => chunks.push(e.data)
+      recorder.onerror = () => { failed = true }
+      recorder.onstop = async () => {
+        window.clearTimeout(timer)
+        release(recorder.stream)
+        active = undefined
+        if (disposed) return
+        button.disabled = true
+        try {
+          if (failed) throw new Error("Recording failed")
+          output.textContent = "Transcribing…"
+          const audio = await toWav(new Blob(chunks, { type: recorder.mimeType }))
+          if (disposed) return
+          const result = await ai.transcribe({ audio, signal: ctx.signal })
+          if (!disposed) output.textContent = result.text
+        } catch (error) {
+          if (!disposed) output.textContent = String(error)
+        } finally {
+          if (!disposed) reset()
+        }
+      }
+      recorder.start()
+      active = recorder
+      button.textContent = "Stop"
+      button.disabled = false
+      timer = window.setTimeout(() => {
+        if (recorder.state === "recording") recorder.stop()
+      }, 60000)
+    } catch (error) {
+      if (stream) release(stream)
+      if (!disposed) {
+        output.textContent = String(error)
+        reset()
+      }
+    }
+  }
+
+  function dispose() {
+    disposed = true
+    window.clearTimeout(timer)
+    button.onclick = null
+    if (active) {
+      if (active.state !== "inactive") active.stop()
+      release(active.stream)
+    }
+  }
+  ctx.signal.addEventListener("abort", dispose, { once: true })
+  return { dispose }
+}
+export default mount
+```
+
+<details>
+<summary>src/main.ts 必需的辅助函数：将 WebM/Opus 转为 WAV</summary>
+
+Chromium 通常录制 WebM/Opus，Lite 无法直接转写这种格式。下面的函数先解码，再把 16 kHz 单声道 PCM 样本写入 WAV 容器。只改文件名或 MIME 类型无法完成转换。
+
+```ts
+async function toWav(blob: Blob): Promise<Blob> {
+  const context = new AudioContext({ sampleRate: 16000 })
+  const decoded = await context.decodeAudioData(await blob.arrayBuffer())
+    .finally(() => context.close())
+  const sampleRate = decoded.sampleRate
+  const length = decoded.length
+  const pcm = new Float32Array(length)
+  for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+    const data = decoded.getChannelData(channel)
+    for (let i = 0; i < length; i++) pcm[i] += data[i]! / decoded.numberOfChannels
+  }
+  const bytes = new ArrayBuffer(44 + length * 2)
+  const view = new DataView(bytes)
+  const writeText = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i))
+  }
+  writeText(0, "RIFF")
+  view.setUint32(4, bytes.byteLength - 8, true)
+  writeText(8, "WAVEfmt ")
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true) // PCM
+  view.setUint16(22, 1, true) // mono
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  writeText(36, "data")
+  view.setUint32(40, length * 2, true)
+  for (let i = 0; i < length; i++) {
+    const sample = Math.max(-1, Math.min(1, pcm[i]!))
+    view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true)
+  }
+  return new Blob([bytes], { type: "audio/wav" })
+}
+```
+
+</details>
+
+## 3. 在 Lite 中验证权限
+
+运行 `npx eidos-plugin check . --target lite` 和 `npx eidos-plugin pack .`。在测试 Space 中安装插件包，核对权限，从导航栏打开页面。在「设置 → 模型」中选择默认语音语言并安装模型。首次下载需要联网，语音识别在本机完成。
+
+- **拒绝** — 安装授权只允许页面发起申请。点击 Record 后拒绝，页面应显示错误并允许重试。若仍无法授权，请检查操作系统的麦克风设置。
+- **单次允许或记住授权** — 连续录制两次，对比授权提示。记住的授权仅限当前 Space 和当前插件包哈希。包内容变更后需要重新授权。摄像头和屏幕捕获始终不可用。
+- **撤销** — 使用插件页面上方的麦克风控件撤销权限。Lite 会重新加载沙箱，内存状态随之丢失。隐藏页面也会销毁录音实例，离开前请先保存所需内容。
+
+只有已启用的独立 `page` 页面可以申请录音。文件视图、命令和后台实例都不能录音。不要根据 `navigator.permissions.query()` 的结果禁用录音按钮，沙箱在 Lite 弹出授权提示前就可能返回 `denied`。
+
+## 转写已有文件
+
+如果页面只转写 Space 中的文件，移除 `browser`，保留 `ai`，将 `requires.pluginApi` 设为 `3.23.0`，并添加 `"workspace": { "files": { "read": true } }`。在异步点击事件中将完整文件句柄交给宿主。
+
+```ts
+const { ai, fs } = ctx.capabilities
+if (!ai || !fs) throw new Error("Missing transcription or file access")
+const audio = await fs.getFile("meetings/demo.wav")
+const result = await ai.transcribe({
+  audio, language: "auto", granularity: "words", signal: ctx.signal
+})
+output.textContent = result.text
+```
+
+使用 Space 中可见的文件路径，扩展名可为 `.wav`、`.mp3`、`.m4a`、`.mp4`、`.flac`、`.ogg`、`.aac` 或 `.m4v`，音频编码也必须受支持。内存中的 `Blob` 或部分切片不能超过 16 MiB。处理大文件时，传入完整的[文件句柄](/zh-cn/plugins/files/)，避免将音频全部读入页面。
+
+省略 `language` 时使用默认模型。遇到 `DEPENDENCY_MISSING`，请先设置模型或传入语言代码。`"auto"` 可能触发语言识别和语音模型下载。遇到 `BUSY` 时，等待其他转写任务结束后再试。中止信号会让页面停止等待，宿主任务可能继续运行。返回类型见 [PluginAI.transcribe](/zh-cn/plugins/api/context/#pluginaitranscribe)。

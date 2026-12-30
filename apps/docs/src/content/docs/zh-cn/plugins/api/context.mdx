@@ -281,6 +281,8 @@ generateImage(input: {
 
 支持宿主: <Badge text="Lite" variant="note" />
 
+Lite API 3.23。在 `ai` 中声明 `transcribe`。大文件请传入 `fs.getFile()` 返回的完整句柄。内存音频上限为 16 MiB。参见[音频格式、模型和示例](/zh-cn/plugins/audio/)。
+
 ```ts
 transcribe(input: PluginTranscribeInput): Promise<PluginTranscribeResult>;
 ```
