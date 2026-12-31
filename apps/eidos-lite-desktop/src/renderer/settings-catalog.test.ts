@@ -44,7 +44,6 @@ describe("settings catalog", () => {
     ["键盘快捷键", "shortcuts"],
     ["Account & Services", "account-sync"],
     ["账户与服务", "account-sync"],
-    ["Experimental", "experimental"],
   ])("keeps %s searchable after shortening section names", (query, pageId) => {
     expect(searchSettings(catalog, query)[0]?.pageId).toBe(pageId)
   })

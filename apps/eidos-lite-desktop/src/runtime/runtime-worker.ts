@@ -1,5 +1,6 @@
 import path from "node:path"
 import { isEidosFileFieldWritable } from "@eidos.space/eidos-file"
+import { normalizeEidosSchemaMergeWithRename } from "./eidos-file-pure-entry"
 import { warmRustRuntime } from "./rust-runtime-adapter"
 import { DatabaseSync } from "node:sqlite"
 import { runtimeReadTrace } from "./read-trace"
@@ -8,11 +9,12 @@ import {
   writeContentLinkDocuments,
 } from "./content-link-updates"
 import {
-  normalizeEidosSchemaMergeFiles,
+  NodeSqliteEidosFileConnection,
   planEidosSchemaMergeFiles,
 } from "@eidos.space/eidos-file/node-sqlite"
 import { randomUUID } from "node:crypto"
 import type {
+  EidosFileConnection,
   EidosFileCsvImportOptions,
   EidosFileColumnStatConfig,
   EidosFileRowPageProjection,
@@ -42,6 +44,7 @@ import {
 import { serializeRuntimeWorkerError } from "./runtime-worker-error"
 import { inspectEidosMergeTables } from "./merge-table-inspection"
 import { readMergeTablePreview } from "./merge-table-preview"
+import { renameLiteMergeFieldsNative } from "./lite-merge-native"
 import type { MarkdownLinkBatch } from "./markdown-link-batch"
 import { inspectExplorerEidosSummary } from "./explorer-eidos-summary"
 import { scanFilesCatalog } from "./files-catalog-index"
@@ -528,9 +531,55 @@ async function handle(request: RuntimeWorkerRequest): Promise<unknown> {
         ].every((filePath) => path.isAbsolute(filePath))
       )
         throw new Error("Schema merge paths must be absolute")
-      return choices === null
-        ? planEidosSchemaMergeFiles(options)
-        : normalizeEidosSchemaMergeFiles({ ...options, choices })
+      if (choices === null) return planEidosSchemaMergeFiles(options)
+      // Pure normalization entry with the trusted native rename on the
+      // Graft private copies, constructed here from the locally loaded
+      // native module; the IPC request carries only paths and choices,
+      // never a function, and no JS Runtime fallback is in this chain.
+      const filePathsBySide = [
+        options.basePath,
+        options.oursPath,
+        options.theirsPath,
+        options.resultPath,
+      ]
+      const connections = filePathsBySide.map(
+        (filePath) =>
+          new NodeSqliteEidosFileConnection(
+            new DatabaseSync(filePath, {
+              enableForeignKeyConstraints: true,
+              readBigInts: true,
+              timeout: 5_000,
+            })
+          )
+      )
+      const pathByConnection = new Map<EidosFileConnection, string>(
+        connections.map((connection, index) => [
+          connection,
+          filePathsBySide[index]!,
+        ])
+      )
+      try {
+        return normalizeEidosSchemaMergeWithRename(
+          {
+            base: connections[0]!,
+            ours: connections[1]!,
+            theirs: connections[2]!,
+            result: connections[3]!,
+            oursKey: options.oursKey,
+            theirsKey: options.theirsKey,
+            operationInstant: options.operationInstant,
+            choices,
+          },
+          (connection, operations, instant) =>
+            renameLiteMergeFieldsNative(
+              pathByConnection.get(connection)!,
+              operations,
+              instant
+            )
+        )
+      } finally {
+        connections.forEach((connection) => connection.close())
+      }
     }
     case "mergeSystemMetadata": {
       for (const filePath of [

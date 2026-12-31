@@ -43,7 +43,6 @@ describe("Settings responsive layout", () => {
       "models",
       "account-sync",
       "devices",
-      "experimental",
       "about",
     ])
     expect(settings).toContain('t("General")')

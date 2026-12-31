@@ -3,7 +3,6 @@ import path from "node:path"
 import { performance } from "node:perf_hooks"
 import { app, clipboard, nativeImage, type BrowserWindow } from "electron"
 import { decodeEidosFileValues } from "@eidos.space/eidos-file"
-import { createEidosFile } from "@eidos.space/eidos-file/node-sqlite"
 
 import { EIDOS_LITE_PERFORMANCE_BUDGET_MS } from "../shared/performance-contract"
 import {
@@ -21,6 +20,10 @@ import {
   type PackagedSmokeDocumentState,
   type PackagedSmokeForegroundDiagnostics,
 } from "./packaged-smoke-foreground"
+import {
+  createPackagedSmokeDenseFixture,
+  packagedSmokeDenseFilePath,
+} from "./packaged-smoke-dense-fixture"
 
 const EMPTY_MARKDOWN_SMOKE_CONTENT = "# Empty Markdown is editable"
 const RENDERER_SMOKE_TARGET_TIMEOUT_MS = 120_000
@@ -2287,27 +2290,7 @@ export async function runPackagedSmoke(
       )
     }
     const densePreparationStartedAt = performance.now()
-    const denseRuntime = createEidosFile(
-      path.join(spaceRoot, "dense-100000.eidos"),
-      { title: "Dense Grid" }
-    )
-    try {
-      denseRuntime.importTable(
-        {
-          name: "Records",
-          fields: [
-            { name: "Name", type: "text", isRecordLabel: true },
-            { name: "Score", type: "number" },
-          ],
-        },
-        Array.from({ length: 100_000 }, (_, index) => ({
-          Name: `Record ${String(index + 1).padStart(6, "0")}`,
-          Score: index + 1,
-        }))
-      )
-    } finally {
-      denseRuntime.close()
-    }
+    await createPackagedSmokeDenseFixture(packagedSmokeDenseFilePath(spaceRoot))
     const densePreparationMs = performance.now() - densePreparationStartedAt
     window = await controller.createSpaceWindow(spaceRoot, observeWindow)
     onboardingWindow.destroy()

@@ -15,14 +15,9 @@ describe("Eidos Lite preference IPC patch", () => {
     })
     expect(() => eidosLitePreferencesPatch({ agentFirst: "false" })).toThrow()
   })
-  it("accepts both desktop runtimes and rejects unknown backends", () => {
-    for (const runtimeBackend of ["js", "rust"])
-      expect(eidosLitePreferencesPatch({ runtimeBackend })).toEqual({
-        runtimeBackend,
-      })
-    expect(() =>
-      eidosLitePreferencesPatch({ runtimeBackend: "quickjs" })
-    ).toThrow()
+  it("ignores the removed runtime backend preference", () => {
+    expect(eidosLitePreferencesPatch({ runtimeBackend: "js" })).toEqual({})
+    expect(eidosLitePreferencesPatch({ runtimeBackend: "rust" })).toEqual({})
   })
   it("accepts all supported language choices through IPC", () => {
     for (const language of ["en", "zh", "pt-BR", "ja", "ko", "system"]) {

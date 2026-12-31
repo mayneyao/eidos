@@ -836,6 +836,14 @@ impl RustRuntimeService {
         Ok(())
     }
 
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
+    pub fn has_unsupported_derived_fields(&mut self) -> RuntimeResult<bool> {
+        Ok(!self.ensure_schema()?.unsupported_fields.is_empty())
+    }
+
     pub fn close(&mut self) -> RuntimeResult<()> {
         self.closed = true;
         self.schema_cache = None;

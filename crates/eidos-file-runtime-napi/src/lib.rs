@@ -12,6 +12,10 @@ use eidos_file_runtime::{RuntimeErrorPayload, RustRuntimeService};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
+pub mod lite_csv;
+pub mod lite_merge;
+pub mod lite_metadata;
+
 /// Reconcile the device-local cache through Hexis's own index implementation.
 /// The caller runs this on Lite's private file properties utility process.
 #[napi]
@@ -193,6 +197,20 @@ impl NativeEidosRuntime {
             .as_mut()
             .ok_or_else(|| to_napi_err(RuntimeErrorPayload::new("closed", "Runtime is closed")))?;
         svc.invoke_wire_json(&method, &request_json)
+            .map_err(to_napi_err)
+    }
+
+    /// Private synchronous host bridge (`RuntimeHostBridge` surface):
+    /// `validateOpen`, `assertAssetWritable`, `allocateFileEntry`,
+    /// `findFileEntries`, `writeSnapshot`. Deliberately not reachable
+    /// through `call` / `readAsync`, which stay on the public wire.
+    #[napi]
+    pub fn host_call(&mut self, method: String, request_json: String) -> Result<String> {
+        let mut guard = lock(&self.service)?;
+        let svc = guard
+            .as_mut()
+            .ok_or_else(|| to_napi_err(RuntimeErrorPayload::new("closed", "Runtime is closed")))?;
+        eidos_file_runtime::host_bridge::invoke_host_call(svc, &method, &request_json)
             .map_err(to_napi_err)
     }
 

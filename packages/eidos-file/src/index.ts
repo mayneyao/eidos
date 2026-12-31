@@ -38,7 +38,27 @@ export * from "./runtime-service"
 export * from "./schema"
 export * from "./select-options"
 export * from "./sqlite-wasm"
-export * from "./system-metadata-merge"
+// Explicit list: the trusted internal rename callback API
+// (`normalizeEidosSchemaMergeWithRename` and its Rename types) stays out
+// of the public package surface; Lite reaches it via its pure entry.
+export {
+  EIDOS_SYSTEM_METADATA_TABLES,
+  mergeEidosSystemMetadata,
+  planEidosSchemaMerge,
+  type EidosSchemaMergeChoice,
+  type EidosSchemaMergeField,
+  type EidosSchemaMergePlan,
+  type EidosSystemMergeAutomaticResolution,
+  type EidosSystemMergeConflictCode,
+  type EidosSystemMergeDomainConflict,
+  type EidosSystemMergeInput,
+  type EidosSystemMergeInputIssue,
+  type EidosSystemMergeObjectKind,
+  type EidosSystemMergeResult,
+  type EidosSystemMergeSummary,
+  type EidosSystemMergeValidationProof,
+} from "./system-metadata-merge"
+export { normalizeEidosSchemaMerge } from "./schema-merge-normalize"
 export {
   currentEidosFileInstant,
   isCanonicalEidosFileDate,

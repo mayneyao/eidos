@@ -153,12 +153,7 @@ export class RuntimePool {
   private warmTimer?: NodeJS.Timeout
 
   warmForFirstOpen(): void {
-    if (
-      process.env.EIDOS_LITE_RUNTIME_BACKEND !== "rust" ||
-      this.warmChild ||
-      this.entriesBySession.size
-    )
-      return
+    if (this.warmChild || this.entriesBySession.size) return
     try {
       const child = utilityProcess.fork(
         this.workerPath,

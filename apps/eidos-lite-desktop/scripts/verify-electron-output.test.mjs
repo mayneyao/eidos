@@ -43,7 +43,11 @@ const cleanOutput = [
   "compiler-d-fxUvkQ.js",
   "contracts-AbCdEf12.js",
   "manifest-AbCdEf12.js",
-  "query-AbCdEf12.js",
+  "calendar-day-DPtVAkaT.js",
+  "calendar-query-upgrade-B7TVycuM.js",
+  "calendar-window-Cyo1wgpJ.js",
+  "file-values-BSkbRnkg.js",
+  "lite-csv-native-Cq6wzz6y.js",
   "read-trace-AbCdEf12.js",
   "dist-DpwEI01X.js",
   "encrypted-staging-smoke-T5mogOX5.js",
@@ -186,24 +190,68 @@ test("requires the Pite worker skill bundle separately from legacy skills", asyn
 
 test("rejects stale chunks renamed away in the current build", async (t) => {
   const root = await fixture(t)
-  for (const name of [
-    "calendar-query-upgrade-ABCDEFGH.js",
-    "file-values-ABCDEFGH.js",
-  ]) {
-    await fs.writeFile(path.join(root, name), "")
-  }
-  await rejectsOutput(root, [
-    /unexpected outputs:.*calendar-query-upgrade-ABCDEFGH\.js/,
-    /unexpected outputs:.*file-values-ABCDEFGH\.js/,
-  ])
+  await fs.writeFile(path.join(root, "query-ABCDEFGH.js"), "")
+  await rejectsOutput(root, /unexpected outputs:.*query-ABCDEFGH\.js/)
 })
 
-test("requires the runtime split chunks added by the current build", async (t) => {
+test("accepts output without the legacy JavaScript-runtime chunks", async (t) => {
   const root = await fixture(t)
   await fs.unlink(path.join(root, "runtime-AbCdEf12.js"))
   await fs.unlink(path.join(root, "runtime-service-CwmtgL6b.js"))
+  await fs.unlink(path.join(root, "node-sqlite-9uYs6aKA.js"))
+  const result = await execute(process.execPath, [verifier, root])
+  assert.equal(
+    result.stdout.trim(),
+    `Verified clean Eidos Lite Electron output (${cleanOutput.length - 3} files).`
+  )
+})
+
+test("rejects stale duplicates of an optional JavaScript-runtime chunk", async (t) => {
+  const root = await fixture(t)
+  await fs.writeFile(path.join(root, "runtime-ABCDEFGH.js"), "")
+  await rejectsOutput(root, /expected at most one runtime chunk, found 2/)
+})
+
+test("accepts Lite pure-entry shim chunks", async (t) => {
+  const root = await fixture(t)
+  await fs.writeFile(path.join(root, "eidos-file-pure-entry-ABCDEFGH.js"), "")
+  await fs.writeFile(
+    path.join(root, "eidos-file-node-sqlite-entry-ABCDEFGH.js"),
+    ""
+  )
+  const result = await execute(process.execPath, [verifier, root])
+  assert.equal(
+    result.stdout.trim(),
+    `Verified clean Eidos Lite Electron output (${cleanOutput.length + 2} files).`
+  )
+})
+
+test("rejects JavaScript Eidos File Runtime signatures surviving minification", async (t) => {
+  const root = await fixture(t)
+  await fs.writeFile(
+    path.join(root, "runtime-AbCdEf12.js"),
+    "Runtime.create requires an empty database"
+  )
+  await fs.writeFile(
+    path.join(root, "node-sqlite-9uYs6aKA.js"),
+    "Eidos File not found: x.eidos; Cursor sort value is invalid"
+  )
   await rejectsOutput(root, [
-    /expected exactly one runtime chunk, found 0/,
-    /expected exactly one runtime-service chunk, found 0/,
+    /unexpected JS Eidos File Runtime signature in runtime-AbCdEf12\.js: Runtime\.create requires an empty database/,
+    /unexpected JS Eidos File Runtime signature in node-sqlite-9uYs6aKA\.js: Eidos File not found:/,
+    /unexpected JS Eidos File Runtime signature in node-sqlite-9uYs6aKA\.js: Cursor sort value is invalid/,
   ])
+})
+
+test("accepts generic Lite error strings that are not JS Runtime signatures", async (t) => {
+  const root = await fixture(t)
+  await fs.writeFile(
+    path.join(root, "runtime-pool-CiiJNRl-.js"),
+    "Not a SQLite file: x.eidos; Runtime closed during snapshot wait; EidosFileRuntimeError"
+  )
+  const result = await execute(process.execPath, [verifier, root])
+  assert.equal(
+    result.stdout.trim(),
+    `Verified clean Eidos Lite Electron output (${cleanOutput.length} files).`
+  )
 })

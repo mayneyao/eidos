@@ -21,7 +21,6 @@ import {
   Laptop,
   Copy,
   ExternalLink,
-  FlaskConical,
   FolderOpen,
   FileText,
   Info,
@@ -109,7 +108,6 @@ const PAGE_ICONS = {
   "account-sync": UserRound,
   files: FileText,
   shortcuts: Keyboard,
-  experimental: FlaskConical,
   about: Info,
 }
 
@@ -1592,37 +1590,6 @@ export function SettingsPage() {
               />
             </section>
 
-            <section
-              aria-labelledby="settings-experimental"
-              hidden={activePage !== "experimental"}
-            >
-              <h2 id="settings-experimental">{t("Experimental")}</h2>
-              <div className="settings-group">
-                <div
-                  className="settings-row"
-                  {...settingTarget(SETTINGS.runtimeBackend.id)}
-                >
-                  <div className="settings-row-copy">
-                    <strong>{t(SETTINGS.runtimeBackend.title)}</strong>
-                    <small>{t(SETTINGS.runtimeBackend.summary)}</small>
-                  </div>
-                  <select
-                    className="settings-inline-picker"
-                    aria-label={t(SETTINGS.runtimeBackend.title)}
-                    value={preferences.runtimeBackend ?? "rust"}
-                    onChange={(event) =>
-                      void updatePreferences({
-                        runtimeBackend:
-                          event.target.value === "js" ? "js" : "rust",
-                      })
-                    }
-                  >
-                    <option value="rust">{t("Rust (default)")}</option>
-                    <option value="js">JavaScript</option>
-                  </select>
-                </div>
-              </div>
-            </section>
             <section
               aria-labelledby="settings-about"
               hidden={activePage !== "about"}
