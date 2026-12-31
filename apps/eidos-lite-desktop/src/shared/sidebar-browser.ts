@@ -1,3 +1,50 @@
+export type BrowserExternalSourceKind =
+  | "chrome"
+  | "arc"
+  | "edge"
+  | "brave"
+  | "firefox"
+
+export type BrowserExternalProfile = {
+  source: BrowserExternalSourceKind
+  browserName: string
+  profileId: string
+  profileName: string
+}
+
+export type BrowserListProfilesResult =
+  | { ok: true; profiles: BrowserExternalProfile[] }
+  | { ok: false; error: string }
+
+export type BrowserImportCookiesRequest = {
+  space: string
+  id: string
+  source: BrowserExternalSourceKind
+  profileId: string
+  url: string
+}
+
+export type BrowserImportCookiesResult =
+  | {
+      ok: true
+      domain: string
+      importedCount: number
+      skippedCount: number
+      browserName: string
+      profileName: string
+    }
+  | { ok: false; error: string }
+
+export type BrowserClearSiteDataRequest = {
+  space: string
+  id: string
+  url: string
+}
+
+export type BrowserClearSiteDataResult =
+  | { ok: true; domain: string; clearedCount: number }
+  | { ok: false; error: string }
+
 export type BrowserCommand = { space: string } & (
   | { action: "retain"; ids: string[] }
   | ({ id: string } & (

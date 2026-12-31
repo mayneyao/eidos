@@ -495,6 +495,12 @@ const api: EidosLiteApi = {
       ipcRenderer.removeListener(IPC_CHANNELS.browserEvent, handler)
     }
   },
+  listBrowserExternalProfiles: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserListExternalProfiles),
+  importBrowserCookies: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserImportCookies, request),
+  clearBrowserSiteData: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserClearSiteData, request),
   openHtmlPreview: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.htmlPreviewOpen, request),
   onHtmlPreviewPointerDown: (listener) => {

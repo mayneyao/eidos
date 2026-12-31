@@ -37,6 +37,41 @@ const zh: Record<string, string> = {
   "Page unavailable": "无法加载网页",
   "Enter a valid HTTP or HTTPS address": "请输入有效的 HTTP 或 HTTPS 网址",
   Reload: "重新加载",
+  "Browser login & cookies": "浏览器登录与 Cookie",
+  "Reuse browser login": "复用浏览器登录状态",
+  "Import cookies for {host} from a local browser. Logins inside Eidos Lite also stay saved across sessions.":
+    "从本地浏览器导入 {host} 的 Cookie。你在 Eidos Lite 中登录的状态也会跨会话保留。",
+  "Detecting local browser profiles…": "正在检测本地浏览器配置…",
+  "No importable browser profiles found. Sign in directly here — Eidos Lite keeps your session saved.":
+    "未找到可导入的本地浏览器配置。你可以直接在此登录，Eidos Lite 会保留你的登录状态。",
+  "Clear cookies & data for {host}…": "清除 {host} 的 Cookie 和站点数据…",
+  "Imported 1 cookie for {domain} from {browser}":
+    "已从 {browser} 导入 1 条 {domain} 的 Cookie",
+  "Imported {count} cookies for {domain} from {browser}":
+    "已从 {browser} 导入 {count} 条 {domain} 的 Cookie",
+  "If the site still asks to sign in, sign in once here — Eidos Lite keeps your session saved.":
+    "如果网站仍提示登录，请在此登录一次，Eidos Lite 会持续保留登录状态。",
+  "No cookies found for {domain} in {browser}":
+    "在 {browser} 中未找到 {domain} 的 Cookie",
+  "Cleared cookies for {domain} and all its subdomains. Site data was cleared for the current origin only.":
+    "已清除 {domain} 及其所有子域的 Cookie。仅清除了当前源的站点数据。",
+  "Cleared cookies for {host} only. Site data was cleared for the current origin only.":
+    "仅清除了 {host} 的 Cookie。仅清除了当前源的站点数据。",
+  "This clears cookies for {domain} and all its subdomains, plus site data for the current origin ({origin}).":
+    "将清除 {domain} 及其所有子域的 Cookie，以及当前源（{origin}）的站点数据。",
+  "This clears cookies for {host} only, plus site data for the current origin ({origin}).":
+    "将仅清除 {host} 的 Cookie，以及当前源（{origin}）的站点数据。",
+  "Clear cookies & data": "清除 Cookie 和数据",
+  "Some site data could not be cleared.": "部分站点数据无法清除。",
+  "The page changed. Please try again.": "页面已更改。请重试。",
+  "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite.":
+    "macOS 钥匙串访问被拒绝。请在弹窗时允许访问，或直接在 Eidos Lite 中登录。",
+  "Cookie import is only available for HTTP or HTTPS pages.":
+    "仅支持为 HTTP 或 HTTPS 页面导入 Cookie。",
+  "The selected browser profile could not be found.":
+    "找不到所选的浏览器配置文件。",
+  "Could not determine a valid domain for this page.":
+    "无法确定当前页面的有效域名。",
   "Pi extension": "Pi 扩展",
   "Voice input": "语音输入",
   "Stop voice input": "停止语音输入",

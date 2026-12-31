@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,6 +15,10 @@ import {
   type BrowserPage,
 } from "../shared/sidebar-browser"
 import type { ResourceQuote as ChatQuote } from "../shared/workbench-resources"
+import {
+  BrowserSessionMenu,
+  type BrowserSessionNotice,
+} from "./browser-session-menu"
 import { useEidosLiteI18n } from "./i18n"
 import "./sidebar-browser.css"
 
@@ -41,9 +45,15 @@ export function SidebarBrowser(props: Props) {
   const [draft, setDraft] = useState<string>()
   const [state, setState] = useState<Extract<BrowserEvent, { type: "state" }>>()
   const [error, setError] = useState("")
+  const [notice, setNotice] = useState<BrowserSessionNotice | null>(null)
   const url = state?.page.url || props.url || ""
   const chat = !!share
   const ready = !!url
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 6000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   function fail() {
     setError(t("Page unavailable"))
   }
@@ -149,6 +159,7 @@ export function SidebarBrowser(props: Props) {
     request.current = props.request
     setDraft(undefined)
     setError("")
+    setNotice(null)
     setState(undefined)
     void window.eidosLite
       .browserCommand({ action: "navigate", space, id, url: props.url })
@@ -161,6 +172,7 @@ export function SidebarBrowser(props: Props) {
       return
     }
     setError("")
+    setNotice(null)
     setDraft(undefined)
     address.current?.blur()
     if (!url) {
@@ -241,6 +253,13 @@ export function SidebarBrowser(props: Props) {
             }
           }}
         />
+        <BrowserSessionMenu
+          space={space}
+          id={id}
+          url={url}
+          disabled={!url}
+          onNotice={setNotice}
+        />
         {share && (
           <button
             type="button"
@@ -265,6 +284,23 @@ export function SidebarBrowser(props: Props) {
         </button>
       </form>
       {error && <p role="alert">{error}</p>}
+      {notice && (
+        <div className="browser-session-notice" role="status">
+          <div className="browser-session-notice-text">
+            <span>{notice.message}</span>
+            {notice.detail && <small>{notice.detail}</small>}
+          </div>
+          <button
+            type="button"
+            className="icon-button"
+            title={t("Dismiss")}
+            aria-label={t("Dismiss")}
+            onClick={() => setNotice(null)}
+          >
+            <X />
+          </button>
+        </div>
+      )}
       <div
         className="browser-surface"
         data-failed={!!state?.error}

@@ -1,4 +1,12 @@
-import type { BrowserCommand, BrowserEvent } from "./sidebar-browser"
+import type {
+  BrowserClearSiteDataRequest,
+  BrowserClearSiteDataResult,
+  BrowserCommand,
+  BrowserEvent,
+  BrowserImportCookiesRequest,
+  BrowserImportCookiesResult,
+  BrowserListProfilesResult,
+} from "./sidebar-browser"
 import { AGENT_CHANNELS, type AgentBridge } from "./agent/contracts"
 import type { TextSearchProgress, TextSearchOptions } from "./text-search"
 import type { MarkdownLinkBatchOperation } from "./markdown-link-batch"
@@ -168,6 +176,9 @@ export const IPC_CHANNELS = {
   previewTextFile: "eidos-lite:text-file-preview",
   browserCommand: "eidos-lite:browser-command",
   browserEvent: "eidos-lite:browser-event",
+  browserListExternalProfiles: "eidos-lite:browser-list-external-profiles",
+  browserImportCookies: "eidos-lite:browser-import-cookies",
+  browserClearSiteData: "eidos-lite:browser-clear-site-data",
   htmlPreviewOpen: "eidos-lite:html-preview-open",
   htmlPreviewPointerDown: "eidos-lite:html-preview-pointer-down",
   htmlPreviewReload: "eidos-lite:html-preview-reload",
@@ -2315,6 +2326,13 @@ export interface EidosLiteApi extends PluginApi, AgentBridge {
   previewTextFile(relativePath: string): Promise<TextFilePreviewResult>
   browserCommand(command: BrowserCommand): Promise<void>
   onBrowserEvent(handler: (event: BrowserEvent) => void): () => void
+  listBrowserExternalProfiles(): Promise<BrowserListProfilesResult>
+  importBrowserCookies(
+    request: BrowserImportCookiesRequest
+  ): Promise<BrowserImportCookiesResult>
+  clearBrowserSiteData(
+    request: BrowserClearSiteDataRequest
+  ): Promise<BrowserClearSiteDataResult>
   openHtmlPreview(request: HtmlPreviewOpenRequest): Promise<string>
   onHtmlPreviewPointerDown(listener: () => void): () => void
   reloadHtmlPreview(previewId: string): Promise<void>

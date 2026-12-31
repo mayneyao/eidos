@@ -1,4 +1,8 @@
-import type { BrowserCommand } from "../shared/sidebar-browser"
+import type {
+  BrowserClearSiteDataRequest,
+  BrowserCommand,
+  BrowserImportCookiesRequest,
+} from "../shared/sidebar-browser"
 import { registerAgentIpc } from "./agent/ipc"
 import { createAsrService } from "./agent/asr/asr-service"
 import { createPublicKey, randomUUID } from "node:crypto"
@@ -2047,6 +2051,35 @@ export function registerIpc(
       if (!current || current.canonical.id !== command.space)
         throw Error("Invalid browser session")
       return browser.command(event.sender, command)
+    }
+  )
+  ipcMain.handle(IPC_CHANNELS.browserListExternalProfiles, (event) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      throw Error("Invalid browser owner")
+    if (!controller.sessionFor(event.sender))
+      throw Error("Invalid browser session")
+    return browser.listExternalProfiles()
+  })
+  ipcMain.handle(
+    IPC_CHANNELS.browserImportCookies,
+    (event, request: BrowserImportCookiesRequest) => {
+      if (event.senderFrame !== event.sender.mainFrame)
+        throw Error("Invalid browser owner")
+      const current = controller.sessionFor(event.sender)
+      if (!current || !request || current.canonical.id !== request.space)
+        throw Error("Invalid browser session")
+      return browser.importCookies(event.sender, request)
+    }
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.browserClearSiteData,
+    (event, request: BrowserClearSiteDataRequest) => {
+      if (event.senderFrame !== event.sender.mainFrame)
+        throw Error("Invalid browser owner")
+      const current = controller.sessionFor(event.sender)
+      if (!current || !request || current.canonical.id !== request.space)
+        throw Error("Invalid browser session")
+      return browser.clearSiteData(event.sender, request)
     }
   )
   ipcMain.handle(IPC_CHANNELS.htmlPreviewOpen, (event, value: unknown) => {

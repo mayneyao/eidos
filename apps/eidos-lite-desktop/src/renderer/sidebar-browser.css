@@ -64,3 +64,214 @@
   margin: 0;
   color: var(--ink-muted);
 }
+.browser-session-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-hover);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.browser-session-notice-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.browser-session-notice-text small {
+  color: var(--ink-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.browser-session-notice .icon-button {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.browser-session-popover {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(300px, calc(100vw - 16px));
+  padding: 10px;
+  border-radius: 12px;
+  -webkit-app-region: no-drag;
+}
+.browser-session-header {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.browser-session-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.browser-session-description {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+.browser-session-error {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in oklab, var(--danger) 35%, transparent);
+  background: color-mix(in oklab, var(--danger) 8%, transparent);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.browser-session-info {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-hover);
+  color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.browser-session-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.browser-session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.browser-session-popover button.browser-session-profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--hairline, var(--line));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.browser-session-popover button.browser-session-profile:hover:enabled {
+  background: var(--editor-hover);
+}
+.browser-session-profile-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+.browser-session-profile-browser {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-session-profile-name {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-session-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+.browser-session-divider {
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--hairline, var(--line));
+}
+.browser-session-popover button.browser-session-clear {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  color: var(--danger);
+}
+.browser-session-popover button.browser-session-clear:hover:enabled {
+  background: color-mix(in oklab, var(--danger) 10%, transparent);
+}
+.browser-session-popover button.browser-session-clear > svg {
+  color: inherit;
+}
+.browser-session-popover button.browser-session-clear > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-session-clear-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.browser-session-clear-confirm .browser-session-note {
+  overflow-wrap: anywhere;
+}
+.browser-session-popover button.browser-session-clear-cancel {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid var(--hairline, var(--line));
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.browser-session-popover button.browser-session-clear-cancel:hover:enabled {
+  background: var(--editor-hover);
+}
+.browser-session-popover button.browser-session-clear-cancel:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+@keyframes browser-session-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.browser-session-spin {
+  animation: browser-session-spin 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .browser-session-spin {
+    animation: none;
+  }
+}

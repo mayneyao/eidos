@@ -13,9 +13,29 @@ import { authorizeBrowserGuest } from "./browser-guest"
 import { IPC_CHANNELS } from "../shared/contracts"
 import {
   browserUrl,
+  type BrowserClearSiteDataRequest,
+  type BrowserClearSiteDataResult,
   type BrowserEvent,
   type BrowserCommand,
+  type BrowserExternalSourceKind,
+  type BrowserImportCookiesRequest,
+  type BrowserImportCookiesResult,
+  type BrowserListProfilesResult,
 } from "../shared/sidebar-browser"
+import {
+  buildElectronCookieUrl,
+  hostMatchesDomainScope,
+  resolveCookieDomainScope,
+} from "./browser-cookie-import-core"
+import { BrowserCookieImportService } from "./browser-cookie-import-service"
+
+const VALID_EXTERNAL_SOURCES = new Set<BrowserExternalSourceKind>([
+  "chrome",
+  "arc",
+  "edge",
+  "brave",
+  "firefox",
+])
 
 const configured = new WeakSet<Session>()
 // Load through the guest partition. The workbench never requests a remote
@@ -94,20 +114,34 @@ function profile(space: string) {
 type Tab = {
   pendingUrl?: string
   guest?: WebContents
+  session?: Session
   cancel: () => void
   space: string
   chat: boolean
   error?: string
   url: string
+  navigationSeq: number
   report?: () => void
 }
-type Host = { tabs: Map<string, Tab>; active?: string; dispose: () => void }
+type Host = {
+  tabs: Map<string, Tab>
+  active?: string
+  // Bumped on every activate/hide so switching away and back still
+  // invalidates operations captured for the previous activation.
+  activeSeq: number
+  dispose: () => void
+}
 export class SidebarBrowser {
   private hosts = new Map<WebContents, Host>()
+  private readonly cookieImport: BrowserCookieImportService
   constructor(
     private text: (key: string) => string,
-    private shortcut: (owner: WebContents, event: Event, input: Input) => void
-  ) {}
+    private shortcut: (owner: WebContents, event: Event, input: Input) => void,
+    cookieImport?: BrowserCookieImportService
+  ) {
+    this.cookieImport =
+      cookieImport ?? new BrowserCookieImportService({ translate: text })
+  }
   close(owner: WebContents) {
     this.hosts.get(owner)?.dispose()
   }
@@ -134,7 +168,7 @@ export class SidebarBrowser {
         for (const tab of tabs.values()) this.remove(tab)
         tabs.clear()
       }
-      host = { tabs, dispose }
+      host = { tabs, activeSeq: 0, dispose }
       this.hosts.set(owner, host)
       owner.once("destroyed", dispose)
       owner.on("did-start-navigation", navigate)
@@ -170,8 +204,10 @@ export class SidebarBrowser {
       const current = host
       const tab: Tab = {
         space,
+        session,
         chat: false,
         url,
+        navigationSeq: 0,
         cancel: authorizeBrowserGuest(owner, "lite-ticket-" + cmd.ticket, {
           url,
           partition: "persist:lite-browser-" + space,
@@ -191,6 +227,7 @@ export class SidebarBrowser {
     if (!tab) return
     if (cmd.action === "activate") {
       host.active = id
+      host.activeSeq += 1
       tab.chat = cmd.chat === true
       tab.report?.()
       return
@@ -198,6 +235,7 @@ export class SidebarBrowser {
     if (host.active !== id && cmd.action !== "reload") return
     if (cmd.action === "hide") {
       host.active = undefined
+      host.activeSeq += 1
       return
     }
     const wc = tab.guest
@@ -213,17 +251,24 @@ export class SidebarBrowser {
         const url = browserUrl(cmd.url)
         if (!url) throw Error("Invalid address")
         tab.url = url
+        tab.navigationSeq += 1
         void wc.loadURL(url).catch(() => {})
         break
       }
       case "back":
-        if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
+        if (wc.navigationHistory.canGoBack()) {
+          tab.navigationSeq += 1
+          wc.navigationHistory.goBack()
+        }
         break
       case "forward":
-        if (wc.navigationHistory.canGoForward())
+        if (wc.navigationHistory.canGoForward()) {
+          tab.navigationSeq += 1
           wc.navigationHistory.goForward()
+        }
         break
       case "reload":
+        tab.navigationSeq += 1
         wc.reload()
         break
       case "stop":
@@ -234,6 +279,194 @@ export class SidebarBrowser {
         if (url) return shell.openExternal(url)
         break
       }
+    }
+  }
+  listExternalProfiles(): Promise<BrowserListProfilesResult> {
+    return this.cookieImport.listProfiles()
+  }
+  async importCookies(
+    owner: WebContents,
+    request: BrowserImportCookiesRequest
+  ): Promise<BrowserImportCookiesResult> {
+    const win = BrowserWindow.fromWebContents(owner)
+    if (!win || win.webContents !== owner) throw Error("Invalid browser owner")
+    if (
+      !request ||
+      typeof request !== "object" ||
+      typeof request.id !== "string" ||
+      !request.id ||
+      request.id.length > 100 ||
+      typeof request.profileId !== "string" ||
+      !request.profileId ||
+      request.profileId.length > 200 ||
+      typeof request.url !== "string" ||
+      !VALID_EXTERNAL_SOURCES.has(request.source)
+    ) {
+      throw Error("Invalid browser request")
+    }
+    const targetSession = profile(request.space)
+    const operation = this.captureCookieOperation(
+      owner,
+      request.id,
+      request.space,
+      targetSession
+    )
+    if (!operation || browserUrl(request.url) !== operation.url.href)
+      throw Error(this.text("The page changed. Please try again."))
+    return await this.cookieImport.importCookiesForUrl({
+      source: request.source,
+      profileId: request.profileId,
+      url: operation.url.href,
+      targetSession,
+      onImported: operation.reloadIfUnchanged,
+      isCurrent: operation.isCurrent,
+    })
+  }
+  async clearSiteData(
+    owner: WebContents,
+    request: BrowserClearSiteDataRequest
+  ): Promise<BrowserClearSiteDataResult> {
+    const win = BrowserWindow.fromWebContents(owner)
+    if (!win || win.webContents !== owner) throw Error("Invalid browser owner")
+    if (
+      !request ||
+      typeof request !== "object" ||
+      typeof request.id !== "string" ||
+      !request.id ||
+      request.id.length > 100 ||
+      typeof request.url !== "string"
+    ) {
+      throw Error("Invalid browser request")
+    }
+    const pageChanged = (): BrowserClearSiteDataResult => ({
+      ok: false,
+      error: this.text("The page changed. Please try again."),
+    })
+    const targetSession = profile(request.space)
+    const operation = this.captureCookieOperation(
+      owner,
+      request.id,
+      request.space,
+      targetSession
+    )
+    if (!operation || browserUrl(request.url) !== operation.url.href)
+      return pageChanged()
+    const parsedUrl = operation.url
+    const scope = resolveCookieDomainScope(parsedUrl.hostname)
+    if (!scope) {
+      return {
+        ok: false,
+        error: this.text("Could not determine a valid domain for this page."),
+      }
+    }
+    try {
+      const allCookies = await targetSession.cookies.get({})
+      let clearedCount = 0
+      let failed = false
+      for (const cookie of allCookies) {
+        if (!cookie.domain || !hostMatchesDomainScope(cookie.domain, scope))
+          continue
+        if (!operation.isCurrent()) return pageChanged()
+        const cookieUrl = buildElectronCookieUrl(
+          cookie.domain,
+          cookie.path,
+          Boolean(cookie.secure)
+        )
+        if (!cookieUrl) {
+          failed = true
+          continue
+        }
+        try {
+          await targetSession.cookies.remove(cookieUrl, cookie.name)
+          clearedCount += 1
+        } catch {
+          failed = true
+        }
+      }
+      if (!operation.isCurrent()) return pageChanged()
+      try {
+        await targetSession.clearStorageData({ origin: parsedUrl.origin })
+      } catch {
+        failed = true
+      }
+      if (!operation.isCurrent()) return pageChanged()
+      try {
+        await targetSession.cookies.flushStore()
+      } catch {
+        failed = true
+      }
+      if (failed) {
+        return {
+          ok: false,
+          error: this.text("Some site data could not be cleared."),
+        }
+      }
+      if (!operation.isCurrent()) return pageChanged()
+      operation.reloadIfUnchanged()
+      return { ok: true, domain: scope.domain, clearedCount }
+    } catch {
+      return {
+        ok: false,
+        error: this.text("Some site data could not be cleared."),
+      }
+    }
+  }
+  // Bind a cookie operation to the currently active tab, its Space
+  // session, the actual guest and its URL, the activation generation and
+  // the navigation generation. Switching away (even back to the same
+  // tab/URL), navigating, or destroying any party invalidates it.
+  private captureCookieOperation(
+    owner: WebContents,
+    id: string,
+    space: string,
+    targetSession: Session
+  ): {
+    url: URL
+    isCurrent: () => boolean
+    reloadIfUnchanged: () => void
+  } | null {
+    const host = this.hosts.get(owner)
+    const tab = host?.tabs.get(id)
+    const guest = tab?.guest
+    if (
+      !host ||
+      host.active !== id ||
+      !tab ||
+      tab.space !== space ||
+      !guest ||
+      guest.isDestroyed() ||
+      guest.session !== tab.session ||
+      guest.session !== targetSession
+    )
+      return null
+    const actual = browserUrl(guest.getURL())
+    if (!actual) return null
+    const url = new URL(actual)
+    const startSeq = tab.navigationSeq
+    const startActiveSeq = host.activeSeq
+    const isCurrent = () => {
+      if (
+        owner.isDestroyed() ||
+        this.hosts.get(owner) !== host ||
+        host.active !== id ||
+        host.activeSeq !== startActiveSeq ||
+        host.tabs.get(id) !== tab ||
+        tab.guest !== guest ||
+        guest.isDestroyed() ||
+        tab.navigationSeq !== startSeq ||
+        browserUrl(guest.getURL()) !== url.href
+      )
+        return false
+      return true
+    }
+    return {
+      url,
+      isCurrent,
+      reloadIfUnchanged: () => {
+        if (!isCurrent()) return
+        tab.navigationSeq += 1
+        guest.reload()
+      },
     }
   }
   private remove(tab: Tab) {
@@ -300,6 +533,7 @@ export class SidebarBrowser {
     })
     wc.on("did-start-navigation", (event) => {
       if (event.isMainFrame) {
+        tab.navigationSeq += 1
         tab.error = undefined
         tab.report?.()
       }
@@ -317,6 +551,7 @@ export class SidebarBrowser {
     let pendingIcon: AbortController | undefined
     wc.once("destroyed", () => pendingIcon?.abort())
     wc.on("did-navigate", () => {
+      tab.navigationSeq += 1
       pendingIcon?.abort()
       send({ type: "favicon", id })
       tab.report?.()

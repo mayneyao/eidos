@@ -1,0 +1,536 @@
+import crypto from "node:crypto"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import { DatabaseSync } from "node:sqlite"
+import type { CookiesSetDetails } from "electron"
+import { describe, expect, it } from "vitest"
+import {
+  chromeMicrosToUnixSeconds,
+  decryptMacChromiumCookieValue,
+  deriveMacChromiumAesKey,
+  firefoxExpiryToUnixSeconds,
+  hostMatchesDomainScope,
+  mapCookieSameSiteCode,
+  resolveCookieDomainScope,
+  toElectronCookieSetDetails,
+} from "./browser-cookie-import-core"
+import { BrowserCookieImportService } from "./browser-cookie-import-service"
+
+function encryptMacChromiumV10(
+  plaintext: string,
+  aesKey: Buffer,
+  hostKeyForV24: string | null = null
+): Buffer {
+  const iv = Buffer.alloc(16, 0x20)
+  const payload = hostKeyForV24
+    ? Buffer.concat([
+        crypto.createHash("sha256").update(hostKeyForV24, "utf8").digest(),
+        Buffer.from(plaintext, "utf8"),
+      ])
+    : Buffer.from(plaintext, "utf8")
+  const cipher = crypto.createCipheriv("aes-128-cbc", aesKey, iv)
+  return Buffer.concat([
+    Buffer.from("v10", "ascii"),
+    cipher.update(payload),
+    cipher.final(),
+  ])
+}
+
+describe("browser cookie import core", () => {
+  it("scopes domains via PSL to isolate private suffixes and falls back to exact host when unregistrable", () => {
+    const blogA = resolveCookieDomainScope("a.blogspot.com")
+    expect(blogA).toEqual({ domain: "a.blogspot.com", matchSubdomains: true })
+    expect(hostMatchesDomainScope("sub.a.blogspot.com", blogA!)).toBe(true)
+    expect(hostMatchesDomainScope("b.blogspot.com", blogA!)).toBe(false)
+    expect(hostMatchesDomainScope(".blogspot.com", blogA!)).toBe(false)
+
+    expect(resolveCookieDomainScope("shop.example.com.pk")).toEqual({
+      domain: "example.com.pk",
+      matchSubdomains: true,
+    })
+    expect(resolveCookieDomainScope("gist.github.com")).toEqual({
+      domain: "github.com",
+      matchSubdomains: true,
+    })
+
+    const bareSuffix = resolveCookieDomainScope("co.uk")
+    expect(bareSuffix).toEqual({ domain: "co.uk", matchSubdomains: false })
+    expect(hostMatchesDomainScope("bank.co.uk", bareSuffix!)).toBe(false)
+
+    expect(resolveCookieDomainScope("192.168.1.42")).toEqual({
+      domain: "192.168.1.42",
+      matchSubdomains: false,
+    })
+    expect(resolveCookieDomainScope("[fe80::1]")).toEqual({
+      domain: "fe80::1",
+      matchSubdomains: false,
+    })
+    expect(resolveCookieDomainScope("nas.local")).toEqual({
+      domain: "nas.local",
+      matchSubdomains: false,
+    })
+    expect(resolveCookieDomainScope("localhost")).toEqual({
+      domain: "localhost",
+      matchSubdomains: false,
+    })
+  })
+
+  it("decrypts macOS Chromium v10 legacy and Chrome 130+ v24 rows and rejects mismatched or non-v10 payloads", () => {
+    const aesKey = deriveMacChromiumAesKey("test-safe-storage-secret")
+    const legacyCipher = encryptMacChromiumV10("legacy-session-token", aesKey)
+    expect(
+      decryptMacChromiumCookieValue({
+        plainValue: "",
+        encryptedValue: legacyCipher,
+        hostKey: ".github.com",
+        aesKey,
+        dbMetaVersion: 23,
+      })
+    ).toBe("legacy-session-token")
+
+    const v24Cipher = encryptMacChromiumV10(
+      "modern-session-token",
+      aesKey,
+      ".github.com"
+    )
+    expect(
+      decryptMacChromiumCookieValue({
+        plainValue: "",
+        encryptedValue: v24Cipher,
+        hostKey: ".github.com",
+        aesKey,
+        dbMetaVersion: 24,
+      })
+    ).toBe("modern-session-token")
+
+    expect(
+      decryptMacChromiumCookieValue({
+        plainValue: "",
+        encryptedValue: v24Cipher,
+        hostKey: ".evil.example",
+        aesKey,
+        dbMetaVersion: 24,
+      })
+    ).toBeNull()
+
+    expect(
+      decryptMacChromiumCookieValue({
+        plainValue: "",
+        encryptedValue: Buffer.from("v20encrypted-windows-appbound", "ascii"),
+        hostKey: ".github.com",
+        aesKey,
+        dbMetaVersion: 24,
+      })
+    ).toBeNull()
+  })
+
+  it("converts Chromium 64-bit BigInt micros, Firefox v16 ms expiry, SameSite BigInts, and preserves host-only cookies", () => {
+    const now = 1_800_000_000
+    const chromeMicros = (BigInt(now + 3600) + 11_644_473_600n) * 1_000_000n
+    expect(chromeMicros > BigInt(Number.MAX_SAFE_INTEGER)).toBe(true)
+    expect(chromeMicrosToUnixSeconds(chromeMicros)).toBe(now + 3600)
+    expect(chromeMicrosToUnixSeconds(0n)).toBeUndefined()
+
+    expect(firefoxExpiryToUnixSeconds(BigInt((now + 3600) * 1000), 16)).toBe(
+      now + 3600
+    )
+    expect(firefoxExpiryToUnixSeconds(BigInt(now + 3600), 15)).toBe(now + 3600)
+
+    expect(mapCookieSameSiteCode(0n)).toBe("no_restriction")
+    expect(mapCookieSameSiteCode(1n)).toBe("lax")
+    expect(mapCookieSameSiteCode(2n)).toBe("strict")
+    expect(mapCookieSameSiteCode(-1n)).toBe("unspecified")
+
+    const hostOnly = toElectronCookieSetDetails(
+      {
+        host: "github.com",
+        name: "__Host-user_session_same_site",
+        value: "abc",
+        path: "/",
+        secure: true,
+        httpOnly: true,
+        sameSite: "lax",
+        expirationDate: now + 3600,
+      },
+      now
+    )
+    expect(hostOnly).toBeTruthy()
+    expect(hostOnly?.url).toBe("https://github.com/")
+    expect("domain" in hostOnly!).toBe(false)
+
+    const domainCookie = toElectronCookieSetDetails(
+      {
+        host: ".github.com",
+        name: "user_session",
+        value: "xyz",
+        path: "/",
+        secure: true,
+        httpOnly: true,
+        sameSite: "lax",
+        expirationDate: now + 3600,
+      },
+      now
+    )
+    expect(domainCookie).toBeTruthy()
+    expect(domainCookie?.url).toBe("https://github.com/")
+    expect(domainCookie?.domain).toBe(".github.com")
+
+    const expired = toElectronCookieSetDetails(
+      {
+        host: ".github.com",
+        name: "old",
+        value: "stale",
+        path: "/",
+        secure: true,
+        httpOnly: true,
+        sameSite: "lax",
+        expirationDate: now - 10,
+      },
+      now
+    )
+    expect(expired).toBeNull()
+  })
+})
+
+describe("BrowserCookieImportService", () => {
+  it("discovers Chrome and Firefox profiles without Keychain prompts and imports scoped cookies from real node:sqlite snapshots", async () => {
+    const fixtureRoot = await mkdtemp(
+      path.join(os.tmpdir(), "eidos-cookie-test-")
+    )
+    let chromeDb: DatabaseSync | null = null
+    let ffDb: DatabaseSync | null = null
+
+    try {
+      const now = 1_800_000_000
+      const safeStoragePassword = "fixture-chrome-password"
+      const aesKey = deriveMacChromiumAesKey(safeStoragePassword)
+      const futureChromeMicros =
+        (BigInt(now + 7200) + 11_644_473_600n) * 1_000_000n
+
+      const chromeUserData = path.join(
+        fixtureRoot,
+        "Library",
+        "Application Support",
+        "Google",
+        "Chrome"
+      )
+      const chromeDefault = path.join(chromeUserData, "Default")
+      await mkdir(chromeDefault, { recursive: true })
+      await writeFile(
+        path.join(chromeUserData, "Local State"),
+        JSON.stringify({
+          profile: {
+            info_cache: {
+              Default: { name: "Work", user_name: "dev@example.com" },
+            },
+          },
+        })
+      )
+
+      chromeDb = new DatabaseSync(path.join(chromeDefault, "Cookies"))
+      chromeDb.exec("PRAGMA journal_mode = WAL;")
+      chromeDb.exec(`
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+        INSERT INTO meta VALUES ('version', '24');
+        CREATE TABLE cookies (
+          host_key TEXT NOT NULL,
+          name TEXT NOT NULL,
+          value TEXT NOT NULL,
+          encrypted_value BLOB,
+          path TEXT NOT NULL,
+          expires_utc INTEGER NOT NULL,
+          is_secure INTEGER NOT NULL,
+          is_httponly INTEGER NOT NULL,
+          samesite INTEGER NOT NULL,
+          top_frame_site_key TEXT NOT NULL DEFAULT ''
+        );
+      `)
+      const insertChrome = chromeDb.prepare(
+        "INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      insertChrome.run(
+        "a.blogspot.com",
+        "blog_session",
+        "",
+        encryptMacChromiumV10("blog-a-secret", aesKey, "a.blogspot.com"),
+        "/",
+        futureChromeMicros,
+        1,
+        1,
+        1,
+        ""
+      )
+      insertChrome.run(
+        "a.blogspot.com",
+        "chips_partitioned",
+        "",
+        encryptMacChromiumV10("must-skip-chips", aesKey, "a.blogspot.com"),
+        "/",
+        futureChromeMicros,
+        1,
+        1,
+        0,
+        "https://embedder.example"
+      )
+      insertChrome.run(
+        "b.blogspot.com",
+        "blog_session",
+        "",
+        encryptMacChromiumV10(
+          "must-not-cross-tenant",
+          aesKey,
+          "b.blogspot.com"
+        ),
+        "/",
+        futureChromeMicros,
+        1,
+        1,
+        1,
+        ""
+      )
+
+      const firefoxBase = path.join(
+        fixtureRoot,
+        "Library",
+        "Application Support",
+        "Firefox"
+      )
+      const firefoxProfileDir = path.join(
+        firefoxBase,
+        "Profiles",
+        "abc123.default-release"
+      )
+      await mkdir(firefoxProfileDir, { recursive: true })
+      await writeFile(
+        path.join(firefoxBase, "profiles.ini"),
+        [
+          "[Profile0]",
+          "Name=default-release",
+          "IsRelative=1",
+          "Path=Profiles/abc123.default-release",
+          "Default=1",
+        ].join("\n")
+      )
+
+      ffDb = new DatabaseSync(path.join(firefoxProfileDir, "cookies.sqlite"))
+      ffDb.exec("PRAGMA user_version = 16;")
+      ffDb.exec(`
+        CREATE TABLE moz_cookies (
+          host TEXT,
+          name TEXT,
+          value TEXT,
+          path TEXT,
+          expiry INTEGER,
+          isSecure INTEGER,
+          isHttpOnly INTEGER,
+          sameSite INTEGER,
+          originAttributes TEXT NOT NULL DEFAULT ''
+        );
+      `)
+      const insertFf = ffDb.prepare(
+        "INSERT INTO moz_cookies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      insertFf.run(
+        "linear.app",
+        "lin_sess",
+        "default-container-token",
+        "/",
+        (now + 3600) * 1000,
+        1,
+        1,
+        1,
+        ""
+      )
+      insertFf.run(
+        "linear.app",
+        "lin_sess",
+        "work-container-token",
+        "/",
+        (now + 3600) * 1000,
+        1,
+        1,
+        1,
+        "^userContextId=1"
+      )
+      insertFf.run(
+        "linear.app",
+        "expired_ms",
+        "stale-token",
+        "/",
+        (now - 60) * 1000,
+        1,
+        1,
+        1,
+        ""
+      )
+      ffDb.close()
+      ffDb = null
+
+      let keychainCalls = 0
+      const service = new BrowserCookieImportService({
+        platform: "darwin",
+        homeDir: fixtureRoot,
+        nowUnixSeconds: () => now,
+        readMacKeychainPassword: async () => {
+          keychainCalls += 1
+          return safeStoragePassword
+        },
+      })
+
+      const listed = await service.listProfiles()
+      expect(listed.ok).toBe(true)
+      expect(keychainCalls).toBe(0)
+      if (listed.ok) {
+        expect(
+          listed.profiles.map((p) => `${p.source}:${p.profileName}`)
+        ).toEqual(["chrome:Work (dev@example.com)", "firefox:default-release"])
+      }
+
+      const writtenChrome: CookiesSetDetails[] = []
+      let flushed = 0
+      let reloaded = 0
+      const chromeImport = await service.importCookiesForUrl({
+        source: "chrome",
+        profileId: "Default",
+        url: "https://a.blogspot.com/posts",
+        targetSession: {
+          cookies: {
+            set: async (details) => {
+              writtenChrome.push(details)
+            },
+            flushStore: async () => {
+              flushed += 1
+            },
+          },
+        },
+        onImported: () => {
+          reloaded += 1
+        },
+      })
+
+      expect(chromeImport).toEqual({
+        ok: true,
+        domain: "a.blogspot.com",
+        importedCount: 1,
+        skippedCount: 0,
+        browserName: "Google Chrome",
+        profileName: "Work (dev@example.com)",
+      })
+      expect(writtenChrome).toHaveLength(1)
+      expect(writtenChrome[0]).toMatchObject({
+        url: "https://a.blogspot.com/",
+        name: "blog_session",
+        value: "blog-a-secret",
+        secure: true,
+        httpOnly: true,
+        sameSite: "lax",
+        expirationDate: now + 7200,
+      })
+      expect("domain" in writtenChrome[0]).toBe(false)
+      expect(flushed).toBe(1)
+      expect(reloaded).toBe(1)
+      expect(keychainCalls).toBe(1)
+
+      // Repeated import reuses the cached AES key without another Keychain lookup.
+      await service.importCookiesForUrl({
+        source: "chrome",
+        profileId: "Default",
+        url: "https://a.blogspot.com/posts",
+        targetSession: {
+          cookies: {
+            set: async () => {},
+            flushStore: async () => {},
+          },
+        },
+      })
+      expect(keychainCalls).toBe(1)
+
+      const writtenFirefox: CookiesSetDetails[] = []
+      const ffImport = await service.importCookiesForUrl({
+        source: "firefox",
+        profileId: "abc123.default-release",
+        url: "https://linear.app/eidos",
+        targetSession: {
+          cookies: {
+            set: async (details) => {
+              writtenFirefox.push(details)
+            },
+            flushStore: async () => {},
+          },
+        },
+      })
+      expect(ffImport).toEqual({
+        ok: true,
+        domain: "linear.app",
+        importedCount: 1,
+        skippedCount: 1,
+        browserName: "Firefox",
+        profileName: "default-release",
+      })
+      expect(writtenFirefox).toHaveLength(1)
+      expect(writtenFirefox[0]).toMatchObject({
+        url: "https://linear.app/",
+        name: "lin_sess",
+        value: "default-container-token",
+        expirationDate: now + 3600,
+      })
+      expect("domain" in writtenFirefox[0]).toBe(false)
+    } finally {
+      try {
+        chromeDb?.close()
+      } catch {}
+      try {
+        ffDb?.close()
+      } catch {}
+      await rm(fixtureRoot, { recursive: true, force: true })
+    }
+  })
+
+  it("surfaces keychain errors cleanly without throwing", async () => {
+    const fixtureRoot = await mkdtemp(
+      path.join(os.tmpdir(), "eidos-cookie-keychain-test-")
+    )
+    try {
+      const chromeDefault = path.join(
+        fixtureRoot,
+        "Library",
+        "Application Support",
+        "Google",
+        "Chrome",
+        "Default"
+      )
+      await mkdir(chromeDefault, { recursive: true })
+      await writeFile(path.join(chromeDefault, "Cookies"), "")
+
+      const service = new BrowserCookieImportService({
+        platform: "darwin",
+        homeDir: fixtureRoot,
+        readMacKeychainPassword: async () => {
+          throw new Error(
+            "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite."
+          )
+        },
+      })
+
+      const result = await service.importCookiesForUrl({
+        source: "chrome",
+        profileId: "Default",
+        url: "https://github.com/settings",
+        targetSession: {
+          cookies: {
+            set: async () => {},
+            flushStore: async () => {},
+          },
+        },
+      })
+      expect(result).toEqual({
+        ok: false,
+        error:
+          "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite.",
+      })
+    } finally {
+      await rm(fixtureRoot, { recursive: true, force: true })
+    }
+  })
+})
