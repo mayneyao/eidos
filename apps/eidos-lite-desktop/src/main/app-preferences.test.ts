@@ -55,6 +55,22 @@ describe("Eidos Lite preferences", () => {
         .markdownFileEditingMode
     ).toBe("source")
   })
+  it("defaults experimental translation to off and only enables it for true", () => {
+    expect(DEFAULT_EIDOS_LITE_PREFERENCES.experimentalTranslation).toBe(false)
+    expect(normalizeEidosLitePreferences({}).experimentalTranslation).toBe(
+      false
+    )
+    expect(
+      normalizeEidosLitePreferences({ experimentalTranslation: true })
+        .experimentalTranslation
+    ).toBe(true)
+    for (const experimentalTranslation of [false, "yes", 1, null]) {
+      expect(
+        normalizeEidosLitePreferences({ experimentalTranslation })
+          .experimentalTranslation
+      ).toBe(false)
+    }
+  })
   it("normalizes unknown or stale preference values", () => {
     expect(normalizeEidosLitePreferences(null)).toEqual(
       DEFAULT_EIDOS_LITE_PREFERENCES
@@ -98,6 +114,7 @@ describe("Eidos Lite preferences", () => {
         },
         automaticUpdates: false,
         defaultSpaceLocation: "/Users/example/Spaces",
+        experimentalTranslation: true,
       })
     ).resolves.toEqual({
       menuOrders: {},
@@ -122,6 +139,7 @@ describe("Eidos Lite preferences", () => {
       automaticUpdates: false,
       automaticSync: "interval",
       defaultSpaceLocation: "/Users/example/Spaces",
+      experimentalTranslation: true,
     })
 
     await expect(
@@ -149,6 +167,7 @@ describe("Eidos Lite preferences", () => {
       automaticUpdates: false,
       automaticSync: "interval",
       defaultSpaceLocation: "/Users/example/Spaces",
+      experimentalTranslation: true,
     })
   })
 

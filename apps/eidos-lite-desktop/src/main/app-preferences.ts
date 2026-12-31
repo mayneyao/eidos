@@ -1,3 +1,4 @@
+import { isTranslationLanguage } from "../shared/translation"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { normalizeEidosLiteMenuOrders } from "../shared/menu-orders"
@@ -40,6 +41,7 @@ export const DEFAULT_EIDOS_LITE_PREFERENCES: EidosLitePreferences = {
   automaticUpdates: true,
   automaticSync: "interval",
   defaultSpaceLocation: null,
+  experimentalTranslation: false,
 }
 
 function appearance(value: unknown): EidosLiteAppearance {
@@ -169,6 +171,13 @@ export function normalizeEidosLitePreferences(
       typeof defaultSpaceLocation === "string" && defaultSpaceLocation.trim()
         ? defaultSpaceLocation
         : null,
+    experimentalTranslation: candidate.experimentalTranslation === true,
+    ...(isTranslationLanguage(candidate.translationSource) && {
+      translationSource: candidate.translationSource,
+    }),
+    ...(isTranslationLanguage(candidate.translationTarget) && {
+      translationTarget: candidate.translationTarget,
+    }),
   }
 }
 

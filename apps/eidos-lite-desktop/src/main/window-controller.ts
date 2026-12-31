@@ -922,6 +922,7 @@ export class WindowController {
       this.focusWindow(this.settingsWindow)
       if (
         route === "/settings/models" ||
+        route === "/settings/experimental" ||
         route === "/settings/devices" ||
         route === "/settings/account-sync" ||
         route === "/settings/files"

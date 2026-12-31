@@ -248,6 +248,11 @@ describe("Eidos Lite package identity", () => {
         to: "vtab",
         filter: ["**/*"],
       },
+      {
+        from: "assets/tinytranslate",
+        to: "tinytranslate",
+        filter: ["tinytranslate.wasm", "LICENSE", "NOTICE"],
+      },
     ])
     expect(scripts["prepare:publish-engine"]).toBe(
       "node scripts/prepare-publish-engine.mjs"

@@ -60,6 +60,7 @@ export type BrowserCommand = { space: string } & (
 )
 export type BrowserPage = { url: string; title: string }
 export type BrowserEvent = { id: string } & (
+  | { type: "translate-hover" }
   | { type: "favicon"; icon?: string }
   | {
       type: "state"

@@ -62,6 +62,17 @@ import type {
   EidosLiteKeyboardShortcuts,
   EidosLiteShortcutCommand,
 } from "./keyboard-shortcuts"
+import type {
+  BrowserTranslationRequest,
+  TranslationModelsRequest,
+  TranslationStatus,
+} from "./translation"
+
+export type {
+  BrowserTranslationRequest,
+  TranslationModelsRequest,
+  TranslationStatus,
+} from "./translation"
 
 export interface FileMetadataSchema {
   namespace: string
@@ -179,6 +190,8 @@ export const IPC_CHANNELS = {
   browserListExternalProfiles: "eidos-lite:browser-list-external-profiles",
   browserImportCookies: "eidos-lite:browser-import-cookies",
   browserClearSiteData: "eidos-lite:browser-clear-site-data",
+  translationModels: "eidos-lite:translation-models",
+  browserTranslation: "eidos-lite:browser-translation",
   htmlPreviewOpen: "eidos-lite:html-preview-open",
   htmlPreviewPointerDown: "eidos-lite:html-preview-pointer-down",
   htmlPreviewReload: "eidos-lite:html-preview-reload",
@@ -1033,6 +1046,10 @@ export interface EidosLitePreferences {
   keyboardShortcuts: EidosLiteKeyboardShortcuts
   /** Check for updates on startup; downloading always requires a user action. */
   automaticUpdates: boolean
+  /** Experimental local translation; missing or false keeps it off. */
+  experimentalTranslation?: boolean
+  translationSource?: string
+  translationTarget?: string
   /** Applies to open, already connected Spaces; transfers wait for idle time. */
   automaticSync: EidosLiteAutomaticSync
   defaultSpaceLocation: string | null
@@ -2215,7 +2232,7 @@ export interface EidosLiteApi extends PluginApi, AgentBridge {
   checkForUpdates(): Promise<EidosLiteUpdateStatus>
   downloadUpdate(): Promise<EidosLiteUpdateStatus>
   restartToInstallUpdate(): Promise<void>
-  openSettings(page?: "models"): Promise<void>
+  openSettings(page?: "models" | "experimental"): Promise<void>
   openFileProperties(path: string): Promise<void>
   selectFileProperties(path: string | null): Promise<void>
   getFilePropertiesTarget(): Promise<string | null>
@@ -2225,7 +2242,9 @@ export interface EidosLiteApi extends PluginApi, AgentBridge {
   onFilePropertiesPrepareClose(listener: (token: string) => void): () => void
   replyFilePropertiesClose(token: string, allowed: boolean): void
   onSettingsNavigate?(
-    listener: (page: "devices" | "account-sync" | "files" | "models") => void
+    listener: (
+      page: "devices" | "account-sync" | "files" | "models" | "experimental"
+    ) => void
   ): () => void
   onSettingsSpaceFileEditorsChanged(listener: () => void): () => void
   openWhatsNew(): Promise<void>
@@ -2333,6 +2352,12 @@ export interface EidosLiteApi extends PluginApi, AgentBridge {
   clearBrowserSiteData(
     request: BrowserClearSiteDataRequest
   ): Promise<BrowserClearSiteDataResult>
+  translationModels(
+    request: TranslationModelsRequest
+  ): Promise<TranslationStatus>
+  browserTranslation(
+    request: BrowserTranslationRequest
+  ): Promise<TranslationStatus>
   openHtmlPreview(request: HtmlPreviewOpenRequest): Promise<string>
   onHtmlPreviewPointerDown(listener: () => void): () => void
   reloadHtmlPreview(previewId: string): Promise<void>

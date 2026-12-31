@@ -28,6 +28,12 @@ import {
   resolveCookieDomainScope,
 } from "./browser-cookie-import-core"
 import { BrowserCookieImportService } from "./browser-cookie-import-service"
+import type {
+  BrowserTranslationRequest,
+  TranslationStatus,
+} from "../shared/translation"
+import { translateLocal } from "./translation/service"
+import { pageScript } from "./translation/page-script"
 
 const VALID_EXTERNAL_SOURCES = new Set<BrowserExternalSourceKind>([
   "chrome",
@@ -36,6 +42,30 @@ const VALID_EXTERNAL_SOURCES = new Set<BrowserExternalSourceKind>([
   "brave",
   "firefox",
 ])
+
+async function runPageScript(
+  guest: WebContents,
+  command: Parameters<typeof pageScript>[0]
+): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      guest.executeJavaScriptInIsolatedWorld(
+        999,
+        [{ code: pageScript(command) }],
+        false
+      ),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(Error("Page translation timed out")),
+          10000
+        )
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 const configured = new WeakSet<Session>()
 // Load through the guest partition. The workbench never requests a remote
@@ -111,6 +141,33 @@ function profile(space: string) {
   return profile
 }
 
+// Wait for release so Alt/Option shortcuts and accented typing do not translate.
+function optionTap(trigger: () => void) {
+  let pending = false
+  return (_event: Event, input: Input) => {
+    const alt =
+      input.key === "Alt" ||
+      input.code === "AltLeft" ||
+      input.code === "AltRight"
+    if (
+      !alt ||
+      input.meta ||
+      input.control ||
+      input.shift ||
+      input.isComposing
+    ) {
+      pending = false
+      return
+    }
+    if (input.type === "keyDown") {
+      pending = !input.isAutoRepeat
+    } else if (input.type === "keyUp" && pending) {
+      pending = false
+      trigger()
+    }
+  }
+}
+
 type Tab = {
   pendingUrl?: string
   guest?: WebContents
@@ -160,7 +217,18 @@ export class SidebarBrowser {
       ) => {
         if (event.isMainFrame && !event.isSameDocument) dispose()
       }
+      // Hovering a webview need not transfer keyboard focus away from the host.
+      const onOption = optionTap(() => {
+        const id = host?.active
+        if (id && tabs.get(id)?.guest && !owner.isDestroyed())
+          owner.send(IPC_CHANNELS.browserEvent, {
+            type: "translate-hover",
+            id,
+          } satisfies BrowserEvent)
+      })
+      owner.on("before-input-event", onOption)
       const dispose = () => {
+        owner.off("before-input-event", onOption)
         this.hosts.delete(owner)
         owner.off("destroyed", dispose)
         owner.off("did-start-navigation", navigate)
@@ -305,7 +373,7 @@ export class SidebarBrowser {
       throw Error("Invalid browser request")
     }
     const targetSession = profile(request.space)
-    const operation = this.captureCookieOperation(
+    const operation = this.captureTabOperation(
       owner,
       request.id,
       request.space,
@@ -343,7 +411,7 @@ export class SidebarBrowser {
       error: this.text("The page changed. Please try again."),
     })
     const targetSession = profile(request.space)
-    const operation = this.captureCookieOperation(
+    const operation = this.captureTabOperation(
       owner,
       request.id,
       request.space,
@@ -411,17 +479,80 @@ export class SidebarBrowser {
       }
     }
   }
-  // Bind a cookie operation to the currently active tab, its Space
-  // session, the actual guest and its URL, the activation generation and
-  // the navigation generation. Switching away (even back to the same
-  // tab/URL), navigating, or destroying any party invalidates it.
-  private captureCookieOperation(
+  async translatePage(
+    owner: WebContents,
+    request: BrowserTranslationRequest,
+    source: string,
+    target: string
+  ): Promise<TranslationStatus> {
+    const { space, id, token, action } = request
+    if (BrowserWindow.fromWebContents(owner)?.webContents !== owner)
+      return { ok: false, error: "invalid" }
+    if (action === "stop") {
+      // The old tab may have become inactive while inference was running.
+      const tab = this.hosts.get(owner)?.tabs.get(id)
+      if (tab?.space === space && tab.guest && !tab.guest.isDestroyed())
+        await runPageScript(tab.guest, { action, token })
+      return { ok: true }
+    }
+    const operation = this.captureTabOperation(owner, id, space, profile(space))
+    if (!operation || browserUrl(request.url) !== operation.url.href)
+      return { ok: false, error: "invalid" }
+    const item = await runPageScript(operation.guest, {
+      action,
+      token,
+      loadingLabel: this.text("Translating…"),
+    })
+    if (!operation.isCurrent()) return { ok: false, error: "invalid" }
+    if (item === null) return { ok: true }
+    if (!item || typeof item !== "object") return { ok: false, error: "failed" }
+    const { id: paragraph, text } = item as Record<string, unknown>
+    if (typeof paragraph !== "number" || !Number.isSafeInteger(paragraph))
+      return { ok: false, error: "failed" }
+    let applied = false
+    try {
+      if (typeof text !== "string" || !text.trim() || text.length > 50000)
+        return { ok: false, error: "failed" }
+      const result = await translateLocal({
+        source,
+        target,
+        text,
+        download: false,
+      })
+      if (!result.ok) return result
+      if (!operation.isCurrent()) return { ok: false, error: "invalid" }
+      if (!result.text.trim()) return { ok: false, error: "failed" }
+      applied =
+        (await runPageScript(operation.guest, {
+          action: "apply",
+          token,
+          id: paragraph,
+          text: result.text,
+          target,
+        })) === true
+    } finally {
+      if (!applied && operation.isCurrent()) {
+        await runPageScript(operation.guest, {
+          action: "discard",
+          token,
+          id: paragraph,
+        }).catch(() => {})
+      }
+    }
+    return { ok: true }
+  }
+  // Bind an operation to the currently active tab, its Space session, the
+  // actual guest and its URL, the activation generation and the navigation
+  // generation. Switching away (even back to the same tab/URL), navigating,
+  // or destroying any party invalidates it.
+  private captureTabOperation(
     owner: WebContents,
     id: string,
     space: string,
     targetSession: Session
   ): {
     url: URL
+    guest: WebContents
     isCurrent: () => boolean
     reloadIfUnchanged: () => void
   } | null {
@@ -461,6 +592,7 @@ export class SidebarBrowser {
     }
     return {
       url,
+      guest,
       isCurrent,
       reloadIfUnchanged: () => {
         if (!isCurrent()) return
@@ -579,6 +711,10 @@ export class SidebarBrowser {
     wc.on("did-navigate-in-page", tab.report)
     wc.on("page-title-updated", tab.report)
     wc.on("did-stop-loading", tab.report)
+    wc.on(
+      "before-input-event",
+      optionTap(() => send({ type: "translate-hover", id }))
+    )
     wc.on("before-input-event", (event, input) => {
       if (
         input.type === "keyDown" &&

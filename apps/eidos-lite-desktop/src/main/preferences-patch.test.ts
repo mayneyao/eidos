@@ -15,6 +15,25 @@ describe("Eidos Lite preference IPC patch", () => {
     })
     expect(() => eidosLitePreferencesPatch({ agentFirst: "false" })).toThrow()
   })
+  it("restricts language packs to supported translation languages", () => {
+    const pair = { translationSource: "ja", translationTarget: "en" }
+    expect(eidosLitePreferencesPatch(pair)).toEqual(pair)
+    expect(() =>
+      eidosLitePreferencesPatch({ translationTarget: "../zh" })
+    ).toThrow()
+  })
+  it("only accepts boolean experimental translation preferences", () => {
+    for (const experimentalTranslation of [true, false]) {
+      expect(eidosLitePreferencesPatch({ experimentalTranslation })).toEqual({
+        experimentalTranslation,
+      })
+    }
+    for (const experimentalTranslation of [null, "true", 1]) {
+      expect(() =>
+        eidosLitePreferencesPatch({ experimentalTranslation })
+      ).toThrow("Invalid experimental translation preference")
+    }
+  })
   it("ignores the removed runtime backend preference", () => {
     expect(eidosLitePreferencesPatch({ runtimeBackend: "js" })).toEqual({})
     expect(eidosLitePreferencesPatch({ runtimeBackend: "rust" })).toEqual({})
@@ -96,6 +115,7 @@ describe("Eidos Lite preference IPC patch", () => {
       keyboardShortcuts: DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS,
       automaticUpdates: false,
       defaultSpaceLocation: "/Users/example/Spaces",
+      experimentalTranslation: true,
     }
 
     expect(eidosLitePreferencesPatch(patch)).toEqual(patch)

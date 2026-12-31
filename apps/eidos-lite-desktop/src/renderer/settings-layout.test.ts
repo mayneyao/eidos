@@ -49,8 +49,14 @@ describe("Settings responsive layout", () => {
       "models",
       "account-sync",
       "devices",
+      "experimental",
       "about",
     ])
+    expect(settings).toContain('id="settings-experimental"')
+    expect(settings).toContain("SETTINGS.experimentalTranslation.id")
+    expect(settings).toContain("experimentalTranslation:")
+    expect(settings).not.toContain("runtimeBackend")
+    expect(settings).not.toContain('value="js"')
     expect(settings).toContain('t("General")')
     expect(settings).not.toContain('id: "spaces"')
     expect(settings).not.toContain("Automatic versions")

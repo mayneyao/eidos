@@ -4,6 +4,8 @@ import { expect, it, vi } from "vitest"
 import { prepareBrowserGuest, attachBrowserGuest } from "./browser-guest"
 import type { BrowserCookieImportService } from "./browser-cookie-import-service"
 import { SidebarBrowser } from "./sidebar-browser"
+import { translateLocal } from "./translation/service"
+vi.mock("./translation/service", () => ({ translateLocal: vi.fn() }))
 const fake = vi.hoisted(() => ({
   partition: vi.fn(),
   popup: vi.fn(),
@@ -508,5 +510,121 @@ it("binds cookie operations to the active tab generation and surfaces clear fail
   })
   expect(fake.clearStorageData.mock.calls).toHaveLength(storageCalls)
   expect(reload).not.toHaveBeenCalled()
+  owner.emit("destroyed")
+})
+
+it("translates locally without downloading and rejects stale page writes", async () => {
+  const owner = Object.assign(new EventEmitter(), {
+    send: vi.fn(),
+    isDestroyed: () => false,
+    getZoomFactor: () => 1,
+  }) as unknown as WebContents
+  const manager = new SidebarBrowser((s) => s, vi.fn())
+  const url = "https://example.com/article"
+  let currentUrl = url
+  const executeJavaScriptInIsolatedWorld = vi.fn(
+    async (
+      _worldId: number,
+      _scripts: { code: string }[],
+      _userGesture?: boolean
+    ) =>
+      _scripts[0]?.code.includes('"action":"next"')
+        ? { id: 1, text: "Hello" }
+        : true
+  )
+  manager.command(owner, {
+    action: "mount",
+    id: "tab-1",
+    space: "alpha",
+    url,
+    ticket: "tr1",
+  })
+  manager.command(owner, {
+    action: "activate",
+    id: "tab-1",
+    space: "alpha",
+    chat: false,
+  })
+  const prefs: WebPreferences = {}
+  expect(prepareBrowserGuest(owner, prefs, url, "lite-ticket-tr1")).toBe(true)
+  const guest = Object.assign(new EventEmitter(), {
+    hostWebContents: owner,
+    session: fake.profile,
+    getType: () => "webview",
+    isDestroyed: () => false,
+    getURL: () => currentUrl,
+    getTitle: () => "Article",
+    close: vi.fn(),
+    reload: vi.fn(),
+    loadURL: vi.fn(async (next: string) => {
+      currentUrl = next
+    }),
+    executeJavaScriptInIsolatedWorld,
+    setWindowOpenHandler: vi.fn(),
+    isLoadingMainFrame: () => false,
+    navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+  })
+  app.emit("web-contents-created", {}, guest)
+  expect(attachBrowserGuest(guest as unknown as WebContents)).toBe(true)
+  const request = {
+    space: "alpha",
+    id: "tab-1",
+    url,
+    action: "next" as const,
+    token: "abc",
+  }
+  const tap = { key: "Alt", code: "AltLeft", type: "keyDown", alt: true }
+  const release = { ...tap, type: "keyUp", alt: false }
+  const send = vi.mocked(owner.send)
+  send.mockClear()
+  guest.emit("before-input-event", {}, tap)
+  guest.emit("before-input-event", {}, { ...tap, key: "e", code: "KeyE" })
+  guest.emit("before-input-event", {}, release)
+  expect(send).not.toHaveBeenCalled()
+  for (const receiver of [guest, owner]) {
+    receiver.emit("before-input-event", {}, tap)
+    receiver.emit("before-input-event", {}, release)
+    expect(send).toHaveBeenCalledWith(expect.any(String), {
+      type: "translate-hover",
+      id: "tab-1",
+    })
+    send.mockClear()
+  }
+  const run = () => manager.translatePage(owner, request, "en", "zh")
+  expect(
+    await manager.translatePage(
+      owner,
+      { ...request, url: "https://example.org/" },
+      "en",
+      "zh"
+    )
+  ).toEqual({ ok: false, error: "invalid" })
+  expect(executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled()
+  vi.mocked(translateLocal).mockResolvedValueOnce({ ok: true, text: "你好" })
+  await expect(run()).resolves.toEqual({ ok: true })
+  expect(translateLocal).toHaveBeenCalledWith({
+    source: "en",
+    target: "zh",
+    text: "Hello",
+    download: false,
+  })
+  expect(executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(2)
+  expect(
+    executeJavaScriptInIsolatedWorld.mock.calls[1]?.[1][0]?.code
+  ).toContain("你好")
+  expect(
+    executeJavaScriptInIsolatedWorld.mock.calls[0]?.[1][0]?.code
+  ).toContain("Translating…")
+  vi.mocked(translateLocal).mockResolvedValueOnce({ ok: false, error: "busy" })
+  expect(await run()).toEqual({ ok: false, error: "busy" })
+  expect(
+    executeJavaScriptInIsolatedWorld.mock.calls[3]?.[1][0]?.code
+  ).toContain('"action":"discard"')
+  vi.mocked(translateLocal).mockImplementationOnce(async () => {
+    currentUrl = "https://example.org/new"
+    return { ok: true, text: "stale" }
+  })
+  await expect(run()).resolves.toEqual({ ok: false, error: "invalid" })
+  expect(executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(5)
   owner.emit("destroyed")
 })

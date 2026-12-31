@@ -3,6 +3,8 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { it, expect, vi } from "vitest"
 import { SidebarBrowser } from "./sidebar-browser"
+import type { TranslationStatus } from "../shared/translation"
+import { TranslationProvider } from "./translation"
 
 it("keeps the same guest under dialogs, when switching tabs and when reusing a preview", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
@@ -402,6 +404,100 @@ it("resets clear confirmation on page switch and suppresses the stale clear resu
       resolveClear?.({ ok: true, domain: "example.com", clearedCount: 2 })
     )
     expect(host.querySelector(".browser-session-notice")).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+it("translates on Option only over an enabled browser and routes missing packs to settings", async () => {
+  let onEvent: (event: {
+    type: "translate-hover"
+    id: string
+  }) => void = () => {}
+  const tap = () =>
+    act(async () => onEvent({ type: "translate-hover", id: "tab-1" }))
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const browserCommand = vi.fn(async (_cmd: unknown) => {})
+  const browserTranslation = vi.fn(
+    async (_request: { token: string }): Promise<TranslationStatus> => ({
+      ok: true,
+    })
+  )
+  vi.stubGlobal("eidosLite", {
+    browserCommand,
+    browserTranslation,
+    openSettings: vi.fn(async () => {}),
+    onBrowserEvent: (cb: typeof onEvent) => {
+      onEvent = cb
+      return () => {}
+    },
+    onHtmlPreviewPointerDown: () => () => {},
+    listBrowserExternalProfiles: vi.fn(async () => ({
+      ok: true as const,
+      profiles: [],
+    })),
+  })
+  const host = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(host)
+  const render = (enabled: boolean) =>
+    act(async () =>
+      root.render(
+        <TranslationProvider value={enabled ? "en:zh" : ""}>
+          <SidebarBrowser
+            active
+            space="space-1"
+            id="tab-1"
+            url="https://example.com/article"
+            open={() => {}}
+            update={() => {}}
+          />
+        </TranslationProvider>
+      )
+    )
+  const button = () =>
+    host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Translate this page"]'
+    )
+  try {
+    await render(false)
+    expect(button()).toBeNull()
+    await render(true)
+    expect(button()).toBeNull()
+    await tap()
+    expect(browserTranslation).not.toHaveBeenCalled()
+    const surface = host.querySelector(".browser-surface")!
+    vi.spyOn(surface, "matches").mockImplementation(
+      (selector) => selector === ":hover"
+    )
+    await tap()
+    expect(browserTranslation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "next",
+        url: "https://example.com/article",
+        space: "space-1",
+        id: "tab-1",
+      })
+    )
+    expect(browserTranslation).toHaveBeenCalledTimes(1)
+    browserTranslation.mockResolvedValueOnce({
+      ok: false,
+      error: "download-required",
+    })
+    await tap()
+    expect(host.textContent).toContain("Download the language pack in Settings")
+    await act(async () =>
+      Array.from(host.querySelectorAll("button"))
+        .find((el) => el.textContent === "Settings")!
+        .click()
+    )
+    expect(window.eidosLite.openSettings).toHaveBeenCalledWith("experimental")
+    await tap()
+    await render(false)
+    expect(browserTranslation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "stop" })
+    )
   } finally {
     await act(async () => root.unmount())
     host.remove()

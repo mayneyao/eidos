@@ -470,6 +470,39 @@ describe("Settings search through original controls", () => {
     }
   )
 
+  it("finds and saves the experimental local translation switch off by default", async () => {
+    await mount()
+    const selector =
+      '[data-setting-id="experimental.local-translation"] [role="switch"]'
+    const original = host.querySelector<HTMLButtonElement>(selector)!
+    expect(original).not.toBeNull()
+    expect(original.getAttribute("aria-checked")).toBe("false")
+    expect(host.textContent).toContain(
+      "In the sidebar browser, hover over a paragraph and press Option (Alt) to show or hide its translation."
+    )
+    for (const alias of ["sidebar browser", "侧边栏浏览器"]) {
+      await search(alias)
+      expect(host.querySelector('[role="option"] strong')?.textContent).toBe(
+        "Local translation"
+      )
+    }
+    await search("local translation")
+    await key("Enter")
+    expect(window.location.hash).toBe("#/settings/experimental")
+    expect(document.activeElement).toBe(original)
+    await act(async () => original.click())
+    expect(api.updatePreferences).toHaveBeenCalledWith({
+      experimentalTranslation: true,
+    })
+    expect(original.getAttribute("aria-checked")).toBe("true")
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await mount()
+    expect(host.querySelector(selector)?.getAttribute("aria-checked")).toBe(
+      "true"
+    )
+  })
+
   it("focuses the existing Files select, saves through its handler and reads back on reopening", async () => {
     await mount()
     const original = host.querySelector<HTMLSelectElement>(

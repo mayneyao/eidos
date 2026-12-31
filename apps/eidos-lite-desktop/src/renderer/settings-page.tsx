@@ -23,6 +23,7 @@ import {
   ExternalLink,
   FolderOpen,
   FileText,
+  FlaskConical,
   Info,
   Keyboard,
   LogIn,
@@ -69,6 +70,10 @@ import { SettingsSearch, isSettingsSearchShortcut } from "./settings-search"
 import { focusSetting } from "./settings-navigation"
 import { SettingsSidebarResizer } from "./settings-sidebar-resizer"
 import { SpaceScopedFileEditors } from "./space-file-editor-settings"
+import {
+  TranslationSettings,
+  type TranslationPreferences,
+} from "./translation-settings"
 
 const APPEARANCE_OPTIONS: Array<{
   value: EidosLiteAppearance
@@ -108,6 +113,7 @@ const PAGE_ICONS = {
   "account-sync": UserRound,
   files: FileText,
   shortcuts: Keyboard,
+  experimental: FlaskConical,
   about: Info,
 }
 
@@ -330,8 +336,14 @@ export function SettingsPage() {
         platform: appInfo?.platform ?? "unknown",
         builtInPlugins: preferences.builtInPlugins,
         fileEditorGroups,
+        experimentalTranslation: preferences.experimentalTranslation === true,
       }),
-    [appInfo?.platform, preferences.builtInPlugins, fileEditorGroups]
+    [
+      appInfo?.platform,
+      preferences.builtInPlugins,
+      preferences.experimentalTranslation,
+      fileEditorGroups,
+    ]
   )
 
   const currentAssociations =
@@ -366,6 +378,13 @@ export function SettingsPage() {
       }
     },
     [preferences]
+  )
+
+  const updateTranslationPreferences = useCallback(
+    async (patch: TranslationPreferences) => {
+      await updatePreferences(patch)
+    },
+    [updatePreferences]
   )
 
   const chooseSpaceLocation = useCallback(async () => {
@@ -1588,6 +1607,46 @@ export function SettingsPage() {
                   void updatePreferences({ keyboardShortcuts })
                 }
               />
+            </section>
+
+            <section
+              aria-labelledby="settings-experimental"
+              hidden={activePage !== "experimental"}
+            >
+              <h2 id="settings-experimental">{t("Experimental")}</h2>
+              <div className="settings-group settings-translation">
+                <div
+                  className="settings-row"
+                  {...settingTarget(SETTINGS.experimentalTranslation.id)}
+                >
+                  <div className="settings-row-copy">
+                    <strong>{t(SETTINGS.experimentalTranslation.title)}</strong>
+                    <small>{t(SETTINGS.experimentalTranslation.summary)}</small>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    className="settings-switch"
+                    aria-label={t(SETTINGS.experimentalTranslation.title)}
+                    aria-checked={preferences.experimentalTranslation === true}
+                    onClick={() =>
+                      void updatePreferences({
+                        experimentalTranslation:
+                          preferences.experimentalTranslation !== true,
+                      })
+                    }
+                  >
+                    <span />
+                  </button>
+                </div>
+                {preferences.experimentalTranslation === true ? (
+                  <TranslationSettings
+                    translationSource={preferences.translationSource}
+                    translationTarget={preferences.translationTarget}
+                    onChange={updateTranslationPreferences}
+                  />
+                ) : null}
+              </div>
             </section>
 
             <section

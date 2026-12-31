@@ -20,6 +20,7 @@ import {
   type BrowserSessionNotice,
 } from "./browser-session-menu"
 import { useEidosLiteI18n } from "./i18n"
+import { useTranslation } from "./translation"
 import "./sidebar-browser.css"
 
 type Props = {
@@ -36,6 +37,7 @@ type Props = {
 export function SidebarBrowser(props: Props) {
   const { space, id, share } = props
   const { t } = useEidosLiteI18n()
+  const languagePair = useTranslation()
   const currentTitle = useRef("")
   const request = useRef(props.request)
   const latest = useRef(props)
@@ -46,7 +48,10 @@ export function SidebarBrowser(props: Props) {
   const [state, setState] = useState<Extract<BrowserEvent, { type: "state" }>>()
   const [error, setError] = useState("")
   const [notice, setNotice] = useState<BrowserSessionNotice | null>(null)
+  const translateHover = useRef<() => void>(() => {})
+  const [needsModel, setNeedsModel] = useState(false)
   const url = state?.page.url || props.url || ""
+
   const chat = !!share
   const ready = !!url
   useEffect(() => {
@@ -54,6 +59,45 @@ export function SidebarBrowser(props: Props) {
     const timer = window.setTimeout(() => setNotice(null), 6000)
     return () => window.clearTimeout(timer)
   }, [notice])
+  const canTranslate =
+    !!languagePair && !!url && props.active && !state?.loading && !state?.error
+  useLayoutEffect(() => {
+    setNeedsModel(false)
+    if (!canTranslate) return
+    const request = { space, id, url, token: crypto.randomUUID() }
+    let stopped = false
+    let started = false
+    translateHover.current = () => {
+      if (!surface.current?.matches(":hover")) return
+      started = true
+      setNeedsModel(false)
+      setError("")
+      void window.eidosLite
+        .browserTranslation({ ...request, action: "next" })
+        .then((result) => {
+          if (stopped || result.ok) return
+          if (result.error === "download-required") {
+            setNeedsModel(true)
+            void window.eidosLite
+              .browserTranslation({ ...request, action: "stop" })
+              .catch(() => {})
+          } else if (result.error !== "invalid") {
+            setError(t("Translation failed. Try again."))
+          }
+        })
+        .catch(() => {
+          if (!stopped) setError(t("Translation failed. Try again."))
+        })
+    }
+    return () => {
+      stopped = true
+      translateHover.current = () => {}
+      if (started)
+        void window.eidosLite
+          .browserTranslation({ ...request, action: "stop" })
+          .catch(() => {})
+    }
+  }, [canTranslate, languagePair, space, id, url, t])
   function fail() {
     setError(t("Page unavailable"))
   }
@@ -89,6 +133,9 @@ export function SidebarBrowser(props: Props) {
           setState(event)
           break
         }
+        case "translate-hover":
+          translateHover.current()
+          break
         case "address":
           focus()
           break
@@ -283,6 +330,32 @@ export function SidebarBrowser(props: Props) {
           <ExternalLink />
         </button>
       </form>
+      {needsModel && (
+        <div role="status" className="browser-session-notice">
+          <span>
+            {t(
+              "Download the language pack in Settings to translate this page."
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setNeedsModel(false)
+              void window.eidosLite.openSettings("experimental")
+            }}
+          >
+            {t("Settings")}
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("Close")}
+            onClick={() => setNeedsModel(false)}
+          >
+            <X />
+          </button>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       {notice && (
         <div className="browser-session-notice" role="status">

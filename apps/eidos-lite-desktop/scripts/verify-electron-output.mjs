@@ -61,6 +61,7 @@ const fixedFiles = new Set([
   "site-link-preload.cjs",
   "runtime-worker.js",
   "pite-worker.js",
+  "translation-worker.js",
 ])
 const chunkNames = [
   "application",
@@ -71,6 +72,7 @@ const chunkNames = [
   "dist",
   "encrypted-staging-smoke",
   "i18n",
+  "inference",
   "manifest",
   "logging",
   "package",

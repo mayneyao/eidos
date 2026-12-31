@@ -13,6 +13,7 @@ const catalog = settingsCatalog({
   platform: "darwin",
   builtInPlugins: { terminal: false, agent: true },
   fileEditorGroups: [],
+  experimentalTranslation: true,
 })
 
 describe("settings catalog", () => {
@@ -33,6 +34,13 @@ describe("settings catalog", () => {
     ["自定义服务器", SETTINGS.customServers.id],
     ["快速打开", "shortcuts.quick-open"],
     ["startup update", SETTINGS.startupUpdates.id],
+    ["本地翻译", SETTINGS.experimentalTranslation.id],
+    ["TinyTranslate", SETTINGS.experimentalTranslation.id],
+    ["offline translation", SETTINGS.translationPack.id],
+    ["语言包", SETTINGS.translationPack.id],
+    ["source language", SETTINGS.translationSource.id],
+    ["target language", SETTINGS.translationTarget.id],
+    ["download", SETTINGS.translationPack.id],
   ])("finds %s in titles, descriptions and bilingual aliases", (query, id) => {
     expect(searchSettings(catalog, query)[0]?.id).toBe(id)
   })
@@ -44,9 +52,20 @@ describe("settings catalog", () => {
     ["键盘快捷键", "shortcuts"],
     ["Account & Services", "account-sync"],
     ["账户与服务", "account-sync"],
+    ["Experimental", "experimental"],
+    ["实验性", "experimental"],
   ])("keeps %s searchable after shortening section names", (query, pageId) => {
     expect(searchSettings(catalog, query)[0]?.pageId).toBe(pageId)
   })
+
+  it.each(["sidebar browser", "侧边栏浏览器"])(
+    "shows one entry point for %s with translation enabled",
+    (query) => {
+      expect(
+        searchSettings(catalog, query).map((setting) => setting.id)
+      ).toEqual([SETTINGS.experimentalTranslation.id])
+    }
+  )
 
   it("requires every distinct token and has stable ordering", () => {
     expect(

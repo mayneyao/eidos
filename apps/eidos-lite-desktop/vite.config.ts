@@ -307,6 +307,7 @@ export default defineConfig(({ mode, command }) => {
             "src/runtime/runtime-worker.ts",
             "src/runtime/plugin-decoder-worker.ts",
             "src/runtime/graft-worker.ts",
+            "src/main/translation/translation-worker.ts",
           ],
           vite: {
             define: environmentDefine,

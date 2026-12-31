@@ -1,3 +1,4 @@
+import { isTranslationLanguage } from "../shared/translation"
 import {
   isEidosLiteLanguage,
   type EidosLitePreferences,
@@ -162,6 +163,20 @@ export function eidosLitePreferencesPatch(
       throw new Error("Invalid default Space location")
     }
     patch.defaultSpaceLocation = candidate.defaultSpaceLocation
+  }
+  for (const key of ["translationSource", "translationTarget"] as const) {
+    if (key in candidate) {
+      const value = candidate[key]
+      if (!isTranslationLanguage(value))
+        throw Error("Invalid translation language")
+      patch[key] = value
+    }
+  }
+  if ("experimentalTranslation" in candidate) {
+    if (typeof candidate.experimentalTranslation !== "boolean") {
+      throw new Error("Invalid experimental translation preference")
+    }
+    patch.experimentalTranslation = candidate.experimentalTranslation
   }
   return patch
 }
