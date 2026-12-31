@@ -1,3 +1,4 @@
+import { findSelectOption } from "./select-option-lookup"
 import { SelectOptionRows, type SaveOptions } from "./select-option-rows"
 import * as React from "react"
 import {
@@ -37,6 +38,7 @@ import {
   eidosFileGridPopupEditor,
 } from "./grid-editor-surface"
 import { roundedRect } from "./grid-cell-helper"
+import { useSelectOptionNavigation } from "./select-option-navigation"
 
 interface SelectCellProps {
   readonly kind: "select-cell"
@@ -86,10 +88,10 @@ function SelectEditor(props: SelectEditorProps) {
   const [createError, setCreateError] = React.useState(false)
   const canCreate = allowCreate && Boolean(onCreateOption)
 
-  const selectedOption = allowedValues.find(
-    (option) => option.id === selectedValue
-  )
-  const nextColorName = nextEidosFileOptionColor([...allowedValues])
+  const selectedOption =
+    selectedValue == null
+      ? undefined
+      : findSelectOption(allowedValues, selectedValue)
 
   const handleSave = React.useCallback(() => {
     if (readOnly) return
@@ -129,6 +131,13 @@ function SelectEditor(props: SelectEditorProps) {
     onFinishedEditing(optionId, allowedValues)
   }
 
+  const showCreateColor = canCreate && Boolean(searchValue.trim())
+  const nextColor = React.useMemo(
+    () =>
+      showCreateColor ? nextEidosFileOptionColor(allowedValues) : "default",
+    [allowedValues, showCreateColor]
+  )
+
   const handleCreate = async (rawName: string) => {
     const name = rawName.trim()
     if (
@@ -140,7 +149,11 @@ function SelectEditor(props: SelectEditorProps) {
     ) {
       return
     }
-    const option = { id: name, name, color: nextColorName }
+    const option = {
+      id: name,
+      name,
+      color: nextColor,
+    }
     const options = [...allowedValues, option]
     setCreating(true)
     setCreateError(false)
@@ -155,6 +168,14 @@ function SelectEditor(props: SelectEditorProps) {
       setCreating(false)
     }
   }
+  const navigation = useSelectOptionNavigation<SelectOption>({
+    options: allowedValues,
+    search: searchValue,
+    allowCreate: canCreate,
+    createValue: searchValue,
+    onSelectOption: (option) => handleSelect(option.id),
+    onCreate: () => void handleCreate(searchValue),
+  })
 
   return (
     <Popover open={open}>
@@ -177,7 +198,13 @@ function SelectEditor(props: SelectEditorProps) {
           className="max-h-[390px]"
           onKeyDown={handleKeyDown}
         >
-          <Command className="min-h-0 flex-1 rounded-none bg-transparent">
+          <Command
+            shouldFilter={false}
+            disablePointerSelection
+            value={navigation.commandValue}
+            onKeyDown={navigation.handleKeyDown}
+            className="min-h-0 flex-1 rounded-none bg-transparent"
+          >
             <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 border-b border-border/60 px-2 py-1 [&_[cmdk-input-wrapper]]:min-w-16 [&_[cmdk-input-wrapper]]:flex-1 [&_[cmdk-input-wrapper]]:border-0 [&_[cmdk-input-wrapper]_svg]:hidden [&_[cmdk-input]]:h-7">
               {selectedOption && (
                 <button
@@ -227,11 +254,45 @@ function SelectEditor(props: SelectEditorProps) {
                 }
                 className="p-1 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-[29px] [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:px-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-muted-foreground"
               >
+                {navigation.createVisible && (
+                  <CommandItem
+                    key={searchValue}
+                    value={searchValue}
+                    autoFocus
+                    disabled={creating}
+                    onMouseEnter={navigation.activateCreate}
+                    onSelect={() => {
+                      navigation.activateCreate()
+                      void handleCreate(searchValue)
+                    }}
+                    className="mt-0.5 flex cursor-pointer items-center gap-2 rounded px-2 py-1.5"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: eidosFileOptionColor(
+                          nextColor,
+                          themeName === "dark" ? "dark" : "light"
+                        ),
+                      }}
+                    />
+                    <span className="flex-1 truncate text-sm">
+                      {t('Create "{value}"', { value: searchValue })}
+                    </span>
+                  </CommandItem>
+                )}
                 <SelectOptionRows
                   options={allowedValues}
+                  filteredOptions={navigation.filteredOptions}
                   selected={selectedValue ? [selectedValue] : []}
                   theme={themeName === "dark" ? "dark" : "light"}
                   onSelect={handleSelect}
+                  activeOptionIndex={navigation.activeOptionIndex}
+                  activeOptionId={navigation.activeOptionId}
+                  activeCreate={navigation.createActive}
+                  onActivateOption={navigation.activateOption}
+                  resetScrollKey={searchValue}
+                  leadingContent={navigation.createVisible}
                   onSave={
                     !readOnly && canCreate && onCreateOption
                       ? async (options, changes, confirmed) => {
@@ -246,36 +307,6 @@ function SelectEditor(props: SelectEditorProps) {
                       : undefined
                   }
                 />
-
-                {canCreate &&
-                  Boolean(searchValue.trim().length) &&
-                  allowedValues.findIndex(
-                    (item) => item.name === searchValue.trim()
-                  ) === -1 && (
-                    <CommandItem
-                      key={searchValue}
-                      value={searchValue}
-                      autoFocus
-                      disabled={creating}
-                      onSelect={() => {
-                        void handleCreate(searchValue)
-                      }}
-                      className="mt-0.5 flex cursor-pointer items-center gap-2 rounded px-2 py-1.5"
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{
-                          backgroundColor: eidosFileOptionColor(
-                            nextColorName,
-                            themeName === "dark" ? "dark" : "light"
-                          ),
-                        }}
-                      />
-                      <span className="flex-1 truncate text-sm">
-                        {t('Create "{value}"', { value: searchValue })}
-                      </span>
-                    </CommandItem>
-                  )}
               </CommandGroup>
             </CommandList>
           </Command>
@@ -341,13 +372,13 @@ const renderer: CustomRenderer<SelectCell> = {
   draw: (args, cell) => {
     const { ctx, theme, rect } = args
     const { value, allowedValues } = cell.data
-    const displayValue =
-      allowedValues.find((t) => t.id === value)?.name ?? value ?? ""
     if (!value) {
       return true
     }
     const currentTheme = (theme as any).name
-    const colorName = allowedValues.find((t) => t.id === value)?.color
+    const option = findSelectOption(allowedValues, value)
+    const displayValue = option?.name ?? value
+    const colorName = option?.color
     const color = eidosFileOptionColor(
       colorName ?? "default",
       currentTheme === "dark" ? "dark" : "light"

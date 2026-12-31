@@ -105,6 +105,23 @@ export function eidosFileGridSelectOptions(
   }))
 }
 
+// Field edits replace the options array. Reuse the projection while scrolling
+// without keeping old schemas alive or sharing the public helper's result.
+const gridCatalogs = new WeakMap<
+  readonly unknown[],
+  readonly EidosFileGridSelectOption[]
+>()
+
+function gridCatalog(field: EidosFileFieldInfo) {
+  const source = field.property?.options
+  if (!Array.isArray(source)) return []
+  const cached = gridCatalogs.get(source)
+  if (cached) return cached
+  const options = eidosFileGridSelectOptions(field)
+  gridCatalogs.set(source, options)
+  return options
+}
+
 function relationGridCell(
   field: EidosFileFieldInfo,
   ids: readonly string[],
@@ -276,7 +293,7 @@ export function eidosFileValueToGridCell(
       data: {
         kind: "select-cell",
         value: selected,
-        allowedValues: eidosFileGridSelectOptions(field),
+        allowedValues: gridCatalog(field),
         allowCreate: false,
         readonly,
       },
@@ -294,7 +311,7 @@ export function eidosFileValueToGridCell(
       data: {
         kind: "multi-select-cell",
         values,
-        allowedValues: eidosFileGridSelectOptions(field),
+        allowedValues: gridCatalog(field),
         allowCreate: false,
         readonly,
       },

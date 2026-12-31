@@ -1,3 +1,4 @@
+import { findSelectOption } from "./select-option-lookup"
 import { SelectOptionRows, type SaveOptions } from "./select-option-rows"
 import * as React from "react"
 import {
@@ -40,6 +41,7 @@ import {
   eidosFileGridPopupEditor,
 } from "./grid-editor-surface"
 import { roundedRect } from "./grid-cell-helper"
+import { useSelectOptionNavigation } from "./select-option-navigation"
 
 interface MultiSelectCellProps {
   readonly kind: "multi-select-cell"
@@ -71,22 +73,10 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
   const themeName = (theme as any).name
   const inputRef = React.useRef<HTMLInputElement>(null)
 
-  const allowedValuesMap = React.useMemo(
-    () =>
-      allowedValues.reduce(
-        (res, option) => {
-          res[option.id] = option
-          return res
-        },
-        {} as Record<string, SelectOption>
-      ),
-    [allowedValues]
-  )
   const currentOptions = selectedValues
-    .map((optionId) => allowedValuesMap[optionId])
-    .filter(Boolean)
+    .map((optionId) => findSelectOption(allowedValues, optionId))
+    .filter((option) => option !== undefined)
 
-  const [currentSelect, setCurrentSelect] = React.useState("")
   const setNewValues = (
     newValues: string[],
     nextAllowedValues: readonly SelectOption[] = allowedValues
@@ -122,6 +112,13 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
   const [createError, setCreateError] = React.useState(false)
   const canCreate = allowCreate && Boolean(onCreateOption)
 
+  const showCreateColor = canCreate && Boolean(inputValue.trim())
+  const nextColor = React.useMemo(
+    () =>
+      showCreateColor ? nextEidosFileOptionColor(allowedValues) : "default",
+    [allowedValues, showCreateColor]
+  )
+
   const handleCreate = async (rawName: string) => {
     const name = rawName.trim()
     if (
@@ -136,7 +133,7 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
     const option = {
       id: name,
       name,
-      color: nextEidosFileOptionColor(allowedValues),
+      color: nextColor,
     }
     const nextAllowedValues = [...allowedValues, option]
     setCreating(true)
@@ -178,20 +175,15 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
       onFinishedEditing(undefined, [0, 0])
       return
     }
-    if (e.key === "Enter") {
-      e.stopPropagation()
-      const currentOptionId = allowedValues.find(
-        (option) => option.name == currentSelect
-      )?.id
-      if (currentOptionId) {
-        handleSelect(currentOptionId)
-        setInputValue("")
-      } else {
-        if (!canCreate || !inputValue.trim().length) return
-        void handleCreate(inputValue)
-      }
-    }
   }
+  const navigation = useSelectOptionNavigation<SelectOption>({
+    options: allowedValues,
+    search: inputValue,
+    allowCreate: canCreate,
+    createValue: inputValue,
+    onSelectOption: (option) => handleSelect(option.id),
+    onCreate: () => void handleCreate(inputValue),
+  })
 
   return (
     <Popover open={open}>
@@ -218,8 +210,10 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
           onKeyDown={finishByTab}
         >
           <Command
-            value={currentSelect}
-            onValueChange={setCurrentSelect}
+            shouldFilter={false}
+            disablePointerSelection
+            value={navigation.commandValue}
+            onKeyDown={navigation.handleKeyDown}
             className="min-h-0 flex-1 rounded-none bg-transparent"
           >
             <div className="flex min-h-9 w-full shrink-0 border-b border-border/60 bg-transparent px-2 py-1 text-sm outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50">
@@ -274,11 +268,42 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
                 }
                 className="p-1 [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-[29px] [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:px-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-muted-foreground"
               >
+                {navigation.createVisible && (
+                  <CommandItem
+                    key={inputValue}
+                    value={inputValue}
+                    className="flex items-center gap-2"
+                    autoFocus
+                    disabled={creating}
+                    onMouseEnter={navigation.activateCreate}
+                    onSelect={() => {
+                      navigation.activateCreate()
+                      void handleCreate(inputValue)
+                    }}
+                  >
+                    <span>{t("Create")}</span>
+                    <SelectOptionItem
+                      theme={themeName}
+                      option={{
+                        id: inputValue,
+                        name: inputValue,
+                        color: nextColor,
+                      }}
+                    />
+                  </CommandItem>
+                )}
                 <SelectOptionRows
                   options={allowedValues}
+                  filteredOptions={navigation.filteredOptions}
                   selected={selectedValues}
                   theme={themeName === "dark" ? "dark" : "light"}
                   onSelect={handleSelect}
+                  activeOptionIndex={navigation.activeOptionIndex}
+                  activeOptionId={navigation.activeOptionId}
+                  activeCreate={navigation.createActive}
+                  onActivateOption={navigation.activateOption}
+                  resetScrollKey={inputValue}
+                  leadingContent={navigation.createVisible}
                   onSave={
                     !readOnly && canCreate && onCreateOption
                       ? async (options, changes, confirmed) => {
@@ -295,32 +320,6 @@ export const Editor: ProvideEditorComponent<MultiSelectCell> = (p) => {
                       : undefined
                   }
                 />
-                {canCreate &&
-                  Boolean(inputValue.trim().length) &&
-                  allowedValues.findIndex(
-                    (item) => item.name === inputValue.trim()
-                  ) === -1 && (
-                    <CommandItem
-                      key={inputValue}
-                      value={inputValue}
-                      className="flex items-center gap-2"
-                      autoFocus
-                      disabled={creating}
-                      onSelect={() => {
-                        void handleCreate(inputValue)
-                      }}
-                    >
-                      <span>{t("Create")}</span>
-                      <SelectOptionItem
-                        theme={themeName}
-                        option={{
-                          id: inputValue,
-                          name: inputValue,
-                          color: nextEidosFileOptionColor([...allowedValues]),
-                        }}
-                      />
-                    </CommandItem>
-                  )}
               </CommandGroup>
             </CommandList>
             {createError && (
@@ -375,7 +374,7 @@ const renderer: CustomRenderer<MultiSelectCell> = {
     {
       let x = drawArea.x
       for (const optionId of values!) {
-        const option = allowedValues.find((t) => t.id === optionId)
+        const option = findSelectOption(allowedValues, optionId)
         const name = option?.name ?? optionId ?? ""
         const width = measureTextCached(name, ctx).width + innerPad * 2
         if (
@@ -397,7 +396,7 @@ const renderer: CustomRenderer<MultiSelectCell> = {
       (drawArea.height - rowsUsed * tagHeight - (rowsUsed - 1) * innerPad) / 2
     let row = 1
     for (const optionId of values!) {
-      const option = allowedValues.find((t) => t.id === optionId)
+      const option = findSelectOption(allowedValues, optionId)
       const colorName = option?.color
       const color = eidosFileOptionColor(
         colorName ?? "default",
