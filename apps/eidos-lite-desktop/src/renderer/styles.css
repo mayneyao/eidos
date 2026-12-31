@@ -2286,6 +2286,20 @@ body {
   padding-right: calc(var(--window-controls-overlay-width) + 1.5rem);
 }
 
+.settings-shell[data-platform="win32"] .settings-sidebar {
+  padding-top: max(0px, calc((var(--window-titlebar-height) - 2rem) / 2));
+}
+
+.settings-shell[data-platform="win32"] .settings-sidebar-titlebar {
+  display: none;
+}
+
+.settings-shell[data-platform="win32"] .settings-search-field {
+  height: min(2rem, var(--window-titlebar-height));
+  min-height: 0;
+  padding-block: 0;
+}
+
 .space-sidebar {
   position: relative;
   z-index: 45;
