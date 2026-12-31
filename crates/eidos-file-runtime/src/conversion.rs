@@ -131,6 +131,17 @@ fn has_policy(policies: &[String], name: &str) -> bool {
     policies.iter().any(|p| p == name)
 }
 
+/// Splits a Text value into Multi-select option names (spec §12.3 / TS
+/// `eidosFileTextMultiSelectChoices`): a JSON array of strings reads as
+/// its ordered choices; every other text — malformed JSON, a non-string
+/// or mixed array, commas — stays one choice, never split or coerced.
+fn text_multi_select_choices(text: &str) -> Vec<String> {
+    // `Vec<String>` parsing succeeds exactly for a JSON array of strings;
+    // every other text (malformed, non-array, mixed/non-string items)
+    // falls back to the whole text as one choice.
+    serde_json::from_str::<Vec<String>>(text).unwrap_or_else(|_| vec![text.to_string()])
+}
+
 fn convert_single_value(
     value: &SqlValue,
     from: FieldType,
@@ -369,11 +380,36 @@ fn convert_single_value(
             }
             _ => Err("Invalid Datetime value".into()),
         },
-        (FieldType::Select | FieldType::Text, FieldType::MultiSelect) => match value {
+        (FieldType::Select, FieldType::MultiSelect) => match value {
             SqlValue::Text(s) => {
                 let encoded = jcs::to_jcs(&JsonValue::Array(vec![JsonValue::String(s.clone())]))
                     .map_err(|e| e.to_string())?;
                 Ok((SqlValue::Text(encoded), false, Some("value-reencoded")))
+            }
+            _ => Err("Expected TEXT".into()),
+        },
+        (FieldType::Text, FieldType::MultiSelect) => match value {
+            SqlValue::Text(s) => {
+                let choices = text_multi_select_choices(s);
+                let mut seen = std::collections::HashSet::with_capacity(choices.len());
+                if choices.iter().any(|choice| !seen.insert(choice.as_str())) {
+                    return Err("Multi-select values must be unique".into());
+                }
+                let encoded = jcs::to_jcs(&JsonValue::Array(
+                    choices
+                        .into_iter()
+                        .map(JsonValue::String)
+                        .collect::<Vec<_>>(),
+                ))
+                .map_err(|e| e.to_string())?;
+                // Canonical arrays keep their bytes (no code); whitespace /
+                // escape normalization and singleton wrapping are rewrites.
+                let code = if encoded == *s {
+                    None
+                } else {
+                    Some("value-reencoded")
+                };
+                Ok((SqlValue::Text(encoded), false, code))
             }
             _ => Err("Expected TEXT".into()),
         },
@@ -529,6 +565,8 @@ pub fn preflight_field_conversion(
     let mut total_rows: i64 = 0;
     let mut changed_rows: i64 = 0;
     let mut any_lossy = false;
+    let mut null_to_empty_list = false;
+    let mut converted_to_empty_array = false;
     let mut forbidden_reason: Option<String> = None;
     let mut change_code: Option<&'static str> = None;
 
@@ -551,7 +589,20 @@ pub fn preflight_field_conversion(
                 if new_val != val {
                     changed_rows += 1;
                 }
-                if lossy {
+                // Collision source: a non-null input whose converted value
+                // is the empty list (Text "[]" or "[ ]", never a Select
+                // option literally named "[]", which wraps to ["[]"]).
+                if target_type == FieldType::MultiSelect
+                    && val != SqlValue::Null
+                    && matches!(&new_val, SqlValue::Text(text) if text == "[]")
+                {
+                    converted_to_empty_array = true;
+                }
+                if code == Some("null-to-empty-list") {
+                    // SQL NULL -> [] is lossless unless a real [] also maps
+                    // there; the collision makes the conversion lossy.
+                    null_to_empty_list = true;
+                } else if lossy {
                     any_lossy = true;
                 }
                 if code.is_some() {
@@ -586,11 +637,17 @@ pub fn preflight_field_conversion(
         });
     }
 
+    if null_to_empty_list && converted_to_empty_array {
+        any_lossy = true;
+    }
     let classification = if any_lossy {
         "explicit-lossy"
     } else if (field.field_type == FieldType::MultiSelect
         && target_type == FieldType::Text
         && changed_rows == 0)
+        || (field.field_type == FieldType::Text
+            && target_type == FieldType::MultiSelect
+            && changed_rows == 0)
         || can_reuse_shared_text_column(
             field.field_type,
             target_type,
@@ -663,7 +720,11 @@ fn bulk_sql_conversion_expr(
         (FieldType::Datetime, FieldType::Date) => Some(format!(
             "CASE WHEN {col_sql} IS NULL THEN NULL ELSE substr({col_sql}, 1, 10) END"
         )),
-        (FieldType::Select | FieldType::Text, FieldType::MultiSelect) => Some(format!(
+        // Text -> Multi-select intentionally has no bulk expression: its
+        // JSON-array interpretation cannot be expressed as json_array(col),
+        // which would wrap an already-canonical array a second time. The
+        // row-by-row path (convert_single_value) handles it instead.
+        (FieldType::Select, FieldType::MultiSelect) => Some(format!(
             "CASE WHEN {col_sql} IS NULL THEN '[]' ELSE json_array({col_sql}) END"
         )),
         (FieldType::MultiSelect, FieldType::Text) => Some(col_sql.to_string()),
@@ -977,5 +1038,296 @@ mod tests {
                 text_value("[\"Alpha\",\"Beta,Gamma\"]")
             ]
         );
+    }
+
+    fn text_field_conn(rows: Vec<Option<String>>) -> (Connection, TableMeta, FieldMeta) {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE items (_id TEXT PRIMARY KEY, tags TEXT);
+             CREATE TABLE eidos__fields (id TEXT PRIMARY KEY, type TEXT NOT NULL, nullable INTEGER NOT NULL, updated_at TEXT NOT NULL);
+             INSERT INTO eidos__fields VALUES ('field-tags', 'text', 1, '2026-01-01T00:00:00.000Z');",
+        )
+        .unwrap();
+        let mut insert = conn
+            .prepare("INSERT INTO items (_id, tags) VALUES (?1, ?2)")
+            .unwrap();
+        for (index, value) in rows.into_iter().enumerate() {
+            insert
+                .execute(params![format!("row-{}", index + 1), value])
+                .unwrap();
+        }
+        drop(insert);
+        let table = TableMeta {
+            id: "table-items".to_string(),
+            name: "Items".to_string(),
+            physical_name: "items".to_string(),
+            label_field_id: "field-title".to_string(),
+            position: 0,
+            settings_json: "{}".to_string(),
+            created_at: "2026-01-01T00:00:00.000Z".to_string(),
+            updated_at: "2026-01-01T00:00:00.000Z".to_string(),
+        };
+        let field = FieldMeta {
+            id: "field-tags".to_string(),
+            table_id: "table-items".to_string(),
+            name: "Tags".to_string(),
+            physical_name: Some("tags".to_string()),
+            field_type: FieldType::Text,
+            system_role: None,
+            nullable: true,
+            position: 1,
+            settings_json: "{}".to_string(),
+            created_at: "2026-01-01T00:00:00.000Z".to_string(),
+            updated_at: "2026-01-01T00:00:00.000Z".to_string(),
+        };
+        (conn, table, field)
+    }
+
+    fn read_tags(conn: &Connection) -> Vec<SqlValue> {
+        let mut stmt = conn.prepare("SELECT tags FROM items ORDER BY _id").unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn text_to_multi_select_reads_json_string_arrays_as_choices() {
+        // Non-(string-array) texts fall back to the whole text as one choice.
+        assert_eq!(text_multi_select_choices("[\"A\",\"B\"]"), ["A", "B"]);
+        assert_eq!(text_multi_select_choices("[]"), Vec::<String>::new());
+        for whole in ["[\"A\",1]", "[1,2]", "\"A\"", "123", "not json", ""] {
+            assert_eq!(text_multi_select_choices(whole), [whole]);
+        }
+
+        let canonical = convert_single_value(
+            &text_value("[\"Alpha\",\"Beta\"]"),
+            FieldType::Text,
+            FieldType::MultiSelect,
+            false,
+            &["null-to-empty-list".to_string()],
+        )
+        .unwrap();
+        assert_eq!(canonical.0, text_value("[\"Alpha\",\"Beta\"]"));
+        assert_eq!(canonical.2, None);
+        assert!(!canonical.1);
+
+        // Whitespace / escape normalization is a lossless rewrite.
+        let spaced = convert_single_value(
+            &text_value("[ \"Alpha\" , \"Beta\" ]"),
+            FieldType::Text,
+            FieldType::MultiSelect,
+            false,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(spaced.0, text_value("[\"Alpha\",\"Beta\"]"));
+        assert_eq!(spaced.2, Some("value-reencoded"));
+        let escaped = convert_single_value(
+            &text_value(r#"["\u0041lpha"]"#),
+            FieldType::Text,
+            FieldType::MultiSelect,
+            false,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(escaped.0, text_value("[\"Alpha\"]"));
+
+        // Empty array stays empty; ordinary text and commas stay one choice.
+        let empty = convert_single_value(
+            &text_value("[]"),
+            FieldType::Text,
+            FieldType::MultiSelect,
+            false,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(empty.0, text_value("[]"));
+        assert_eq!(empty.2, None);
+        let ordinary = convert_single_value(
+            &text_value("Alpha,Beta"),
+            FieldType::Text,
+            FieldType::MultiSelect,
+            false,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(ordinary.0, text_value("[\"Alpha,Beta\"]"));
+
+        // Mixed / non-string arrays are not coerced or split.
+        let mixed = convert_single_value(
+            &text_value("[\"Alpha\",1]"),
+            FieldType::Text,
+            FieldType::MultiSelect,
+            false,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(mixed.0, text_value("[\"[\\\"Alpha\\\",1]\"]"));
+
+        // Duplicate option names (including after unescaping) are invalid.
+        for duplicate in ["[\"Alpha\",\"Alpha\"]", r#"["Alpha","\u0041lpha"]"#] {
+            let rejected = convert_single_value(
+                &text_value(duplicate),
+                FieldType::Text,
+                FieldType::MultiSelect,
+                false,
+                &[],
+            );
+            assert!(rejected.is_err(), "{duplicate}");
+        }
+    }
+
+    #[test]
+    fn select_to_multi_select_still_wraps_the_whole_string() {
+        let wrapped = convert_single_value(
+            &text_value("[\"Alpha\",\"Beta\"]"),
+            FieldType::Select,
+            FieldType::MultiSelect,
+            false,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(wrapped.0, text_value("[\"[\\\"Alpha\\\",\\\"Beta\\\"]\"]"));
+    }
+
+    #[test]
+    fn text_multi_select_null_policy_and_empty_collision_classification() {
+        let with_policy = serde_json::json!({
+            "to": "multi-select",
+            "toNullable": false,
+            "policies": ["null-to-empty-list"],
+        });
+        let (conn, table, field) = text_field_conn(vec![None, Some("[\"Alpha\"]".to_string())]);
+        let preflight = preflight_field_conversion(&conn, &table, &field, &with_policy).unwrap();
+        assert_eq!(preflight.classification, "lossless-rewrite");
+
+        let (conn, table, field) = text_field_conn(vec![None, Some("[]".to_string())]);
+        let preflight = preflight_field_conversion(&conn, &table, &field, &with_policy).unwrap();
+        assert_eq!(preflight.classification, "explicit-lossy");
+
+        // Non-canonical empty array text also converts to [] and collides.
+        let (conn, table, field) = text_field_conn(vec![None, Some("[ ]".to_string())]);
+        let preflight = preflight_field_conversion(&conn, &table, &field, &with_policy).unwrap();
+        assert_eq!(preflight.classification, "explicit-lossy");
+
+        // A Select option literally named "[]" wraps to ["[]"], so it is
+        // not an empty-array collision for NULL -> [].
+        let (conn, table, field) = text_field_conn(vec![None, Some("[]".to_string())]);
+        let select_field = FieldMeta {
+            field_type: FieldType::Select,
+            ..field.clone()
+        };
+        let preflight =
+            preflight_field_conversion(&conn, &table, &select_field, &with_policy).unwrap();
+        assert_eq!(preflight.classification, "lossless-rewrite");
+
+        let (conn, table, field) = text_field_conn(vec![None, Some("Alpha".to_string())]);
+        let preflight = preflight_field_conversion(
+            &conn,
+            &table,
+            &field,
+            &serde_json::json!({"to": "multi-select", "toNullable": false}),
+        )
+        .unwrap();
+        assert_eq!(preflight.classification, "forbidden");
+    }
+
+    #[test]
+    fn text_to_multi_select_actual_conversion_round_trip() {
+        let (mut conn, table, field) = text_field_conn(vec![
+            Some("[\"Alpha\",\"Beta\"]".to_string()),
+            Some("[ \"Gamma\" ]".to_string()),
+            Some("plain,comma".to_string()),
+            Some("[\"Delta\",1]".to_string()),
+            Some("[]".to_string()),
+            Some(r#"["\u0045psilon"]"#.to_string()),
+        ]);
+        let preflight = preflight_field_conversion(
+            &conn,
+            &table,
+            &field,
+            &serde_json::json!({"to": "multi-select", "toNullable": false}),
+        )
+        .unwrap();
+        assert_eq!(preflight.classification, "lossless-rewrite");
+        let tx = conn.transaction().unwrap();
+        apply_field_conversion(
+            &tx,
+            &table,
+            std::slice::from_ref(&field),
+            &field,
+            &preflight,
+            false,
+            "2026-01-01T00:00:00.000Z",
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        // No double encapsulation: canonical arrays keep their exact bytes.
+        assert_eq!(
+            read_tags(&conn),
+            vec![
+                text_value("[\"Alpha\",\"Beta\"]"),
+                text_value("[\"Gamma\"]"),
+                text_value("[\"plain,comma\"]"),
+                text_value("[\"[\\\"Delta\\\",1]\"]"),
+                text_value("[]"),
+                text_value("[\"Epsilon\"]"),
+            ]
+        );
+
+        // Back to Text: the JSON-as-choices round trip is the identity on
+        // the canonical list, and non-canonical inputs stay canonicalized.
+        let multi_field = FieldMeta {
+            field_type: FieldType::MultiSelect,
+            ..field.clone()
+        };
+        let back = preflight_field_conversion(
+            &conn,
+            &table,
+            &multi_field,
+            &serde_json::json!({"to": "text", "toNullable": true}),
+        )
+        .unwrap();
+        assert_eq!(back.classification, "metadata-only");
+        let tx = conn.transaction().unwrap();
+        apply_field_conversion(
+            &tx,
+            &table,
+            std::slice::from_ref(&multi_field),
+            &multi_field,
+            &back,
+            false,
+            "2026-01-01T00:00:00.000Z",
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        assert_eq!(
+            read_tags(&conn),
+            vec![
+                text_value("[\"Alpha\",\"Beta\"]"),
+                text_value("[\"Gamma\"]"),
+                text_value("[\"plain,comma\"]"),
+                text_value("[\"[\\\"Delta\\\",1]\"]"),
+                text_value("[]"),
+                text_value("[\"Epsilon\"]"),
+            ]
+        );
+    }
+
+    #[test]
+    fn text_to_multi_select_canonical_only_is_metadata_only() {
+        let (conn, table, field) = text_field_conn(vec![
+            Some("[\"Alpha\",\"Beta\"]".to_string()),
+            Some("[]".to_string()),
+        ]);
+        let preflight = preflight_field_conversion(
+            &conn,
+            &table,
+            &field,
+            &serde_json::json!({"to": "multi-select", "toNullable": false}),
+        )
+        .unwrap();
+        assert_eq!(preflight.classification, "metadata-only");
     }
 }

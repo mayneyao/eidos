@@ -338,7 +338,11 @@ fn coerce_operand(field: &FieldMeta, value: &JsonValue) -> Result<SqlValue> {
         if raw.as_bytes().get(19) == Some(&b'.')
             && raw[20..].bytes().take_while(u8::is_ascii_digit).count() > 3
         {
-            return Err(invalid_query("Sub-millisecond datetime query operand"));
+            // The filter shape is valid. Match the public Datetime value
+            // normalizer when the operand would lose fractional precision.
+            return Err(EidosError::InvalidValue(
+                "Sub-millisecond datetime query operand".into(),
+            ));
         }
         let parsed = chrono::DateTime::parse_from_rfc3339(raw)
             .map_err(|_| invalid_query("Invalid datetime query operand"))?;
