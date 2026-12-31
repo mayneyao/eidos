@@ -225,9 +225,89 @@ words?: PluginTranscribeWord[];
 
 Related types: [PluginTranscribeSegment](/plugins/api/context/#plugintranscribesegment), [PluginTranscribeWord](/plugins/api/context/#plugintranscribeword).
 
-## PluginAI
+## PluginTranslateInput
 
 [Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L56)
+
+### PluginTranslateInput.source
+
+Supported hosts: <Badge text="Lite" variant="note" />
+
+```ts
+source: string
+```
+
+### PluginTranslateInput.target
+
+Supported hosts: <Badge text="Lite" variant="note" />
+
+```ts
+target: string
+```
+
+### PluginTranslateInput.text
+
+Supported hosts: <Badge text="Lite" variant="note" />
+
+```ts
+text: string
+```
+
+### PluginTranslateInput.signal
+
+Supported hosts: <Badge text="Lite" variant="note" />
+
+```ts
+signal?: AbortSignal;
+```
+
+## PluginTranslateResult
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L65)
+
+### PluginTranslateResult.text
+
+Supported hosts: <Badge text="Lite" variant="note" />
+
+```ts
+text: string
+```
+
+## PluginTranslationStatusInput
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L68)
+
+### PluginTranslationStatusInput.source
+
+Supported hosts: <Badge text="Lite" variant="note" />
+
+```ts
+source: string
+```
+
+### PluginTranslationStatusInput.target
+
+Supported hosts: <Badge text="Lite" variant="note" />
+
+```ts
+target: string
+```
+
+## PluginTranslationStatusResult
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L72)
+
+### PluginTranslationStatusResult.status
+
+Supported hosts: <Badge text="Lite" variant="note" />
+
+```ts
+status: "ready" | "disabled" | "download-required"
+```
+
+## PluginAI
+
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L75)
 
 ### PluginAI.classify
 
@@ -293,11 +373,43 @@ transcribe(input: PluginTranscribeInput): Promise<PluginTranscribeResult>;
 
 Returns: `Promise<PluginTranscribeResult>`.
 
-Related types: [PluginQuestion](/plugins/api/context/#pluginquestion), [PluginAnswer](/plugins/api/context/#pluginanswer), [PluginTranscribeInput](/plugins/api/context/#plugintranscribeinput), [PluginTranscribeResult](/plugins/api/context/#plugintranscriberesult).
+### PluginAI.translate
+
+Supported hosts: <Badge text="Lite" variant="note" />
+
+Lite API 3.25. Declare `translate` in `ai`; it also grants `translationStatus`. Pass distinct supported lowercase language codes and 1–50,000 UTF-16 code units of text. Runs only on this device with cached, verified language packs; never downloads, uses the network or falls back. `signal` is client-side only and is never sent to the host. Rejects with `INVALID_REQUEST`, `DEPENDENCY_MISSING`, `BUSY`, `CANCELLED` or `IO_ERROR`. See [local translation](/plugins/translation/).
+
+```ts
+translate(input: PluginTranslateInput): Promise<PluginTranslateResult>;
+```
+
+| Parameter | Type                   | Required |
+| --------- | ---------------------- | -------- |
+| `input`   | `PluginTranslateInput` | Yes      |
+
+Returns: `Promise<PluginTranslateResult>`.
+
+### PluginAI.translationStatus
+
+Supported hosts: <Badge text="Lite" variant="note" />
+
+Lite API 3.25. Granted by declaring `translate`; do not list `translationStatus` in the manifest. Accepts distinct supported lowercase language codes. Returns `ready`, `disabled` or `download-required` without starting inference or downloading models. See [local translation](/plugins/translation/).
+
+```ts
+translationStatus(input: PluginTranslationStatusInput): Promise<PluginTranslationStatusResult>;
+```
+
+| Parameter | Type                           | Required |
+| --------- | ------------------------------ | -------- |
+| `input`   | `PluginTranslationStatusInput` | Yes      |
+
+Returns: `Promise<PluginTranslationStatusResult>`.
+
+Related types: [PluginQuestion](/plugins/api/context/#pluginquestion), [PluginAnswer](/plugins/api/context/#pluginanswer), [PluginTranscribeInput](/plugins/api/context/#plugintranscribeinput), [PluginTranscribeResult](/plugins/api/context/#plugintranscriberesult), [PluginTranslateInput](/plugins/api/context/#plugintranslateinput), [PluginTranslateResult](/plugins/api/context/#plugintranslateresult), [PluginTranslationStatusInput](/plugins/api/context/#plugintranslationstatusinput), [PluginTranslationStatusResult](/plugins/api/context/#plugintranslationstatusresult).
 
 ## EidosFileSimpleFieldType
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L70)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L95)
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
@@ -319,7 +431,7 @@ export type EidosFileSimpleFieldType =
 
 ## EidosFilesDeclaration
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L84)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L109)
 
 ### EidosFilesDeclaration.read
 
@@ -347,7 +459,7 @@ attachments?: true;
 
 ## EidosFileRevision
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L90)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L115)
 
 ### EidosFileRevision.fileId
 
@@ -367,7 +479,7 @@ revision: string
 
 ## EidosFileAttachmentInput
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L94)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L119)
 
 ### EidosFileAttachmentInput.name
 
@@ -387,7 +499,7 @@ data: string
 
 ## EidosFileAttachmentInfo
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L99)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L124)
 
 ### EidosFileAttachmentInfo.id
 
@@ -423,7 +535,7 @@ size: number
 
 ## EidosFileInputValue
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L105)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L130)
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
@@ -441,7 +553,7 @@ Related types: [EidosFileAttachmentInput](/plugins/api/context/#eidosfileattachm
 
 ## EidosFileOutputValue
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L112)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L137)
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
@@ -459,7 +571,7 @@ Related types: [EidosFileAttachmentInfo](/plugins/api/context/#eidosfileattachme
 
 ## EidosFileFieldSchema
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L119)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L144)
 
 ### EidosFileFieldSchema.id
 
@@ -503,7 +615,7 @@ property: JsonObject | null
 
 ## EidosFileFieldInput
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L126)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L151)
 
 ### EidosFileFieldInput.name
 
@@ -541,7 +653,7 @@ Related types: [EidosFileSimpleFieldType](/plugins/api/context/#eidosfilesimplef
 
 ## EidosFileSchemaSnapshot
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L132)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L157)
 
 ### EidosFileSchemaSnapshot.path
 
@@ -583,7 +695,7 @@ Related types: [EidosFileFieldSchema](/plugins/api/context/#eidosfilefieldschema
 
 ## EidosFilePage
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L142)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L167)
 
 ### EidosFilePage.path
 
@@ -667,7 +779,7 @@ Related types: [EidosFileFieldSchema](/plugins/api/context/#eidosfilefieldschema
 
 ## EidosFileMutation
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L153)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L178)
 
 ### EidosFileMutation.fileId
 
@@ -695,7 +807,7 @@ rowId: string
 
 ## EidosFileDeleteResult
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L158)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L183)
 
 ### EidosFileDeleteResult.fileId
 
@@ -723,7 +835,7 @@ deletedCount: number
 
 ## EidosFileAttachmentData
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L163)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L188)
 
 ### EidosFileAttachmentData.name
 
@@ -767,7 +879,7 @@ variant: "original" | "thumbnail"
 
 ## EidosFiles
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L178)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L203)
 
 ### EidosFiles.open
 
@@ -942,7 +1054,7 @@ Related types: [EidosFileSchemaSnapshot](/plugins/api/context/#eidosfileschemasn
 
 ## Lifetime
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L466)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L491)
 
 ### Lifetime.signal
 
@@ -962,7 +1074,7 @@ Related types: [Disposable](/plugins/api/types/#disposable).
 
 ## CommonCapabilities
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L470)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L495)
 
 ### CommonCapabilities.ai
 
@@ -1036,7 +1148,7 @@ Related types: [PluginAI](/plugins/api/context/#pluginai), [PluginSidecar](/plug
 
 ## CommonContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L564)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L589)
 
 ```ts
 interface CommonContext extends Lifetime {
@@ -1060,7 +1172,7 @@ Related types: [PluginI18n](/plugins/api/context/#plugini18n), [CommonCapabiliti
 
 ## PluginI18n
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L568)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L593)
 
 ### PluginI18n.locale
 
@@ -1099,7 +1211,7 @@ Related types: [Disposable](/plugins/api/types/#disposable).
 
 ## ViewCapabilities
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L847)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L872)
 
 ```ts
 interface ViewCapabilities extends CommonCapabilities {
@@ -1165,7 +1277,7 @@ Related types: [EidosFiles](/plugins/api/context/#eidosfiles), [AgentDatabase](/
 
 ## ViewContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L864)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L889)
 
 ```ts
 interface ViewContext extends CommonContext {
@@ -1197,7 +1309,7 @@ Related types: [ViewBinding](/plugins/api/types/#viewbinding), [ViewCapabilities
 
 ## TextFileViewContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L869)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L894)
 
 ```ts
 export type TextFileViewContext = ViewContext & {
@@ -1217,7 +1329,7 @@ Related types: [ViewContext](/plugins/api/context/#viewcontext), [ViewBinding](/
 
 ## TableFileViewContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L873)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L898)
 
 ```ts
 export type TableFileViewContext = ViewContext & {
@@ -1239,7 +1351,7 @@ Related types: [ViewContext](/plugins/api/context/#viewcontext), [ViewBinding](/
 
 ## ActionContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L882)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L907)
 
 ```ts
 interface ActionContext extends CommonContext {
@@ -1266,7 +1378,7 @@ Related types: [ActionBinding](/plugins/api/types/#actionbinding), [CommonCapabi
 
 ## ExtensionContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L889)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L914)
 
 ```ts
 interface ExtensionContext extends Lifetime {
@@ -1301,7 +1413,7 @@ Related types: [PluginI18n](/plugins/api/context/#plugini18n), [FileHookHandler]
 
 ## TableActionContext
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L922)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L947)
 
 ### TableActionContext.i18n
 
@@ -1325,7 +1437,7 @@ Related types: [PluginI18n](/plugins/api/context/#plugini18n), [TableActionCapab
 
 ## Mount
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L967)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L992)
 
 ```ts
 export type Mount = (
@@ -1338,7 +1450,7 @@ Related types: [ViewContext](/plugins/api/context/#viewcontext), [Disposable](/p
 
 ## Activate
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L971)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L996)
 
 ```ts
 export type Activate = (

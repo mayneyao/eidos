@@ -7,6 +7,10 @@ import type {
   FormatterProvider,
   PluginTranscribeInput,
   PluginTranscribeResult,
+  PluginTranslateInput,
+  PluginTranslateResult,
+  PluginTranslationStatusInput,
+  PluginTranslationStatusResult,
   PluginBlob,
   PluginFile,
   PluginWritableFileStream,
@@ -83,6 +87,8 @@ function activateGuest(
           "ai.classify",
           "ai.generateImage",
           "ai.transcribe",
+          "ai.translate",
+          "ai.translationStatus",
           "background.requestDevice",
           "background.start",
           "background.request",
@@ -198,6 +204,75 @@ function activateGuest(
           reject(err)
         }
       )
+    })
+  }
+  const translationPair = (input: unknown) => {
+    if (!input || typeof input !== "object") {
+      throw failure("INVALID_REQUEST", "Translation input is required")
+    }
+    const { source, target } = input as {
+      source?: unknown
+      target?: unknown
+    }
+    if (
+      typeof source !== "string" ||
+      typeof target !== "string" ||
+      !source.trim() ||
+      !target.trim() ||
+      source === target
+    ) {
+      throw failure(
+        "INVALID_REQUEST",
+        "Translation requires supported, distinct source and target language codes"
+      )
+    }
+    return { source, target }
+  }
+  const translateText = async (
+    input: PluginTranslateInput,
+    runInvoke: <T>(method: string, params: unknown) => Promise<T>
+  ): Promise<PluginTranslateResult> => {
+    const { source, target } = translationPair(input)
+    if (typeof input.text !== "string" || !input.text) {
+      throw failure("INVALID_REQUEST", "Translation text is required")
+    }
+    if (input.signal?.aborted) {
+      throw failure("CANCELLED", "Translation cancelled")
+    }
+    const rpcPromise = runInvoke<PluginTranslateResult>("ai.translate", {
+      source,
+      target,
+      text: input.text,
+    })
+    if (!input.signal) return rpcPromise
+    return new Promise<PluginTranslateResult>((resolve, reject) => {
+      const onAbort = () =>
+        reject(failure("CANCELLED", "Translation cancelled"))
+      if (input.signal!.aborted) {
+        onAbort()
+        return
+      }
+      input.signal!.addEventListener("abort", onAbort, { once: true })
+      rpcPromise.then(
+        (res) => {
+          input.signal!.removeEventListener("abort", onAbort)
+          resolve(res)
+        },
+        (err) => {
+          input.signal!.removeEventListener("abort", onAbort)
+          reject(err)
+        }
+      )
+    })
+  }
+  const getTranslationStatus = async (
+    input: PluginTranslationStatusInput,
+    runInvoke: <T>(method: string, params: unknown) => Promise<T>
+  ): Promise<PluginTranslationStatusResult> => {
+    const { source, target } = translationPair(input)
+    return runInvoke<PluginTranslationStatusResult>("ai.translationStatus", {
+      source,
+      target,
     })
   }
   const run = async (value: {
@@ -659,6 +734,8 @@ function activateGuest(
               classify: (input) => invoke("ai.classify", input),
               generateImage: (input) => invoke("ai.generateImage", input),
               transcribe: (input) => transcribeAudio(input, invoke),
+              translate: (input) => translateText(input, invoke),
+              translationStatus: (input) => getTranslationStatus(input, invoke),
             }
           : undefined,
         connections: {
@@ -889,6 +966,9 @@ function activateGuest(
                 classify: (input) => invoke("ai.classify", input),
                 generateImage: (input) => invoke("ai.generateImage", input),
                 transcribe: (input) => transcribeAudio(input, invoke),
+                translate: (input) => translateText(input, invoke),
+                translationStatus: (input) =>
+                  getTranslationStatus(input, invoke),
               }
             : undefined,
           target: {

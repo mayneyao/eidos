@@ -96,7 +96,7 @@ it("checks every composed Eidos capability for each host", () => {
   })
 })
 it("checks minimum API independently of SDK and plugin versions", () => {
-  expect(pluginHostInfo("eidos-lite").pluginApiVersion).toBe("3.24.0")
+  expect(pluginHostInfo("eidos-lite").pluginApiVersion).toBe("3.25.0")
   expect(pluginHostInfo("eidos-lite").features).toContain("ui.openFile.sidebar")
   expect(pluginHostInfo("eidos-cli").features).not.toContain(
     "ui.openFile.sidebar"
@@ -129,7 +129,8 @@ it("checks minimum API independently of SDK and plugin versions", () => {
     ["3.22.0", true],
     ["3.23.0", true],
     ["3.24.0", true],
-    ["3.25.0", false],
+    ["3.25.0", true],
+    ["3.26.0", false],
   ] as const) {
     expect(
       checkPluginCompatibility(
@@ -138,6 +139,44 @@ it("checks minimum API independently of SDK and plugin versions", () => {
       ).compatible
     ).toBe(compatible)
   }
+})
+it("gates ai.translate to Eidos Lite API 3.25", () => {
+  const translatePlugin: PluginManifest = {
+    ...manifest,
+    requires: { pluginApi: "3.25.0" },
+    ai: ["translate"],
+  }
+  expect(pluginFeatures(translatePlugin)).toContain("ai")
+  expect(checkPluginCompatibility(translatePlugin, "eidos-lite")).toMatchObject(
+    {
+      compatible: true,
+      reason: "COMPATIBLE",
+      missingFeatures: [],
+    }
+  )
+  expect(
+    checkPluginCompatibility(
+      { ...translatePlugin, requires: { pluginApi: "3.26.0" } },
+      "eidos-lite"
+    )
+  ).toMatchObject({
+    compatible: false,
+    reason: "API_VERSION",
+  })
+  expect(checkPluginCompatibility(translatePlugin, "eidos-cli")).toMatchObject({
+    compatible: false,
+    reason: "API_VERSION",
+  })
+  expect(
+    checkPluginCompatibility(
+      { ...translatePlugin, requires: { pluginApi: "3.7.0" } },
+      "eidos-cli"
+    )
+  ).toMatchObject({
+    compatible: false,
+    reason: "HOST_FEATURES",
+    missingFeatures: ["ai"],
+  })
 })
 it("gates browser.microphone to Eidos Lite API 3.24 while failing closed on other hosts", () => {
   const micPlugin: PluginManifest = {

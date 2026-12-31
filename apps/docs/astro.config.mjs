@@ -210,6 +210,7 @@ export default defineConfig({
                   items: [
                     "plugins/files",
                     "plugins/audio",
+                    "plugins/translation",
                     "plugins/resources",
                     "plugins/services",
                   ],

@@ -1,7 +1,10 @@
 import type { PluginAI } from "@eidos.space/plugin-sdk"
 import { validGeneratedImages, type PiImage } from "./pi"
 
-export type ModelOperation = Exclude<keyof PluginAI, "transcribe">
+export type ModelOperation = Exclude<
+  keyof PluginAI,
+  "transcribe" | "translate" | "translationStatus"
+>
 
 export type ModelCall = {
   [K in ModelOperation]: {

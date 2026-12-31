@@ -17,6 +17,10 @@ import type {
   PluginWritableFileStream,
   PluginTranscribeInput,
   PluginTranscribeResult,
+  PluginTranslateInput,
+  PluginTranslateResult,
+  PluginTranslationStatusInput,
+  PluginTranslationStatusResult,
 } from "./contracts"
 import type { createWorkerFetch } from "./worker-fetch"
 import type {
@@ -284,6 +288,8 @@ export function bootstrap(
             "ai.classify",
             "ai.generateImage",
             "ai.transcribe",
+            "ai.translate",
+            "ai.translationStatus",
             "eidosFiles.open",
             "eidosFiles.read",
             "eidosFiles.createTable",
@@ -704,6 +710,72 @@ export function bootstrap(
       )
     })
   }
+  const translationPair = (input: unknown) => {
+    if (!input || typeof input !== "object") {
+      throw error("INVALID_REQUEST", "Translation input is required")
+    }
+    const { source, target } = input as {
+      source?: unknown
+      target?: unknown
+    }
+    if (
+      typeof source !== "string" ||
+      typeof target !== "string" ||
+      !source.trim() ||
+      !target.trim() ||
+      source === target
+    ) {
+      throw error(
+        "INVALID_REQUEST",
+        "Translation requires supported, distinct source and target language codes"
+      )
+    }
+    return { source, target }
+  }
+  const translateText = async (
+    input: PluginTranslateInput
+  ): Promise<PluginTranslateResult> => {
+    const { source, target } = translationPair(input)
+    if (typeof input.text !== "string" || !input.text) {
+      throw error("INVALID_REQUEST", "Translation text is required")
+    }
+    if (input.signal?.aborted) {
+      throw error("CANCELLED", "Translation cancelled")
+    }
+    const rpcPromise = call<PluginTranslateResult>("ai.translate", {
+      source,
+      target,
+      text: input.text,
+    })
+    if (!input.signal) return rpcPromise
+    return new Promise<PluginTranslateResult>((resolve, reject) => {
+      const onAbort = () => reject(error("CANCELLED", "Translation cancelled"))
+      if (input.signal!.aborted) {
+        onAbort()
+        return
+      }
+      input.signal!.addEventListener("abort", onAbort, { once: true })
+      rpcPromise.then(
+        (res) => {
+          input.signal!.removeEventListener("abort", onAbort)
+          resolve(res)
+        },
+        (err) => {
+          input.signal!.removeEventListener("abort", onAbort)
+          reject(err)
+        }
+      )
+    })
+  }
+  const getTranslationStatus = async (
+    input: PluginTranslationStatusInput
+  ): Promise<PluginTranslationStatusResult> => {
+    const { source, target } = translationPair(input)
+    return call<PluginTranslationStatusResult>("ai.translationStatus", {
+      source,
+      target,
+    })
+  }
   const context: ViewContext = {
     i18n,
     presentation: { mode: binding.embedded ? "embedded" : "standalone" },
@@ -1071,6 +1143,8 @@ export function bootstrap(
               classify: (input) => call("ai.classify", input),
               generateImage: (input) => call("ai.generateImage", input),
               transcribe: (input) => transcribeAudio(input),
+              translate: (input) => translateText(input),
+              translationStatus: (input) => getTranslationStatus(input),
             }
           : undefined,
       connections: binding.connections

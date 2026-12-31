@@ -1,0 +1,132 @@
+---
+title: "Translate text locally"
+description: "Translate text on this device in a Lite plugin with the user's local language packs."
+---
+
+Add on-device translation to a Lite page or action. Translation uses Lite's bundled TinyTranslate runtime and locally downloaded language packs; text stays on the device.
+
+| Task                   | Minimum Plugin API | Manifest declaration  |
+| ---------------------- | ------------------ | --------------------- |
+| Translate text locally | `3.25.0`           | `"ai": ["translate"]` |
+
+Declaring `translate` grants both `ai.translate()` and `ai.translationStatus()`. `translationStatus` is granted automatically and must not be listed in `ai`. This feature requires Lite desktop. Other hosts reject the declaration, so provide a separate build that omits `translate` or hide the feature there.
+
+## 1. Enable a language pair in Lite
+
+Local translation is off until the user enables it. Open **Settings → Experimental**, turn on **Local translation**, choose **Source language** and **Target language**, then select **Download language pack**. This is a one-time download of about 45 MiB for that directed pair. After it finishes, the pair works offline. Lite manages and verifies the language packs.
+
+## 2. Add a page
+
+Start with a [plugin project](/plugins/guide/) and the matching SDK and Tools, then use this manifest in `plugin.json`:
+
+```json
+{
+  "apiVersion": 1,
+  "id": "example.local-translate",
+  "name": "Local Translate",
+  "version": "0.1.0",
+  "requires": { "pluginApi": "3.25.0" },
+  "ai": ["translate"],
+  "views": [
+    {
+      "id": "main",
+      "title": "Local Translate",
+      "kind": "page",
+      "entry": "./src/main.ts"
+    }
+  ],
+  "placements": [{ "location": "navigation", "view": "main" }]
+}
+```
+
+Put this in `src/main.ts`. Check `translationStatus()` before translating so the page can tell the user what to do in Settings. The plugin cannot download packs itself.
+
+```ts
+import type { Mount } from "@eidos.space/plugin-sdk"
+
+const mount: Mount = (ctx, root) => {
+  const ai = ctx.capabilities.ai
+  if (!ai?.translate || !ai.translationStatus)
+    throw new Error("Local translation unavailable")
+
+  const source = "en"
+  const target = "zh"
+  const input = document.createElement("textarea")
+  const button = document.createElement("button")
+  const output = document.createElement("p")
+  input.value = "Hello"
+  button.textContent = "Translate"
+  root.append(input, button, output)
+
+  let controller: AbortController | undefined
+
+  button.onclick = async () => {
+    controller?.abort()
+    controller = new AbortController()
+    button.disabled = true
+    try {
+      const { status } = await ai.translationStatus({ source, target })
+      if (status === "disabled") {
+        output.textContent =
+          "Turn on Local translation in Settings → Experimental."
+        return
+      }
+      if (status === "download-required") {
+        output.textContent =
+          "Download the language pack for this pair in Settings → Experimental."
+        return
+      }
+      const { text } = await ai.translate({
+        source,
+        target,
+        text: input.value,
+        signal: controller.signal,
+      })
+      output.textContent = text
+    } catch (error) {
+      output.textContent = String(error)
+    } finally {
+      button.disabled = false
+    }
+  }
+
+  return {
+    dispose() {
+      controller?.abort()
+      button.onclick = null
+    },
+  }
+}
+export default mount
+```
+
+## 3. Status, limits and errors
+
+`translationStatus({ source, target })` reports the state of one directed pair:
+
+- `ready` — local translation is enabled and the verified language pack is cached on this device.
+- `disabled` — the **Local translation** preference is off.
+- `download-required` — the preference is on, but the pair's language pack is missing or failed verification.
+
+`translate({ source, target, text, signal? })` resolves to `{ text }`.
+
+- **Languages** — `source` and `target` must be distinct lowercase codes from these 82 supported languages. There is no automatic language detection and `"auto"` is not accepted:
+  `af`, `am`, `ar`, `as`, `az`, `ba`, `be`, `bg`, `bn`, `bs`, `ca`, `cs`, `cy`, `da`, `de`, `el`, `en`, `es`, `et`, `fa`, `fi`, `fr`, `gl`, `gu`, `he`, `hi`, `hr`, `hu`, `hy`, `id`, `is`, `it`, `ja`, `jv`, `ka`, `kk`, `km`, `kn`, `ko`, `ku`, `ky`, `lo`, `lt`, `lv`, `mk`, `ml`, `mn`, `mr`, `ms`, `mt`, `my`, `ne`, `nl`, `no`, `or`, `pa`, `pl`, `ps`, `pt`, `ro`, `ru`, `si`, `sk`, `sl`, `so`, `sq`, `sr`, `sv`, `ta`, `te`, `tg`, `th`, `tk`, `tl`, `tr`, `tt`, `uk`, `ur`, `uz`, `vi`, `yue`, `zh`.
+- **Text** — each call takes one non-empty string of up to 50,000 UTF-16 code units. Split longer documents into shorter calls and collect the results yourself.
+- **Cancellation** — `signal` is an optional standard `AbortSignal`. It stays inside the sandbox and is never sent to the host. Aborting stops the page waiting and rejects with `CANCELLED`; the local worker may finish its current segment.
+- **Errors** — failures reject the Promise using standard PluginError codes. Unsupported or identical language codes and invalid text reject with `INVALID_REQUEST`, concurrent saturation rejects with `BUSY`, aborts reject with `CANCELLED`, a disabled preference or missing pack rejects with `DEPENDENCY_MISSING`, and other local inference or model failures reject with `IO_ERROR`. When translation is disabled or the pack is missing, `translate` does not download, retry with another pair or fall back to another model or service.
+
+## 4. Local privacy
+
+Text is processed on this device by Lite's bundled TinyTranslate WASM worker. It is not uploaded to an AI provider or external service, and the plugin cannot instruct Lite to fetch a model or use the network for translation. Only the user's **Download language pack** action downloads the fixed language-pack files over HTTPS; Lite verifies them against pinned hashes and caches them for local use. After the download, the pair translates fully offline.
+
+## 5. Test in Lite
+
+Run `npx eidos-plugin check . --target lite` and `npx eidos-plugin pack .`. Install the package in a test Space, review the `ai` permission and open the page from navigation. Verify each state:
+
+- With **Local translation** off, the page reports `disabled` and offers no way to turn it on.
+- With the preference on and no pack for the selected pair, the page reports `download-required`.
+- After downloading the pack, the page translates text and works offline.
+- Turning the preference off again returns `disabled`; `translate` then rejects without using the cached pack.
+
+See [PluginAI.translate](/plugins/api/context/#pluginaitranslate) and [PluginAI.translationStatus](/plugins/api/context/#pluginaitranslationstatus) for the SDK signatures.

@@ -225,9 +225,89 @@ words?: PluginTranscribeWord[];
 
 关联类型: [PluginTranscribeSegment](/zh-cn/plugins/api/context/#plugintranscribesegment), [PluginTranscribeWord](/zh-cn/plugins/api/context/#plugintranscribeword).
 
-## PluginAI
+## PluginTranslateInput
 
 [源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L56)
+
+### PluginTranslateInput.source
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+```ts
+source: string
+```
+
+### PluginTranslateInput.target
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+```ts
+target: string
+```
+
+### PluginTranslateInput.text
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+```ts
+text: string
+```
+
+### PluginTranslateInput.signal
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+```ts
+signal?: AbortSignal;
+```
+
+## PluginTranslateResult
+
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L65)
+
+### PluginTranslateResult.text
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+```ts
+text: string
+```
+
+## PluginTranslationStatusInput
+
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L68)
+
+### PluginTranslationStatusInput.source
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+```ts
+source: string
+```
+
+### PluginTranslationStatusInput.target
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+```ts
+target: string
+```
+
+## PluginTranslationStatusResult
+
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L72)
+
+### PluginTranslationStatusResult.status
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+```ts
+status: "ready" | "disabled" | "download-required"
+```
+
+## PluginAI
+
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L75)
 
 ### PluginAI.classify
 
@@ -293,11 +373,43 @@ transcribe(input: PluginTranscribeInput): Promise<PluginTranscribeResult>;
 
 返回值: `Promise<PluginTranscribeResult>`.
 
-关联类型: [PluginQuestion](/zh-cn/plugins/api/context/#pluginquestion), [PluginAnswer](/zh-cn/plugins/api/context/#pluginanswer), [PluginTranscribeInput](/zh-cn/plugins/api/context/#plugintranscribeinput), [PluginTranscribeResult](/zh-cn/plugins/api/context/#plugintranscriberesult).
+### PluginAI.translate
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+Lite API 3.25。在 `ai` 中声明 `translate`，同时授予 `translationStatus`。传入不同且受支持的小写语言代码，以及 1–50,000 个 UTF-16 代码单元的文本。仅在本机使用已缓存并通过校验的语言包运行，不会下载、访问网络或回退。`signal` 仅在客户端使用，绝不发送到宿主。失败以 `INVALID_REQUEST`、`DEPENDENCY_MISSING`、`BUSY`、`CANCELLED` 或 `IO_ERROR` 拒绝。参见[本地翻译](/zh-cn/plugins/translation/)。
+
+```ts
+translate(input: PluginTranslateInput): Promise<PluginTranslateResult>;
+```
+
+| 参数    | 类型                   | 必填 |
+| ------- | ---------------------- | ---- |
+| `input` | `PluginTranslateInput` | 是   |
+
+返回值: `Promise<PluginTranslateResult>`.
+
+### PluginAI.translationStatus
+
+支持宿主: <Badge text="Lite" variant="note" />
+
+Lite API 3.25。声明 `translate` 后自动授予，不能在清单中列出 `translationStatus`。传入不同且受支持的小写语言代码。返回 `ready`、`disabled` 或 `download-required`，不会启动推理或下载模型。参见[本地翻译](/zh-cn/plugins/translation/)。
+
+```ts
+translationStatus(input: PluginTranslationStatusInput): Promise<PluginTranslationStatusResult>;
+```
+
+| 参数    | 类型                           | 必填 |
+| ------- | ------------------------------ | ---- |
+| `input` | `PluginTranslationStatusInput` | 是   |
+
+返回值: `Promise<PluginTranslationStatusResult>`.
+
+关联类型: [PluginQuestion](/zh-cn/plugins/api/context/#pluginquestion), [PluginAnswer](/zh-cn/plugins/api/context/#pluginanswer), [PluginTranscribeInput](/zh-cn/plugins/api/context/#plugintranscribeinput), [PluginTranscribeResult](/zh-cn/plugins/api/context/#plugintranscriberesult), [PluginTranslateInput](/zh-cn/plugins/api/context/#plugintranslateinput), [PluginTranslateResult](/zh-cn/plugins/api/context/#plugintranslateresult), [PluginTranslationStatusInput](/zh-cn/plugins/api/context/#plugintranslationstatusinput), [PluginTranslationStatusResult](/zh-cn/plugins/api/context/#plugintranslationstatusresult).
 
 ## EidosFileSimpleFieldType
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L70)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L95)
 
 支持宿主: <Badge text="Lite" variant="note" />
 
@@ -319,7 +431,7 @@ export type EidosFileSimpleFieldType =
 
 ## EidosFilesDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L84)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L109)
 
 ### EidosFilesDeclaration.read
 
@@ -347,7 +459,7 @@ attachments?: true;
 
 ## EidosFileRevision
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L90)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L115)
 
 ### EidosFileRevision.fileId
 
@@ -367,7 +479,7 @@ revision: string
 
 ## EidosFileAttachmentInput
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L94)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L119)
 
 ### EidosFileAttachmentInput.name
 
@@ -387,7 +499,7 @@ data: string
 
 ## EidosFileAttachmentInfo
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L99)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L124)
 
 ### EidosFileAttachmentInfo.id
 
@@ -423,7 +535,7 @@ size: number
 
 ## EidosFileInputValue
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L105)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L130)
 
 支持宿主: <Badge text="Lite" variant="note" />
 
@@ -441,7 +553,7 @@ export type EidosFileInputValue =
 
 ## EidosFileOutputValue
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L112)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L137)
 
 支持宿主: <Badge text="Lite" variant="note" />
 
@@ -459,7 +571,7 @@ export type EidosFileOutputValue =
 
 ## EidosFileFieldSchema
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L119)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L144)
 
 ### EidosFileFieldSchema.id
 
@@ -503,7 +615,7 @@ property: JsonObject | null
 
 ## EidosFileFieldInput
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L126)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L151)
 
 ### EidosFileFieldInput.name
 
@@ -541,7 +653,7 @@ nullable?: boolean;
 
 ## EidosFileSchemaSnapshot
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L132)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L157)
 
 ### EidosFileSchemaSnapshot.path
 
@@ -583,7 +695,7 @@ tables: Array<{
 
 ## EidosFilePage
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L142)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L167)
 
 ### EidosFilePage.path
 
@@ -667,7 +779,7 @@ rows: Array<{
 
 ## EidosFileMutation
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L153)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L178)
 
 ### EidosFileMutation.fileId
 
@@ -695,7 +807,7 @@ rowId: string
 
 ## EidosFileDeleteResult
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L158)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L183)
 
 ### EidosFileDeleteResult.fileId
 
@@ -723,7 +835,7 @@ deletedCount: number
 
 ## EidosFileAttachmentData
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L163)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L188)
 
 ### EidosFileAttachmentData.name
 
@@ -767,7 +879,7 @@ variant: "original" | "thumbnail"
 
 ## EidosFiles
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L178)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L203)
 
 ### EidosFiles.open
 
@@ -942,7 +1054,7 @@ readAttachment(input: {
 
 ## Lifetime
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L466)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L491)
 
 ### Lifetime.signal
 
@@ -962,7 +1074,7 @@ readonly subscriptions: {
 
 ## CommonCapabilities
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L470)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L495)
 
 ### CommonCapabilities.ai
 
@@ -1036,7 +1148,7 @@ readonly ui: HostUI;
 
 ## CommonContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L564)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L589)
 
 ```ts
 interface CommonContext extends Lifetime {
@@ -1060,7 +1172,7 @@ readonly capabilities: CommonCapabilities;
 
 ## PluginI18n
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L568)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L593)
 
 ### PluginI18n.locale
 
@@ -1099,7 +1211,7 @@ onDidChangeLocale(listener: (event: {
 
 ## ViewCapabilities
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L847)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L872)
 
 ```ts
 interface ViewCapabilities extends CommonCapabilities {
@@ -1165,7 +1277,7 @@ readonly eidos?: EidosCapabilities;
 
 ## ViewContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L864)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L889)
 
 ```ts
 interface ViewContext extends CommonContext {
@@ -1197,7 +1309,7 @@ readonly capabilities: ViewCapabilities;
 
 ## TextFileViewContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L869)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L894)
 
 ```ts
 export type TextFileViewContext = ViewContext & {
@@ -1217,7 +1329,7 @@ export type TextFileViewContext = ViewContext & {
 
 ## TableFileViewContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L873)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L898)
 
 ```ts
 export type TableFileViewContext = ViewContext & {
@@ -1239,7 +1351,7 @@ export type TableFileViewContext = ViewContext & {
 
 ## ActionContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L882)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L907)
 
 ```ts
 interface ActionContext extends CommonContext {
@@ -1266,7 +1378,7 @@ readonly capabilities: CommonCapabilities & {
 
 ## ExtensionContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L889)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L914)
 
 ```ts
 interface ExtensionContext extends Lifetime {
@@ -1301,7 +1413,7 @@ readonly capabilities: {
 
 ## TableActionContext
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L922)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L947)
 
 ### TableActionContext.i18n
 
@@ -1325,7 +1437,7 @@ readonly capabilities: TableActionCapabilities;
 
 ## Mount
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L967)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L992)
 
 ```ts
 export type Mount = (
@@ -1338,7 +1450,7 @@ export type Mount = (
 
 ## Activate
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L971)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L996)
 
 ```ts
 export type Activate = (

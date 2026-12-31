@@ -4,7 +4,7 @@ export type PluginIconDefinition =
   | { src: string }
   | { file: string }
 
-// Public type-only SDK for Eidos Plugin API 3.24.
+// Public type-only SDK for Eidos Plugin API 3.25.
 export type PluginQuestion = { instructions: string } & (
   | { type: "choice"; criteria: Record<string, string> }
   | { type: "score"; criteria: string[] }
@@ -53,6 +53,25 @@ export interface PluginTranscribeResult {
   segments?: PluginTranscribeSegment[]
   words?: PluginTranscribeWord[]
 }
+export interface PluginTranslateInput {
+  /** Supported source language code (e.g. "en"). */
+  source: string
+  /** Supported target language code (e.g. "zh"), distinct from source. */
+  target: string
+  text: string
+  /** Standard Web AbortSignal for cancelling while translation is pending. */
+  signal?: AbortSignal
+}
+export interface PluginTranslateResult {
+  text: string
+}
+export interface PluginTranslationStatusInput {
+  source: string
+  target: string
+}
+export interface PluginTranslationStatusResult {
+  status: "ready" | "disabled" | "download-required"
+}
 export interface PluginAI {
   classify(input: {
     state: JsonObject
@@ -65,6 +84,12 @@ export interface PluginAI {
   }): Promise<{ images: Array<{ mimeType: string; data: string }> }>
   /** API 3.23. Transcribes audio locally using the host's configured speech model. */
   transcribe(input: PluginTranscribeInput): Promise<PluginTranscribeResult>
+  /** API 3.25. Translates text locally using the host's configured translation models. */
+  translate(input: PluginTranslateInput): Promise<PluginTranslateResult>
+  /** API 3.25. Reports local translation model readiness without downloading. */
+  translationStatus(
+    input: PluginTranslationStatusInput
+  ): Promise<PluginTranslationStatusResult>
 }
 
 export type EidosFileSimpleFieldType =
@@ -280,8 +305,8 @@ export interface PluginManifest {
   formatters?: FormatterDeclaration[]
   /** Post-operation plans over the event's document; no ambient filesystem access. */
   hooks?: FileHookDeclaration[]
-  /** Host default models. Requires approval in each Space. */
-  ai?: Array<keyof PluginAI>
+  /** Host default models. Requires approval in each Space. `translate` grants `translationStatus`. */
+  ai?: Array<Exclude<keyof PluginAI, "translationStatus">>
   /** Structured .eidos file access and linked attachments for the approved plugin version in a Space. */
   eidosFiles?: EidosFilesDeclaration
   /** Lite exposes these contributions only in Spaces where the plugin is enabled. */

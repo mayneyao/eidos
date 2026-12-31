@@ -1,0 +1,132 @@
+---
+title: "本地翻译文本"
+description: "在 Lite 插件中使用用户本地语言包，在设备上翻译文本。"
+---
+
+为 Lite 页面或命令添加本机翻译。翻译使用 Lite 内置的 TinyTranslate 运行时和本地下载的语言包，文本不会离开设备。
+
+| 任务         | 最低插件 API 版本 | 清单声明              |
+| ------------ | ----------------- | --------------------- |
+| 本地翻译文本 | `3.25.0`          | `"ai": ["translate"]` |
+
+声明 `translate` 即同时授予 `ai.translate()` 和 `ai.translationStatus()`。`translationStatus` 会自动授予，不能在 `ai` 中声明。该功能仅在 Lite 桌面端提供，其他宿主会拒绝此声明，请提供不包含 `translate` 的独立构建，或在那里隐藏该功能。
+
+## 1. 在 Lite 中启用语言对
+
+本地翻译默认关闭。打开 **设置 → 实验性**，开启 **本地翻译**，选择 **源语言** 和 **目标语言**，再点击 **下载语言包**。这是一个有向语言对的一次性下载，大小约 45 MiB。下载完成后即可离线使用。语言包由 Lite 管理和校验。
+
+## 2. 添加页面
+
+先[创建插件项目](/zh-cn/plugins/guide/)并使用配套的 SDK 和 Tools，再将下面的清单写入 `plugin.json`：
+
+```json
+{
+  "apiVersion": 1,
+  "id": "example.local-translate",
+  "name": "Local Translate",
+  "version": "0.1.0",
+  "requires": { "pluginApi": "3.25.0" },
+  "ai": ["translate"],
+  "views": [
+    {
+      "id": "main",
+      "title": "Local Translate",
+      "kind": "page",
+      "entry": "./src/main.ts"
+    }
+  ],
+  "placements": [{ "location": "navigation", "view": "main" }]
+}
+```
+
+将以下代码写入 `src/main.ts`。翻译前先检查 `translationStatus()`，以便页面告诉用户在设置中需要做什么。插件不能自行下载语言包。
+
+```ts
+import type { Mount } from "@eidos.space/plugin-sdk"
+
+const mount: Mount = (ctx, root) => {
+  const ai = ctx.capabilities.ai
+  if (!ai?.translate || !ai.translationStatus)
+    throw new Error("Local translation unavailable")
+
+  const source = "en"
+  const target = "zh"
+  const input = document.createElement("textarea")
+  const button = document.createElement("button")
+  const output = document.createElement("p")
+  input.value = "Hello"
+  button.textContent = "Translate"
+  root.append(input, button, output)
+
+  let controller: AbortController | undefined
+
+  button.onclick = async () => {
+    controller?.abort()
+    controller = new AbortController()
+    button.disabled = true
+    try {
+      const { status } = await ai.translationStatus({ source, target })
+      if (status === "disabled") {
+        output.textContent =
+          "Turn on Local translation in Settings → Experimental."
+        return
+      }
+      if (status === "download-required") {
+        output.textContent =
+          "Download the language pack for this pair in Settings → Experimental."
+        return
+      }
+      const { text } = await ai.translate({
+        source,
+        target,
+        text: input.value,
+        signal: controller.signal,
+      })
+      output.textContent = text
+    } catch (error) {
+      output.textContent = String(error)
+    } finally {
+      button.disabled = false
+    }
+  }
+
+  return {
+    dispose() {
+      controller?.abort()
+      button.onclick = null
+    },
+  }
+}
+export default mount
+```
+
+## 3. 状态、限制与错误
+
+`translationStatus({ source, target })` 报告一个有向语言对的状态：
+
+- `ready` — 本地翻译已开启，且本机已缓存通过校验的语言包。
+- `disabled` — **本地翻译** 偏好未开启。
+- `download-required` — 已开启偏好，但该语言对的语言包缺失或未通过校验。
+
+`translate({ source, target, text, signal? })` 返回 `{ text }`。
+
+- **语言** — `source` 和 `target` 必须是以下 82 种受支持语言中不同的语言代码，且区分大小写为小写。不支持自动语言检测，也不接受 `"auto"`：
+  `af`, `am`, `ar`, `as`, `az`, `ba`, `be`, `bg`, `bn`, `bs`, `ca`, `cs`, `cy`, `da`, `de`, `el`, `en`, `es`, `et`, `fa`, `fi`, `fr`, `gl`, `gu`, `he`, `hi`, `hr`, `hu`, `hy`, `id`, `is`, `it`, `ja`, `jv`, `ka`, `kk`, `km`, `kn`, `ko`, `ku`, `ky`, `lo`, `lt`, `lv`, `mk`, `ml`, `mn`, `mr`, `ms`, `mt`, `my`, `ne`, `nl`, `no`, `or`, `pa`, `pl`, `ps`, `pt`, `ro`, `ru`, `si`, `sk`, `sl`, `so`, `sq`, `sr`, `sv`, `ta`, `te`, `tg`, `th`, `tk`, `tl`, `tr`, `tt`, `uk`, `ur`, `uz`, `vi`, `yue`, `zh`。
+- **文本** — 每次调用处理一个非空字符串，最多 50,000 个 UTF-16 代码单元。更长的文档请拆分为多次调用并自行拼接结果。
+- **取消** — `signal` 是可选的调用方标准 `AbortSignal`，只留在沙箱内，绝不发送到宿主。中止会停止页面等待并以 `CANCELLED` 拒绝；本地 worker 可能仍会完成当前片段。
+- **错误** — 失败按标准 PluginError 约定拒绝 Promise。不支持或相同的语言代码、无效文本以 `INVALID_REQUEST` 拒绝，并发繁忙以 `BUSY` 拒绝，中止以 `CANCELLED` 拒绝，翻译偏好关闭或语言包缺失以 `DEPENDENCY_MISSING` 拒绝，其他本地推理或模型失败以 `IO_ERROR` 拒绝。本地翻译关闭或语言包缺失时，`translate` 不会下载、改用其他语言对，也不会回退到其他模型或服务。
+
+## 4. 本地隐私
+
+文本由 Lite 内置的 TinyTranslate WASM worker 在本机处理，不会上传到 AI 服务商或外部服务。插件无法让 Lite 为了翻译而抓取模型或访问网络。只有用户点击 **下载语言包** 时，Lite 才会通过 HTTPS 下载固定的语言包文件，并对照固定哈希校验后缓存在本机。下载完成后，该语言对可以完全离线翻译。
+
+## 5. 在 Lite 中测试
+
+运行 `npx eidos-plugin check . --target lite` 和 `npx eidos-plugin pack .`。在测试 Space 中安装插件包，核对 `ai` 权限，并从导航栏打开页面。逐一验证以下状态：
+
+- **本地翻译** 关闭时，页面报告 `disabled`，且不提供开启入口。
+- 偏好已开启但所选语言对没有语言包时，页面报告 `download-required`。
+- 下载语言包后，页面可翻译文本并离线使用。
+- 再次关闭偏好后返回 `disabled`；此时 `translate` 会拒绝，不会使用已缓存的语言包。
+
+SDK 签名见 [PluginAI.translate](/zh-cn/plugins/api/context/#pluginaitranslate) 和 [PluginAI.translationStatus](/zh-cn/plugins/api/context/#pluginaitranslationstatus)。
