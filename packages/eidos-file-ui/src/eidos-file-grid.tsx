@@ -4141,6 +4141,28 @@ export const EidosFileGrid = memo(function EidosFileGrid({
     [onError]
   )
 
+  // The header menu captures its field when opened; re-derive it from the
+  // live column list so in-place type conversion is reflected without
+  // reopening the menu.
+  const liveFieldMenu = useMemo(() => {
+    if (!fieldMenu) return null
+    const fieldIndex = fields.findIndex(
+      (candidate) =>
+        eidosFileFieldKey(candidate) === eidosFileFieldKey(fieldMenu.field)
+    )
+    if (fieldIndex < 0) return fieldMenu
+    const field = fields[fieldIndex]!
+    return field === fieldMenu.field && fieldIndex === fieldMenu.fieldIndex
+      ? fieldMenu
+      : { ...fieldMenu, field, fieldIndex }
+  }, [fieldMenu, fields])
+  const livePropertyField = propertyField
+    ? (table.fields.find(
+        (candidate) =>
+          eidosFileFieldKey(candidate) === eidosFileFieldKey(propertyField)
+      ) ?? propertyField)
+    : null
+
   const fieldSortDirection = fieldMenu
     ? view?.sorts.find(
         (sort) => sort.field === eidosFileFieldKey(fieldMenu.field)
@@ -4696,10 +4718,12 @@ export const EidosFileGrid = memo(function EidosFileGrid({
         ) : null}
         <EidosFileFieldMenu
           onRestoreFocus={restoreGridFocus}
-          state={fieldMenu}
-          open={fieldMenu !== null}
+          state={liveFieldMenu}
+          open={liveFieldMenu !== null}
           sortDirection={fieldSortDirection}
-          frozen={fieldMenu !== null && fieldMenu.fieldIndex < freezeColumns}
+          frozen={
+            liveFieldMenu !== null && liveFieldMenu.fieldIndex < freezeColumns
+          }
           canUpdateView={!gridWriteLocked && Boolean(view && onViewUpdate)}
           canEditStructure={!gridWriteLocked && canAlterSchema}
           filter={view?.filter ?? null}
@@ -4742,8 +4766,8 @@ export const EidosFileGrid = memo(function EidosFileGrid({
             })
           }
           onInsert={(index) => {
-            if (!fieldMenu) return
-            const { bounds, fieldIndex } = fieldMenu
+            if (!liveFieldMenu) return
+            const { bounds, fieldIndex } = liveFieldMenu
             startInsert(index, {
               x: bounds.x + (index > fieldIndex ? bounds.width : 0),
               y: bounds.y,
@@ -4987,12 +5011,12 @@ export const EidosFileGrid = memo(function EidosFileGrid({
           </Dialog>
         )}
       </div>
-      {propertyField &&
+      {livePropertyField &&
       onPropertyFieldClose &&
       onFieldUpdate &&
       onDeleteField ? (
         <EidosFileFieldPropertyPanel
-          field={propertyField}
+          field={livePropertyField}
           tables={tables ?? [table]}
           disabled={gridWriteLocked}
           onClose={onPropertyFieldClose}

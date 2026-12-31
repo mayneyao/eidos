@@ -90,6 +90,10 @@ vi.mock("./cells/multi-select-cell", () => ({
 ;(
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true
+Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+  configurable: true,
+  value: vi.fn(),
+})
 
 const table: EidosFileTableSnapshot = {
   table: {
@@ -3872,6 +3876,221 @@ describe("EidosFileGrid", () => {
       await Promise.resolve()
     })
     expect(document.body.textContent).toContain("Filter by this field")
+  })
+
+  it("syncs the column-header property editor after converting select to text", async () => {
+    const selectField: EidosFileFieldInfo = {
+      ...table.fields[0]!,
+      name: "Status",
+      type: "select",
+      property: {
+        options: [
+          { name: "Todo", color: "default" },
+          { name: "Done", color: "default" },
+        ],
+      },
+    }
+    const selectTable: EidosFileTableSnapshot = {
+      ...table,
+      fields: [selectField, table.fields[1]!],
+    }
+    const onFieldUpdate = vi.fn(() => Promise.resolve())
+    const renderGrid = (snapshot: EidosFileTableSnapshot) => (
+      <EidosFileGrid
+        table={snapshot}
+        loadPage={createLoadPage(snapshot)}
+        onAddRow={vi.fn()}
+        onCellEdit={createCellEdit(snapshot)}
+        onPropertyFieldOpen={vi.fn()}
+        onFieldUpdate={onFieldUpdate}
+      />
+    )
+    await act(async () => {
+      root.render(renderGrid(selectTable))
+      await Promise.resolve()
+    })
+
+    act(() => {
+      mocks.props?.onHeaderClicked?.(0, {
+        bounds: { x: 40, y: 20, width: 180, height: 36 },
+        preventDefault: vi.fn(),
+      } as never)
+    })
+    const editProperty = [...document.body.querySelectorAll("button")].find(
+      (button) => button.textContent?.includes("Edit property")
+    )
+    await act(async () => {
+      editProperty?.click()
+      await Promise.resolve()
+    })
+    expect(
+      document.body.querySelector("[data-eidos-file-options-editor]")
+    ).toBeTruthy()
+    expect(
+      document.body.querySelector('input[aria-label="Todo option value"]')
+    ).toBeTruthy()
+
+    // An unrelated name draft must survive the type sync.
+    const nameInput = [...document.body.querySelectorAll("input")].find(
+      (input) => input.value === "Status"
+    )
+    expect(nameInput).toBeTruthy()
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(nameInput, "Status draft")
+      nameInput?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+
+    const typeTrigger = document.body.querySelector<HTMLElement>(
+      'button[role="combobox"]'
+    )
+    await act(async () => {
+      typeTrigger?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      )
+      await Promise.resolve()
+    })
+    const textOption = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((option) => option.textContent === "Text")
+    expect(textOption).toBeTruthy()
+    await act(async () => {
+      textOption?.click()
+      await Promise.resolve()
+    })
+    const apply = [...document.body.querySelectorAll("button")].find(
+      (button) => button.textContent === "Apply type"
+    )
+    await act(async () => {
+      apply?.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(onFieldUpdate).toHaveBeenCalledWith(expect.any(Object), {
+      type: "text",
+    })
+
+    // The host delivers the converted field through a fresh table snapshot.
+    const convertedField: EidosFileFieldInfo = {
+      ...selectField,
+      type: "text",
+      property: null,
+    }
+    await act(async () => {
+      root.render(
+        renderGrid({
+          ...selectTable,
+          fields: [convertedField, table.fields[1]!],
+        })
+      )
+      await Promise.resolve()
+    })
+
+    // The still-open editor shows the new type with no stale select options,
+    // instead of snapping back to the header menu.
+    expect(document.body.textContent).toContain("Change type")
+    expect(document.body.textContent).not.toContain("Filter by this field")
+    expect(
+      document.body.querySelector("[data-eidos-file-options-editor]")
+    ).toBeNull()
+    expect(
+      document.body.querySelector('input[aria-label="Todo option value"]')
+    ).toBeNull()
+    expect(
+      document.body.querySelector<HTMLElement>('button[role="combobox"]')
+        ?.textContent
+    ).toContain("Text")
+    expect(
+      [...document.body.querySelectorAll("button")].some(
+        (button) => button.textContent === "Apply type"
+      )
+    ).toBe(false)
+    expect(
+      [...document.body.querySelectorAll("input")].find(
+        (input) => input.value === "Status draft"
+      )
+    ).toBeTruthy()
+  })
+
+  it("keeps the pending type conversion in the header editor when the update fails", async () => {
+    const selectField: EidosFileFieldInfo = {
+      ...table.fields[0]!,
+      name: "Status",
+      type: "select",
+      property: { options: [{ name: "Todo", color: "default" }] },
+    }
+    const onFieldUpdate = vi
+      .fn()
+      .mockRejectedValue(new Error("Unable to convert field"))
+    await act(async () => {
+      root.render(
+        <EidosFileGrid
+          table={{ ...table, fields: [selectField, table.fields[1]!] }}
+          loadPage={createLoadPage()}
+          onAddRow={vi.fn()}
+          onCellEdit={createCellEdit()}
+          onPropertyFieldOpen={vi.fn()}
+          onFieldUpdate={onFieldUpdate}
+        />
+      )
+      await Promise.resolve()
+    })
+
+    act(() => {
+      mocks.props?.onHeaderClicked?.(0, {
+        bounds: { x: 40, y: 20, width: 180, height: 36 },
+        preventDefault: vi.fn(),
+      } as never)
+    })
+    const editProperty = [...document.body.querySelectorAll("button")].find(
+      (button) => button.textContent?.includes("Edit property")
+    )
+    await act(async () => {
+      editProperty?.click()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      document.body
+        .querySelector<HTMLElement>('button[role="combobox"]')
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+        )
+      await Promise.resolve()
+    })
+    const textOption = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((option) => option.textContent === "Text")
+    await act(async () => {
+      textOption?.click()
+      await Promise.resolve()
+    })
+    const apply = [...document.body.querySelectorAll("button")].find(
+      (button) => button.textContent === "Apply type"
+    )
+    await act(async () => {
+      apply?.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(onFieldUpdate).toHaveBeenCalledWith(expect.any(Object), {
+      type: "text",
+    })
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent
+    ).toContain("Unable to convert field")
+    // The conversion stays pending for an in-place retry and the select
+    // options are not dropped before the committed field changes.
+    expect(
+      [...document.body.querySelectorAll("button")].some(
+        (button) => button.textContent === "Apply type"
+      )
+    ).toBe(true)
+    expect(
+      document.body.querySelector("[data-eidos-file-options-editor]")
+    ).toBeTruthy()
   })
 
   it("keeps visible system fields read-only in the field menu", async () => {
