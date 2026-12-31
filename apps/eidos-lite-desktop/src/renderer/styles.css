@@ -3974,6 +3974,10 @@ body {
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
+.file-titlebar-editor-label {
+  max-width: 40%;
+}
+.file-titlebar-editor-label,
 .file-titlebar-path {
   min-width: 0;
   overflow: hidden;
@@ -3982,6 +3986,10 @@ body {
   color: var(--ink-muted);
   font-size: 0.6875rem;
   font-weight: 400;
+}
+.file-titlebar-document strong {
+  font-weight: 500;
+  font-size: 0.875rem;
 }
 .file-titlebar-document:hover strong {
   text-decoration: underline;

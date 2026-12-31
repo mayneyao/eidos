@@ -5659,6 +5659,12 @@ function WorkspaceApp({
                   }}
                 >
                   <strong>{titlebarPresentation.title}</strong>
+                  {titlebarPresentation.editorLabel &&
+                  !(titleHovered && titleAltPressed) ? (
+                    <small className="file-titlebar-editor-label">
+                      {titlebarPresentation.editorLabel}
+                    </small>
+                  ) : null}
                   {textPreview?.type === "media" &&
                   textPreview.relativePath === activeDocumentPath ? (
                     <MediaFileMetadata preview={textPreview} />
