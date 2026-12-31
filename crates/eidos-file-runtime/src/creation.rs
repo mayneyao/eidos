@@ -264,7 +264,23 @@ pub fn infer(
                 .cloned()
                 .unwrap_or_else(|| match field.field_type {
                     FieldType::Checkbox => json!(false),
-                    FieldType::Select => settings["defaultOption"].clone(),
+                    // A dangling `defaultOption` is absent under File 1.0:
+                    // inference must not resurrect it as a value.
+                    FieldType::Select => {
+                        let dangling = settings["defaultOption"].as_str().is_some_and(|default| {
+                            !settings["options"].as_array().is_some_and(|options| {
+                                options.iter().any(|option| {
+                                    option["name"].as_str() == Some(default)
+                                        || option.as_str() == Some(default)
+                                })
+                            })
+                        });
+                        if dangling {
+                            Value::Null
+                        } else {
+                            settings["defaultOption"].clone()
+                        }
+                    }
                     FieldType::Relation | FieldType::File | FieldType::MultiSelect
                         if !field.nullable =>
                     {

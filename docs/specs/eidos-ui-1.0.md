@@ -1350,8 +1350,13 @@ commits the complete updated Field option catalog. Only after that metadata
 mutation succeeds may UI submit the cell value against the returned revision.
 If the catalog mutation is rejected or stale, UI does not issue the cell
 mutation. If the later cell mutation fails, the catalog entry remains a valid
-zero-use option. This user action is distinct from forbidden implicit option
-inference during CSV import.
+zero-use option. This explicit two-step action remains available and
+distinct from ordinary Runtime row submission: a later ordinary
+`mutateRows` write of an explicitly supplied value may itself append a
+missing option atomically under Runtime Section 11.2. UI MUST NOT use
+CSV import, replay, or values inferred from a creation query to create an
+option implicitly; an unconfigured value arriving by those paths remains
+valid and is shown as an unconfigured raw value.
 
 For `calendarQueryVersion:2`, all shared Grid, card, record/inspector, created/
 updated time, date input and Calendar surfaces use the negotiated portable
@@ -1613,7 +1618,9 @@ Returned `createdRows` and revision are authoritative; a changed import follows
 the same dirty state, unknown-commit reconciliation, and optional undo-token
 rules as row mutation. UI may preview parsing, spreadsheet-formula risks, and
 batching, but Runtime remains authoritative and UI MUST NOT silently split one
-atomic import or auto-create option values.
+atomic import or auto-create option values during that import. This import
+prohibition does not change the ordinary `mutateRows` rule in Runtime
+Section 11.2.
 
 ## 12. Schema and View editing
 

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use eidos_file_core::ddl;
+use eidos_file_core::error::EidosError;
 use eidos_file_core::id::{generate_uuidv7, is_valid_uuidv7};
 use eidos_file_core::jcs;
 use eidos_file_core::model::{
@@ -15,7 +16,8 @@ use eidos_file_core::model::{
 use eidos_file_core::naming::quote_identifier;
 use eidos_file_core::query::{RowQuery, SortDirection};
 use eidos_file_core::rows::{
-    AffectedRow, CreatedRow, RowChange, RowMutation, ensure_revision, mutate_rows_at,
+    AffectedRow, CreatedRow, RowChange, RowMutation, SelectOptionCreation, ensure_revision,
+    mutate_rows_at_with_select_option_creation,
 };
 use eidos_file_core::schema_ops::{
     CreatedObjectKind, SchemaLeafChange, apply_runtime_schema_leaf, ensure_foreign_keys,
@@ -569,6 +571,78 @@ fn decode_stored_cell(val: SqlValue, field: &FieldMeta) -> JsonValue {
         },
         SqlValue::Blob(_) => JsonValue::Null,
     }
+}
+
+/// Option names explicitly supplied in the original request changes,
+/// grouped by Field ID in scan order (creates first, then updates; §11.2).
+/// Computed before any create-time default or creation-query inference is
+/// applied to the working copy, so inferred/defaulted values never extend
+/// a catalog.
+fn explicit_option_candidates(
+    changes: &[RowChange],
+    fields: &[FieldMeta],
+) -> Vec<(String, Vec<String>)> {
+    let types: HashMap<&str, FieldType> = fields
+        .iter()
+        .map(|field| (field.id.as_str(), field.field_type))
+        .collect();
+    let mut order: Vec<String> = Vec::new();
+    let mut candidates: HashMap<String, Vec<String>> = HashMap::new();
+    let mut seen: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut collect = |field_id: &str, value: &JsonValue| {
+        let names: Vec<String> = match (types.get(field_id), value) {
+            (Some(FieldType::Select), JsonValue::String(name)) => vec![name.clone()],
+            (Some(FieldType::MultiSelect), JsonValue::Array(items)) => items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect(),
+            (Some(FieldType::MultiSelect), JsonValue::String(text)) => {
+                serde_json::from_str::<Vec<String>>(text).unwrap_or_default()
+            }
+            _ => return,
+        };
+        if !candidates.contains_key(field_id) {
+            candidates.insert(field_id.to_string(), Vec::new());
+            seen.insert(field_id.to_string(), HashSet::new());
+            order.push(field_id.to_string());
+        }
+        let entry = candidates.get_mut(field_id).expect("just inserted");
+        let entry_seen = seen.get_mut(field_id).expect("just inserted");
+        for name in names {
+            if entry_seen.insert(name.clone()) {
+                entry.push(name);
+            }
+        }
+    };
+    for change in changes
+        .iter()
+        .filter(|c| matches!(c, RowChange::Create { .. }))
+    {
+        if let RowChange::Create { values, .. } = change {
+            for (field_id, value) in values {
+                collect(field_id, value);
+            }
+        }
+    }
+    for change in changes
+        .iter()
+        .filter(|c| matches!(c, RowChange::Update { .. }))
+    {
+        if let RowChange::Update { values, .. } = change {
+            for (field_id, value) in values {
+                collect(field_id, value);
+            }
+        }
+    }
+    order
+        .into_iter()
+        .map(|field_id| {
+            (
+                field_id.clone(),
+                candidates.remove(&field_id).unwrap_or_default(),
+            )
+        })
+        .collect()
 }
 
 impl RustRuntimeService {
@@ -3296,6 +3370,23 @@ impl RustRuntimeService {
                 "Creation query accepts only a filter",
             ));
         }
+        // Catalog extension (§11.2) may only use values the caller
+        // explicitly supplied in this request. Snapshot those candidates
+        // now, before defaults and creation-query inference are folded
+        // into the working changes below. Non-ordinary entry points
+        // (CSV import, undo replay) never extend a catalog.
+        let option_creation = if ordinary_create {
+            let table_fields: Vec<FieldMeta> = self
+                .ensure_schema()?
+                .fields
+                .iter()
+                .filter(|field| field.table_id == req.table_id)
+                .cloned()
+                .collect();
+            SelectOptionCreation::Explicit(explicit_option_candidates(&req.changes, &table_fields))
+        } else {
+            SelectOptionCreation::None
+        };
         if ordinary_create
             && (req.creation_context.is_some()
                 || changes
@@ -3338,10 +3429,22 @@ impl RustRuntimeService {
                 let settings: JsonValue = serde_json::from_str(&field.settings_json)
                     .map_err(|e| RuntimeErrorPayload::new("corrupt-file", e.to_string()))?;
                 if settings["defaultValue"] != "now" {
-                    if field.field_type == FieldType::Select
-                        && settings["defaultOption"].is_string()
-                    {
-                        defaults.insert(field.id.clone(), settings["defaultOption"].clone());
+                    if field.field_type == FieldType::Select {
+                        // A dangling `defaultOption` (naming no configured
+                        // option) is treated as absent under Eidos File
+                        // 1.0: it supplies no value and creates no option.
+                        if let Some(default) = settings["defaultOption"].as_str() {
+                            let configured =
+                                settings["options"].as_array().is_some_and(|options| {
+                                    options.iter().any(|option| {
+                                        option["name"].as_str() == Some(default)
+                                            || option.as_str() == Some(default)
+                                    })
+                                });
+                            if configured {
+                                defaults.insert(field.id.clone(), json!(default));
+                            }
+                        }
                     }
                     continue;
                 }
@@ -3381,13 +3484,27 @@ impl RustRuntimeService {
             expected_revision: Some(req.expected_revision.clone()),
             changes,
         };
-        let core_res = mutate_rows_at(
+        let core_res = mutate_rows_at_with_select_option_creation(
             &self.conn,
             &core_req,
             undo_snapshot.as_mut().map(|s| &mut s.detached),
             instant.clone(),
+            &option_creation,
         )
-        .map_err(RuntimeErrorPayload::from_core)?;
+        .map_err(|error| {
+            // §11.2 catalog inspection failures are request-level
+            // `invalid-schema`, not file corruption; other core schema
+            // errors keep the historical Runtime mapping.
+            let message = error.to_string();
+            if matches!(error, EidosError::InvalidSchema(_))
+                && (message.contains("settings must be a JSON object")
+                    || message.contains("settings.options must be an array"))
+            {
+                RuntimeErrorPayload::new("invalid-schema", message)
+            } else {
+                RuntimeErrorPayload::from_core(error)
+            }
+        })?;
 
         // Apply any optional view-row placement on created rows inside the same transaction
         let has_placements = req.changes.iter().any(|c| {

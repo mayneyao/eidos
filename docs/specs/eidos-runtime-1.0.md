@@ -2756,11 +2756,57 @@ false values; an omitted Checkbox Field uses false, while an omitted Select
 does not infer its create-time default unless the importer invokes the ordinary
 row-create operation.
 
-Select values absent from the display catalog remain valid. Multi-select and
-Relation values must already be ordered/unique; Runtime does not silently
-deduplicate. Date/datetime input
-is canonical unless an explicitly selected schema/CSV conversion says
-otherwise.
+An ordinary `mutateRows` operation, including a CLI operation that is
+exactly such a mutation, implicitly extends a Select or Multi-select
+Field's option catalog, but only for a writable stored Field of a
+non-virtual Table. Every non-empty option name explicitly supplied in a
+create or update `values` map and not already configured is appended to
+`settings.options` as `{name, color}` in the same transaction as the rows.
+Names are scanned creates first (in request order), then updates (in
+request order), and within one value in array order; a name repeated in
+the request creates one entry, at its first encounter. This scan order
+governs catalog append and color assignment only; the set-based,
+order-independent row and Relation composition below is unchanged.
+Existing option entries are preserved verbatim, including color and any
+additional members. Let the palette be `P = [gray, brown, pink, red,
+orange, yellow, green, cyan, blue, purple]`. For each newly created
+option, in scan order, Runtime takes the lowest-index palette color not
+used by the catalog as extended by earlier creations in this operation;
+if all ten colors are used, it takes `P[s mod 10]`, where `s` is the
+number of catalog entries before this operation plus the number created
+earlier in this operation for that Field. An empty name and null create
+no option; the cell value is stored as written, and a stored value absent
+from the catalog remains valid canonical data under Eidos File 1.0.
+
+Candidates come only from those explicit caller values, before any
+default or inference is applied. Catalog extension does not apply to
+omitted Fields; create-time defaults, including a configured
+`defaultOption` (which already names a configured option) and a dangling
+`defaultOption` (treated as absent under Eidos File 1.0, never creating
+an option or a value); values inferred from `creationQuery`; CSV import
+under Section 13.2; embedding import/replay or synchronization;
+`revertMutation`/undo replay; Field conversion or any other schema
+rewrite; virtual, derived, system, or other non-stored Fields; or
+deletes. It never renames, recolors, or deletes an existing option and
+never sets `defaultOption`.
+
+Runtime inspects a Field's catalog for extension only when that Field has
+at least one non-empty explicit candidate name. In that case `settings`
+MUST be a JSON object and, if its `options` member is present, it MUST be
+an array; otherwise the whole request is `invalid-schema`, rolls back
+with zero effects, and Runtime MUST NOT replace or overwrite the
+persisted `settings` value (for example by substituting an empty object).
+If a Field has no non-empty candidate, Runtime does not reject or rewrite
+its `settings` on account of the `options` shape. Option creation is
+part of the containing mutation: it uses the operation timestamp for the
+Field's `updated_at`, commits or rolls back with the rows, and is itself
+a canonical change for revision and no-op purposes. It requires no new
+capability or permission and follows the containing operation's existing
+revision check, validation, commit-reconciliation, event, and undo
+behavior; this rule creates no additional undo guarantee. Multi-select
+and Relation values must already be ordered/unique; Runtime does not
+silently deduplicate values. Date/datetime input is canonical unless an
+explicitly selected schema/CSV conversion says otherwise.
 
 Multi-row composition is set-based and independent of change order. Runtime
 first allocates creates, forms the request Table's complete proposed surviving
@@ -2840,8 +2886,17 @@ or any change failure rolls back all rows, timestamps, detached Relations,
 metadata, generated invalidation, and revision.
 
 A request containing only equal updates returns `changed=false`, the unchanged
-revision, empty `affectedRows`, and no timestamp/event/undo effect. Empty
-`changes` is invalid. Create and delete are always actual changes. Position
+revision, empty `affectedRows`, and no timestamp/event/undo effect, unless
+it creates a missing option under §11.2, which is itself a canonical
+metadata change. In that catalog-only case the result is `changed=true`
+with the revision incremented exactly once, `affectedRows` empty when no
+row's canonical cell changed (any actually changed row, including a
+Relation-detach side effect, is still listed under the general rule),
+the equal rows' `_updated_at` values unchanged, and the affected Field's
+`updated_at` and meta `updated_at` set to the operation timestamp; step 8
+then emits the ordinary revision event. `returning` still applies in this
+case: every surviving created/updated row is returned at the new revision
+with the requested projection. Empty `changes` is invalid. Create and delete are always actual changes. Position
 or JCS reserialization is a no-op only when every persisted canonical value is
 identical; changing any persisted position integer is an actual metadata
 change even though object identity and value semantics stay the same.

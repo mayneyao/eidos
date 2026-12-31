@@ -4628,9 +4628,7 @@ export class EidosFileRuntime {
           if (fragments) {
             const searchAlias = `${field.tableColumnName}__search`
             projectedAliasesFolded.add(foldAscii(searchAlias))
-            result.push(
-              `${fragments} AS ${quoteIdentifier(searchAlias)}`
-            )
+            result.push(`${fragments} AS ${quoteIdentifier(searchAlias)}`)
           }
         }
         return result
@@ -4728,7 +4726,9 @@ export class EidosFileRuntime {
   ): Array<{ rowId: string; orderKey: string }> {
     if (options.limit <= 0) return []
     const table = this.getTable(tableId)
-    const physicalTable = quoteIdentifier(table.physicalName ?? table.rawTableName)
+    const physicalTable = quoteIdentifier(
+      table.physicalName ?? table.rawTableName
+    )
     const dir = options.direction
     const sqlDir = dir === "desc" ? "DESC" : "ASC"
     const cmp = dir === "desc" ? "<" : ">"
@@ -5182,7 +5182,9 @@ export class EidosFileRuntime {
       manualOrderActive,
     })
     const effectiveOrderSql =
-      !manualOrderActive && manualOrder?.direction === "desc" && sorts.length === 0
+      !manualOrderActive &&
+      manualOrder?.direction === "desc" &&
+      sorts.length === 0
         ? 'ORDER BY "__base_rowid" DESC'
         : compiled.orderSql
 
@@ -7555,7 +7557,9 @@ export class EidosFileRuntime {
         `View ${viewId} does not belong to Table ${tableId}`
       )
     }
-    const physicalTable = quoteIdentifier(table.physicalName ?? table.rawTableName)
+    const physicalTable = quoteIdentifier(
+      table.physicalName ?? table.rawTableName
+    )
     const canonicalRowIds = rowIds.map((id) =>
       assertEidosFileUuid(id, "Row ID")
     )
@@ -7944,7 +7948,8 @@ export class EidosFileRuntime {
     return {
       tableId,
       viewId,
-      revision: this.info().revision ?? (typeof revision === "boolean" ? 0 : revision),
+      revision:
+        this.info().revision ?? (typeof revision === "boolean" ? 0 : revision),
       changed,
       affectedRowIds,
       ...(undoToken ? { undoToken } : {}),
@@ -8228,6 +8233,112 @@ export class EidosFileRuntime {
     return row as unknown as EidosFileRow
   }
 
+  /**
+   * Appends catalog options for Select/Multi-select values that name no
+   * configured option yet. Runs inside the row-mutation transaction, so a
+   * value and its new option commit or roll back together. Existing
+   * options are preserved verbatim; new options take the first unused
+   * palette color (gray first), matching the editors.
+   */
+  private createMissingSelectOptions(
+    tableId: string,
+    candidates: Map<string, string[]>
+  ): void {
+    if (candidates.size === 0 || this.isVirtualTable(tableId)) return
+    const palette = [
+      "gray",
+      "brown",
+      "pink",
+      "red",
+      "orange",
+      "yellow",
+      "green",
+      "cyan",
+      "blue",
+      "purple",
+    ]
+    for (const [fieldId, names] of candidates) {
+      const field = this.fieldByKey(tableId, fieldId)
+      if (
+        (field.type !== "select" && field.type !== "multi-select") ||
+        !field.physicalName ||
+        field.systemRole
+      ) {
+        continue
+      }
+      const settings: Record<string, unknown> = {
+        ...(field.settings ?? field.property ?? {}),
+      }
+      if (settings.options !== undefined && !Array.isArray(settings.options)) {
+        throw new EidosFileError(
+          "invalid-schema",
+          `Select Field ${field.name} settings.options must be an array`
+        )
+      }
+      const rawOptions = (settings.options ?? []) as unknown[]
+      const known = new Set<string>()
+      const usedColors = new Set<string>()
+      for (const option of rawOptions) {
+        if (typeof option !== "object" || option === null) continue
+        const record = option as Record<string, unknown>
+        if (typeof record.name === "string") known.add(record.name)
+        if (typeof record.color === "string") usedColors.add(record.color)
+      }
+      const missing = names.filter((name) => {
+        if (name === "" || known.has(name)) return false
+        known.add(name)
+        return true
+      })
+      if (missing.length === 0) continue
+      // Re-read the persisted settings before writing: a corrupted
+      // non-object settings_json surfaces as {} through jsonObject above,
+      // and rewriting it would silently destroy the stored value.
+      const persisted = this.connection.get<{ settings_json: string }>(
+        `SELECT settings_json FROM ${EIDOS_FILE_FIELDS_TABLE} WHERE id = ?`,
+        [fieldId]
+      )
+      let persistedSettings: unknown
+      try {
+        persistedSettings = persisted
+          ? parseEidosFileJson(persisted.settings_json)
+          : null
+      } catch {
+        throw new EidosFileError(
+          "invalid-schema",
+          `Select Field ${field.name} settings must be a JSON object`
+        )
+      }
+      if (
+        !persistedSettings ||
+        typeof persistedSettings !== "object" ||
+        Array.isArray(persistedSettings)
+      ) {
+        throw new EidosFileError(
+          "invalid-schema",
+          `Select Field ${field.name} settings must be a JSON object`
+        )
+      }
+      Object.assign(settings, persistedSettings)
+      let slots = rawOptions.length
+      const created = missing.map((name) => {
+        const color =
+          palette.find((candidate) => !usedColors.has(candidate)) ??
+          palette[slots % palette.length]!
+        usedColors.add(color)
+        slots += 1
+        return { name, color }
+      })
+      settings.options = [...rawOptions, ...created]
+      this.connection.run(
+        `UPDATE ${EIDOS_FILE_FIELDS_TABLE}
+            SET settings_json = ?, updated_at = ?
+          WHERE id = ?`,
+        [canonicalizeEidosFileJson(settings), this.operationInstant(), fieldId]
+      )
+      this.schemaCache = undefined
+    }
+  }
+
   mutateRows(
     input: EidosFileRowsMutation,
     returningFields?: string[]
@@ -8410,10 +8521,61 @@ export class EidosFileRuntime {
         }
       }
 
-      const inserted = (input.insert ?? []).map((row) => {
+      // Implicit Select catalogs: collect every option name the inserts
+      // and updates are about to write (creates first, then updates, in
+      // both Runtime implementations), then persist still-missing options
+      // before any row is touched (same transaction). Names accumulate in
+      // place per Field so a large batch stays linear.
+      const optionCandidates = new Map<string, string[]>()
+      const collectOptionName = (fieldId: string, name: string) => {
+        // Empty names never create an option and must not trigger
+        // catalog validation (e.g. malformed non-array options).
+        if (name === "") return
+        let existing = optionCandidates.get(fieldId)
+        if (!existing) {
+          existing = []
+          optionCandidates.set(fieldId, existing)
+        }
+        existing.push(name)
+      }
+      const collectOptionNames = (
+        fieldId: string,
+        value: unknown,
+        type: string
+      ) => {
+        if (type === "select" && typeof value === "string") {
+          collectOptionName(fieldId, value)
+        } else if (type === "multi-select") {
+          const entries =
+            typeof value === "string" ? parseEidosFileJson(value) : value
+          if (Array.isArray(entries)) {
+            for (const entry of entries) {
+              if (typeof entry === "string") collectOptionName(fieldId, entry)
+            }
+          }
+        }
+      }
+      const insertFields = (input.insert ?? []).map((row) =>
+        this.logicalMutationFields(input.tableId, row.fields, row.id)
+      )
+      for (const logical of insertFields) {
+        for (const [fieldId, value] of Object.entries(logical)) {
+          if (fieldId === "_id") continue
+          const field = this.fieldByKey(input.tableId, fieldId)
+          collectOptionNames(fieldId, value, field.type)
+        }
+      }
+      for (const update of preparedUpdates) {
+        for (const change of update.requestedChanges) {
+          collectOptionNames(change.field.id!, change.value, change.field.type)
+        }
+      }
+      this.createMissingSelectOptions(input.tableId, optionCandidates)
+
+      const inserted = (input.insert ?? []).map((row, index) => {
         const createdId = this.insertRowInTransaction(
           input.tableId,
-          this.logicalMutationFields(input.tableId, row.fields, row.id),
+          insertFields[index]!,
           false,
           true,
           input.creationContext,

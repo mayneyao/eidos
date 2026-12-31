@@ -40,6 +40,12 @@ use crate::relation;
 use crate::time::now_instant;
 use crate::values;
 
+/// Palette for options created implicitly by a row write, in the same
+/// order the editors use for a newly created option (`gray` first).
+const NEW_OPTION_COLORS: [&str; 10] = [
+    "gray", "brown", "pink", "red", "orange", "yellow", "green", "cyan", "blue", "purple",
+];
+
 /// One logical row as transported: system columns plus per-field values
 /// keyed by stable Field ID, using the Runtime logical-value encoding.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,6 +85,23 @@ pub struct RowMutation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_revision: Option<String>,
     pub changes: Vec<RowChange>,
+}
+
+/// Which values may implicitly create missing Select/Multi-select options
+/// during a row mutation (Runtime 1.0 §11.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SelectOptionCreation {
+    /// Every value written through this core call (the CLI/agent path,
+    /// whose callers have already materialized only explicit values).
+    All,
+    /// Never create options: CSV import, embedding replay/sync, and undo
+    /// replay write stored values without extending any catalog.
+    None,
+    /// Only the named values explicitly supplied in the original request,
+    /// grouped by Field ID in scan order (creates first, then updates).
+    /// Defaults and creation-query inference added above the core are
+    /// excluded.
+    Explicit(Vec<(String, Vec<String>)>),
 }
 
 /// One actually changed row, identified by Table ID and Row ID.
@@ -385,6 +408,34 @@ pub fn mutate_rows_at(
     detached: Option<&mut Vec<relation::DetachedCell>>,
     instant: String,
 ) -> Result<RowMutationResult> {
+    mutate_rows_at_inner(
+        conn,
+        mutation,
+        detached,
+        instant,
+        &SelectOptionCreation::All,
+    )
+}
+
+/// Like [`mutate_rows_at`], but the caller controls which written values
+/// may implicitly create missing Select/Multi-select options.
+pub fn mutate_rows_at_with_select_option_creation(
+    conn: &Connection,
+    mutation: &RowMutation,
+    detached: Option<&mut Vec<relation::DetachedCell>>,
+    instant: String,
+    creation: &SelectOptionCreation,
+) -> Result<RowMutationResult> {
+    mutate_rows_at_inner(conn, mutation, detached, instant, creation)
+}
+
+fn mutate_rows_at_inner(
+    conn: &Connection,
+    mutation: &RowMutation,
+    detached: Option<&mut Vec<relation::DetachedCell>>,
+    instant: String,
+    option_creation: &SelectOptionCreation,
+) -> Result<RowMutationResult> {
     assert!(!conn.is_autocommit());
     if mutation.changes.is_empty() {
         return Err(EidosError::InvalidRequest(
@@ -552,6 +603,21 @@ pub fn mutate_rows_at(
         &current_rows,
     )?;
 
+    // --- Implicit Select/Multi-select catalogs: a written value that names
+    // no configured option creates that option in this same transaction, so
+    // the value and its catalog commit (or roll back) together. Existing
+    // options are preserved verbatim; only missing names are appended.
+    // Which values count as candidates depends on the entry point: the
+    // CLI core path treats every written value as explicit, while the
+    // Runtime service passes only the request's original explicit values
+    // (or none at all for CSV import / replay / undo).
+    let candidates = match option_creation {
+        SelectOptionCreation::None => Vec::new(),
+        SelectOptionCreation::All => collect_written_option_candidates(&ctx, &creates, &updates),
+        SelectOptionCreation::Explicit(explicit) => explicit.clone(),
+    };
+    let catalog_changed = ensure_select_options(conn, &ctx, candidates, &instant)?;
+
     // --- Apply creates.
     let mut affected: BTreeSet<AffectedRow> = BTreeSet::new();
     let mut created = Vec::with_capacity(creates.len());
@@ -647,7 +713,7 @@ pub fn mutate_rows_at(
 
     // --- Revision postcondition (§11.3/§14): a pure no-op rolls back and
     // reports the unchanged revision; otherwise increment exactly once.
-    if affected.is_empty() {
+    if affected.is_empty() && !catalog_changed {
         return Ok(RowMutationResult {
             file_id,
             revision: current_revision.to_string(),
@@ -664,6 +730,166 @@ pub fn mutate_rows_at(
         created,
         affected_rows: affected.into_iter().collect(),
     })
+}
+
+/// Candidate option names from the prepared creates/updates, per Field,
+/// in first-encounter order (creates first, then updates, matching the
+/// TypeScript Runtime). Accumulation is hash-based so a large batch stays
+/// linear in the number of values.
+fn collect_written_option_candidates(
+    ctx: &TableContext,
+    creates: &[PreparedCreate],
+    updates: &[PreparedUpdate],
+) -> Vec<(String, Vec<String>)> {
+    let by_physical: HashMap<&str, &FieldMeta> = ctx
+        .fields
+        .iter()
+        .filter_map(|field| field.physical_name.as_deref().map(|p| (p, field)))
+        .collect();
+    let mut order: Vec<String> = Vec::new();
+    let mut candidates: HashMap<String, Vec<String>> = HashMap::new();
+    let mut seen: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut collect = |physical: &str, value: &SqlValue| {
+        let Some(field) = by_physical.get(physical) else {
+            return;
+        };
+        let SqlValue::Text(text) = value else { return };
+        let names: Vec<String> = match field.field_type {
+            FieldType::Select => vec![text.clone()],
+            FieldType::MultiSelect => serde_json::from_str::<Vec<String>>(text).unwrap_or_default(),
+            _ => return,
+        };
+        if !candidates.contains_key(&field.id) {
+            candidates.insert(field.id.clone(), Vec::new());
+            seen.insert(field.id.clone(), HashSet::new());
+            order.push(field.id.clone());
+        }
+        let entry = candidates.get_mut(&field.id).expect("just inserted");
+        let entry_seen = seen.get_mut(&field.id).expect("just inserted");
+        for name in names {
+            if !name.is_empty() && entry_seen.insert(name.clone()) {
+                entry.push(name);
+            }
+        }
+    };
+    for create in creates {
+        for (physical, value) in &create.columns {
+            collect(physical, value);
+        }
+    }
+    for update in updates {
+        for (physical, value) in &update.columns {
+            collect(physical, value);
+        }
+    }
+    order
+        .into_iter()
+        .map(|field_id| {
+            (
+                field_id.clone(),
+                candidates.remove(&field_id).unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+/// Appends options for the candidate Select/Multi-select names that are
+/// not yet in the field catalog. Returns whether any catalog changed
+/// (which counts as a change for revision purposes even when every row
+/// write itself is a no-op).
+fn ensure_select_options(
+    conn: &Connection,
+    ctx: &TableContext,
+    candidates: Vec<(String, Vec<String>)>,
+    instant: &str,
+) -> Result<bool> {
+    let mut changed = false;
+    for (field_id, names) in &candidates {
+        // A Field with no non-empty candidate is never inspected (§11.2):
+        // its settings must not be rejected or rewritten for catalog
+        // purposes.
+        let names: Vec<&String> = names.iter().filter(|name| !name.is_empty()).collect();
+        if names.is_empty() {
+            continue;
+        }
+        let Some(field) = ctx.fields.iter().find(|field| &field.id == field_id) else {
+            continue;
+        };
+        if !matches!(field.field_type, FieldType::Select | FieldType::MultiSelect) {
+            continue;
+        }
+        // Corrupt settings are rejected, never normalized away: replacing
+        // a non-object `settings` value with an empty object would destroy
+        // persisted Field metadata (§11.2: `settings` MUST be a JSON
+        // object when the catalog is inspected).
+        let parsed: JsonValue = serde_json::from_str(&field.settings_json).map_err(|_| {
+            EidosError::InvalidSchema(format!(
+                "field {:?} ({}) settings must be a JSON object",
+                field.name,
+                field.field_type.as_str()
+            ))
+        })?;
+        let mut settings: serde_json::Map<String, JsonValue> =
+            parsed.as_object().cloned().ok_or_else(|| {
+                EidosError::InvalidSchema(format!(
+                    "field {:?} ({}) settings must be a JSON object",
+                    field.name,
+                    field.field_type.as_str()
+                ))
+            })?;
+        let mut options = match settings.get("options") {
+            None => Vec::new(),
+            Some(JsonValue::Array(items)) => items.clone(),
+            Some(_) => {
+                return Err(EidosError::InvalidSchema(format!(
+                    "field {:?} ({}) settings.options must be an array",
+                    field.name,
+                    field.field_type.as_str()
+                )));
+            }
+        };
+        let mut known: HashSet<String> = HashSet::new();
+        let mut used_colors: HashSet<String> = HashSet::new();
+        for option in &options {
+            if let Some(name) = option.get("name").and_then(JsonValue::as_str) {
+                known.insert(name.to_string());
+            }
+            if let Some(color) = option.get("color").and_then(JsonValue::as_str) {
+                used_colors.insert(color.to_string());
+            }
+        }
+        let mut missing: Vec<String> = Vec::new();
+        for name in names {
+            if known.insert((*name).clone()) {
+                missing.push(name.clone());
+            }
+        }
+        if missing.is_empty() {
+            continue;
+        }
+        let mut slots = options.len();
+        for name in missing {
+            let color = NEW_OPTION_COLORS
+                .iter()
+                .find(|color| !used_colors.contains(**color))
+                .copied()
+                .unwrap_or(NEW_OPTION_COLORS[slots % NEW_OPTION_COLORS.len()]);
+            used_colors.insert(color.to_string());
+            slots += 1;
+            options.push(serde_json::json!({ "name": name, "color": color }));
+        }
+        settings.insert("options".to_string(), JsonValue::Array(options));
+        conn.execute(
+            "UPDATE eidos__fields SET settings_json = ?, updated_at = ? WHERE id = ?",
+            rusqlite::params![
+                crate::jcs::to_jcs(&JsonValue::Object(settings))?,
+                instant,
+                field_id
+            ],
+        )?;
+        changed = true;
+    }
+    Ok(changed)
 }
 
 /// Reads one physical row's user columns; `not-found` when absent.
