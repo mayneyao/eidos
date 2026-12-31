@@ -65,6 +65,9 @@ Default lossy policies are explicit and shared by Runtime adapters:
 - Integer/Rating to Number may round values outside exact binary64 range.
 - Number/Integer/Rating to Checkbox maps zero to false and nonzero to true.
 - Date & time to Date keeps the UTC calendar date and discards time.
+- Multi-select to Text keeps the canonical JSON text bytes (for example
+  `["Alpha","Beta"]`, including `[]`); no option is dropped or joined, so no
+  `first` policy is required.
 - Multi-select to Select keeps the first option; an empty list becomes `NULL`.
 - Scalar-to-list conversion maps SQL `NULL` to an empty list.
 - Converting to Checkbox uses a non-null target. If SQL `NULL` exists, the

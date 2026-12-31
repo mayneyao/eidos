@@ -358,6 +358,49 @@ describe("canonical Eidos File conversion standard", () => {
     ).toBe("[]")
   })
 
+  it("keeps canonical JCS text when converting Multi-select to Text", () => {
+    const plan = planCanonicalFieldConversion({
+      from: "multi-select",
+      to: "text",
+      toNullable: true,
+      rows: [
+        { id: "empty", value: "[]" },
+        { id: "single", value: '["Alpha"]' },
+        { id: "multiple", value: '["Alpha","Beta,Gamma"]' },
+      ],
+    })
+    expect(plan.classification).toBe("metadata-only")
+    expect(plan.rows.map((row) => row.value)).toEqual([
+      "[]",
+      '["Alpha"]',
+      '["Alpha","Beta,Gamma"]',
+    ])
+    const nonNullable = planCanonicalFieldConversion({
+      from: "multi-select",
+      to: "text",
+      toNullable: false,
+      rows: [{ id: "empty", value: "[]" }],
+    })
+    expect(nonNullable.classification).toBe("metadata-only")
+    expect(nonNullable.rows[0]?.value).toBe("[]")
+  })
+
+  it("keeps Multi-select to Select behind the first policy", () => {
+    const input = {
+      from: "multi-select" as const,
+      to: "select" as const,
+      toNullable: true,
+      rows: [{ id: "multiple", value: '["Alpha","Beta"]' }],
+    }
+    expect(planCanonicalFieldConversion(input).classification).toBe("forbidden")
+    const plan = planCanonicalFieldConversion({
+      ...input,
+      policies: ["first"],
+    })
+    expect(plan.classification).toBe("explicit-lossy")
+    expect(plan.rows[0]?.value).toBe("Alpha")
+  })
+
   it("covers stored File and Relation boundaries outside the editor picker", () => {
     expect(
       planCanonicalFieldConversion({

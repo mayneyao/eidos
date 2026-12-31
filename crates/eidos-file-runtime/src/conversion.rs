@@ -377,7 +377,15 @@ fn convert_single_value(
             }
             _ => Err("Expected TEXT".into()),
         },
-        (FieldType::MultiSelect, FieldType::Select | FieldType::Text) => match value {
+        (FieldType::MultiSelect, FieldType::Text) => match value {
+            SqlValue::Text(s) => {
+                let _: Vec<String> = serde_json::from_str(s)
+                    .map_err(|_| "List is not canonical JSON".to_string())?;
+                Ok((SqlValue::Text(s.clone()), false, None))
+            }
+            _ => Err("List is not canonical JSON".into()),
+        },
+        (FieldType::MultiSelect, FieldType::Select) => match value {
             SqlValue::Text(s) => {
                 let arr: Vec<String> = serde_json::from_str(s)
                     .map_err(|_| "List is not canonical JSON".to_string())?;
@@ -580,14 +588,18 @@ pub fn preflight_field_conversion(
 
     let classification = if any_lossy {
         "explicit-lossy"
-    } else if can_reuse_shared_text_column(
-        field.field_type,
-        target_type,
-        field.nullable,
-        target_nullable,
-    ) || (field.field_type == target_type
-        && field.nullable == target_nullable
+    } else if (field.field_type == FieldType::MultiSelect
+        && target_type == FieldType::Text
         && changed_rows == 0)
+        || can_reuse_shared_text_column(
+            field.field_type,
+            target_type,
+            field.nullable,
+            target_nullable,
+        )
+        || (field.field_type == target_type
+            && field.nullable == target_nullable
+            && changed_rows == 0)
     {
         "metadata-only"
     } else {
@@ -654,7 +666,8 @@ fn bulk_sql_conversion_expr(
         (FieldType::Select | FieldType::Text, FieldType::MultiSelect) => Some(format!(
             "CASE WHEN {col_sql} IS NULL THEN '[]' ELSE json_array({col_sql}) END"
         )),
-        (FieldType::MultiSelect, FieldType::Select | FieldType::Text) => Some(format!(
+        (FieldType::MultiSelect, FieldType::Text) => Some(col_sql.to_string()),
+        (FieldType::MultiSelect, FieldType::Select) => Some(format!(
             "CASE WHEN {col_sql} IS NULL OR json_array_length({col_sql}) = 0 THEN NULL ELSE json_extract({col_sql}, '$[0]') END"
         )),
         (FieldType::Number, FieldType::Integer) if has_policy(policies, "truncate-toward-zero") => {
@@ -804,4 +817,165 @@ pub fn apply_field_conversion(
     .map_err(|e| RuntimeErrorPayload::new("adapter-error", e.to_string()))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text_value(value: &str) -> SqlValue {
+        SqlValue::Text(value.to_string())
+    }
+
+    #[test]
+    fn multi_select_to_text_keeps_canonical_jcs_without_first_policy() {
+        let empty = convert_single_value(
+            &text_value("[]"),
+            FieldType::MultiSelect,
+            FieldType::Text,
+            true,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(empty.0, text_value("[]"));
+        assert!(!empty.1);
+
+        let empty_non_nullable = convert_single_value(
+            &text_value("[]"),
+            FieldType::MultiSelect,
+            FieldType::Text,
+            false,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(empty_non_nullable.0, text_value("[]"));
+        assert!(!empty_non_nullable.1);
+
+        let single = convert_single_value(
+            &text_value("[\"Alpha\"]"),
+            FieldType::MultiSelect,
+            FieldType::Text,
+            true,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(single.0, text_value("[\"Alpha\"]"));
+        assert!(!single.1);
+
+        let multiple = convert_single_value(
+            &text_value("[\"Alpha\",\"Beta,Gamma\"]"),
+            FieldType::MultiSelect,
+            FieldType::Text,
+            true,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(multiple.0, text_value("[\"Alpha\",\"Beta,Gamma\"]"));
+        assert!(!multiple.1);
+    }
+
+    #[test]
+    fn multi_select_to_select_keeps_first_policy_restriction() {
+        let rejected = convert_single_value(
+            &text_value("[\"Alpha\",\"Beta\"]"),
+            FieldType::MultiSelect,
+            FieldType::Select,
+            true,
+            &[],
+        );
+        assert!(rejected.is_err());
+
+        let accepted = convert_single_value(
+            &text_value("[\"Alpha\",\"Beta\"]"),
+            FieldType::MultiSelect,
+            FieldType::Select,
+            true,
+            &["first".to_string()],
+        )
+        .unwrap();
+        assert_eq!(accepted.0, text_value("Alpha"));
+        assert!(accepted.1);
+    }
+
+    #[test]
+    fn multi_select_to_text_actual_conversion_path() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE items (_id TEXT PRIMARY KEY, tags TEXT NOT NULL);
+             CREATE TABLE eidos__fields (id TEXT PRIMARY KEY, type TEXT NOT NULL, nullable INTEGER NOT NULL, updated_at TEXT NOT NULL);
+             INSERT INTO eidos__fields VALUES ('field-tags', 'multi-select', 0, '2026-01-01T00:00:00.000Z');
+             INSERT INTO items VALUES ('row-1', '[]'), ('row-2', '[\"Alpha\"]'), ('row-3', '[\"Alpha\",\"Beta,Gamma\"]');",
+        )
+        .unwrap();
+
+        let table = TableMeta {
+            id: "table-items".to_string(),
+            name: "Items".to_string(),
+            physical_name: "items".to_string(),
+            label_field_id: "field-title".to_string(),
+            position: 0,
+            settings_json: "{}".to_string(),
+            created_at: "2026-01-01T00:00:00.000Z".to_string(),
+            updated_at: "2026-01-01T00:00:00.000Z".to_string(),
+        };
+        let field = FieldMeta {
+            id: "field-tags".to_string(),
+            table_id: "table-items".to_string(),
+            name: "Tags".to_string(),
+            physical_name: Some("tags".to_string()),
+            field_type: FieldType::MultiSelect,
+            system_role: None,
+            nullable: false,
+            position: 1,
+            settings_json: "{}".to_string(),
+            created_at: "2026-01-01T00:00:00.000Z".to_string(),
+            updated_at: "2026-01-01T00:00:00.000Z".to_string(),
+        };
+
+        let select_without_first = preflight_field_conversion(
+            &conn,
+            &table,
+            &field,
+            &serde_json::json!({"to": "select", "toNullable": true}),
+        )
+        .unwrap();
+        assert_eq!(select_without_first.classification, "forbidden");
+
+        let preflight = preflight_field_conversion(
+            &conn,
+            &table,
+            &field,
+            &serde_json::json!({"to": "text", "toNullable": false}),
+        )
+        .unwrap();
+        assert_eq!(preflight.classification, "metadata-only");
+
+        let tx = conn.transaction().unwrap();
+        apply_field_conversion(
+            &tx,
+            &table,
+            std::slice::from_ref(&field),
+            &field,
+            &preflight,
+            false,
+            "2026-01-01T00:00:00.000Z",
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        let mut stmt = conn.prepare("SELECT tags FROM items ORDER BY _id").unwrap();
+        let rows: Vec<SqlValue> = stmt
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                text_value("[]"),
+                text_value("[\"Alpha\"]"),
+                text_value("[\"Alpha\",\"Beta,Gamma\"]")
+            ]
+        );
+    }
 }
