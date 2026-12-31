@@ -1033,4 +1033,209 @@ describe("EidosFileCalendarView", () => {
       "New record on 2026-08-21"
     )
   })
+
+  it("does not reload or lose scroll when opening a record rerenders the host with fresh callbacks", async () => {
+    const loadRows = calendarLoader([
+      { _id: "one", title: "Ship calendar", due: "2026-08-21" },
+    ])
+    // A host recreates loader callbacks and view/table objects on every
+    // render (for example when its inspected-row state changes).
+    const render = () =>
+      root.render(
+        <EidosFileCalendarView
+          table={{ ...table, fields: [...fields] }}
+          view={{ ...view, properties: { ...view.properties } }}
+          loadRows={(field, range, request) => loadRows(field, range, request)}
+          onRowCountChange={() => {}}
+        />
+      )
+    await act(async () => {
+      render()
+      await settleCalendarLoad()
+    })
+    const callsAfterLoad = loadRows.mock.calls.length
+    expect(callsAfterLoad).toBeGreaterThan(0)
+    const scroll = container.querySelector<HTMLElement>(
+      "[data-eidos-file-calendar]"
+    )!
+    scroll.scrollTop = 120
+    const record = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Ship calendar"
+    )
+    await act(async () => {
+      record?.click()
+      await settleCalendarLoad()
+    })
+    expect(
+      container.querySelector('[data-testid="record-inspector"]')?.textContent
+    ).toBe("Ship calendar")
+    await act(async () => {
+      render()
+      await settleCalendarLoad()
+    })
+    expect(loadRows.mock.calls.length).toBe(callsAfterLoad)
+    expect(container.querySelector("[data-eidos-file-calendar]")).toBe(scroll)
+    expect(scroll.scrollTop).toBe(120)
+    expect(container.textContent).toContain("Ship calendar")
+    expect(
+      container.querySelector('[data-testid="record-inspector"]')?.textContent
+    ).toBe("Ship calendar")
+  })
+
+  it("does not reload when view settings open, but reloads for real query and reload-token changes", async () => {
+    const loadRows = calendarLoader([
+      { _id: "one", title: "Ship calendar", due: "2026-09-21" },
+    ])
+    const loadPages = vi.fn(
+      async (_field: EidosFileFieldInfo, ranges: EidosFileCalendarRange[]) =>
+        ranges.map(() => ({ rows: [], total: 0, nextCursor: null }))
+    )
+    const render = (
+      reloadToken: number,
+      currentView: EidosFileViewInfo,
+      search = "",
+      usePages = false,
+      currentFields = fields
+    ) =>
+      root.render(
+        <EidosFileCalendarView
+          table={{ ...table, fields: [...currentFields] }}
+          view={{ ...currentView, properties: { ...currentView.properties } }}
+          loadRows={(field, range, request) => loadRows(field, range, request)}
+          loadPages={usePages ? loadPages : undefined}
+          search={search}
+          onRowCountChange={() => {}}
+          reloadToken={reloadToken}
+        />
+      )
+    await act(async () => {
+      render(0, view)
+      await settleCalendarLoad()
+    })
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Next month"]')!
+        .click()
+      await settleCalendarLoad()
+    })
+    expect(container.textContent).toContain("September 2026")
+    const callsAtSeptember = loadRows.mock.calls.length
+    const scroll = container.querySelector<HTMLElement>(
+      "[data-eidos-file-calendar]"
+    )!
+    scroll.scrollTop = 120
+    // Opening the view-settings popover rerenders the host with fresh
+    // callback/object identities but the same saved configuration.
+    await act(async () => {
+      render(0, view)
+      await settleCalendarLoad()
+    })
+    expect(loadRows.mock.calls.length).toBe(callsAtSeptember)
+    expect(container.textContent).toContain("September 2026")
+    expect(container.querySelector("[data-eidos-file-calendar]")).toBe(scroll)
+    expect(scroll.scrollTop).toBe(120)
+    // A real data refresh still reloads the same range.
+    await act(async () => {
+      render(1, view)
+      await settleCalendarLoad()
+    })
+    expect(loadRows.mock.calls.length).toBeGreaterThan(callsAtSeptember)
+    const callsAfterReload = loadRows.mock.calls.length
+    expect(container.textContent).toContain("September 2026")
+    // A saved-filter change is a real configuration change and reloads too.
+    const filteredView: EidosFileViewInfo = {
+      ...view,
+      filter: {
+        type: "group",
+        conjunction: "and",
+        children: [
+          {
+            type: "rule",
+            field: fields[1]!.id,
+            operator: "equals",
+            value: "2026-09-21",
+          },
+        ],
+      },
+    }
+    await act(async () => {
+      render(1, {
+        ...view,
+        filter: {
+          type: "group",
+          conjunction: "and",
+          children: [
+            {
+              type: "rule",
+              field: fields[1]!.id,
+              operator: "equals",
+              value: "2026-09-21",
+            },
+          ],
+        },
+      })
+      await settleCalendarLoad()
+    })
+    expect(loadRows.mock.calls.length).toBeGreaterThan(callsAfterReload)
+    const callsAfterFilter = loadRows.mock.calls.length
+    // The external search text is part of the host row query, so changing
+    // it must reload even though the saved view is unchanged.
+    await act(async () => {
+      render(1, filteredView, "Ship")
+      await settleCalendarLoad()
+    })
+    expect(loadRows.mock.calls.length).toBeGreaterThan(callsAfterFilter)
+    expect(container.textContent).toContain("September 2026")
+    const callsAfterSearch = loadRows.mock.calls.length
+    // Switching the loader capability to batched pages is a request change.
+    await act(async () => {
+      render(1, filteredView, "Ship", true)
+      await settleCalendarLoad()
+    })
+    expect(loadPages).toHaveBeenCalled()
+    expect(loadRows.mock.calls.length).toBe(callsAfterSearch)
+    loadPages.mockClear()
+    // The same field id with a different type (date -> datetime) changes
+    // the range-filter semantics and must reload.
+    const datetimeFields = fields.map((field) =>
+      field.id === fields[1]!.id
+        ? { ...field, type: "datetime" as const }
+        : field
+    )
+    await act(async () => {
+      render(1, filteredView, "Ship", false, datetimeFields)
+      await settleCalendarLoad()
+    })
+    expect(loadRows.mock.calls.length).toBeGreaterThan(callsAfterSearch)
+  })
+
+  it("clears loaded rows when a reload fails instead of showing stale records", async () => {
+    const loadRows = calendarLoader([
+      { _id: "one", title: "Ship calendar", due: "2026-08-21" },
+    ])
+    const failingLoadRows = vi.fn(async () => {
+      throw new Error("load failed")
+    })
+    const render = (reloadToken: number, loader: typeof loadRows) =>
+      root.render(
+        <EidosFileCalendarView
+          table={table}
+          view={view}
+          loadRows={loader}
+          reloadToken={reloadToken}
+        />
+      )
+    await act(async () => {
+      render(0, loadRows)
+      await settleCalendarLoad()
+    })
+    expect(container.textContent).toContain("Ship calendar")
+    await act(async () => {
+      render(1, failingLoadRows as unknown as typeof loadRows)
+      await settleCalendarLoad()
+    })
+    expect(container.textContent).not.toContain("Ship calendar")
+    expect(container.textContent).toContain("Could not load calendar records.")
+    expect(container.textContent).toContain("load failed")
+  })
 })

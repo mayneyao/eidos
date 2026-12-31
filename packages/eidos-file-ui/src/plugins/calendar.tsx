@@ -359,6 +359,7 @@ function EidosFileCalendarRenderer(props: EidosFileViewRendererProps) {
       view={view}
       disabled={disabled}
       reloadToken={reloadToken}
+      search={props.search}
       loadRows={loadRows}
       loadPages={loadPages}
       loadDayTotals={loadDayTotals}
