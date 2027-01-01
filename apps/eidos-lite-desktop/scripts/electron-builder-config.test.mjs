@@ -70,6 +70,11 @@ const inheritedResources = [
   },
   { from: "resources/publish-engine", to: "publish-engine", filter: ["**/*"] },
   { from: "resources/vtab", to: "vtab", filter: ["**/*"] },
+  {
+    from: "assets/tinytranslate",
+    to: "tinytranslate",
+    filter: ["tinytranslate.wasm", "LICENSE", "NOTICE"],
+  },
 ]
 const snapshotResource = {
   from: "resources/graft-e2ee",
