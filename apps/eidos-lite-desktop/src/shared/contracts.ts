@@ -64,12 +64,14 @@ import type {
 } from "./keyboard-shortcuts"
 import type {
   BrowserTranslationRequest,
+  TranslationDownloadProgress,
   TranslationModelsRequest,
   TranslationStatus,
 } from "./translation"
 
 export type {
   BrowserTranslationRequest,
+  TranslationDownloadProgress,
   TranslationModelsRequest,
   TranslationStatus,
 } from "./translation"
@@ -191,6 +193,7 @@ export const IPC_CHANNELS = {
   browserImportCookies: "eidos-lite:browser-import-cookies",
   browserClearSiteData: "eidos-lite:browser-clear-site-data",
   translationModels: "eidos-lite:translation-models",
+  translationProgress: "eidos-lite:translation-progress",
   browserTranslation: "eidos-lite:browser-translation",
   htmlPreviewOpen: "eidos-lite:html-preview-open",
   htmlPreviewPointerDown: "eidos-lite:html-preview-pointer-down",
@@ -2355,6 +2358,9 @@ export interface EidosLiteApi extends PluginApi, AgentBridge {
   translationModels(
     request: TranslationModelsRequest
   ): Promise<TranslationStatus>
+  onTranslationProgress?(
+    listener: (progress: TranslationDownloadProgress) => void
+  ): () => void
   browserTranslation(
     request: BrowserTranslationRequest
   ): Promise<TranslationStatus>

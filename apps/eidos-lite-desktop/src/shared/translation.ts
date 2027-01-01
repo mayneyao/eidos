@@ -112,6 +112,17 @@ export type TranslationModelsRequest = Pick<
 export type TranslationStatus =
   | { ok: true }
   | Extract<TranslationResult, { ok: false }>
+
+export interface TranslationDownloadProgress {
+  source: string
+  target: string
+  downloadedBytes: number
+  totalBytes: number
+  percent: number | null
+  completedFiles: number
+  totalFiles: number
+  status: "downloading" | "ready" | "error"
+}
 export interface BrowserTranslationRequest {
   token: string
   action: "next" | "stop"

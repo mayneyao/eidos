@@ -307,4 +307,136 @@ describe("TinyTranslate model cache", () => {
     ).toEqual({ ok: false, error: "download-failed" })
     expect(await fs.readdir(cacheDir)).toEqual([])
   })
+
+  it("reports monotonic download progress across parallel shards", async () => {
+    const cacheDir = await tempDir()
+    const { contents, hashes } = fixtureHashes()
+    const fetchWithLength = (async (input: RequestInfo | URL) => {
+      const name = path.basename(new URL(String(input)).pathname)
+      const body = contents.get(name)!
+      return new Response(new Uint8Array(body), {
+        status: 200,
+        headers: { "content-length": String(body.byteLength) },
+      })
+    }) as typeof fetch
+
+    const cache = new TranslationModelCache({
+      cacheDir,
+      hashes,
+      fetchImpl: fetchWithLength,
+    })
+    const events: Array<{ status: string; percent: number | null }> = []
+    const result = await cache.ensureModels(
+      { source: "en", target: "zh", download: true },
+      (progress) =>
+        events.push({ status: progress.status, percent: progress.percent })
+    )
+    expect(result.ok).toBe(true)
+    expect(events[0]).toEqual({ status: "downloading", percent: 0 })
+    expect(events.at(-1)).toEqual({ status: "ready", percent: 100 })
+    const numeric = events
+      .map((e) => e.percent)
+      .filter((p): p is number => typeof p === "number")
+    for (let i = 1; i < numeric.length; i++) {
+      expect(numeric[i]!).toBeGreaterThanOrEqual(numeric[i - 1]!)
+    }
+  })
+
+  it("reports completion to concurrent callers sharing shard downloads", async () => {
+    const cacheDir = await tempDir()
+    const { contents, hashes } = fixtureHashes()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let started = 0
+    let markAllStarted!: () => void
+    const allStarted = new Promise<void>((resolve) => {
+      markAllStarted = resolve
+    })
+    const cache = new TranslationModelCache({
+      cacheDir,
+      hashes,
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        started += 1
+        if (started === translationModelFileNames("en", "zh").length) {
+          markAllStarted()
+        }
+        await gate
+        const name = path.basename(new URL(String(input)).pathname)
+        const body = contents.get(name)!
+        return new Response(new Uint8Array(body), {
+          status: 200,
+          headers: { "content-length": String(body.byteLength) },
+        })
+      }) as typeof fetch,
+    })
+
+    const firstEvents: Array<{ status: string; percent: number | null }> = []
+    const secondEvents: Array<{ status: string; percent: number | null }> = []
+    const first = cache.ensureModels(
+      { source: "en", target: "zh", download: true },
+      (progress) =>
+        firstEvents.push({
+          status: progress.status,
+          percent: progress.percent,
+        })
+    )
+    await allStarted
+    const second = cache.ensureModels(
+      { source: "en", target: "zh", download: true },
+      (progress) =>
+        secondEvents.push({
+          status: progress.status,
+          percent: progress.percent,
+        })
+    )
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    release()
+
+    await Promise.all([first, second])
+    expect(started).toBe(5)
+    expect(firstEvents.at(-1)).toEqual({ status: "ready", percent: 100 })
+    expect(secondEvents.at(-1)).toEqual({ status: "ready", percent: 100 })
+  })
+
+  it("cancels failed response bodies without leaving temporary files", async () => {
+    const cacheDir = await tempDir()
+    const { hashes } = fixtureHashes()
+    let cancelled = 0
+    const cache = new TranslationModelCache({
+      cacheDir,
+      hashes,
+      fetchImpl: (async () => {
+        const body = new ReadableStream<Uint8Array>({
+          cancel() {
+            cancelled += 1
+          },
+        })
+        return new Response(body, { status: 503 })
+      }) as typeof fetch,
+    })
+
+    expect(
+      await cache.ensureModels({ source: "en", target: "zh", download: true })
+    ).toEqual({ ok: false, error: "download-failed" })
+    expect(cancelled).toBe(5)
+    expect(await fs.readdir(cacheDir)).toEqual([])
+  })
+
+  it("keeps downloads working when a progress listener throws", async () => {
+    const cacheDir = await tempDir()
+    const { contents, hashes } = fixtureHashes()
+    const cache = new TranslationModelCache({
+      cacheDir,
+      hashes,
+      fetchImpl: okFetch(contents, []),
+    })
+
+    await expect(
+      cache.ensureModels({ source: "en", target: "zh", download: true }, () => {
+        throw new Error("progress UI unavailable")
+      })
+    ).resolves.toMatchObject({ ok: true })
+  })
 })

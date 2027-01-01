@@ -13,7 +13,9 @@ import {
   TranslationModelCache,
   defaultTranslationModelCacheDir,
   resolveTinyTranslateWasmPath,
+  type TranslationProgressListener,
 } from "./assets"
+import { systemProxyFetch } from "../system-fetch"
 import {
   MAX_TRANSLATION_INPUT_CHARS,
   type TranslationWorkerData,
@@ -189,8 +191,11 @@ export class TranslationService {
     return this.models
   }
 
-  async prepareModels(request: TranslationModelsRequest) {
-    const result = await this.models.ensureModels(request)
+  async prepareModels(
+    request: TranslationModelsRequest,
+    onProgress?: TranslationProgressListener
+  ) {
+    const result = await this.models.ensureModels(request, onProgress)
     return result.ok ? { ok: true as const } : result
   }
 
@@ -451,6 +456,7 @@ function createElectronDefaultService(): TranslationService | null {
     return new TranslationService({
       userDataDir,
       enabled: true,
+      fetchImpl: systemProxyFetch,
     })
   } catch {
     return null
@@ -473,9 +479,10 @@ export async function translateLocal(
 }
 
 export async function prepareTranslationModels(
-  request: TranslationModelsRequest
+  request: TranslationModelsRequest,
+  onProgress?: TranslationProgressListener
 ) {
   defaultService ??= createElectronDefaultService()
   if (!defaultService) return { ok: false as const, error: "disabled" as const }
-  return defaultService.prepareModels(request)
+  return defaultService.prepareModels(request, onProgress)
 }

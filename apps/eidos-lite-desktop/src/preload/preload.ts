@@ -503,6 +503,16 @@ const api: EidosLiteApi = {
     ipcRenderer.invoke(IPC_CHANNELS.browserClearSiteData, request),
   translationModels: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.translationModels, request),
+  onTranslationProgress: (listener) => {
+    const handler = (
+      _: Electron.IpcRendererEvent,
+      progress: Parameters<typeof listener>[0]
+    ) => listener(progress)
+    ipcRenderer.on(IPC_CHANNELS.translationProgress, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.translationProgress, handler)
+    }
+  },
   browserTranslation: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.browserTranslation, request),
   openHtmlPreview: (request) =>

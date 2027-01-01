@@ -804,3 +804,244 @@ it("keeps concise default labels without wrapping or text walls", async () => {
     host.remove()
   }
 })
+
+it("keeps the speech download button visible with inline progress bar during download", async () => {
+  const { root, host } = mount()
+  let emitProgress!: (progress: {
+    assetId: string
+    language: string
+    downloadedBytes: number
+    totalBytes: number
+    percent: number
+    status: "downloading" | "ready" | "error"
+  }) => void
+  let finishDownload!: (status: unknown) => void
+  const frPack = {
+    id: "fr-de",
+    label: "French / German",
+    languages: ["fr", "de"],
+    approxBytes: 32_274_593,
+    installed: false,
+  }
+  const baseStatus = {
+    modelsDir: "/tmp/tinyasr",
+    totalBytes: 0,
+    defaultLanguage: "fr",
+    vadInstalled: false,
+    lidInstalled: false,
+    paraInstalled: false,
+    installedPacks: [] as string[],
+    availablePacks: [frPack],
+  }
+  vi.stubGlobal("eidosLite", {
+    piProviders: vi.fn(async () => ({ providers: [] })),
+    piAsrStatus: vi.fn(async () => baseStatus),
+    piAsrDownload: vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finishDownload = resolve
+        })
+    ),
+    onPiAsrProgress: (fn: typeof emitProgress) => {
+      emitProgress = fn
+      return () => {}
+    },
+  })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    const downloadBtn = host.querySelector<HTMLButtonElement>(
+      ".model-speech-download"
+    )!
+    expect(downloadBtn).toBeTruthy()
+    await act(async () => downloadBtn.click())
+    expect(downloadBtn.classList.contains("is-downloading")).toBe(true)
+    expect(downloadBtn.disabled).toBe(true)
+
+    await act(async () =>
+      emitProgress({
+        assetId: "fr-de",
+        language: "fr",
+        downloadedBytes: 63,
+        totalBytes: 100,
+        percent: 63,
+        status: "downloading",
+      })
+    )
+    expect(downloadBtn.textContent).toContain("Downloading 63%")
+    const fill = downloadBtn.querySelector<HTMLElement>(
+      ".settings-download-progress-fill"
+    )
+    expect(fill?.style.width).toBe("63%")
+
+    await act(async () =>
+      finishDownload({
+        ...baseStatus,
+        installedPacks: ["fr-de"],
+        availablePacks: [{ ...frPack, installed: true }],
+      })
+    )
+    expect(host.querySelector(".model-speech-download")).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+it("ignores idle, foreign and late speech progress, then retries after failure", async () => {
+  const { root, host } = mount()
+  let emitProgress!: (progress: {
+    assetId: string
+    language: string
+    downloadedBytes: number
+    totalBytes: number
+    percent: number
+    status: "downloading" | "ready" | "error"
+  }) => void
+  let rejectDownload!: (error: Error) => void
+  const frPack = {
+    id: "fr-de",
+    label: "French / German",
+    languages: ["fr", "de"],
+    approxBytes: 32_274_593,
+    installed: false,
+  }
+  const jaPack = {
+    id: "ja",
+    label: "Japanese",
+    languages: ["ja"],
+    approxBytes: 38_764_152,
+    installed: false,
+  }
+  const baseStatus = {
+    modelsDir: "/tmp/tinyasr",
+    totalBytes: 0,
+    defaultLanguage: "fr",
+    vadInstalled: false,
+    lidInstalled: false,
+    paraInstalled: false,
+    installedPacks: [] as string[],
+    availablePacks: [frPack, jaPack],
+  }
+  const piAsrDownload = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectDownload = reject
+        })
+    )
+    .mockResolvedValueOnce({
+      ...baseStatus,
+      installedPacks: ["fr-de"],
+      availablePacks: [{ ...frPack, installed: true }, jaPack],
+    })
+  vi.stubGlobal("eidosLite", {
+    piProviders: vi.fn(async () => ({ providers: [] })),
+    piAsrStatus: vi.fn(async () => baseStatus),
+    piAsrDownload,
+    onPiAsrProgress: (fn: typeof emitProgress) => {
+      emitProgress = fn
+      return () => {}
+    },
+  })
+  try {
+    await act(async () => root.render(<ModelSettings />))
+    const button = () =>
+      host.querySelector<HTMLButtonElement>(".model-speech-download")!
+
+    // Progress arriving while idle (another window or background task) is ignored.
+    await act(async () =>
+      emitProgress({
+        assetId: "fr-de",
+        language: "fr",
+        downloadedBytes: 40,
+        totalBytes: 100,
+        percent: 40,
+        status: "downloading",
+      })
+    )
+    expect(button().disabled).toBe(false)
+    expect(button().textContent).toContain("Download")
+
+    await act(async () => button().click())
+    expect(button().disabled).toBe(true)
+    expect(button().textContent).toContain("Downloading…")
+
+    // Another language's download must not overwrite the active progress.
+    await act(async () =>
+      emitProgress({
+        assetId: "ja",
+        language: "ja",
+        downloadedBytes: 70,
+        totalBytes: 100,
+        percent: 70,
+        status: "downloading",
+      })
+    )
+    expect(button().textContent).toContain("Downloading…")
+    expect(button().textContent).not.toContain("70%")
+
+    // Shared assets report progress under the active language.
+    await act(async () =>
+      emitProgress({
+        assetId: "silero_vad",
+        language: "fr",
+        downloadedBytes: 30,
+        totalBytes: 100,
+        percent: 30,
+        status: "downloading",
+      })
+    )
+    expect(button().textContent).toContain("Downloading 30%")
+    expect(
+      button().querySelector<HTMLElement>(".settings-download-progress-fill")
+        ?.style.width
+    ).toBe("30%")
+
+    await act(async () => rejectDownload(new Error("offline")))
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "offline"
+    )
+    expect(button().disabled).toBe(false)
+    expect(button().textContent).toContain("Download")
+    expect(host.querySelector(".settings-download-progress-fill")).toBeNull()
+
+    // A stale event from the failed attempt must not lock the retry button.
+    await act(async () =>
+      emitProgress({
+        assetId: "fr-de",
+        language: "fr",
+        downloadedBytes: 80,
+        totalBytes: 100,
+        percent: 80,
+        status: "downloading",
+      })
+    )
+    expect(button().disabled).toBe(false)
+    expect(button().textContent).not.toContain("80%")
+
+    await act(async () => button().click())
+    expect(piAsrDownload).toHaveBeenCalledTimes(2)
+    expect(host.querySelector(".model-speech-download")).toBeNull()
+    expect(host.textContent).toContain("TinyASR · Offline")
+
+    // Late progress after success must not resurrect the download button.
+    await act(async () =>
+      emitProgress({
+        assetId: "fr-de",
+        language: "fr",
+        downloadedBytes: 99,
+        totalBytes: 100,
+        percent: 99,
+        status: "downloading",
+      })
+    )
+    expect(host.querySelector(".model-speech-download")).toBeNull()
+    expect(host.querySelector(".model-speech-copy")?.textContent).toContain(
+      "TinyASR · Offline"
+    )
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
