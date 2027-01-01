@@ -20,6 +20,7 @@ import {
   type BrowserExternalSourceKind,
   type BrowserImportCookiesResult,
   type BrowserListProfilesResult,
+  type BrowserRequestProfileAccessResult,
 } from "../shared/sidebar-browser"
 import {
   chromeMicrosToUnixSeconds,
@@ -28,8 +29,10 @@ import {
   deriveMacChromiumAesKey,
   extractWindowsDpapiKeyFromLocalState,
   firefoxExpiryToUnixSeconds,
+  hasWindowsAppBoundEncryption,
   hostMatchesDomainScope,
   mapCookieSameSiteCode,
+  parseImportedCookieText,
   resolveCookieDomainScope,
   toElectronCookieSetDetails,
   type CookieDomainScope,
@@ -51,6 +54,7 @@ type MacChromiumSourceKind = Exclude<BrowserExternalSourceKind, "firefox">
 type MacChromiumBrowserSpec = {
   readonly source: MacChromiumSourceKind
   readonly browserName: string
+  readonly appNames: readonly string[]
   readonly relativeUserDataDir: string
   readonly keychainService: string
   readonly keychainAccount: string
@@ -97,10 +101,13 @@ const WIN_CHROMIUM_BROWSERS: readonly WinChromiumBrowserSpec[] = [
   },
 ]
 
+const MAC_FIREFOX_APP_NAMES: readonly string[] = ["Firefox.app"]
+
 const MAC_CHROMIUM_BROWSERS: readonly MacChromiumBrowserSpec[] = [
   {
     source: "chrome",
     browserName: "Google Chrome",
+    appNames: ["Google Chrome.app"],
     relativeUserDataDir: path.join(
       "Library",
       "Application Support",
@@ -113,6 +120,7 @@ const MAC_CHROMIUM_BROWSERS: readonly MacChromiumBrowserSpec[] = [
   {
     source: "arc",
     browserName: "Arc",
+    appNames: ["Arc.app"],
     relativeUserDataDir: path.join(
       "Library",
       "Application Support",
@@ -125,6 +133,7 @@ const MAC_CHROMIUM_BROWSERS: readonly MacChromiumBrowserSpec[] = [
   {
     source: "edge",
     browserName: "Microsoft Edge",
+    appNames: ["Microsoft Edge.app"],
     relativeUserDataDir: path.join(
       "Library",
       "Application Support",
@@ -136,6 +145,7 @@ const MAC_CHROMIUM_BROWSERS: readonly MacChromiumBrowserSpec[] = [
   {
     source: "brave",
     browserName: "Brave",
+    appNames: ["Brave Browser.app"],
     relativeUserDataDir: path.join(
       "Library",
       "Application Support",
@@ -208,6 +218,7 @@ export type BrowserCookieImportServiceOptions = {
   readonly homeDir?: string
   readonly appDataDir?: string
   readonly localAppDataDir?: string
+  readonly isMacAppInstalled?: (appNames: readonly string[]) => Promise<boolean>
   readonly readMacKeychainPassword?: (
     service: string,
     account: string
@@ -508,6 +519,9 @@ export class BrowserCookieImportService {
   private readonly homeDir: string
   private readonly appDataDir: string
   private readonly localAppDataDir: string
+  private readonly isMacAppInstalled: (
+    appNames: readonly string[]
+  ) => Promise<boolean>
   private readonly translate: (key: string) => string
   private readonly readMacKeychainPassword: (
     service: string,
@@ -530,6 +544,27 @@ export class BrowserCookieImportService {
       options.localAppDataDir ??
       process.env.LOCALAPPDATA ??
       path.join(this.homeDir, "AppData", "Local")
+    const checkInstalledMacApps =
+      this.platform === "darwin" &&
+      process.platform === "darwin" &&
+      options.homeDir === undefined
+    this.isMacAppInstalled =
+      options.isMacAppInstalled ??
+      (async (appNames) => {
+        if (!checkInstalledMacApps) return true
+        for (const appName of appNames) {
+          if (
+            (await winPathExists(path.join("/Applications", appName), "dir")) ||
+            (await winPathExists(
+              path.join(this.homeDir, "Applications", appName),
+              "dir"
+            ))
+          ) {
+            return true
+          }
+        }
+        return false
+      })
     this.translate = options.translate ?? ((key) => key)
     this.readMacKeychainPassword =
       options.readMacKeychainPassword ??
@@ -544,14 +579,29 @@ export class BrowserCookieImportService {
 
   async listProfiles(): Promise<BrowserListProfilesResult> {
     try {
-      const denied = new Map<BrowserExternalSourceKind, BrowserBlockedSource>()
-      const resolved = await this.discoverProfiles((source, browserName) => {
-        denied.set(source, { source, browserName, reason: "permission-denied" })
-      })
+      const blocked = new Map<BrowserExternalSourceKind, BrowserBlockedSource>()
+      const resolved = await this.discoverProfiles(
+        (source, browserName, reason) => {
+          blocked.set(source, { source, browserName, reason })
+        }
+      )
+      const filteredBlocked: BrowserBlockedSource[] = []
+      for (const item of blocked.values()) {
+        if (this.platform === "darwin" && item.reason === "permission-denied") {
+          const appNames =
+            item.source === "firefox"
+              ? MAC_FIREFOX_APP_NAMES
+              : (MAC_CHROMIUM_BROWSERS.find((b) => b.source === item.source)
+                  ?.appNames ?? [])
+          if (appNames.length > 0 && !(await this.isMacAppInstalled(appNames)))
+            continue
+        }
+        filteredBlocked.push(item)
+      }
       return {
         ok: true,
-        ...(denied.size
-          ? { blockedBrowsers: Array.from(denied.values()) }
+        ...(filteredBlocked.length > 0
+          ? { blockedBrowsers: filteredBlocked }
           : {}),
         profiles: resolved.map(
           ({ source, browserName, profileId, profileName }) => ({
@@ -564,6 +614,149 @@ export class BrowserCookieImportService {
       }
     } catch (error) {
       return { ok: false, error: formatUnknownError(error) }
+    }
+  }
+
+  async requestProfileAccess(
+    source: BrowserExternalSourceKind
+  ): Promise<BrowserRequestProfileAccessResult> {
+    try {
+      let granted = false
+      if (this.platform === "darwin") {
+        const targetDir =
+          source === "firefox"
+            ? path.join(
+                this.homeDir,
+                "Library",
+                "Application Support",
+                "Firefox"
+              )
+            : (() => {
+                const spec = MAC_CHROMIUM_BROWSERS.find(
+                  (item) => item.source === source
+                )
+                return spec
+                  ? path.join(this.homeDir, spec.relativeUserDataDir)
+                  : null
+              })()
+        if (targetDir) {
+          try {
+            // Directly invoke readdir (open(2)) instead of access(2) so macOS
+            // TCC treats this as an interactive access and can show its native
+            // consent prompt for kTCCServiceSystemPolicyAppDataDetailed.
+            await readdir(targetDir, { withFileTypes: true })
+            granted = true
+          } catch (error) {
+            if (!isAccessDenied(error)) {
+              granted = false
+            }
+          }
+        }
+      }
+      const listed = await this.listProfiles()
+      if (!listed.ok) return listed
+      return {
+        ok: true,
+        granted,
+        profiles: listed.profiles,
+        ...(listed.blockedBrowsers
+          ? { blockedBrowsers: listed.blockedBrowsers }
+          : {}),
+      }
+    } catch (error) {
+      return { ok: false, error: formatUnknownError(error) }
+    }
+  }
+
+  async importCookiesFromText(input: {
+    url: string
+    text: string
+    targetSession: CookieTargetSession
+    onImported?: () => void
+    isCurrent?: () => boolean
+  }): Promise<BrowserImportCookiesResult> {
+    const isStale = (): boolean => {
+      if (!input.isCurrent) return false
+      try {
+        return !input.isCurrent()
+      } catch {
+        return true
+      }
+    }
+    const cancelled = (): BrowserImportCookiesResult => ({
+      ok: false,
+      error: this.translate("The page changed. Please try again."),
+    })
+    if (isStale()) return cancelled()
+
+    const validUrl = browserUrl(input.url)
+    const targetScope = validUrl
+      ? resolveCookieDomainScope(new URL(validUrl).hostname)
+      : null
+    if (!targetScope) {
+      return {
+        ok: false,
+        error: this.translate(
+          "Cookie import is only available for HTTP or HTTPS pages."
+        ),
+      }
+    }
+
+    if (typeof input.text !== "string" || input.text.length > 512 * 1024) {
+      return {
+        ok: false,
+        error: this.translate(
+          "No valid cookies found. Paste Cookie-Editor JSON or Netscape cookies.txt."
+        ),
+      }
+    }
+
+    const rawCookies = parseImportedCookieText(input.text, targetScope.domain)
+    if (rawCookies.length === 0) {
+      return {
+        ok: false,
+        error: this.translate(
+          "No valid cookies found. Paste Cookie-Editor JSON or Netscape cookies.txt."
+        ),
+      }
+    }
+
+    const nowSec = this.nowUnixSeconds()
+    let importedCount = 0
+    let skippedCount = 0
+
+    for (const cookie of rawCookies) {
+      if (isStale()) return cancelled()
+      const details = hostMatchesDomainScope(cookie.host, targetScope)
+        ? toElectronCookieSetDetails(cookie, nowSec)
+        : null
+      if (!details) {
+        skippedCount += 1
+        continue
+      }
+      try {
+        await input.targetSession.cookies.set(details)
+        importedCount += 1
+      } catch {
+        if (isStale()) return cancelled()
+        skippedCount += 1
+      }
+    }
+
+    if (importedCount > 0) {
+      if (isStale()) return cancelled()
+      await input.targetSession.cookies.flushStore()
+      if (isStale()) return cancelled()
+      input.onImported?.()
+    }
+
+    return {
+      ok: true,
+      domain: targetScope.domain,
+      importedCount,
+      skippedCount,
+      browserName: "Cookies",
+      profileName: "",
     }
   }
 
@@ -671,29 +864,37 @@ export class BrowserCookieImportService {
   }
 
   private async discoverProfiles(
-    onDenied?: (source: BrowserExternalSourceKind, name: string) => void
+    onBlocked?: (
+      source: BrowserExternalSourceKind,
+      name: string,
+      reason: BrowserBlockedSource["reason"]
+    ) => void
   ): Promise<ResolvedExternalProfile[]> {
     const results: ResolvedExternalProfile[] = []
     if (this.platform === "darwin") {
       for (const spec of MAC_CHROMIUM_BROWSERS) {
         results.push(
           ...(await this.discoverMacChromiumProfiles(spec, () =>
-            onDenied?.(spec.source, spec.browserName)
+            onBlocked?.(spec.source, spec.browserName, "permission-denied")
           ))
         )
       }
     } else if (this.platform === "win32") {
       for (const spec of WIN_CHROMIUM_BROWSERS) {
         results.push(
-          ...(await this.discoverWinChromiumProfiles(spec, () =>
-            onDenied?.(spec.source, spec.browserName)
+          ...(await this.discoverWinChromiumProfiles(
+            spec,
+            () =>
+              onBlocked?.(spec.source, spec.browserName, "permission-denied"),
+            () =>
+              onBlocked?.(spec.source, spec.browserName, "app-bound-encryption")
           ))
         )
       }
     }
     results.push(
       ...(await this.discoverFirefoxProfiles(() =>
-        onDenied?.("firefox", "Firefox")
+        onBlocked?.("firefox", "Firefox", "permission-denied")
       ))
     )
     return results
@@ -713,25 +914,47 @@ export class BrowserCookieImportService {
         return []
       }
     )
-    const profileIds = entries
-      .filter(
-        (entry) =>
-          entry.isDirectory() &&
-          (entry.name === "Default" || /^Profile \d+$/.test(entry.name))
-      )
-      .map((entry) => entry.name)
-      .sort((a, b) =>
-        a === "Default"
-          ? -1
-          : b === "Default"
-            ? 1
-            : a.localeCompare(b, undefined, { numeric: true })
-      )
+    const dirNames = new Set(
+      entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+    )
+    const knownProfileIds = new Set<string>()
+    for (const dirName of dirNames) {
+      if (dirName === "Default" || /^Profile \d+$/.test(dirName)) {
+        knownProfileIds.add(dirName)
+      }
+    }
+    for (const cachedId of names.keys()) {
+      if (
+        cachedId !== "System Profile" &&
+        cachedId !== "Guest Profile" &&
+        dirNames.has(cachedId)
+      ) {
+        knownProfileIds.add(cachedId)
+      }
+    }
+    const profileIds = [...knownProfileIds].sort((a, b) =>
+      a === "Default"
+        ? -1
+        : b === "Default"
+          ? 1
+          : a.localeCompare(b, undefined, { numeric: true })
+    )
 
     const profiles: ResolvedMacChromiumProfile[] = []
     for (const profileId of profileIds) {
-      const cookieDbPath = path.join(userDataDir, profileId, "Cookies")
-      if (!(await fileExists(cookieDbPath, onDenied))) continue
+      const directCookieDb = path.join(userDataDir, profileId, "Cookies")
+      const networkCookieDb = path.join(
+        userDataDir,
+        profileId,
+        "Network",
+        "Cookies"
+      )
+      const cookieDbPath = (await fileExists(directCookieDb, onDenied))
+        ? directCookieDb
+        : (await fileExists(networkCookieDb, onDenied))
+          ? networkCookieDb
+          : null
+      if (!cookieDbPath) continue
       profiles.push({
         kind: "mac-chromium",
         source: spec.source,
@@ -748,7 +971,8 @@ export class BrowserCookieImportService {
 
   private async discoverWinChromiumProfiles(
     spec: WinChromiumBrowserSpec,
-    onDenied: () => void
+    onDenied: () => void,
+    onAppBound: () => void
   ): Promise<ResolvedWinChromiumProfile[]> {
     let userDataDir: string | null = null
     for (const relativeDir of spec.relativeUserDataDirs) {
@@ -759,6 +983,15 @@ export class BrowserCookieImportService {
       }
     }
     if (!userDataDir) return []
+
+    const localStateText = await readFile(
+      path.join(userDataDir, "Local State"),
+      "utf8"
+    ).catch(() => "")
+    if (localStateText && hasWindowsAppBoundEncryption(localStateText)) {
+      onAppBound()
+      return []
+    }
 
     const names = await readChromiumProfileNames(userDataDir)
     const entries = await readdir(userDataDir, { withFileTypes: true }).catch(

@@ -497,8 +497,14 @@ const api: EidosLiteApi = {
   },
   listBrowserExternalProfiles: () =>
     ipcRenderer.invoke(IPC_CHANNELS.browserListExternalProfiles),
+  requestBrowserProfileAccess: (source) =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserRequestProfileAccess, source),
+  openBrowserPrivacySettings: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserOpenBrowserPrivacySettings),
   importBrowserCookies: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.browserImportCookies, request),
+  importBrowserCookieText: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserImportCookieText, request),
   clearBrowserSiteData: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.browserClearSiteData, request),
   translationModels: (request) =>

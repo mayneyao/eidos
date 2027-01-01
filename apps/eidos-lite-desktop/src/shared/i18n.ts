@@ -66,6 +66,24 @@ const zh: Record<string, string> = {
   "The page changed. Please try again.": "页面已更改。请重试。",
   "Access to {browsers} profile data was denied. You can sign in directly in Eidos Lite.":
     "无法访问 {browsers} 的配置数据。你可以直接在 Eidos Lite 中登录。",
+  "Grant access in System Settings": "前往系统设置授权",
+  "Allow Eidos Lite in System Settings → Privacy & Security → Full Disk Access, then reopen Eidos Lite.":
+    "请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中勾选 Eidos Lite，重启后即可访问。",
+  "Open System Settings": "打开系统设置",
+  "{browsers} uses Windows App-Bound Encryption. Paste exported cookies below, or sign in directly in Eidos Lite.":
+    "{browsers} 启用了 Windows 应用绑定加密。你可以在下方粘贴导出的 Cookie，或直接在 Eidos Lite 中登录。",
+  "Import from JSON or cookies.txt…": "从 JSON 或 cookies.txt 导入…",
+  "Import from JSON or cookies.txt": "从 JSON 或 cookies.txt 导入",
+  "Paste Cookie-Editor JSON or Netscape cookies.txt…":
+    "粘贴 Cookie-Editor JSON 或 Netscape cookies.txt…",
+  "Import cookies": "导入 Cookie",
+  "Imported 1 cookie for {domain}": "已导入 1 条 {domain} 的 Cookie",
+  "Imported {count} cookies for {domain}":
+    "已导入 {count} 条 {domain} 的 Cookie",
+  "No cookies found for {domain} in the pasted text.":
+    "粘贴的内容中未找到 {domain} 的 Cookie。",
+  "No valid cookies found. Paste Cookie-Editor JSON or Netscape cookies.txt.":
+    "未识别到有效的 Cookie。请粘贴 Cookie-Editor JSON 或 Netscape cookies.txt。",
   "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite.":
     "macOS 钥匙串访问被拒绝。请在弹窗时允许访问，或直接在 Eidos Lite 中登录。",
   "{browser} is currently locking its cookie database. Close {browser} and try again, or sign in directly in Eidos Lite.":

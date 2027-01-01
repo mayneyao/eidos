@@ -882,7 +882,7 @@ export function PluginCommandPalette({
     input.current?.focus({ preventScroll: true })
     return () => element.close()
   }, [])
-  return (
+  return createPortal(
     <dialog
       ref={dialog}
       className="quick-open-backdrop"
@@ -1016,6 +1016,7 @@ export function PluginCommandPalette({
           </p>
         )}
       </div>
-    </dialog>
+    </dialog>,
+    document.body
   )
 }

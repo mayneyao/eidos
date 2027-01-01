@@ -37,7 +37,7 @@ it("previews a pasted GitHub link from the keyboard and leaves a failed link rea
         />
       )
     )
-    const input = container.querySelector("input")!
+    const input = document.body.querySelector("input")!
     const url = "https://github.com/eidos-space/eidos-canvas"
     const enter = () =>
       act(async () => {
@@ -59,12 +59,12 @@ it("previews a pasted GitHub link from the keyboard and leaves a failed link rea
       input.dispatchEvent(new Event("input", { bubbles: true }))
     })
     expect(
-      container.querySelector('[aria-selected="true"]')?.textContent
+      document.body.querySelector('[aria-selected="true"]')?.textContent
     ).toContain("Preview eidos-space/eidos-canvas")
     await enter()
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "no .eidos-plugin package"
-    )
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent
+    ).toContain("no .eidos-plugin package")
     expect(onClose).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(input)
     await enter()
@@ -103,7 +103,7 @@ it("navigates commands visibly, wraps, scrolls and executes from the search inpu
     />
   )
   await act(async () => root.render(render()))
-  const input = container.querySelector("input")!
+  const input = document.body.querySelector("input")!
   const press = async (key: string, isComposing = false) =>
     act(async () => {
       input.dispatchEvent(
@@ -115,7 +115,7 @@ it("navigates commands visibly, wraps, scrolls and executes from the search inpu
         })
       )
     })
-  const selected = () => container.querySelector('[data-selected="true"]')
+  const selected = () => document.body.querySelector('[data-selected="true"]')
   expect(document.activeElement).toBe(input)
   expect(selected()?.querySelector(".quick-open-item-name")?.textContent).toBe(
     "Command 0"
@@ -207,11 +207,11 @@ it.each([true, false])(
       )
     )
     await act(async () => openPalette("command-palette"))
-    expect(container.textContent).not.toContain("Private settings")
-    expect(container.textContent).not.toContain("Private explorer")
+    expect(document.body.textContent).not.toContain("Private settings")
+    expect(document.body.textContent).not.toContain("Private explorer")
     await act(async () =>
       Array.from(
-        container.querySelectorAll<HTMLButtonElement>('[role="option"]')
+        document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')
       )
         .find((button) => button.textContent?.includes("Home"))!
         .click()
@@ -286,13 +286,13 @@ it("selects among formatters, persists a Space default, and invokes it through t
     )
   )
   await act(async () => command("format-document"))
-  expect(container.querySelector("dialog")?.getAttribute("aria-label")).toBe(
-    "Format Document With…"
-  )
+  expect(
+    document.body.querySelector("dialog")?.getAttribute("aria-label")
+  ).toBe("Format Document With…")
   const click = async (text: string) =>
     act(async () =>
       Array.from(
-        container.querySelectorAll<HTMLButtonElement>('[role="option"]')
+        document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')
       )
         .find((button) => button.textContent?.includes(text))!
         .click()
@@ -310,7 +310,7 @@ it("selects among formatters, persists a Space default, and invokes it through t
   await click("first")
   expect(setDefault).toHaveBeenCalledWith(".md", "example.first/format")
   await act(async () => command("format-document"))
-  expect(container.querySelector("dialog")).toBeNull()
+  expect(document.body.querySelector("dialog")).toBeNull()
   expect(format).toHaveBeenLastCalledWith(
     "example.first",
     "format",
@@ -412,10 +412,12 @@ it("captures the document before asynchronous activation and routes its result t
   await act(async () => root.render(render("a.md", false)))
   expect(container.querySelector("nav")).toBeNull()
   await act(async () => openPalette("command-palette"))
-  expect(container.querySelector("dialog")).not.toBeNull()
-  expect(container.querySelector("kbd")?.textContent).toContain("F")
+  expect(document.body.querySelector("dialog")).not.toBeNull()
+  expect(document.body.querySelector("kbd")?.textContent).toContain("F")
   await act(async () =>
-    Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+    Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')
+    )
       .find((button) => button.textContent?.includes("Trim"))!
       .click()
   )
@@ -687,7 +689,7 @@ it("updates open palette commands with the visible file and excludes disabled pl
   )
   const titles = () =>
     Array.from(
-      container.querySelectorAll('[role="option"]'),
+      document.body.querySelectorAll('[role="option"]'),
       (node) => node.querySelector(".quick-open-item-name")?.textContent
     )
   await act(async () => root.render(render("notes.MD")))
@@ -705,11 +707,11 @@ it("updates open palette commands with the visible file and excludes disabled pl
   ])
   expect(
     Array.from(
-      container.querySelectorAll(".quick-open-group-label"),
+      document.body.querySelectorAll(".quick-open-group-label"),
       (node) => node.textContent
     )
   ).toEqual(["Built-in", "Text Tools"])
-  const input = container.querySelector("input")!
+  const input = document.body.querySelector("input")!
   const search = async (query: string) =>
     act(async () => {
       Object.getOwnPropertyDescriptor(
@@ -733,11 +735,46 @@ it("updates open palette commands with the visible file and excludes disabled pl
   await act(async () => root.render(render()))
   expect(titles()).toEqual(["Built-in", "Workspace action"])
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('[role="option"]')!.click()
+    document.body.querySelector<HTMLButtonElement>('[role="option"]')!.click()
   )
   expect(run).toHaveBeenCalledOnce()
-  expect(container.querySelector("dialog")).toBeNull()
+  expect(document.body.querySelector("dialog")).toBeNull()
   await act(async () => root.unmount())
+})
+
+it("portals PluginCommandPalette to document.body so showModal works when the workspace container is hidden (e.g. Release Notes)", async () => {
+  const showModal = vi.fn()
+  const close = vi.fn()
+  HTMLDialogElement.prototype.showModal = showModal
+  HTMLDialogElement.prototype.close = close
+  const hiddenWorkspace = document.createElement("div")
+  hiddenWorkspace.style.display = "none"
+  document.body.append(hiddenWorkspace)
+  const root = createRoot(hiddenWorkspace)
+  const onClose = vi.fn()
+  try {
+    await act(async () =>
+      root.render(
+        <PluginCommandPalette
+          actions={[{ key: "host/test", title: "Quick Open" }]}
+          onClose={onClose}
+          onInvoke={() => {}}
+        />
+      )
+    )
+    expect(hiddenWorkspace.querySelector("dialog")).toBeNull()
+    const dialog = document.body.querySelector("dialog")
+    expect(dialog).not.toBeNull()
+    expect(dialog?.parentElement).toBe(document.body)
+    expect(showModal).toHaveBeenCalledOnce()
+    await act(async () => {
+      dialog!.dispatchEvent(new Event("cancel", { cancelable: true }))
+    })
+    expect(onClose).toHaveBeenCalledOnce()
+  } finally {
+    await act(async () => root.unmount())
+    hiddenWorkspace.remove()
+  }
 })
 
 it("reports file/context actions via onFileActions and invokes them with target path", async () => {
