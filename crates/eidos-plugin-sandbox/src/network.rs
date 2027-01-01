@@ -822,43 +822,55 @@ mod tests {
     }
     #[tokio::test]
     async fn redirects_share_one_header_deadline() {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let origin = format!("http://{}", listener.local_addr().unwrap());
-        let server = std::thread::spawn(move || {
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
-            let mut count = 0;
-            while count < 2 && std::time::Instant::now() < deadline {
-                if let Ok((mut socket, _)) = listener.accept() {
-                    socket
-                        .set_read_timeout(Some(Duration::from_secs(1)))
-                        .unwrap();
-                    let mut bytes = [0; 4096];
-                    let _ = socket.read(&mut bytes);
-                    std::thread::sleep(Duration::from_millis(100));
-                    let _ = socket.write_all(b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                    count += 1;
-                } else {
-                    std::thread::sleep(Duration::from_millis(1));
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::{TcpListener, TcpStream};
+
+        // This fixture sends bodyless GETs. Closing with unread request bytes
+        // can reset the socket on Windows before the client sees the redirect.
+        async fn read_get(listener: &TcpListener) -> TcpStream {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                if line == "\r\n" {
+                    break;
                 }
             }
-            count
-        });
+            socket
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
         let policy = Policy::new(vec![origin.clone()], true).unwrap();
         let (_, pulls) = mpsc::channel(1);
-        let result = fetch_with_deadline(
-            &policy,
-            request(origin),
-            1,
-            &events(),
-            pulls,
-            Instant::now() + Duration::from_millis(170),
-        )
+        let start = Instant::now();
+        let deadline = start + Duration::from_secs(2);
+        let fetch = tokio::spawn(async move {
+            fetch_with_deadline(&policy, request(origin), 1, &events(), pulls, deadline).await
+        });
+
+        // Spend half the budget on the first hop, then hold the second open.
+        // A fresh per-hop budget would let the fetch run past our outer bound.
+        let _second = timeout_at(deadline, async {
+            let mut first = read_get(&listener).await;
+            tokio::time::sleep_until(start + Duration::from_secs(1)).await;
+            first.write_all(b"HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            first.shutdown().await.unwrap();
+            read_get(&listener).await
+        })
         .await
-        .unwrap_err();
-        assert!(result.to_string().contains("headers timed out"));
-        assert_eq!(server.join().unwrap(), 2);
+        .expect("redirect was not followed before the header deadline");
+        let result = timeout_at(deadline + Duration::from_millis(500), fetch)
+            .await
+            .expect("redirect reset the shared header deadline")
+            .unwrap()
+            .unwrap_err();
+        assert!(
+            result.to_string().contains("headers timed out"),
+            "{result:#}"
+        );
     }
     #[test]
     fn private_and_transition_addresses_are_blocked() {
