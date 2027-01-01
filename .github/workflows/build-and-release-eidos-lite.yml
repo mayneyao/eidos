@@ -19,9 +19,9 @@ env:
 
 jobs:
   verify:
-    name: Verify release source
+    name: Verify release guards
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Checkout release tag
         uses: actions/checkout@v4
@@ -108,28 +108,71 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: node scripts/release-media/lite-release.mjs check --tag "$TAG"
 
+  verify-source:
+    name: Verify release source (shard ${{ matrix.shard }}/2)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+
+      - name: Install pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Typecheck
+        if: matrix.shard == 1
         run: pnpm --filter @eidos.space/eidos-lite-desktop typecheck
 
       - name: Setup Rust for the plugin sandbox
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Prepare plugin compiler and native sandbox
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: eidos-lite-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Prepare native test prerequisites
         run: |
           sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libclang-18-dev
           echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:file-runtime
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:asr
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:terminal
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:vtab
           pnpm --filter @eidos.space/eidos-lite-desktop prepare:plugin-compiler
 
-      - name: Test source and updater contracts
+      - name: Test source and updater contracts (shard ${{ matrix.shard }}/2)
+        working-directory: apps/eidos-lite-desktop
         env:
           EIDOS_PLUGIN_SANDBOX_BINARY: ${{ github.workspace }}/apps/eidos-lite-desktop/resources/plugin-sandbox/plugin-sandbox
-        run: pnpm test:eidos-lite
+        run: node ../../scripts/run-electron-node.mjs ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts --shard=${{ matrix.shard }}/2
 
       - name: Test download and update routing
+        if: matrix.shard == 1
         run: pnpm --filter download test
-
-      - name: Build production assets
-        run: pnpm --filter @eidos.space/eidos-lite-desktop build:release
 
   build:
     name: Build ${{ matrix.platform }} ${{ matrix.architecture }}
@@ -183,6 +226,18 @@ jobs:
       - name: Setup Rust for the bundled Publish engine
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: eidos-lite-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Cache Windows Hexis extension
+        if: matrix.platform == 'win'
+        uses: actions/cache@v4
+        with:
+          path: apps/eidos-lite-desktop/resources/vtab
+          key: hexis-win-${{ hashFiles('apps/eidos-lite-desktop/scripts/prepare-vtab.mjs', 'apps/eidos-lite-desktop/scripts/build-hexis-windows.mjs', 'apps/eidos-lite-desktop/scripts/hexis-windows.patch') }}
+
       - name: Install sandbox native dependencies
         if: matrix.platform == 'linux'
         run: |
@@ -193,6 +248,33 @@ jobs:
         uses: pnpm/setup@v2
         with:
           install: false
+
+      - name: Cache Electron binary (macOS)
+        if: matrix.platform == 'mac'
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache Electron binary (Linux)
+        if: matrix.platform == 'linux'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Cache Electron binary (Windows)
+        if: matrix.platform == 'win'
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/electron/Cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -408,7 +490,7 @@ jobs:
 
   deploy-update-router:
     name: Deploy Lite update router
-    needs: verify
+    needs: verify-source
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -426,7 +508,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [build, build-mac-x64, deploy-update-router]
+    needs: [verify-source, build, build-mac-x64, deploy-update-router]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

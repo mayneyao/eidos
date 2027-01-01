@@ -553,10 +553,13 @@ describe("Eidos Lite package identity", () => {
     ).jobs
     expect(releaseJobs["macos-performance"]).toBeUndefined()
     expect(releaseJobs.release.needs).toEqual([
+      "verify-source",
       "build",
       "build-mac-x64",
       "deploy-update-router",
     ])
+    expect(releaseJobs["verify-source"].needs).toBe("verify")
+    expect(releaseJobs["deploy-update-router"].needs).toBe("verify-source")
     expect(releaseJobs["build-mac-x64"]).toMatchObject({
       needs: "verify",
       uses: "./.github/workflows/build-lite-macos-x64.yml",

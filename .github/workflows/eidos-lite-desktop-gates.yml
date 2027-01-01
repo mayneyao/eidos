@@ -18,6 +18,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/eidos-lite-desktop-gates.yml"
+      - ".github/workflows/build-and-release-eidos-lite.yml"
+      - ".github/workflows/build-lite-macos-x64.yml"
       - "apps/eidos-lite-desktop/**"
       - "apps/eidos-file-web/fixtures/**"
       - "packages/eidos-file/**"
@@ -49,7 +51,7 @@ jobs:
     name: Prepare macOS clone fixture
     if: ${{ !inputs.linux_candidates_only }}
     # This fixture tests macOS-to-Windows portability, independent of CPU ISA.
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - name: Checkout code
@@ -99,6 +101,28 @@ jobs:
         uses: pnpm/setup@v2
         with:
           install: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: eidos-lite-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Cache Windows Hexis extension
+        uses: actions/cache@v4
+        with:
+          path: apps/eidos-lite-desktop/resources/vtab
+          key: hexis-win-${{ hashFiles('apps/eidos-lite-desktop/scripts/prepare-vtab.mjs', 'apps/eidos-lite-desktop/scripts/build-hexis-windows.mjs', 'apps/eidos-lite-desktop/scripts/hexis-windows.patch') }}
+
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/electron/Cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -233,6 +257,22 @@ jobs:
         with:
           install: false
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: eidos-lite-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Install native and display dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libclang-18-dev dbus-x11 xvfb
@@ -338,6 +378,14 @@ jobs:
         with:
           install: false
 
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -353,6 +401,11 @@ jobs:
       - name: Setup Rust for plugin background tests
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: eidos-lite-${{ runner.os }}-${{ runner.arch }}
+
       - name: Prepare and test the plugin sandbox
         run: |
           sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libclang-18-dev
@@ -366,10 +419,18 @@ jobs:
           python3 packages/plugin-sandbox/tests/bluetooth.py apps/eidos-lite-desktop/resources/plugin-sandbox/plugin-sandbox
           pnpm --filter @eidos.space/plugin-runtime test
 
-      - name: Test source and real Graft SDK
+      - name: Prepare native runtime prerequisites
+        run: |
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:file-runtime
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:asr
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:terminal
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:vtab
+
+      - name: Test source and real Graft SDK (shard 1/2)
+        working-directory: apps/eidos-lite-desktop
         env:
           EIDOS_PLUGIN_SANDBOX_BINARY: ${{ github.workspace }}/apps/eidos-lite-desktop/resources/plugin-sandbox/plugin-sandbox
-        run: pnpm test:eidos-lite
+        run: node ../../scripts/run-electron-node.mjs ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts --shard=1/2
 
       - name: Compare desktop runtime implementations against the shared fixtures
         run: |
@@ -377,6 +438,60 @@ jobs:
           cargo test -p eidos-asr-napi --locked
           node scripts/run-electron-node.mjs tests/runtime-conformance/run-js.mjs --backend=js
           node scripts/run-electron-node.mjs tests/runtime-conformance/run-js.mjs --backend=rust
+
+  source-and-real-graft-shard-2:
+    name: Source and real Graft SDK (shard 2)
+    if: ${{ !inputs.linux_candidates_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".node-version"
+
+      - name: Install pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: eidos-lite-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Prepare native test prerequisites
+        run: |
+          sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libclang-18-dev
+          echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:file-runtime
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:asr
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:terminal
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:vtab
+          pnpm --filter @eidos.space/eidos-lite-desktop prepare:plugin-compiler
+
+      - name: Test source and real Graft SDK (shard 2/2)
+        working-directory: apps/eidos-lite-desktop
+        env:
+          EIDOS_PLUGIN_SANDBOX_BINARY: ${{ github.workspace }}/apps/eidos-lite-desktop/resources/plugin-sandbox/plugin-sandbox
+        run: node ../../scripts/run-electron-node.mjs ../../node_modules/vitest/vitest.mjs run --config vitest.config.ts --shard=2/2
 
   packaged-macos:
     name: Packaged smoke (${{ matrix.architecture }})
@@ -415,6 +530,22 @@ jobs:
         uses: pnpm/setup@v2
         with:
           install: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: eidos-lite-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
