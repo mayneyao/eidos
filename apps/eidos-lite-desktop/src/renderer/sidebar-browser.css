@@ -178,6 +178,13 @@
 .browser-session-popover button.browser-session-profile:hover:enabled {
   background: var(--editor-hover);
 }
+.browser-logo-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  object-fit: contain;
+  display: block;
+}
 .browser-session-profile-text {
   display: flex;
   flex: 1;
@@ -207,6 +214,20 @@
   line-height: 1.45;
   color: var(--ink-muted);
   overflow-wrap: anywhere;
+}
+.browser-session-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline, var(--line));
+  background: var(--surface-hover);
+}
+.browser-session-blocked-icons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .browser-session-divider {
   height: 1px;

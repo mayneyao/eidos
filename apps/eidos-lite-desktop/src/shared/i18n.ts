@@ -64,6 +64,8 @@ const zh: Record<string, string> = {
   "Clear cookies & data": "清除 Cookie 和数据",
   "Some site data could not be cleared.": "部分站点数据无法清除。",
   "The page changed. Please try again.": "页面已更改。请重试。",
+  "Access to {browsers} profile data was denied. You can sign in directly in Eidos Lite.":
+    "无法访问 {browsers} 的配置数据。你可以直接在 Eidos Lite 中登录。",
   "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite.":
     "macOS 钥匙串访问被拒绝。请在弹窗时允许访问，或直接在 Eidos Lite 中登录。",
   "Cookie import is only available for HTTP or HTTPS pages.":

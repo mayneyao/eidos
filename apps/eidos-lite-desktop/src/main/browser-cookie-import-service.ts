@@ -14,6 +14,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite"
 import type { CookiesSetDetails } from "electron"
 import {
   browserUrl,
+  type BrowserBlockedSource,
   type BrowserExternalProfile,
   type BrowserExternalSourceKind,
   type BrowserImportCookiesResult,
@@ -169,11 +170,20 @@ function formatUnknownError(error: unknown): string {
   return String(error)
 }
 
-async function fileExists(targetPath: string): Promise<boolean> {
+function isAccessDenied(error: unknown) {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return code === "EPERM" || code === "EACCES"
+}
+
+async function fileExists(
+  targetPath: string,
+  onDenied?: () => void
+): Promise<boolean> {
   try {
     await access(targetPath, fsConstants.R_OK)
     return true
-  } catch {
+  } catch (error) {
+    if (isAccessDenied(error)) onDenied?.()
     return false
   }
 }
@@ -398,9 +408,15 @@ export class BrowserCookieImportService {
 
   async listProfiles(): Promise<BrowserListProfilesResult> {
     try {
-      const resolved = await this.discoverProfiles()
+      const denied = new Map<BrowserExternalSourceKind, BrowserBlockedSource>()
+      const resolved = await this.discoverProfiles((source, browserName) => {
+        denied.set(source, { source, browserName, reason: "permission-denied" })
+      })
       return {
         ok: true,
+        ...(denied.size
+          ? { blockedBrowsers: Array.from(denied.values()) }
+          : {}),
         profiles: resolved.map(
           ({ source, browserName, profileId, profileName }) => ({
             source,
@@ -516,26 +532,40 @@ export class BrowserCookieImportService {
     }
   }
 
-  private async discoverProfiles(): Promise<ResolvedExternalProfile[]> {
+  private async discoverProfiles(
+    onDenied?: (source: BrowserExternalSourceKind, name: string) => void
+  ): Promise<ResolvedExternalProfile[]> {
     const results: ResolvedExternalProfile[] = []
     if (this.platform === "darwin") {
       for (const spec of MAC_CHROMIUM_BROWSERS) {
-        results.push(...(await this.discoverMacChromiumProfiles(spec)))
+        results.push(
+          ...(await this.discoverMacChromiumProfiles(spec, () =>
+            onDenied?.(spec.source, spec.browserName)
+          ))
+        )
       }
     }
-    results.push(...(await this.discoverFirefoxProfiles()))
+    results.push(
+      ...(await this.discoverFirefoxProfiles(() =>
+        onDenied?.("firefox", "Firefox")
+      ))
+    )
     return results
   }
 
   private async discoverMacChromiumProfiles(
-    spec: MacChromiumBrowserSpec
+    spec: MacChromiumBrowserSpec,
+    onDenied: () => void
   ): Promise<ResolvedMacChromiumProfile[]> {
     const userDataDir = path.join(this.homeDir, spec.relativeUserDataDir)
-    if (!(await fileExists(userDataDir))) return []
+    if (!(await fileExists(userDataDir, onDenied))) return []
 
     const names = await readChromiumProfileNames(userDataDir)
     const entries = await readdir(userDataDir, { withFileTypes: true }).catch(
-      () => []
+      (error) => {
+        if (isAccessDenied(error)) onDenied()
+        return []
+      }
     )
     const profileIds = entries
       .filter(
@@ -555,7 +585,7 @@ export class BrowserCookieImportService {
     const profiles: ResolvedMacChromiumProfile[] = []
     for (const profileId of profileIds) {
       const cookieDbPath = path.join(userDataDir, profileId, "Cookies")
-      if (!(await fileExists(cookieDbPath))) continue
+      if (!(await fileExists(cookieDbPath, onDenied))) continue
       profiles.push({
         source: spec.source,
         browserName: spec.browserName,
@@ -569,14 +599,16 @@ export class BrowserCookieImportService {
     return profiles
   }
 
-  private async discoverFirefoxProfiles(): Promise<ResolvedFirefoxProfile[]> {
+  private async discoverFirefoxProfiles(
+    onDenied: () => void
+  ): Promise<ResolvedFirefoxProfile[]> {
     const baseDir =
       this.platform === "darwin"
         ? path.join(this.homeDir, "Library", "Application Support", "Firefox")
         : this.platform === "win32"
           ? path.join(this.appDataDir, "Mozilla", "Firefox")
           : path.join(this.homeDir, ".mozilla", "firefox")
-    if (!(await fileExists(baseDir))) return []
+    if (!(await fileExists(baseDir, onDenied))) return []
 
     try {
       const parsed = parseFirefoxProfilesIni(
@@ -591,7 +623,7 @@ export class BrowserCookieImportService {
           ? path.resolve(baseDir, entry.path)
           : entry.path
         const cookieDbPath = path.join(profileDir, "cookies.sqlite")
-        if (!(await fileExists(cookieDbPath))) continue
+        if (!(await fileExists(cookieDbPath, onDenied))) continue
         profiles.push({
           source: "firefox",
           browserName: "Firefox",
@@ -601,7 +633,8 @@ export class BrowserCookieImportService {
         })
       }
       return profiles
-    } catch {
+    } catch (error) {
+      if (isAccessDenied(error)) onDenied()
       return []
     }
   }
