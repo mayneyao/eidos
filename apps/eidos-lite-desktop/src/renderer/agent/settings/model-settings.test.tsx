@@ -868,6 +868,10 @@ it("keeps the speech download button visible with inline progress bar during dow
       })
     )
     expect(downloadBtn.textContent).toContain("Downloading 63%")
+    expect(host.querySelector(".model-speech-subtitle")?.textContent).toBe(
+      "TinyASR · 31 MB"
+    )
+    expect(host.textContent?.match(/63%/g)).toHaveLength(1)
     const fill = downloadBtn.querySelector<HTMLElement>(
       ".settings-download-progress-fill"
     )

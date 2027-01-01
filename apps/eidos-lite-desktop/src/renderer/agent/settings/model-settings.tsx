@@ -504,31 +504,17 @@ export default function ModelSettings() {
             <span className="model-default-label model-speech-copy">
               <span>{t("Speech")}</span>
               {selectedSpeechLang && selectedSpeechPack && (
-                <small
-                  className="model-speech-subtitle"
-                  role={asrProgress ? "status" : undefined}
-                  aria-label={
-                    asrProgress
-                      ? t("Downloading speech model · {percent}%", {
-                          percent: asrProgress.percent,
-                        })
-                      : undefined
-                  }
-                >
-                  {asrProgress
-                    ? t("TinyASR · {percent}%", {
-                        percent: asrProgress.percent,
-                      })
-                    : selectedSpeechPack.installed
-                      ? t("TinyASR · Offline")
-                      : t("TinyASR · {mb} MB", {
-                          mb: Math.max(
-                            1,
-                            Math.round(
-                              selectedSpeechPack.approxBytes / (1024 * 1024)
-                            )
-                          ),
-                        })}
+                <small className="model-speech-subtitle">
+                  {selectedSpeechPack.installed
+                    ? t("TinyASR · Offline")
+                    : t("TinyASR · {mb} MB", {
+                        mb: Math.max(
+                          1,
+                          Math.round(
+                            selectedSpeechPack.approxBytes / (1024 * 1024)
+                          )
+                        ),
+                      })}
                 </small>
               )}
             </span>
@@ -602,7 +588,10 @@ export default function ModelSettings() {
                             aria-hidden="true"
                           />
                         ) : null}
-                        <span className="settings-download-btn-content">
+                        <span
+                          className="settings-download-btn-content"
+                          role={isDownloadingSpeech ? "status" : undefined}
+                        >
                           {isDownloadingSpeech ? (
                             <>
                               <LoaderCircle
