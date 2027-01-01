@@ -480,7 +480,8 @@ jobs:
       - name: Prepare native test prerequisites
         run: |
           sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config libclang-18-dev
-          echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
+          export LIBCLANG_PATH=/usr/lib/llvm-18/lib
+          echo "LIBCLANG_PATH=$LIBCLANG_PATH" >> "$GITHUB_ENV"
           pnpm --filter @eidos.space/eidos-lite-desktop prepare:file-runtime
           pnpm --filter @eidos.space/eidos-lite-desktop prepare:asr
           pnpm --filter @eidos.space/eidos-lite-desktop prepare:terminal
