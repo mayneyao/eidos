@@ -8,7 +8,9 @@ import { describe, expect, it } from "vitest"
 import {
   chromeMicrosToUnixSeconds,
   decryptMacChromiumCookieValue,
+  decryptWindowsChromiumCookieValue,
   deriveMacChromiumAesKey,
+  extractWindowsDpapiKeyFromLocalState,
   firefoxExpiryToUnixSeconds,
   hostMatchesDomainScope,
   mapCookieSameSiteCode,
@@ -528,6 +530,260 @@ describe("BrowserCookieImportService", () => {
         ok: false,
         error:
           "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite.",
+      })
+    } finally {
+      await rm(fixtureRoot, { recursive: true, force: true })
+    }
+  })
+
+  it("discovers Windows Chromium profiles (Network/Cookies and legacy fallback) and decrypts AES-256-GCM v10/v11 + v24 rows", async () => {
+    const fixtureRoot = await mkdtemp(
+      path.join(os.tmpdir(), "eidos-win-cookie-test-")
+    )
+    try {
+      const localAppData = path.join(fixtureRoot, "AppData", "Local")
+      const chromeUserData = path.join(
+        localAppData,
+        "Google",
+        "Chrome",
+        "User Data"
+      )
+      const edgeUserData = path.join(
+        localAppData,
+        "Microsoft",
+        "Edge",
+        "User Data"
+      )
+      const chromeNetworkDir = path.join(chromeUserData, "Default", "Network")
+      const edgeProfileDir = path.join(edgeUserData, "Profile 1")
+      await mkdir(chromeNetworkDir, { recursive: true })
+      await mkdir(edgeProfileDir, { recursive: true })
+
+      const aesKey = crypto.randomBytes(32)
+      const wrappedDpapi = Buffer.concat([
+        Buffer.from("DPAPI", "ascii"),
+        Buffer.from("dpapi-wrapped-key", "utf8"),
+      ])
+      const localState = JSON.stringify({
+        os_crypt: { encrypted_key: wrappedDpapi.toString("base64") },
+        profile: {
+          info_cache: {
+            Default: { name: "Personal", user_name: "win@example.com" },
+          },
+        },
+      })
+      await writeFile(path.join(chromeUserData, "Local State"), localState)
+      await writeFile(
+        path.join(edgeUserData, "Local State"),
+        JSON.stringify({
+          os_crypt: { encrypted_key: wrappedDpapi.toString("base64") },
+          profile: { info_cache: { "Profile 1": { name: "Work Edge" } } },
+        })
+      )
+
+      const encryptWinV10 = (plaintext: string, hostKey: string) => {
+        const nonce = crypto.randomBytes(12)
+        const payload = Buffer.concat([
+          crypto.createHash("sha256").update(hostKey, "utf8").digest(),
+          Buffer.from(plaintext, "utf8"),
+        ])
+        const cipher = crypto.createCipheriv("aes-256-gcm", aesKey, nonce)
+        const encrypted = Buffer.concat([
+          cipher.update(payload),
+          cipher.final(),
+        ])
+        return Buffer.concat([
+          Buffer.from("v10", "ascii"),
+          nonce,
+          encrypted,
+          cipher.getAuthTag(),
+        ])
+      }
+
+      const chromeDb = new DatabaseSync(path.join(chromeNetworkDir, "Cookies"))
+      chromeDb.exec(`
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+        INSERT INTO meta (key, value) VALUES ('version', '24');
+        CREATE TABLE cookies (
+          host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB,
+          path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER,
+          samesite INTEGER, top_frame_site_key TEXT
+        );
+      `)
+      chromeDb
+        .prepare(
+          `INSERT INTO cookies VALUES (?, ?, '', ?, '/', ?, 1, 1, 1, '')`
+        )
+        .run(
+          ".github.com",
+          "user_session",
+          encryptWinV10("win-secret-token", ".github.com"),
+          (BigInt(Math.floor(Date.now() / 1000) + 3600) + 11_644_473_600n) *
+            1_000_000n
+        )
+      chromeDb.close()
+
+      const edgeDb = new DatabaseSync(path.join(edgeProfileDir, "Cookies"))
+      edgeDb.exec(`
+        CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+        INSERT INTO meta (key, value) VALUES ('version', '24');
+        CREATE TABLE cookies (
+          host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB,
+          path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER,
+          samesite INTEGER
+        );
+      `)
+      edgeDb
+        .prepare(`INSERT INTO cookies VALUES (?, ?, '', ?, '/', ?, 1, 1, 1)`)
+        .run(
+          ".github.com",
+          "app_bound_cookie",
+          Buffer.concat([Buffer.from("v20", "ascii"), crypto.randomBytes(40)]),
+          (BigInt(Math.floor(Date.now() / 1000) + 3600) + 11_644_473_600n) *
+            1_000_000n
+        )
+      edgeDb.close()
+
+      expect(extractWindowsDpapiKeyFromLocalState(localState)).toEqual(
+        Buffer.from("dpapi-wrapped-key", "utf8")
+      )
+      expect(
+        decryptWindowsChromiumCookieValue({
+          plainValue: "",
+          encryptedValue: Buffer.concat([
+            Buffer.from("v20", "ascii"),
+            Buffer.alloc(32),
+          ]),
+          hostKey: ".github.com",
+          aesKey,
+          dbMetaVersion: 24,
+        })
+      ).toEqual({ status: "app-bound" })
+
+      const service = new BrowserCookieImportService({
+        platform: "win32",
+        homeDir: fixtureRoot,
+        localAppDataDir: localAppData,
+        decryptWindowsDpapi: async () => aesKey,
+      })
+
+      const listed = await service.listProfiles()
+      expect(listed).toEqual({
+        ok: true,
+        profiles: [
+          {
+            source: "chrome",
+            browserName: "Google Chrome",
+            profileId: "Default",
+            profileName: "Personal (win@example.com)",
+          },
+          {
+            source: "edge",
+            browserName: "Microsoft Edge",
+            profileId: "Profile 1",
+            profileName: "Work Edge",
+          },
+        ],
+      })
+
+      const setCookies: CookiesSetDetails[] = []
+      const imported = await service.importCookiesForUrl({
+        source: "chrome",
+        profileId: "Default",
+        url: "https://github.com/settings",
+        targetSession: {
+          cookies: {
+            set: async (details) => {
+              setCookies.push(details)
+            },
+            flushStore: async () => {},
+          },
+        },
+      })
+      expect(imported).toEqual({
+        ok: true,
+        domain: "github.com",
+        importedCount: 1,
+        skippedCount: 0,
+        browserName: "Google Chrome",
+        profileName: "Personal (win@example.com)",
+      })
+      expect(setCookies[0]?.value).toBe("win-secret-token")
+
+      const appBoundResult = await service.importCookiesForUrl({
+        source: "edge",
+        profileId: "Profile 1",
+        url: "https://github.com/settings",
+        targetSession: {
+          cookies: {
+            set: async () => {},
+            flushStore: async () => {},
+          },
+        },
+      })
+      expect(appBoundResult).toEqual({
+        ok: false,
+        error:
+          "This browser uses Windows App-Bound Encryption for cookies, which prevents other apps from reading them. Sign in directly in Eidos Lite instead — your session will stay saved.",
+      })
+    } finally {
+      await rm(fixtureRoot, { recursive: true, force: true })
+    }
+  })
+
+  it("surfaces a clear Windows locked-database error when a browser locks its cookie DB", async () => {
+    const fixtureRoot = await mkdtemp(
+      path.join(os.tmpdir(), "eidos-win-lock-test-")
+    )
+    try {
+      const localAppData = path.join(fixtureRoot, "AppData", "Local")
+      const chromeUserData = path.join(
+        localAppData,
+        "Google",
+        "Chrome",
+        "User Data"
+      )
+      const chromeNetworkDir = path.join(chromeUserData, "Default", "Network")
+      await mkdir(chromeNetworkDir, { recursive: true })
+      const wrappedDpapi = Buffer.concat([
+        Buffer.from("DPAPI", "ascii"),
+        Buffer.from("dpapi-wrapped-key", "utf8"),
+      ])
+      await writeFile(
+        path.join(chromeUserData, "Local State"),
+        JSON.stringify({
+          os_crypt: { encrypted_key: wrappedDpapi.toString("base64") },
+        })
+      )
+      await writeFile(path.join(chromeNetworkDir, "Cookies"), "placeholder")
+
+      const service = new BrowserCookieImportService({
+        platform: "win32",
+        homeDir: fixtureRoot,
+        localAppDataDir: localAppData,
+        decryptWindowsDpapi: async () => crypto.randomBytes(32),
+        openSqlite: () => {
+          throw Object.assign(new Error("EBUSY: resource busy or locked"), {
+            code: "EBUSY",
+          })
+        },
+      })
+
+      const result = await service.importCookiesForUrl({
+        source: "chrome",
+        profileId: "Default",
+        url: "https://github.com/settings",
+        targetSession: {
+          cookies: {
+            set: async () => {},
+            flushStore: async () => {},
+          },
+        },
+      })
+      expect(result).toEqual({
+        ok: false,
+        error:
+          "Google Chrome is currently locking its cookie database. Close Google Chrome and try again, or sign in directly in Eidos Lite.",
       })
     } finally {
       await rm(fixtureRoot, { recursive: true, force: true })

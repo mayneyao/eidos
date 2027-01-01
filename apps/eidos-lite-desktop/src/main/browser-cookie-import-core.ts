@@ -63,6 +63,82 @@ export function buildElectronCookieUrl(
   return `${secure ? "https" : "http"}://${urlHost}${normalizedPath}`
 }
 
+export type WindowsCookieDecryptResult =
+  | { status: "ok"; value: string }
+  | { status: "app-bound" }
+  | { status: "failed" }
+
+export function extractWindowsDpapiKeyFromLocalState(
+  localStateJson: string
+): Buffer | null {
+  try {
+    const parsed = JSON.parse(localStateJson) as {
+      os_crypt?: { encrypted_key?: unknown }
+    }
+    const raw = parsed?.os_crypt?.encrypted_key
+    if (typeof raw !== "string" || !raw.trim()) return null
+    const decoded = Buffer.from(raw, "base64")
+    if (
+      decoded.length <= 5 ||
+      decoded.subarray(0, 5).toString("ascii") !== "DPAPI"
+    ) {
+      return null
+    }
+    return decoded.subarray(5)
+  } catch {
+    return null
+  }
+}
+
+export function decryptWindowsChromiumCookieValue(input: {
+  plainValue: string
+  encryptedValue: Uint8Array | Buffer | null
+  hostKey: string
+  aesKey: Buffer
+  dbMetaVersion?: number
+}): WindowsCookieDecryptResult {
+  if (input.plainValue) return { status: "ok", value: input.plainValue }
+  if (!input.encryptedValue || input.encryptedValue.length === 0)
+    return { status: "ok", value: "" }
+
+  const buf = Buffer.isBuffer(input.encryptedValue)
+    ? input.encryptedValue
+    : Buffer.from(input.encryptedValue)
+  if (buf.length < 3) return { status: "failed" }
+
+  const prefix = buf.subarray(0, 3).toString("ascii")
+  if (prefix === "v20") return { status: "app-bound" }
+  if ((prefix !== "v10" && prefix !== "v11") || buf.length <= 3 + 12 + 16) {
+    return { status: "failed" }
+  }
+
+  try {
+    const nonce = buf.subarray(3, 15)
+    const ciphertext = buf.subarray(15, buf.length - 16)
+    const authTag = buf.subarray(buf.length - 16)
+    const decipher = crypto.createDecipheriv("aes-256-gcm", input.aesKey, nonce)
+    decipher.setAuthTag(authTag)
+    const decrypted = Buffer.concat([
+      decipher.update(ciphertext),
+      decipher.final(),
+    ])
+
+    if (decrypted.length >= 32) {
+      const hostHash = crypto
+        .createHash("sha256")
+        .update(input.hostKey, "utf8")
+        .digest()
+      if (decrypted.subarray(0, 32).equals(hostHash)) {
+        return { status: "ok", value: decrypted.subarray(32).toString("utf8") }
+      }
+      if ((input.dbMetaVersion ?? 0) >= 24) return { status: "failed" }
+    }
+    return { status: "ok", value: decrypted.toString("utf8") }
+  } catch {
+    return { status: "failed" }
+  }
+}
+
 export function deriveMacChromiumAesKey(safeStoragePassword: string): Buffer {
   return crypto.pbkdf2Sync(safeStoragePassword, "saltysalt", 1003, 16, "sha1")
 }

@@ -68,6 +68,10 @@ const zh: Record<string, string> = {
     "无法访问 {browsers} 的配置数据。你可以直接在 Eidos Lite 中登录。",
   "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite.":
     "macOS 钥匙串访问被拒绝。请在弹窗时允许访问，或直接在 Eidos Lite 中登录。",
+  "{browser} is currently locking its cookie database. Close {browser} and try again, or sign in directly in Eidos Lite.":
+    "{browser} 正在占用 Cookie 数据库。请关闭 {browser} 后重试，或直接在 Eidos Lite 中登录。",
+  "This browser uses Windows App-Bound Encryption for cookies, which prevents other apps from reading them. Sign in directly in Eidos Lite instead — your session will stay saved.":
+    "此浏览器在 Windows 上启用了应用绑定加密（App-Bound Encryption），其他应用无法读取其 Cookie。请直接在 Eidos Lite 中登录，登录状态会保留。",
   "Cookie import is only available for HTTP or HTTPS pages.":
     "仅支持为 HTTP 或 HTTPS 页面导入 Cookie。",
   "The selected browser profile could not be found.":

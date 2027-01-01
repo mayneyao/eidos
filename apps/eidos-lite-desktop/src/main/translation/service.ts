@@ -195,7 +195,9 @@ export class TranslationService {
     request: TranslationModelsRequest,
     onProgress?: TranslationProgressListener
   ) {
-    const result = await this.models.ensureModels(request, onProgress)
+    const result = onProgress
+      ? await this.models.ensureModels(request, onProgress)
+      : await this.models.ensureModels(request)
     return result.ok ? { ok: true as const } : result
   }
 
@@ -484,5 +486,7 @@ export async function prepareTranslationModels(
 ) {
   defaultService ??= createElectronDefaultService()
   if (!defaultService) return { ok: false as const, error: "disabled" as const }
-  return defaultService.prepareModels(request, onProgress)
+  return onProgress
+    ? defaultService.prepareModels(request, onProgress)
+    : defaultService.prepareModels(request)
 }
