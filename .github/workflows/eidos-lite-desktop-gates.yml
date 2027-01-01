@@ -50,8 +50,8 @@ jobs:
   macos-clone-fixture:
     name: Prepare macOS clone fixture
     if: ${{ !inputs.linux_candidates_only }}
-    # This fixture tests macOS-to-Windows portability, independent of CPU ISA.
-    runs-on: macos-15
+    # This fixture tests macOS-to-Windows portability; use macos-15-intel to avoid arm64 runner queue contention.
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - name: Checkout code
