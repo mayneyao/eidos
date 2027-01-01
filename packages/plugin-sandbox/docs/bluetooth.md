@@ -136,7 +136,7 @@ sequenceDiagram
   Rust->>Rust: Check exact device grant
   Rust->>OS: Scan for ID, connect, discover GATT
   OS-->>Rust: Connected
-  Rust-->>JS: Resolve connect; retain live resource
+  Rust-->>JS: Resolve connect#59; retain live resource
   JS->>Rust: startNotifications(service, characteristic)
   Rust->>Rust: Check service + notify permission
   Rust->>OS: Subscribe

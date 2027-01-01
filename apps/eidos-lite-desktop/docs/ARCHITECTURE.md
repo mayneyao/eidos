@@ -206,11 +206,11 @@ follows this state machine:
 stateDiagram-v2
   [*] --> Ready
   Ready --> Quiescing: stop new mutations
-  Quiescing --> Materializing: drain mutations; close every runtime
+  Quiescing --> Materializing: drain mutations#59; close every runtime
   Materializing --> Validating: Graft changes the worktree
   Validating --> Reopening: open every .eidos as a probe
-  Reopening --> Ready: reopen prior resident LRU; clear journal
-  Materializing --> Reopening: command error; resulting worktree validates
+  Reopening --> Ready: reopen prior resident LRU#59; clear journal
+  Materializing --> Reopening: command error#59; resulting worktree validates
   Validating --> Failed: invalid materialization
   Reopening --> Failed: runtime reopen error
   Failed --> Validating: next-launch journal recovery
@@ -556,7 +556,7 @@ stateDiagram-v2
     Pulling --> NeedsComparison: pull, validate all .eidos, reopen
     Ahead --> Pushing: read_write and Remote CAS
     Pushing --> UpToDate: publication wins
-    Pushing --> NeedsComparison: Remote CAS loses; fetch again
+    Pushing --> NeedsComparison: Remote CAS loses#59; fetch again
 
     Diverged --> Planning: explicit Start merge
     Planning --> Resolving: expectedHead + planToken accepted
