@@ -1,4 +1,5 @@
 {
+  "Access to {browsers} profile data was denied. You can sign in directly in Eidos Lite.": "{browsers} のプロファイルデータへのアクセスが拒否されました。Eidos Lite で直接ログインできます。",
   "Pin tab": "タブを固定",
   "Unpin tab": "タブの固定を解除",
   "Browser": "ブラウザー",
@@ -27,6 +28,8 @@
   "Some site data could not be cleared.": "一部のサイトデータを消去できませんでした。",
   "The page changed. Please try again.": "ページが変更されました。もう一度お試しください。",
   "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite.": "macOS キーチェーンへのアクセスが拒否されました。プロンプトで許可するか、Eidos Lite で直接サインインしてください。",
+  "{browser} is currently locking its cookie database. Close {browser} and try again, or sign in directly in Eidos Lite.": "{browser} が Cookie データベースをロックしています。{browser} を閉じて再試行するか、Eidos Lite で直接サインインしてください。",
+  "This browser uses Windows App-Bound Encryption for cookies, which prevents other apps from reading them. Sign in directly in Eidos Lite instead — your session will stay saved.": "このブラウザーは Cookie に Windows App-Bound Encryption を使用しているため、他のアプリから読み取れません。代わりに Eidos Lite で直接サインインしてください。セッションは保持されます。",
   "Cookie import is only available for HTTP or HTTPS pages.": "Cookie のインポートは HTTP または HTTPS ページでのみ利用できます。",
   "The selected browser profile could not be found.": "選択したブラウザープロファイルが見つかりませんでした。",
   "Could not determine a valid domain for this page.": "このページの有効なドメインを特定できませんでした。",

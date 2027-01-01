@@ -706,11 +706,13 @@ export function SettingsPage() {
       contentRef.current.scrollTop = scrollPositions.current[activePage] ?? 0
   }, [activePage, navigationVersion, navigationTarget, t])
 
+  const platform = appInfo?.platform ?? rendererPlatform()
+
   return (
     <main
       className="settings-shell"
       aria-label={t("Settings")}
-      data-platform={appInfo?.platform ?? rendererPlatform()}
+      data-platform={platform}
       data-settings-ready={appInfo ? "true" : "false"}
       onKeyDown={(event) => {
         if (
@@ -718,7 +720,7 @@ export function SettingsPage() {
             event.nativeEvent,
             event.target,
             searchInputRef.current,
-            (appInfo?.platform ?? rendererPlatform()) === "darwin"
+            platform === "darwin"
           )
         ) {
           event.preventDefault()
@@ -772,7 +774,16 @@ export function SettingsPage() {
             })}
           </nav>
           <SettingsSidebarResizer />
-          <div className="settings-sidebar-titlebar" aria-hidden="true" />
+          <div
+            className="settings-sidebar-titlebar"
+            aria-hidden={platform === "darwin" ? "true" : undefined}
+          >
+            {platform !== "darwin" ? (
+              <span className="settings-sidebar-titlebar-label">
+                {t("Settings")}
+              </span>
+            ) : null}
+          </div>
         </aside>
         <div className="settings-content" ref={contentRef}>
           <div className="settings-page" data-settings-page={activePage}>

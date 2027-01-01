@@ -14,6 +14,7 @@ import {
   MICROPHONE_PERMISSION_GUIDANCE_MESSAGE,
 } from "../../../shared/agent/contracts"
 import type { EidosHome } from "../../eidos-home"
+import { systemProxyFetch } from "../../system-fetch"
 import { resolvePluginFile } from "../../space/plugin-file-mutations"
 import { normalizeMutableRelativePath } from "../../space/space-paths"
 import {
@@ -89,6 +90,7 @@ export interface AsrServiceOptions {
   onProgress?: AsrProgressListener
   requestMicrophoneAccess?: () => Promise<boolean>
   modelManager?: AsrModelManager
+  fetchImpl?: typeof fetch
 }
 
 const MAX_CACHED_MODELS = 2
@@ -236,7 +238,11 @@ export interface AsrService {
 
 export function createAsrService(options: AsrServiceOptions): AsrService {
   const models =
-    options.modelManager ?? new AsrModelManager({ homeDir: options.home.home })
+    options.modelManager ??
+    new AsrModelManager({
+      homeDir: options.home.home,
+      fetchImpl: options.fetchImpl ?? systemProxyFetch,
+    })
   const loadAddon = options.addonLoader ?? loadAsrAddon
   const requestMic =
     options.requestMicrophoneAccess ?? defaultRequestMicrophoneAccess

@@ -3,7 +3,7 @@ import http from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { gzipSync } from "node:zlib"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   ASR_LANGUAGE_PACKS,
   ASR_SHARED_ASSETS,
@@ -341,5 +341,153 @@ describe("TinyASR catalog and model manager", () => {
     const status = await manager.getStatus()
     expect(status.vadInstalled).toBe(true)
     expect(status.totalBytes).toBe(payload.length)
+  })
+
+  it("emits monotonic aggregate progress across vad, para, and language pack", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-asr-seq-"))
+    tempDirs.push(dir)
+    const compressed = gzipSync(Buffer.from("mock-model-payload".repeat(32)))
+
+    const manager = new AsrModelManager({
+      homeDir: dir,
+      fetchImpl: (async () =>
+        new Response(new Uint8Array(compressed), {
+          status: 200,
+          headers: { "content-length": String(compressed.byteLength) },
+        })) as typeof fetch,
+    })
+
+    const events: Array<{ status: string; percent: number }> = []
+    await manager.ensureLanguageReady("zh", (progress) => {
+      events.push({ status: progress.status, percent: progress.percent })
+    })
+
+    expect(events.length).toBeGreaterThan(2)
+    expect(events.at(-1)).toEqual({ status: "ready", percent: 100 })
+    expect(events.slice(0, -1).every((e) => e.status === "downloading")).toBe(
+      true
+    )
+    for (let i = 1; i < events.length; i++) {
+      expect(events[i]!.percent).toBeGreaterThanOrEqual(events[i - 1]!.percent)
+    }
+  })
+
+  it("replays current progress to concurrent ensureAsset listeners", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-asr-replay-"))
+    tempDirs.push(dir)
+    const payload = Buffer.from(new Uint8Array(1024).fill(7))
+    const compressed = gzipSync(payload)
+    let controller!: ReadableStreamDefaultController<Uint8Array>
+    let markStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    const manager = new AsrModelManager({
+      homeDir: dir,
+      env: {},
+      fetchImpl: (async () => {
+        const body = new ReadableStream<Uint8Array>({
+          start(streamController) {
+            controller = streamController
+            markStarted()
+          },
+        })
+        return new Response(body, {
+          status: 200,
+          headers: { "content-length": String(compressed.byteLength) },
+        })
+      }) as typeof fetch,
+    })
+
+    const firstEvents: number[] = []
+    const first = manager.ensureAsset(
+      ASR_SHARED_ASSETS.vad,
+      "en",
+      (progress) => {
+        firstEvents.push(progress.percent)
+      }
+    )
+    await started
+    controller.enqueue(new Uint8Array(compressed))
+    await vi.waitFor(() => expect(firstEvents).toContain(99))
+
+    const secondEvents: number[] = []
+    const second = manager.ensureAsset(
+      ASR_SHARED_ASSETS.vad,
+      "en",
+      (progress) => {
+        secondEvents.push(progress.percent)
+      }
+    )
+    expect(secondEvents).toEqual([99])
+
+    controller.close()
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2)
+    expect(secondEvents).toEqual([99, 100])
+  })
+
+  it("isolates progress listener failures from model downloads", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-asr-listener-"))
+    tempDirs.push(dir)
+    const payload = Buffer.from("listener-safe-model")
+    const compressed = gzipSync(payload)
+    let requests = 0
+    const manager = new AsrModelManager({
+      homeDir: dir,
+      env: {},
+      fetchImpl: (async () => {
+        requests += 1
+        return new Response(new Uint8Array(compressed), {
+          status: 200,
+          headers: { "content-length": String(compressed.byteLength) },
+        })
+      }) as typeof fetch,
+    })
+
+    const downloadedPath = await manager.ensureAsset(
+      ASR_SHARED_ASSETS.vad,
+      "en",
+      () => {
+        throw new Error("progress UI unavailable")
+      }
+    )
+    expect(requests).toBe(1)
+    expect(await fs.readFile(downloadedPath)).toEqual(payload)
+  })
+
+  it("cancels failed response bodies before retrying the fallback mirror", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "eidos-asr-retry-"))
+    tempDirs.push(dir)
+    const payload = Buffer.from("fallback-model")
+    const compressed = gzipSync(payload)
+    let requests = 0
+    let cancelled = 0
+    const manager = new AsrModelManager({
+      homeDir: dir,
+      env: {},
+      fetchImpl: (async () => {
+        requests += 1
+        if (requests === 1) {
+          const body = new ReadableStream<Uint8Array>({
+            cancel() {
+              cancelled += 1
+            },
+          })
+          return new Response(body, { status: 503 })
+        }
+        return new Response(new Uint8Array(compressed), {
+          status: 200,
+          headers: { "content-length": String(compressed.byteLength) },
+        })
+      }) as typeof fetch,
+    })
+
+    const downloadedPath = await manager.ensureAsset(
+      ASR_SHARED_ASSETS.vad,
+      "en"
+    )
+    expect(requests).toBe(2)
+    expect(cancelled).toBe(1)
+    expect(await fs.readFile(downloadedPath)).toEqual(payload)
   })
 })

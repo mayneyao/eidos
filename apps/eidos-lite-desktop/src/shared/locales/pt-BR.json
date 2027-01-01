@@ -1,4 +1,5 @@
 {
+  "Access to {browsers} profile data was denied. You can sign in directly in Eidos Lite.": "O acesso aos dados de perfil de {browsers} foi negado. Você pode entrar diretamente no Eidos Lite.",
   "Pin tab": "Fixar aba",
   "Unpin tab": "Desafixar aba",
   "Browser": "Navegador",
@@ -27,6 +28,8 @@
   "Some site data could not be cleared.": "Alguns dados do site não puderam ser limpos.",
   "The page changed. Please try again.": "A página mudou. Tente novamente.",
   "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite.": "O acesso às Chaves do macOS foi negado. Permita o acesso quando solicitado ou faça login diretamente no Eidos Lite.",
+  "{browser} is currently locking its cookie database. Close {browser} and try again, or sign in directly in Eidos Lite.": "{browser} está bloqueando o banco de dados de cookies no momento. Feche o {browser} e tente novamente, ou faça login diretamente no Eidos Lite.",
+  "This browser uses Windows App-Bound Encryption for cookies, which prevents other apps from reading them. Sign in directly in Eidos Lite instead — your session will stay saved.": "Este navegador usa criptografia vinculada ao aplicativo do Windows para cookies, o que impede outros aplicativos de lê-los. Faça login diretamente no Eidos Lite — sua sessão continuará salva.",
   "Cookie import is only available for HTTP or HTTPS pages.": "A importação de cookies só está disponível para páginas HTTP ou HTTPS.",
   "The selected browser profile could not be found.": "O perfil de navegador selecionado não foi encontrado.",
   "Could not determine a valid domain for this page.": "Não foi possível determinar um domínio válido para esta página.",

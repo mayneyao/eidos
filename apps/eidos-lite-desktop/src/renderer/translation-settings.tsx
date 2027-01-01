@@ -1,9 +1,10 @@
-import { Check, Download } from "lucide-react"
+import { Check, Download, LoaderCircle } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import type { EidosLitePreferences } from "../shared/contracts"
 import {
   TRANSLATION_LANGUAGES,
+  type TranslationDownloadProgress,
   type TranslationModelsRequest,
   type TranslationStatus,
 } from "../shared/translation"
@@ -55,9 +56,13 @@ function resolveTranslationPair(
 function translationModels(
   request: TranslationModelsRequest
 ): Promise<TranslationStatus> | null {
-  return typeof window.eidosLite.translationModels === "function"
-    ? window.eidosLite.translationModels(request)
-    : null
+  const bridge = window.eidosLite?.translationModels
+  if (typeof bridge !== "function") return null
+  try {
+    return Promise.resolve(bridge(request))
+  } catch (error) {
+    return Promise.reject(error)
+  }
 }
 
 export function TranslationSettings({
@@ -76,9 +81,18 @@ export function TranslationSettings({
     pairKey: string
     status: TranslationModelStatus
   }>(() => ({ pairKey, status: "checking" }))
+  const [downloadProgress, setDownloadProgress] = useState<{
+    pairKey: string
+    percent: number | null
+  } | null>(null)
   const generation = useRef(0)
+  const activeDownload = useRef<string | null>(null)
   const status: TranslationModelStatus =
     modelState.pairKey === pairKey ? modelState.status : "checking"
+  const activePercent =
+    status === "downloading" && downloadProgress?.pairKey === pairKey
+      ? downloadProgress.percent
+      : null
 
   const languageOptions = useMemo(
     () =>
@@ -97,8 +111,35 @@ export function TranslationSettings({
   )
 
   useEffect(() => {
+    const off = window.eidosLite?.onTranslationProgress?.(
+      (progress: TranslationDownloadProgress) => {
+        if (activeDownload.current !== pairKey) return
+        if (progress.source !== pair.source || progress.target !== pair.target)
+          return
+        if (progress.status === "downloading") {
+          setDownloadProgress({
+            pairKey,
+            percent:
+              typeof progress.percent === "number" &&
+              Number.isFinite(progress.percent)
+                ? Math.round(Math.max(0, Math.min(100, progress.percent)))
+                : null,
+          })
+        } else {
+          setDownloadProgress(null)
+        }
+      }
+    )
+    return () => {
+      if (activeDownload.current === pairKey) activeDownload.current = null
+      off?.()
+    }
+  }, [pair.source, pair.target, pairKey])
+
+  useEffect(() => {
     const requestGeneration = ++generation.current
     setModelState({ pairKey, status: "checking" })
+    setDownloadProgress(null)
     const request = translationModels({
       source: pair.source,
       target: pair.target,
@@ -135,6 +176,8 @@ export function TranslationSettings({
 
   const downloadModels = useCallback(async () => {
     const requestGeneration = ++generation.current
+    activeDownload.current = pairKey
+    setDownloadProgress({ pairKey, percent: null })
     updateStatus(pairKey, "downloading")
     const request = translationModels({
       source: pair.source,
@@ -142,16 +185,23 @@ export function TranslationSettings({
       download: true,
     })
     if (!request) {
+      activeDownload.current = null
+      setDownloadProgress(null)
       updateStatus(pairKey, "error")
       return
     }
     try {
       const result = await request
       if (requestGeneration !== generation.current) return
+      activeDownload.current = null
+      setDownloadProgress(null)
       updateStatus(pairKey, result.ok ? "ready" : "error")
     } catch {
-      if (requestGeneration === generation.current)
+      if (requestGeneration === generation.current) {
+        activeDownload.current = null
+        setDownloadProgress(null)
         updateStatus(pairKey, "error")
+      }
     }
   }, [pair.source, pair.target, pairKey, updateStatus])
 
@@ -255,19 +305,44 @@ export function TranslationSettings({
           status === "error" ? (
             <button
               type="button"
-              className="settings-button"
+              className={
+                status === "downloading"
+                  ? "settings-button settings-download-btn is-downloading"
+                  : "settings-button settings-download-btn"
+              }
               data-translation-download="true"
+              aria-busy={status === "downloading" || undefined}
               disabled={status === "downloading"}
               onClick={() => void downloadModels()}
             >
-              {status === "downloading" ? (
-                t("Downloading…")
-              ) : (
-                <>
-                  <Download aria-hidden="true" />
-                  {t("Download language pack")}
-                </>
-              )}
+              {status === "downloading" &&
+              activePercent !== null &&
+              activePercent > 0 ? (
+                <span
+                  className="settings-download-progress-fill"
+                  style={{ width: `${activePercent}%` }}
+                  aria-hidden="true"
+                />
+              ) : null}
+              <span className="settings-download-btn-content">
+                {status === "downloading" ? (
+                  <>
+                    <LoaderCircle className="spin" aria-hidden="true" />
+                    <span>
+                      {activePercent !== null
+                        ? t("Downloading {percent}%", {
+                            percent: activePercent,
+                          })
+                        : t("Downloading…")}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Download aria-hidden="true" />
+                    <span>{t("Download language pack")}</span>
+                  </>
+                )}
+              </span>
             </button>
           ) : null}
         </div>

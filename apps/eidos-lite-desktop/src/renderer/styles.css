@@ -2312,18 +2312,36 @@ body {
   padding-right: calc(var(--window-controls-overlay-width) + 1.5rem);
 }
 
-.settings-shell[data-platform="win32"] .settings-sidebar {
-  padding-top: max(0px, calc((var(--window-titlebar-height) - 2rem) / 2));
+.settings-shell:is(
+    [data-platform="win32"],
+    [data-platform="linux"],
+    [data-platform="other"]
+  )
+  .settings-sidebar {
+  padding-top: calc(var(--window-titlebar-height) + 0.75rem);
 }
 
-.settings-shell[data-platform="win32"] .settings-sidebar-titlebar {
-  display: none;
+.settings-shell:is(
+    [data-platform="win32"],
+    [data-platform="linux"],
+    [data-platform="other"]
+  )
+  .settings-sidebar-titlebar {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--settings-sidebar-padding);
+  border-bottom: 1px solid var(--hairline);
 }
 
-.settings-shell[data-platform="win32"] .settings-search-field {
-  height: min(2rem, var(--window-titlebar-height));
-  min-height: 0;
-  padding-block: 0;
+.settings-sidebar-titlebar-label {
+  min-width: 0;
+  overflow: hidden;
+  padding-inline: 0.35rem;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .space-sidebar {
@@ -16934,10 +16952,13 @@ body:has(.file-properties-window)
   cursor: wait;
   opacity: 1;
 }
-.settings-button.plugin-install-btn {
+.settings-button.plugin-install-btn,
+.settings-button.settings-download-btn {
   position: relative;
   overflow: hidden;
   isolation: isolate;
+}
+.settings-button.plugin-install-btn {
   min-width: 86px;
   justify-content: center;
   text-align: center;
@@ -16950,6 +16971,7 @@ body:has(.file-properties-window)
   opacity: 0.9;
 }
 .settings-button.plugin-install-btn.is-downloading:disabled,
+.settings-button.settings-download-btn.is-downloading:disabled,
 .sidebar-update-action[data-sidebar-update-state="downloading"]
   .sidebar-update-pill {
   background: color-mix(
@@ -16967,6 +16989,7 @@ body:has(.file-properties-window)
   opacity: 1;
 }
 .settings-button.plugin-install-btn .plugin-btn-progress-fill,
+.settings-button.settings-download-btn .settings-download-progress-fill,
 .sidebar-update-pill .sidebar-update-progress-fill {
   position: absolute;
   inset: 0 auto 0 0;
@@ -16978,13 +17001,14 @@ body:has(.file-properties-window)
   pointer-events: none;
   z-index: 0;
 }
-.settings-button.plugin-install-btn .plugin-btn-label {
+.settings-button.plugin-install-btn .plugin-btn-label,
+.settings-button.settings-download-btn .settings-download-btn-content {
   position: relative;
   z-index: 1;
   font-variant-numeric: tabular-nums;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 0.35rem;
 }
 .plugin-readme-loading {
   padding: 32px 0;
@@ -17067,6 +17091,7 @@ body:has(.file-properties-window)
     background-position: 50% 0;
   }
   .settings-button.plugin-install-btn .plugin-btn-progress-fill,
+  .settings-button.settings-download-btn .settings-download-progress-fill,
   .sidebar-update-pill .sidebar-update-progress-fill {
     transition: none;
   }

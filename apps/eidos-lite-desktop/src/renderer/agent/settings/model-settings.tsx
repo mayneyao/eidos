@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Download,
   EyeOff,
+  LoaderCircle,
   LogIn,
   Plus,
   RefreshCw,
@@ -182,10 +183,17 @@ export default function ModelSettings() {
   const [defaultImage, setDefaultImage] = useState("")
   const [asrStatus, setAsrStatus] = useState<AsrStatus | null>(null)
   const [asrBusy, setAsrBusy] = useState(false)
+  const [asrDownloading, setAsrDownloading] = useState(false)
   const [asrProgress, setAsrProgress] = useState<AsrDownloadProgress | null>(
     null
   )
   const [asrError, setAsrError] = useState("")
+  const asrAttempt = useRef(0)
+  const asrActiveDownload = useRef<{
+    language: string
+    packId?: string
+    languages: readonly string[]
+  } | null>(null)
   const [items, setItems] = useState<ProviderSummary[]>([])
   const [catalog, setCatalog] = useState<ProviderOption[]>([])
   const [copied, setCopied] = useState(false)
@@ -308,6 +316,17 @@ export default function ModelSettings() {
       .catch(() => {})
     const off = api.onPiAsrProgress?.((progress) => {
       if (!active) return
+      const download = asrActiveDownload.current
+      if (!download) return
+      const incoming = progress.language
+        .trim()
+        .replaceAll("_", "-")
+        .toLowerCase()
+      const matches = [download.language, ...download.languages].some(
+        (language) =>
+          language.trim().replaceAll("_", "-").toLowerCase() === incoming
+      )
+      if (!matches && progress.assetId !== download.packId) return
       if (progress.status === "downloading") {
         setAsrProgress(progress)
       } else {
@@ -316,6 +335,8 @@ export default function ModelSettings() {
     })
     return () => {
       active = false
+      asrAttempt.current += 1
+      asrActiveDownload.current = null
       off?.()
     }
   }, [])
@@ -347,16 +368,32 @@ export default function ModelSettings() {
   }
   async function downloadSpeechPack(language: string) {
     if (!window.eidosLite?.piAsrDownload) return
+    const attempt = ++asrAttempt.current
+    const pack = speechOptions.find((option) => option.code === language)?.pack
+    asrActiveDownload.current = {
+      language,
+      packId: pack?.id,
+      languages: pack?.languages ?? [language],
+    }
     setAsrBusy(true)
+    setAsrDownloading(true)
+    setAsrProgress(null)
     setAsrError("")
     try {
       const next = await window.eidosLite.piAsrDownload(language)
+      if (attempt !== asrAttempt.current) return
       setAsrStatus(next)
     } catch (err) {
+      if (attempt !== asrAttempt.current) return
       setAsrError(err instanceof Error ? err.message : String(err))
     } finally {
-      setAsrProgress(null)
-      setAsrBusy(false)
+      if (attempt === asrAttempt.current) {
+        asrAttempt.current += 1
+        asrActiveDownload.current = null
+        setAsrProgress(null)
+        setAsrDownloading(false)
+        setAsrBusy(false)
+      }
     }
   }
   async function removeSpeechPack(packId: string) {
@@ -467,31 +504,17 @@ export default function ModelSettings() {
             <span className="model-default-label model-speech-copy">
               <span>{t("Speech")}</span>
               {selectedSpeechLang && selectedSpeechPack && (
-                <small
-                  className="model-speech-subtitle"
-                  role={asrProgress ? "status" : undefined}
-                  aria-label={
-                    asrProgress
-                      ? t("Downloading speech model · {percent}%", {
-                          percent: asrProgress.percent,
-                        })
-                      : undefined
-                  }
-                >
-                  {asrProgress
-                    ? t("TinyASR · {percent}%", {
-                        percent: asrProgress.percent,
-                      })
-                    : selectedSpeechPack.installed
-                      ? t("TinyASR · Offline")
-                      : t("TinyASR · {mb} MB", {
-                          mb: Math.max(
-                            1,
-                            Math.round(
-                              selectedSpeechPack.approxBytes / (1024 * 1024)
-                            )
-                          ),
-                        })}
+                <small className="model-speech-subtitle">
+                  {selectedSpeechPack.installed
+                    ? t("TinyASR · Offline")
+                    : t("TinyASR · {mb} MB", {
+                        mb: Math.max(
+                          1,
+                          Math.round(
+                            selectedSpeechPack.approxBytes / (1024 * 1024)
+                          )
+                        ),
+                      })}
                 </small>
               )}
             </span>
@@ -503,10 +526,11 @@ export default function ModelSettings() {
                 disabled={asrBusy}
                 onChange={(language) => void updateSpeechLanguage(language)}
               />
-              {!asrProgress &&
-                selectedSpeechLang &&
+              {selectedSpeechLang &&
                 selectedSpeechPack &&
-                (selectedSpeechPack.installed ? (
+                (selectedSpeechPack.installed &&
+                !asrDownloading &&
+                !asrProgress ? (
                   <ModelOverflowMenu
                     label={t("Speech actions")}
                     disabled={asrBusy}
@@ -522,17 +546,77 @@ export default function ModelSettings() {
                     ]}
                   />
                 ) : (
-                  <button
-                    type="button"
-                    className="settings-button model-speech-download"
-                    aria-label={t("Download speech model")}
-                    title={t("Download speech model")}
-                    disabled={asrBusy}
-                    onClick={() => void downloadSpeechPack(selectedSpeechLang)}
-                  >
-                    <Download size={13} aria-hidden="true" />
-                    {t("Download")}
-                  </button>
+                  (() => {
+                    const isDownloadingSpeech =
+                      asrDownloading || Boolean(asrProgress)
+                    const speechPercent =
+                      asrProgress &&
+                      typeof asrProgress.percent === "number" &&
+                      Number.isFinite(asrProgress.percent)
+                        ? Math.round(
+                            Math.max(0, Math.min(100, asrProgress.percent))
+                          )
+                        : null
+                    return (
+                      <button
+                        type="button"
+                        className={
+                          isDownloadingSpeech
+                            ? "settings-button settings-download-btn model-speech-download is-downloading"
+                            : "settings-button settings-download-btn model-speech-download"
+                        }
+                        aria-label={
+                          isDownloadingSpeech && speechPercent !== null
+                            ? t("Downloading speech model · {percent}%", {
+                                percent: speechPercent,
+                              })
+                            : t("Download speech model")
+                        }
+                        aria-busy={isDownloadingSpeech || undefined}
+                        title={t("Download speech model")}
+                        disabled={asrBusy || isDownloadingSpeech}
+                        onClick={() =>
+                          void downloadSpeechPack(selectedSpeechLang)
+                        }
+                      >
+                        {isDownloadingSpeech &&
+                        speechPercent !== null &&
+                        speechPercent > 0 ? (
+                          <span
+                            className="settings-download-progress-fill"
+                            style={{ width: `${speechPercent}%` }}
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        <span
+                          className="settings-download-btn-content"
+                          role={isDownloadingSpeech ? "status" : undefined}
+                        >
+                          {isDownloadingSpeech ? (
+                            <>
+                              <LoaderCircle
+                                size={13}
+                                className="spin"
+                                aria-hidden="true"
+                              />
+                              <span>
+                                {speechPercent !== null
+                                  ? t("Downloading {percent}%", {
+                                      percent: speechPercent,
+                                    })
+                                  : t("Downloading…")}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Download size={13} aria-hidden="true" />
+                              <span>{t("Download")}</span>
+                            </>
+                          )}
+                        </span>
+                      </button>
+                    )
+                  })()
                 ))}
             </span>
           </div>

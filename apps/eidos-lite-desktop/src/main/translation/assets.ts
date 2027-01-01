@@ -2,9 +2,11 @@ import { createHash, randomUUID } from "node:crypto"
 import { createWriteStream } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { Readable, Transform } from "node:stream"
+import { Transform } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import { fileURLToPath } from "node:url"
+import type { TranslationDownloadProgress } from "../../shared/translation"
+import { webStreamToNodeReadable } from "../web-stream"
 import modelHashes from "./model-hashes.json" with { type: "json" }
 
 export const TINYTRANSLATE_MODEL_BASE_URL =
@@ -120,8 +122,22 @@ export interface TranslationModelCacheOptions {
   maxPairBytes?: number
 }
 
+export type TranslationProgressListener = (
+  progress: TranslationDownloadProgress
+) => void
+
+interface ShardProgressSnapshot {
+  received: number
+  total: number | null
+  done: boolean
+}
+
+type ShardProgressListener = (snapshot: ShardProgressSnapshot) => void
+
 interface InflightDownload {
   promise: Promise<boolean>
+  progress: ShardProgressSnapshot
+  listeners: Set<ShardProgressListener>
 }
 
 /**
@@ -193,11 +209,14 @@ export class TranslationModelCache {
     return removed
   }
 
-  async ensureModels(request: {
-    source: string
-    target: string
-    download: boolean
-  }): Promise<EnsureTranslationModelsResult> {
+  async ensureModels(
+    request: {
+      source: string
+      target: string
+      download: boolean
+    },
+    onProgress?: TranslationProgressListener
+  ): Promise<EnsureTranslationModelsResult> {
     const { source, target, download } = request
     if (
       !isTranslationLanguageCode(source) ||
@@ -245,16 +264,112 @@ export class TranslationModelCache {
       return { ok: false, error: "download-required" }
     }
 
+    const shardState = new Map<string, ShardProgressSnapshot>(
+      missing.map((fileName) => [
+        fileName,
+        { received: 0, total: null, done: false },
+      ])
+    )
+    const notify = (progress: TranslationDownloadProgress) => {
+      try {
+        onProgress?.(progress)
+      } catch {
+        // Progress listeners must not abort or retry the model downloads.
+      }
+    }
+    let lastEmit = 0
+    let maxPercent = 0
+    const emitAggregate = (force = false) => {
+      if (!onProgress) return
+      const now = Date.now()
+      if (!force && now - lastEmit < 100) return
+      lastEmit = now
+      let downloadedBytes = 0
+      let totalBytes = 0
+      let allTotalsKnown = true
+      let completedFiles = 0
+      for (const snapshot of shardState.values()) {
+        downloadedBytes += snapshot.received
+        if (snapshot.done) completedFiles += 1
+        if (snapshot.total !== null && snapshot.total > 0) {
+          totalBytes += snapshot.total
+        } else {
+          allTotalsKnown = false
+        }
+      }
+      let percent: number | null = null
+      if (allTotalsKnown && totalBytes > 0) {
+        percent = Math.min(99, Math.round((downloadedBytes / totalBytes) * 100))
+      } else if (completedFiles > 0) {
+        percent = Math.min(
+          99,
+          Math.round((completedFiles / Math.max(1, missing.length)) * 100)
+        )
+      } else if (maxPercent > 0) {
+        percent = maxPercent
+      }
+      if (percent !== null) {
+        maxPercent = Math.max(maxPercent, percent)
+        percent = maxPercent
+      }
+      notify({
+        source,
+        target,
+        downloadedBytes,
+        totalBytes,
+        percent,
+        completedFiles,
+        totalFiles: missing.length,
+        status: "downloading",
+      })
+    }
+
+    notify({
+      source,
+      target,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      percent: 0,
+      completedFiles: 0,
+      totalFiles: missing.length,
+      status: "downloading",
+    })
+
     const results = await Promise.all(
-      missing.map((fileName) => this.downloadShard(fileName))
+      missing.map((fileName) =>
+        this.downloadShard(fileName, (snapshot) => {
+          shardState.set(fileName, snapshot)
+          emitAggregate(snapshot.done)
+        })
+      )
     )
     if (results.some((ready) => !ready)) {
+      notify({
+        source,
+        target,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        percent: null,
+        completedFiles: 0,
+        totalFiles: missing.length,
+        status: "error",
+      })
       return { ok: false, error: "download-failed" }
     }
     const verified = await Promise.all(
       files.map((f) => this.hasVerifiedModel(f))
     )
     if (verified.some((ready) => !ready)) {
+      notify({
+        source,
+        target,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        percent: null,
+        completedFiles: 0,
+        totalFiles: missing.length,
+        status: "error",
+      })
       return { ok: false, error: "download-failed" }
     }
     let pairBytes = 0
@@ -262,20 +377,73 @@ export class TranslationModelCache {
       try {
         pairBytes += (await fs.stat(this.modelPath(fileName))).size
       } catch {
+        notify({
+          source,
+          target,
+          downloadedBytes: 0,
+          totalBytes: 0,
+          percent: null,
+          completedFiles: 0,
+          totalFiles: missing.length,
+          status: "error",
+        })
         return { ok: false, error: "download-failed" }
       }
     }
     if (pairBytes > this.maxPairBytes) {
+      notify({
+        source,
+        target,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        percent: null,
+        completedFiles: 0,
+        totalFiles: missing.length,
+        status: "error",
+      })
       return { ok: false, error: "download-failed" }
     }
+    let finalBytes = 0
+    for (const snapshot of shardState.values()) {
+      finalBytes += snapshot.received
+    }
+    notify({
+      source,
+      target,
+      downloadedBytes: finalBytes,
+      totalBytes: finalBytes,
+      percent: 100,
+      completedFiles: missing.length,
+      totalFiles: missing.length,
+      status: "ready",
+    })
     return { ok: true, modelDir: this.cacheDir, files }
   }
 
-  private downloadShard(fileName: string): Promise<boolean> {
+  private downloadShard(
+    fileName: string,
+    onShardProgress?: ShardProgressListener
+  ): Promise<boolean> {
     const existing = this.inflight.get(fileName)
-    if (existing) return existing.promise
-    const entry: InflightDownload = { promise: Promise.resolve(false) }
-    entry.promise = this.downloadShardUncached(fileName).finally(() => {
+    if (existing) {
+      if (onShardProgress) {
+        existing.listeners.add(onShardProgress)
+        onShardProgress(existing.progress)
+      }
+      return existing.promise
+    }
+    const listeners = new Set<ShardProgressListener>()
+    if (onShardProgress) listeners.add(onShardProgress)
+    const entry: InflightDownload = {
+      promise: Promise.resolve(false),
+      progress: { received: 0, total: null, done: false },
+      listeners,
+    }
+    const report = (next: ShardProgressSnapshot) => {
+      entry.progress = next
+      for (const listener of entry.listeners) listener(next)
+    }
+    entry.promise = this.downloadShardUncached(fileName, report).finally(() => {
       if (this.inflight.get(fileName) === entry) {
         this.inflight.delete(fileName)
       }
@@ -284,7 +452,10 @@ export class TranslationModelCache {
     return entry.promise
   }
 
-  private async downloadShardUncached(fileName: string): Promise<boolean> {
+  private async downloadShardUncached(
+    fileName: string,
+    reportProgress?: ShardProgressListener
+  ): Promise<boolean> {
     const expected = this.hashes[fileName]
     if (!expected) return false
     const url = `${TINYTRANSLATE_MODEL_BASE_URL}${fileName}`
@@ -301,13 +472,17 @@ export class TranslationModelCache {
         redirect: "error",
         signal: controller.signal,
       })
-      if (!response.ok || !response.body) return false
+      if (!response.ok || !response.body) {
+        await response.body?.cancel().catch(() => undefined)
+        return false
+      }
       if (response.url) {
         const finalUrl = new URL(response.url)
         if (
           finalUrl.protocol !== "https:" ||
           finalUrl.host !== TINYTRANSLATE_MODEL_HOST
         ) {
+          await response.body.cancel().catch(() => undefined)
           return false
         }
       }
@@ -318,14 +493,21 @@ export class TranslationModelCache {
         Number.isFinite(declaredLength) &&
         declaredLength > this.maxFileBytes
       ) {
+        await response.body.cancel().catch(() => undefined)
         return false
       }
+      const knownTotal =
+        Number.isFinite(declaredLength) && declaredLength > 0
+          ? declaredLength
+          : null
+      reportProgress?.({ received: 0, total: knownTotal, done: false })
 
       tmpPath = `${dest}.tmp.${randomUUID()}`
       let exceeded = false
       const outStream = createWriteStream(tmpPath)
-      const bodyStream = Readable.fromWeb(
-        response.body as Parameters<typeof Readable.fromWeb>[0]
+      const bodyStream = webStreamToNodeReadable(
+        response.body as ReadableStream<Uint8Array>,
+        controller.signal
       )
       let totalReceived = 0
       const maxFileBytes = this.maxFileBytes
@@ -337,6 +519,11 @@ export class TranslationModelCache {
             callback(new Error(`Translation model too large: ${fileName}`))
             return
           }
+          reportProgress?.({
+            received: totalReceived,
+            total: knownTotal,
+            done: false,
+          })
           callback(null, chunk)
         },
       })
@@ -350,6 +537,11 @@ export class TranslationModelCache {
       if (!verifyGitBlobHash(content, expected)) return false
       await fs.rename(tmpPath, dest)
       tmpPath = null
+      reportProgress?.({
+        received: totalReceived,
+        total: knownTotal ?? totalReceived,
+        done: true,
+      })
       return true
     } catch {
       return false

@@ -103,17 +103,24 @@ describe("Settings responsive layout", () => {
     )
   })
 
-  it("aligns Windows settings search with the title and preserves title dragging", () => {
+  it("keeps a draggable Settings sidebar titlebar and comfortable search padding on Windows", () => {
     const sidebar = rule(".settings-sidebar")
     const sidebarTitlebar = rule(".settings-sidebar-titlebar")
-    const win32Sidebar = rule(
-      '.settings-shell[data-platform="win32"] .settings-sidebar'
+    const winSidebarStart = styles.indexOf(
+      '.settings-shell:is(\n    [data-platform="win32"],\n    [data-platform="linux"],\n    [data-platform="other"]\n  )\n  .settings-sidebar {'
     )
-    const win32Search = rule(
-      '.settings-shell[data-platform="win32"] .settings-search-field'
+    const winTitlebarStart = styles.indexOf(
+      '.settings-shell:is(\n    [data-platform="win32"],\n    [data-platform="linux"],\n    [data-platform="other"]\n  )\n  .settings-sidebar-titlebar {'
     )
-    const win32SidebarTitlebar = rule(
-      '.settings-shell[data-platform="win32"] .settings-sidebar-titlebar'
+    expect(winSidebarStart).toBeGreaterThan(-1)
+    expect(winTitlebarStart).toBeGreaterThan(-1)
+    const winSidebar = styles.slice(
+      winSidebarStart,
+      styles.indexOf("}", winSidebarStart) + 1
+    )
+    const winSidebarTitlebar = styles.slice(
+      winTitlebarStart,
+      styles.indexOf("}", winTitlebarStart) + 1
     )
 
     expect(rule(".settings-titlebar")).toContain("-webkit-app-region: drag")
@@ -121,15 +128,17 @@ describe("Settings responsive layout", () => {
       "padding: calc(var(--window-titlebar-height) + 1rem)"
     )
     expect(sidebarTitlebar).toContain("-webkit-app-region: drag")
-    expect(win32Sidebar).toContain(
-      "padding-top: max(0px, calc((var(--window-titlebar-height) - 2rem) / 2))"
+    expect(winSidebar).toContain(
+      "padding-top: calc(var(--window-titlebar-height) + 0.75rem)"
     )
-    expect(win32Search).toContain(
-      "height: min(2rem, var(--window-titlebar-height))"
+    expect(winSidebarTitlebar).toContain("display: flex")
+    expect(winSidebarTitlebar).toContain(
+      "border-bottom: 1px solid var(--hairline)"
     )
-    expect(win32Search).toContain("min-height: 0")
-    expect(win32Search).toContain("padding-block: 0")
-    expect(win32SidebarTitlebar).toContain("display: none")
+    expect(styles).not.toContain(
+      '.settings-shell[data-platform="win32"] .settings-search-field'
+    )
+    expect(settings).toContain("settings-sidebar-titlebar-label")
     expect(rule(".settings-search")).toContain("-webkit-app-region: no-drag")
   })
 })

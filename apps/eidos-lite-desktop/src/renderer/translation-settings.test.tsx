@@ -201,4 +201,178 @@ describe("TranslationSettings", () => {
     await act(async () => second.resolve({ ok: true }))
     expect(host.textContent).toContain("Ready for offline use")
   })
+
+  it("renders inline download progress fill and percentage on the button", async () => {
+    const download = deferred<TranslationModelsResult>()
+    let emitProgress!: (progress: {
+      source: string
+      target: string
+      downloadedBytes: number
+      totalBytes: number
+      percent: number | null
+      completedFiles: number
+      totalFiles: number
+      status: "downloading" | "ready" | "error"
+    }) => void
+    const translationModels = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: "download-required" })
+      .mockReturnValueOnce(download.promise)
+    Object.defineProperty(window, "eidosLite", {
+      configurable: true,
+      value: {
+        getPreferences: vi.fn(async () => ({ language: "en" })),
+        onPreferencesChanged: vi.fn(() => () => {}),
+        translationModels,
+        onTranslationProgress: (fn: typeof emitProgress) => {
+          emitProgress = fn
+          return () => {}
+        },
+      },
+    })
+
+    await render()
+    const button = host.querySelector<HTMLButtonElement>(
+      "[data-translation-download]"
+    )!
+    await act(async () => button.click())
+    expect(button.classList.contains("is-downloading")).toBe(true)
+
+    await act(async () =>
+      emitProgress({
+        source: "en",
+        target: "zh",
+        downloadedBytes: 42,
+        totalBytes: 100,
+        percent: 42,
+        completedFiles: 2,
+        totalFiles: 5,
+        status: "downloading",
+      })
+    )
+    expect(button.textContent).toContain("Downloading 42%")
+    const fill = button.querySelector<HTMLElement>(
+      ".settings-download-progress-fill"
+    )
+    expect(fill?.style.width).toBe("42%")
+
+    await act(async () => download.resolve({ ok: true }))
+    expect(host.textContent).toContain("Ready for offline use")
+  })
+
+  it("recovers from a synchronous bridge failure and retries the download", async () => {
+    const translationModels = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: "download-required" })
+      .mockImplementationOnce(() => {
+        throw new Error("bridge unavailable")
+      })
+      .mockResolvedValueOnce({ ok: true })
+    Object.defineProperty(window, "eidosLite", {
+      configurable: true,
+      value: {
+        getPreferences: vi.fn(async () => ({ language: "en" })),
+        onPreferencesChanged: vi.fn(() => () => {}),
+        translationModels,
+      },
+    })
+
+    await render()
+    const button = host.querySelector<HTMLButtonElement>(
+      "[data-translation-download]"
+    )!
+    await act(async () => button.click())
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      "The language pack could not be downloaded. Check your connection and try again."
+    )
+    const retry = host.querySelector<HTMLButtonElement>(
+      "[data-translation-download]"
+    )!
+    expect(retry.disabled).toBe(false)
+    expect(retry.textContent).toContain("Download language pack")
+
+    await act(async () => retry.click())
+    expect(host.textContent).toContain("Ready for offline use")
+  })
+
+  it("ignores stale progress and stale completion after the pair changes", async () => {
+    const firstCheck = deferred<TranslationModelsResult>()
+    const firstDownload = deferred<TranslationModelsResult>()
+    const secondCheck = deferred<TranslationModelsResult>()
+    const secondDownload = deferred<TranslationModelsResult>()
+    let emitProgress!: (progress: {
+      source: string
+      target: string
+      downloadedBytes: number
+      totalBytes: number
+      percent: number | null
+      completedFiles: number
+      totalFiles: number
+      status: "downloading" | "ready" | "error"
+    }) => void
+    const translationModels = vi
+      .fn()
+      .mockReturnValueOnce(firstCheck.promise)
+      .mockReturnValueOnce(firstDownload.promise)
+      .mockReturnValueOnce(secondCheck.promise)
+      .mockReturnValueOnce(secondDownload.promise)
+    Object.defineProperty(window, "eidosLite", {
+      configurable: true,
+      value: {
+        getPreferences: vi.fn(async () => ({ language: "en" })),
+        onPreferencesChanged: vi.fn(() => () => {}),
+        translationModels,
+        onTranslationProgress: (fn: typeof emitProgress) => {
+          emitProgress = fn
+          return () => {}
+        },
+      },
+    })
+    const progress = (source: string, target: string, percent: number) => ({
+      source,
+      target,
+      downloadedBytes: percent,
+      totalBytes: 100,
+      percent,
+      completedFiles: 0,
+      totalFiles: 1,
+      status: "downloading" as const,
+    })
+
+    const onChange = vi.fn()
+    await render({}, onChange)
+    await act(async () =>
+      firstCheck.resolve({ ok: false, error: "download-required" })
+    )
+    const firstButton = host.querySelector<HTMLButtonElement>(
+      "[data-translation-download]"
+    )!
+    await act(async () => firstButton.click())
+    expect(firstButton.disabled).toBe(true)
+
+    await render({ translationSource: "ja", translationTarget: "ko" }, onChange)
+    await act(async () =>
+      secondCheck.resolve({ ok: false, error: "download-required" })
+    )
+    await act(async () => emitProgress(progress("en", "zh", 88)))
+    const nextButton = host.querySelector<HTMLButtonElement>(
+      "[data-translation-download]"
+    )!
+    expect(nextButton.textContent).toContain("Download language pack")
+    expect(nextButton.textContent).not.toContain("88%")
+
+    await act(async () => nextButton.click())
+    expect(nextButton.textContent).toContain("Downloading…")
+    await act(async () => firstDownload.resolve({ ok: true }))
+    expect(host.textContent).not.toContain("Ready for offline use")
+    expect(nextButton.disabled).toBe(true)
+
+    await act(async () => emitProgress(progress("ja", "ko", 27)))
+    expect(
+      host.querySelector<HTMLButtonElement>("[data-translation-download]")!
+        .textContent
+    ).toContain("Downloading 27%")
+    await act(async () => secondDownload.resolve({ ok: true }))
+    expect(host.textContent).toContain("Ready for offline use")
+  })
 })

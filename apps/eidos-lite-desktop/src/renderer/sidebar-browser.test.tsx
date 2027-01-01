@@ -504,3 +504,131 @@ it("translates on Option only over an enabled browser and routes missing packs t
     vi.unstubAllGlobals()
   }
 })
+
+it("renders distinct browser brand icons per external profile source", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.stubGlobal("eidosLite", {
+    browserCommand: vi.fn(async () => {}),
+    onBrowserEvent: () => () => {},
+    listBrowserExternalProfiles: vi.fn(async () => ({
+      ok: true as const,
+      profiles: [
+        {
+          source: "chrome" as const,
+          browserName: "Google Chrome",
+          profileId: "Default",
+          profileName: "Default",
+        },
+        {
+          source: "edge" as const,
+          browserName: "Microsoft Edge",
+          profileId: "Default",
+          profileName: "Work",
+        },
+        {
+          source: "firefox" as const,
+          browserName: "Firefox",
+          profileId: "default-release",
+          profileName: "default-release",
+        },
+      ],
+    })),
+    importBrowserCookies: vi.fn(),
+    clearBrowserSiteData: vi.fn(),
+  })
+
+  const host = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(host)
+  try {
+    await act(async () =>
+      root.render(
+        <SidebarBrowser
+          active={true}
+          request="one"
+          space="space-1"
+          id="tab-1"
+          url="https://github.com"
+          open={() => {}}
+          update={() => {}}
+        />
+      )
+    )
+    const trigger = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Browser login & cookies"]'
+    )!
+    await act(async () => trigger.click())
+    expect(document.querySelector('[data-browser-icon="chrome"]')).toBeTruthy()
+    expect(document.querySelector('[data-browser-icon="edge"]')).toBeTruthy()
+    expect(document.querySelector('[data-browser-icon="firefox"]')).toBeTruthy()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+it("surfaces macOS permission-blocked browsers with their icons and guidance", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.stubGlobal("eidosLite", {
+    browserCommand: vi.fn(async () => {}),
+    onBrowserEvent: () => () => {},
+    listBrowserExternalProfiles: vi.fn(async () => ({
+      ok: true as const,
+      profiles: [
+        {
+          source: "arc" as const,
+          browserName: "Arc",
+          profileId: "Default",
+          profileName: "Person 1",
+        },
+      ],
+      blockedBrowsers: [
+        {
+          source: "chrome" as const,
+          browserName: "Google Chrome",
+          reason: "permission-denied" as const,
+        },
+        {
+          source: "edge" as const,
+          browserName: "Microsoft Edge",
+          reason: "permission-denied" as const,
+        },
+      ],
+    })),
+    importBrowserCookies: vi.fn(),
+    clearBrowserSiteData: vi.fn(),
+  })
+
+  const host = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(host)
+  try {
+    await act(async () =>
+      root.render(
+        <SidebarBrowser
+          active={true}
+          request="one"
+          space="space-1"
+          id="tab-1"
+          url="https://github.com"
+          open={() => {}}
+          update={() => {}}
+        />
+      )
+    )
+    const trigger = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Browser login & cookies"]'
+    )!
+    await act(async () => trigger.click())
+    const blocked = document.querySelector(
+      '[data-blocked-browsers="chrome,edge"]'
+    )
+    expect(blocked).toBeTruthy()
+    expect(blocked?.textContent).toContain("Google Chrome, Microsoft Edge")
+    expect(blocked?.querySelector('[data-browser-icon="chrome"]')).toBeTruthy()
+    expect(blocked?.querySelector('[data-browser-icon="edge"]')).toBeTruthy()
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})

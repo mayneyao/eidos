@@ -2102,7 +2102,11 @@ export function registerIpc(
         return { ok: false, error: "invalid" }
       if (!(await controller.getPreferences()).experimentalTranslation)
         return { ok: false, error: "disabled" }
-      return prepareTranslationModels(request)
+      return prepareTranslationModels(request, (progress) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send(IPC_CHANNELS.translationProgress, progress)
+        }
+      })
     }
   )
   ipcMain.handle(

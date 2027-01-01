@@ -7,6 +7,7 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
 } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -14,6 +15,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite"
 import type { CookiesSetDetails } from "electron"
 import {
   browserUrl,
+  type BrowserBlockedSource,
   type BrowserExternalProfile,
   type BrowserExternalSourceKind,
   type BrowserImportCookiesResult,
@@ -22,7 +24,9 @@ import {
 import {
   chromeMicrosToUnixSeconds,
   decryptMacChromiumCookieValue,
+  decryptWindowsChromiumCookieValue,
   deriveMacChromiumAesKey,
+  extractWindowsDpapiKeyFromLocalState,
   firefoxExpiryToUnixSeconds,
   hostMatchesDomainScope,
   mapCookieSameSiteCode,
@@ -51,6 +55,47 @@ type MacChromiumBrowserSpec = {
   readonly keychainService: string
   readonly keychainAccount: string
 }
+
+type WinChromiumBrowserSpec = {
+  readonly source: MacChromiumSourceKind
+  readonly browserName: string
+  readonly relativeUserDataDirs: readonly string[]
+}
+
+const WIN_CHROMIUM_BROWSERS: readonly WinChromiumBrowserSpec[] = [
+  {
+    source: "chrome",
+    browserName: "Google Chrome",
+    relativeUserDataDirs: [path.join("Google", "Chrome", "User Data")],
+  },
+  {
+    source: "edge",
+    browserName: "Microsoft Edge",
+    relativeUserDataDirs: [path.join("Microsoft", "Edge", "User Data")],
+  },
+  {
+    source: "brave",
+    browserName: "Brave",
+    relativeUserDataDirs: [
+      path.join("BraveSoftware", "Brave-Browser", "User Data"),
+    ],
+  },
+  {
+    source: "arc",
+    browserName: "Arc",
+    relativeUserDataDirs: [
+      path.join(
+        "Packages",
+        "TheBrowserCompany.Arc_ttt1ap7aakyb4",
+        "LocalCache",
+        "Local",
+        "Arc",
+        "User Data"
+      ),
+      path.join("Arc", "User Data"),
+    ],
+  },
+]
 
 const MAC_CHROMIUM_BROWSERS: readonly MacChromiumBrowserSpec[] = [
   {
@@ -103,19 +148,29 @@ const MAC_CHROMIUM_BROWSERS: readonly MacChromiumBrowserSpec[] = [
 ]
 
 type ResolvedMacChromiumProfile = BrowserExternalProfile & {
+  readonly kind: "mac-chromium"
   readonly source: MacChromiumSourceKind
   readonly cookieDbPath: string
   readonly keychainService: string
   readonly keychainAccount: string
 }
 
+type ResolvedWinChromiumProfile = BrowserExternalProfile & {
+  readonly kind: "win-chromium"
+  readonly source: MacChromiumSourceKind
+  readonly userDataDir: string
+  readonly cookieDbPath: string
+}
+
 type ResolvedFirefoxProfile = BrowserExternalProfile & {
+  readonly kind: "firefox"
   readonly source: "firefox"
   readonly cookieDbPath: string
 }
 
 type ResolvedExternalProfile =
   | ResolvedMacChromiumProfile
+  | ResolvedWinChromiumProfile
   | ResolvedFirefoxProfile
 
 type ChromiumCookieRow = {
@@ -152,10 +207,12 @@ export type BrowserCookieImportServiceOptions = {
   readonly platform?: NodeJS.Platform
   readonly homeDir?: string
   readonly appDataDir?: string
+  readonly localAppDataDir?: string
   readonly readMacKeychainPassword?: (
     service: string,
     account: string
   ) => Promise<string>
+  readonly decryptWindowsDpapi?: (encrypted: Buffer) => Promise<Buffer>
   readonly openSqlite?: (filePath: string) => CookieImportSqliteDatabase
   readonly nowUnixSeconds?: () => number
   readonly translate?: (key: string) => string
@@ -163,19 +220,99 @@ export type BrowserCookieImportServiceOptions = {
 
 const KEYCHAIN_DENIED_MESSAGE =
   "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite."
+const WIN_DB_LOCKED_MESSAGE =
+  "{browser} is currently locking its cookie database. Close {browser} and try again, or sign in directly in Eidos Lite."
+const WIN_APP_BOUND_MESSAGE =
+  "This browser uses Windows App-Bound Encryption for cookies, which prevents other apps from reading them. Sign in directly in Eidos Lite instead — your session will stay saved."
 
 function formatUnknownError(error: unknown): string {
   if (error instanceof Error && error.message) return error.message
   return String(error)
 }
 
-async function fileExists(targetPath: string): Promise<boolean> {
+function isAccessDenied(error: unknown) {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return code === "EPERM" || code === "EACCES"
+}
+
+function isFileLockError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return code === "EBUSY" || code === "EACCES" || code === "EPERM"
+}
+
+async function fileExists(
+  targetPath: string,
+  onDenied?: () => void
+): Promise<boolean> {
   try {
     await access(targetPath, fsConstants.R_OK)
     return true
+  } catch (error) {
+    if (isAccessDenied(error)) onDenied?.()
+    return false
+  }
+}
+
+async function winPathExists(
+  targetPath: string,
+  kind: "file" | "dir"
+): Promise<boolean> {
+  try {
+    const info = await stat(targetPath)
+    return kind === "file" ? info.isFile() : info.isDirectory()
   } catch {
     return false
   }
+}
+
+function defaultDecryptWindowsDpapi(encrypted: Buffer): Promise<Buffer> {
+  const powershell = process.env.SystemRoot
+    ? path.join(
+        process.env.SystemRoot,
+        "System32",
+        "WindowsPowerShell",
+        "v1.0",
+        "powershell.exe"
+      )
+    : "powershell.exe"
+  return new Promise((resolve, reject) => {
+    execFile(
+      powershell,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Add-Type -AssemblyName System.Security; [Convert]::ToBase64String([System.Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($env:EIDOS_DPAPI_B64), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser))",
+      ],
+      {
+        timeout: 30_000,
+        maxBuffer: 64 * 1024,
+        encoding: "utf8",
+        windowsHide: true,
+        env: {
+          ...process.env,
+          EIDOS_DPAPI_B64: encrypted.toString("base64"),
+        },
+      },
+      (error, stdout, stderr) => {
+        if (!error) {
+          const decoded = Buffer.from(stdout.trim(), "base64")
+          if (decoded.length > 0) {
+            resolve(decoded)
+            return
+          }
+        }
+        reject(
+          new Error(
+            stderr.trim() ||
+              (error instanceof Error
+                ? error.message
+                : "Windows DPAPI decryption failed")
+          )
+        )
+      }
+    )
+  })
 }
 
 function buildScopeSqlWhere(
@@ -370,14 +507,17 @@ export class BrowserCookieImportService {
   private readonly platform: NodeJS.Platform
   private readonly homeDir: string
   private readonly appDataDir: string
+  private readonly localAppDataDir: string
   private readonly translate: (key: string) => string
   private readonly readMacKeychainPassword: (
     service: string,
     account: string
   ) => Promise<string>
+  private readonly decryptWindowsDpapi: (encrypted: Buffer) => Promise<Buffer>
   private readonly openSqlite: (filePath: string) => CookieImportSqliteDatabase
   private readonly nowUnixSeconds: () => number
   private readonly macAesKeyCache = new Map<string, Buffer>()
+  private readonly winAesKeyCache = new Map<string, Buffer>()
 
   constructor(options: BrowserCookieImportServiceOptions = {}) {
     this.platform = options.platform ?? process.platform
@@ -386,11 +526,17 @@ export class BrowserCookieImportService {
       options.appDataDir ??
       process.env.APPDATA ??
       path.join(this.homeDir, "AppData", "Roaming")
+    this.localAppDataDir =
+      options.localAppDataDir ??
+      process.env.LOCALAPPDATA ??
+      path.join(this.homeDir, "AppData", "Local")
     this.translate = options.translate ?? ((key) => key)
     this.readMacKeychainPassword =
       options.readMacKeychainPassword ??
       ((service, account) =>
         defaultReadMacKeychainPassword(service, account, this.translate))
+    this.decryptWindowsDpapi =
+      options.decryptWindowsDpapi ?? defaultDecryptWindowsDpapi
     this.openSqlite = options.openSqlite ?? defaultOpenSqlite
     this.nowUnixSeconds =
       options.nowUnixSeconds ?? (() => Math.floor(Date.now() / 1000))
@@ -398,9 +544,15 @@ export class BrowserCookieImportService {
 
   async listProfiles(): Promise<BrowserListProfilesResult> {
     try {
-      const resolved = await this.discoverProfiles()
+      const denied = new Map<BrowserExternalSourceKind, BrowserBlockedSource>()
+      const resolved = await this.discoverProfiles((source, browserName) => {
+        denied.set(source, { source, browserName, reason: "permission-denied" })
+      })
       return {
         ok: true,
+        ...(denied.size
+          ? { blockedBrowsers: Array.from(denied.values()) }
+          : {}),
         profiles: resolved.map(
           ({ source, browserName, profileId, profileName }) => ({
             source,
@@ -468,9 +620,11 @@ export class BrowserCookieImportService {
     let rawCookies: RawImportedCookie[]
     try {
       rawCookies =
-        profile.source === "firefox"
+        profile.kind === "firefox"
           ? await this.readFirefoxCookies(profile.cookieDbPath, targetScope)
-          : await this.readMacChromiumCookies(profile, targetScope)
+          : profile.kind === "win-chromium"
+            ? await this.readWindowsChromiumCookies(profile, targetScope)
+            : await this.readMacChromiumCookies(profile, targetScope)
     } catch (error) {
       if (isStale()) return cancelled()
       return { ok: false, error: formatUnknownError(error) }
@@ -516,26 +670,48 @@ export class BrowserCookieImportService {
     }
   }
 
-  private async discoverProfiles(): Promise<ResolvedExternalProfile[]> {
+  private async discoverProfiles(
+    onDenied?: (source: BrowserExternalSourceKind, name: string) => void
+  ): Promise<ResolvedExternalProfile[]> {
     const results: ResolvedExternalProfile[] = []
     if (this.platform === "darwin") {
       for (const spec of MAC_CHROMIUM_BROWSERS) {
-        results.push(...(await this.discoverMacChromiumProfiles(spec)))
+        results.push(
+          ...(await this.discoverMacChromiumProfiles(spec, () =>
+            onDenied?.(spec.source, spec.browserName)
+          ))
+        )
+      }
+    } else if (this.platform === "win32") {
+      for (const spec of WIN_CHROMIUM_BROWSERS) {
+        results.push(
+          ...(await this.discoverWinChromiumProfiles(spec, () =>
+            onDenied?.(spec.source, spec.browserName)
+          ))
+        )
       }
     }
-    results.push(...(await this.discoverFirefoxProfiles()))
+    results.push(
+      ...(await this.discoverFirefoxProfiles(() =>
+        onDenied?.("firefox", "Firefox")
+      ))
+    )
     return results
   }
 
   private async discoverMacChromiumProfiles(
-    spec: MacChromiumBrowserSpec
+    spec: MacChromiumBrowserSpec,
+    onDenied: () => void
   ): Promise<ResolvedMacChromiumProfile[]> {
     const userDataDir = path.join(this.homeDir, spec.relativeUserDataDir)
-    if (!(await fileExists(userDataDir))) return []
+    if (!(await fileExists(userDataDir, onDenied))) return []
 
     const names = await readChromiumProfileNames(userDataDir)
     const entries = await readdir(userDataDir, { withFileTypes: true }).catch(
-      () => []
+      (error) => {
+        if (isAccessDenied(error)) onDenied()
+        return []
+      }
     )
     const profileIds = entries
       .filter(
@@ -555,8 +731,9 @@ export class BrowserCookieImportService {
     const profiles: ResolvedMacChromiumProfile[] = []
     for (const profileId of profileIds) {
       const cookieDbPath = path.join(userDataDir, profileId, "Cookies")
-      if (!(await fileExists(cookieDbPath))) continue
+      if (!(await fileExists(cookieDbPath, onDenied))) continue
       profiles.push({
+        kind: "mac-chromium",
         source: spec.source,
         browserName: spec.browserName,
         profileId,
@@ -569,14 +746,91 @@ export class BrowserCookieImportService {
     return profiles
   }
 
-  private async discoverFirefoxProfiles(): Promise<ResolvedFirefoxProfile[]> {
+  private async discoverWinChromiumProfiles(
+    spec: WinChromiumBrowserSpec,
+    onDenied: () => void
+  ): Promise<ResolvedWinChromiumProfile[]> {
+    let userDataDir: string | null = null
+    for (const relativeDir of spec.relativeUserDataDirs) {
+      const candidate = path.join(this.localAppDataDir, relativeDir)
+      if (await winPathExists(candidate, "dir")) {
+        userDataDir = candidate
+        break
+      }
+    }
+    if (!userDataDir) return []
+
+    const names = await readChromiumProfileNames(userDataDir)
+    const entries = await readdir(userDataDir, { withFileTypes: true }).catch(
+      (error) => {
+        if (isAccessDenied(error)) onDenied()
+        return []
+      }
+    )
+    const dirNames = new Set(
+      entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+    )
+    const knownProfileIds = new Set<string>()
+    for (const dirName of dirNames) {
+      if (dirName === "Default" || /^Profile \d+$/.test(dirName)) {
+        knownProfileIds.add(dirName)
+      }
+    }
+    for (const cachedId of names.keys()) {
+      if (
+        cachedId !== "System Profile" &&
+        cachedId !== "Guest Profile" &&
+        dirNames.has(cachedId)
+      ) {
+        knownProfileIds.add(cachedId)
+      }
+    }
+    const profileIds = [...knownProfileIds].sort((a, b) =>
+      a === "Default"
+        ? -1
+        : b === "Default"
+          ? 1
+          : a.localeCompare(b, undefined, { numeric: true })
+    )
+
+    const profiles: ResolvedWinChromiumProfile[] = []
+    for (const profileId of profileIds) {
+      const networkCookieDb = path.join(
+        userDataDir,
+        profileId,
+        "Network",
+        "Cookies"
+      )
+      const legacyCookieDb = path.join(userDataDir, profileId, "Cookies")
+      const cookieDbPath = (await winPathExists(networkCookieDb, "file"))
+        ? networkCookieDb
+        : (await winPathExists(legacyCookieDb, "file"))
+          ? legacyCookieDb
+          : null
+      if (!cookieDbPath) continue
+      profiles.push({
+        kind: "win-chromium",
+        source: spec.source,
+        browserName: spec.browserName,
+        profileId,
+        profileName: names.get(profileId) ?? profileId,
+        userDataDir,
+        cookieDbPath,
+      })
+    }
+    return profiles
+  }
+
+  private async discoverFirefoxProfiles(
+    onDenied: () => void
+  ): Promise<ResolvedFirefoxProfile[]> {
     const baseDir =
       this.platform === "darwin"
         ? path.join(this.homeDir, "Library", "Application Support", "Firefox")
         : this.platform === "win32"
           ? path.join(this.appDataDir, "Mozilla", "Firefox")
           : path.join(this.homeDir, ".mozilla", "firefox")
-    if (!(await fileExists(baseDir))) return []
+    if (!(await fileExists(baseDir, onDenied))) return []
 
     try {
       const parsed = parseFirefoxProfilesIni(
@@ -591,8 +845,9 @@ export class BrowserCookieImportService {
           ? path.resolve(baseDir, entry.path)
           : entry.path
         const cookieDbPath = path.join(profileDir, "cookies.sqlite")
-        if (!(await fileExists(cookieDbPath))) continue
+        if (!(await fileExists(cookieDbPath, onDenied))) continue
         profiles.push({
+          kind: "firefox",
           source: "firefox",
           browserName: "Firefox",
           profileId: path.basename(profileDir),
@@ -601,9 +856,111 @@ export class BrowserCookieImportService {
         })
       }
       return profiles
-    } catch {
+    } catch (error) {
+      if (isAccessDenied(error)) onDenied()
       return []
     }
+  }
+
+  private async getWinChromiumAesKey(userDataDir: string): Promise<Buffer> {
+    const cached = this.winAesKeyCache.get(userDataDir)
+    if (cached) return cached
+    const localStateText = await readFile(
+      path.join(userDataDir, "Local State"),
+      "utf8"
+    )
+    const encryptedKey = extractWindowsDpapiKeyFromLocalState(localStateText)
+    if (!encryptedKey) {
+      throw new Error(
+        "Could not read the browser encryption key from Local State."
+      )
+    }
+    const key = await this.decryptWindowsDpapi(encryptedKey)
+    this.winAesKeyCache.set(userDataDir, key)
+    return key
+  }
+
+  private async readWindowsChromiumCookies(
+    profile: ResolvedWinChromiumProfile,
+    targetScope: CookieDomainScope
+  ): Promise<RawImportedCookie[]> {
+    const aesKey = await this.getWinChromiumAesKey(profile.userDataDir)
+    const where = buildScopeSqlWhere("host_key", targetScope)
+
+    let snapshotResult: {
+      cookies: RawImportedCookie[]
+      appBoundCount: number
+    }
+    try {
+      snapshotResult = await withSqliteSnapshot(
+        profile.cookieDbPath,
+        this.openSqlite,
+        (db) => {
+          const metaRow = db
+            .prepare("SELECT value FROM meta WHERE key = 'version' LIMIT 1")
+            .get() as { value?: string | number | bigint } | undefined
+          const dbMetaVersion = Number(metaRow?.value ?? 0) || 0
+          const hasPartitionKey = hasColumn(db, "cookies", "top_frame_site_key")
+          const partitionFilter = hasPartitionKey
+            ? " AND (top_frame_site_key IS NULL OR top_frame_site_key = '')"
+            : ""
+
+          const rows = db
+            .prepare(
+              `SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite
+               FROM cookies
+               WHERE ${where.sql}${partitionFilter}`
+            )
+            .all(...where.params) as ChromiumCookieRow[]
+
+          const cookies: RawImportedCookie[] = []
+          let appBoundCount = 0
+          for (const row of rows) {
+            const result = decryptWindowsChromiumCookieValue({
+              plainValue: row.value ?? "",
+              encryptedValue: row.encrypted_value,
+              hostKey: row.host_key,
+              aesKey,
+              dbMetaVersion,
+            })
+            if (result.status === "app-bound") {
+              appBoundCount += 1
+              continue
+            }
+            if (result.status !== "ok") continue
+            cookies.push({
+              host: row.host_key,
+              name: row.name,
+              value: result.value,
+              path: row.path || "/",
+              secure: Boolean(row.is_secure),
+              httpOnly: Boolean(row.is_httponly),
+              sameSite: mapCookieSameSiteCode(row.samesite),
+              expirationDate: chromeMicrosToUnixSeconds(row.expires_utc),
+            })
+          }
+          return { cookies, appBoundCount }
+        }
+      )
+    } catch (error) {
+      if (isFileLockError(error)) {
+        throw new Error(
+          this.translate(WIN_DB_LOCKED_MESSAGE).replace(
+            /\{browser\}/g,
+            profile.browserName
+          )
+        )
+      }
+      throw error
+    }
+
+    if (
+      snapshotResult.cookies.length === 0 &&
+      snapshotResult.appBoundCount > 0
+    ) {
+      throw new Error(this.translate(WIN_APP_BOUND_MESSAGE))
+    }
+    return snapshotResult.cookies
   }
 
   private async getMacChromiumAesKey(

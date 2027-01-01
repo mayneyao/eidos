@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto"
 import { createWriteStream } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { Readable, Transform } from "node:stream"
+import { Transform } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import { createGunzip } from "node:zlib"
 import type {
   AsrDownloadProgress,
   AsrStatus,
 } from "../../../shared/agent/contracts"
+import { webStreamToNodeReadable } from "../../web-stream"
 import {
   ASR_LANGUAGE_PACKS,
   ASR_SHARED_ASSETS,
@@ -33,7 +34,11 @@ export class AsrModelManager {
   private readonly fetchImpl: typeof fetch
   private readonly inflight = new Map<
     string,
-    { promise: Promise<string>; listeners: Set<AsrProgressListener> }
+    {
+      promise: Promise<string>
+      listeners: Set<AsrProgressListener>
+      progress?: AsrDownloadProgress
+    }
   >()
 
   constructor(options: AsrModelManagerOptions) {
@@ -183,7 +188,16 @@ export class AsrModelManager {
   ): Promise<string> {
     const existing = this.inflight.get(spec.id)
     if (existing) {
-      if (onProgress) existing.listeners.add(onProgress)
+      if (onProgress) {
+        existing.listeners.add(onProgress)
+        if (existing.progress) {
+          try {
+            onProgress(existing.progress)
+          } catch {
+            // Progress listeners must not affect the shared download.
+          }
+        }
+      }
       return existing.promise
     }
     const dest = this.assetPath(spec)
@@ -192,22 +206,39 @@ export class AsrModelManager {
     }
     const race = this.inflight.get(spec.id)
     if (race) {
-      if (onProgress) race.listeners.add(onProgress)
+      if (onProgress) {
+        race.listeners.add(onProgress)
+        if (race.progress) {
+          try {
+            onProgress(race.progress)
+          } catch {
+            // Progress listeners must not affect the shared download.
+          }
+        }
+      }
       return race.promise
     }
 
     const listeners = new Set<AsrProgressListener>()
     if (onProgress) listeners.add(onProgress)
-    const emit: AsrProgressListener = (progress) => {
-      for (const listener of listeners) listener(progress)
-    }
 
     const entry: {
       promise: Promise<string>
       listeners: Set<AsrProgressListener>
+      progress?: AsrDownloadProgress
     } = {
       promise: Promise.resolve(""),
       listeners,
+    }
+    const emit: AsrProgressListener = (progress) => {
+      entry.progress = progress
+      for (const listener of listeners) {
+        try {
+          listener(progress)
+        } catch {
+          // Progress listeners must not abort or retry the model download.
+        }
+      }
     }
     entry.promise = this.downloadAndDecompress(
       spec,
@@ -246,6 +277,7 @@ export class AsrModelManager {
           redirect: "follow",
         })
         if (!response.ok || !response.body) {
+          await response.body?.cancel().catch(() => undefined)
           throw new Error(
             `HTTP ${response.status} downloading ${spec.remoteFile}`
           )
@@ -290,8 +322,9 @@ export class AsrModelManager {
           },
         })
 
-        const bodyStream = Readable.fromWeb(
-          response.body as Parameters<typeof Readable.fromWeb>[0]
+        const bodyStream = webStreamToNodeReadable(
+          response.body as ReadableStream<Uint8Array>,
+          signal
         )
         const gunzip = createGunzip()
         const outStream = createWriteStream(tmpPath)
@@ -328,6 +361,83 @@ export class AsrModelManager {
     )
   }
 
+  private async ensureAssetSequence(
+    specs: readonly AsrAssetSpec[],
+    languageLabel: string,
+    onProgress?: AsrProgressListener,
+    signal?: AbortSignal
+  ): Promise<string[]> {
+    const present = await Promise.all(specs.map((spec) => this.hasAsset(spec)))
+    const missing = specs.filter((_, index) => !present[index])
+    if (!onProgress || missing.length <= 1) {
+      const paths: string[] = []
+      for (const spec of specs) {
+        paths.push(
+          await this.ensureAsset(spec, languageLabel, onProgress, signal)
+        )
+      }
+      return paths
+    }
+
+    const totals = new Map<string, number>(
+      missing.map((spec) => [spec.id, Math.max(1, spec.approxBytes)])
+    )
+    const downloaded = new Map<string, number>(
+      missing.map((spec) => [spec.id, 0])
+    )
+    const lastMissingId = missing[missing.length - 1]!.id
+    let maxPercent = 0
+
+    const makeListener = (spec: AsrAssetSpec): AsrProgressListener => {
+      return (progress) => {
+        if (progress.totalBytes > 0) {
+          totals.set(spec.id, progress.totalBytes)
+        }
+        const assetTotal = totals.get(spec.id) ?? Math.max(1, spec.approxBytes)
+        downloaded.set(
+          spec.id,
+          progress.status === "ready"
+            ? assetTotal
+            : Math.min(assetTotal, progress.downloadedBytes)
+        )
+
+        let totalBytes = 0
+        let downloadedBytes = 0
+        for (const item of missing) {
+          totalBytes += totals.get(item.id) ?? Math.max(1, item.approxBytes)
+          downloadedBytes += downloaded.get(item.id) ?? 0
+        }
+
+        const isFinalReady =
+          spec.id === lastMissingId && progress.status === "ready"
+        const rawPercent = isFinalReady
+          ? 100
+          : Math.min(
+              99,
+              Math.round((downloadedBytes / Math.max(1, totalBytes)) * 100)
+            )
+        maxPercent = isFinalReady ? 100 : Math.max(maxPercent, rawPercent)
+
+        onProgress({
+          assetId: progress.assetId,
+          language: languageLabel,
+          downloadedBytes: isFinalReady ? totalBytes : downloadedBytes,
+          totalBytes,
+          percent: maxPercent,
+          status: isFinalReady ? "ready" : "downloading",
+        })
+      }
+    }
+
+    const paths: string[] = []
+    for (let index = 0; index < specs.length; index++) {
+      const spec = specs[index]!
+      const listener = present[index] ? undefined : makeListener(spec)
+      paths.push(await this.ensureAsset(spec, languageLabel, listener, signal))
+    }
+    return paths
+  }
+
   async ensureLanguageReady(
     lang: string,
     onProgress?: AsrProgressListener,
@@ -341,43 +451,31 @@ export class AsrModelManager {
   }> {
     const installed = await this.getInstalledPackIds()
     const { pack, canonicalLang } = resolvePackForLanguage(lang, installed)
-    const vadPath = await this.ensureAsset(
-      ASR_SHARED_ASSETS.vad,
+    const [vadPath, paraPath, asrPath] = await this.ensureAssetSequence(
+      [ASR_SHARED_ASSETS.vad, ASR_SHARED_ASSETS.para, pack],
       canonicalLang,
       onProgress,
       signal
     )
-    const paraPath = await this.ensureAsset(
-      ASR_SHARED_ASSETS.para,
-      canonicalLang,
-      onProgress,
-      signal
-    )
-    const asrPath = await this.ensureAsset(
+    return {
       pack,
       canonicalLang,
-      onProgress,
-      signal
-    )
-    return { pack, canonicalLang, asrPath, vadPath, paraPath }
+      asrPath: asrPath!,
+      vadPath: vadPath!,
+      paraPath: paraPath!,
+    }
   }
 
   async ensureLidReady(
     onProgress?: AsrProgressListener,
     signal?: AbortSignal
   ): Promise<{ lidPath: string; vadPath: string }> {
-    const vadPath = await this.ensureAsset(
-      ASR_SHARED_ASSETS.vad,
+    const [vadPath, lidPath] = await this.ensureAssetSequence(
+      [ASR_SHARED_ASSETS.vad, ASR_SHARED_ASSETS.lid],
       "auto",
       onProgress,
       signal
     )
-    const lidPath = await this.ensureAsset(
-      ASR_SHARED_ASSETS.lid,
-      "auto",
-      onProgress,
-      signal
-    )
-    return { lidPath, vadPath }
+    return { lidPath: lidPath!, vadPath: vadPath! }
   }
 }

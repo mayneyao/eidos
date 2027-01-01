@@ -1,8 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Globe, KeyRound, Loader2, Trash2 } from "lucide-react"
+import { KeyRound, Loader2, Trash2 } from "lucide-react"
 import { resolveCookieDomainScope } from "../shared/browser-site-scope"
-import type { BrowserExternalProfile } from "../shared/sidebar-browser"
+import type {
+  BrowserBlockedSource,
+  BrowserExternalProfile,
+} from "../shared/sidebar-browser"
+import { BrowserLogoIcon } from "./browser-logo-icon"
 import { useEidosLiteI18n } from "./i18n"
 
 export type BrowserSessionNotice = {
@@ -38,6 +42,9 @@ export function BrowserSessionMenu({
   const [loadingProfiles, setLoadingProfiles] = useState(false)
   const [hasLoaded, setHasLoaded] = useState(false)
   const [profiles, setProfiles] = useState<BrowserExternalProfile[]>([])
+  const [blockedBrowsers, setBlockedBrowsers] = useState<
+    BrowserBlockedSource[]
+  >([])
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
   const [importingKey, setImportingKey] = useState<string | null>(null)
@@ -79,6 +86,7 @@ export function BrowserSessionMenu({
   useEffect(() => {
     if (!open) return
     let cancelled = false
+    setBlockedBrowsers([])
     setLoadingProfiles(true)
     setError(null)
     setInfo(null)
@@ -87,9 +95,11 @@ export function BrowserSessionMenu({
         if (cancelled) return
         if (result.ok) {
           setProfiles(result.profiles)
+          setBlockedBrowsers(result.blockedBrowsers ?? [])
         } else {
           setError(result.error)
           setProfiles([])
+          setBlockedBrowsers([])
         }
         setHasLoaded(true)
         setLoadingProfiles(false)
@@ -98,6 +108,7 @@ export function BrowserSessionMenu({
         if (cancelled) return
         setError(err instanceof Error ? err.message : String(err))
         setProfiles([])
+        setBlockedBrowsers([])
         setHasLoaded(true)
         setLoadingProfiles(false)
       }
@@ -337,7 +348,7 @@ export function BrowserSessionMenu({
                           className="browser-session-spin"
                         />
                       ) : (
-                        <Globe size={14} aria-hidden="true" />
+                        <BrowserLogoIcon source={profile.source} />
                       )}
                       <span className="browser-session-profile-text">
                         <span className="browser-session-profile-browser">
@@ -351,12 +362,40 @@ export function BrowserSessionMenu({
                   )
                 })}
               </div>
-            ) : (
+            ) : blockedBrowsers.length === 0 ? (
               <p className="browser-session-note">
                 {t(
                   "No importable browser profiles found. Sign in directly here — Eidos Lite keeps your session saved."
                 )}
               </p>
+            ) : null}
+
+            {blockedBrowsers.length > 0 && (
+              <div
+                className="browser-session-blocked"
+                data-blocked-browsers={blockedBrowsers
+                  .map((b) => b.source)
+                  .join(",")}
+              >
+                <div className="browser-session-blocked-icons">
+                  {blockedBrowsers.map((browser) => (
+                    <BrowserLogoIcon
+                      key={browser.source}
+                      source={browser.source}
+                    />
+                  ))}
+                </div>
+                <p className="browser-session-note">
+                  {t(
+                    "Access to {browsers} profile data was denied. You can sign in directly in Eidos Lite.",
+                    {
+                      browsers: blockedBrowsers
+                        .map((b) => b.browserName)
+                        .join(", "),
+                    }
+                  )}
+                </p>
+              </div>
             )}
 
             <hr className="browser-session-divider" />
