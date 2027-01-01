@@ -867,15 +867,13 @@ fn ensure_select_options(
         if missing.is_empty() {
             continue;
         }
-        let mut slots = options.len();
-        for name in missing {
+        for (slots, name) in (options.len()..).zip(missing) {
             let color = NEW_OPTION_COLORS
                 .iter()
                 .find(|color| !used_colors.contains(**color))
                 .copied()
                 .unwrap_or(NEW_OPTION_COLORS[slots % NEW_OPTION_COLORS.len()]);
             used_colors.insert(color.to_string());
-            slots += 1;
             options.push(serde_json::json!({ "name": name, "color": color }));
         }
         settings.insert("options".to_string(), JsonValue::Array(options));
