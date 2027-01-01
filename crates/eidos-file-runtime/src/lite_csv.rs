@@ -470,7 +470,7 @@ impl LiteCsvImport {
         let mut appended = 0;
         for values in batches {
             statement
-                .execute(params_from_iter(values.into_iter()))
+                .execute(params_from_iter(values))
                 .map_err(sql_err)?;
             appended += 1;
         }
