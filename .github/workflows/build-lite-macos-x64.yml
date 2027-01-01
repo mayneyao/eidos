@@ -42,9 +42,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-apple-darwin
+      - name: Cache Rust cross-compilation artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: eidos-lite-macos-x64-cross
+          key: x86_64-apple-darwin
       - uses: pnpm/setup@v2
         with:
           install: false
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
       - name: Install host and target optional dependencies
         run: |
           cat >> pnpm-workspace.yaml <<'YAML'
@@ -129,6 +141,13 @@ jobs:
       - uses: pnpm/setup@v2
         with:
           install: false
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
       - name: Install the locked Electron acceptance runtime
         run: pnpm install --frozen-lockfile
       - name: Verify native Intel encrypted Sync host
