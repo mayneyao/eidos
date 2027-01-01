@@ -2312,18 +2312,36 @@ body {
   padding-right: calc(var(--window-controls-overlay-width) + 1.5rem);
 }
 
-.settings-shell[data-platform="win32"] .settings-sidebar {
-  padding-top: max(0px, calc((var(--window-titlebar-height) - 2rem) / 2));
+.settings-shell:is(
+    [data-platform="win32"],
+    [data-platform="linux"],
+    [data-platform="other"]
+  )
+  .settings-sidebar {
+  padding-top: calc(var(--window-titlebar-height) + 0.75rem);
 }
 
-.settings-shell[data-platform="win32"] .settings-sidebar-titlebar {
-  display: none;
+.settings-shell:is(
+    [data-platform="win32"],
+    [data-platform="linux"],
+    [data-platform="other"]
+  )
+  .settings-sidebar-titlebar {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--settings-sidebar-padding);
+  border-bottom: 1px solid var(--hairline);
 }
 
-.settings-shell[data-platform="win32"] .settings-search-field {
-  height: min(2rem, var(--window-titlebar-height));
-  min-height: 0;
-  padding-block: 0;
+.settings-sidebar-titlebar-label {
+  min-width: 0;
+  overflow: hidden;
+  padding-inline: 0.35rem;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .space-sidebar {
