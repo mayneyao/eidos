@@ -563,6 +563,14 @@ fn compile_recursive(
 
     let (sql, inferred) = eidos_file_core::formula_source::compile_bound_source(tokens, &bindings)
         .map_err(|e| type_error(&e.to_string()))?;
+    // Normalize at each formula boundary, including references to other
+    // formulas. SQLite's DATETIME() returns a space-separated timestamp.
+    // strftime propagates NULL and evaluates the expression only once.
+    let sql = match inferred {
+        Some(FormulaResultType::Datetime) => format!("strftime('%Y-%m-%dT%H:%M:%fZ', ({sql}))"),
+        Some(FormulaResultType::Date) => format!("strftime('%Y-%m-%d', ({sql}), '+0 days')"),
+        _ => sql,
+    };
     Ok(CompiledFormula {
         sql,
         inferred,

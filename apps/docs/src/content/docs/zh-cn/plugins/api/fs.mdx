@@ -15,7 +15,7 @@ Lite 文件访问由宿主管理。读取整个 Space 内的文件需 workspace.
 
 ## PluginBlob
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L602)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L627)
 
 ### PluginBlob.size
 
@@ -91,7 +91,7 @@ text(): Promise<string>;
 
 ## PluginFile
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L615)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L640)
 
 ```ts
 interface PluginFile extends PluginBlob {
@@ -119,7 +119,7 @@ readonly lastModified: number;
 
 ## PluginWritableFileStream
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L620)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L645)
 
 ```ts
 interface PluginWritableFileStream extends WritableStream<
@@ -169,7 +169,7 @@ abort(reason?: unknown): Promise<void>;
 
 ## PluginFileSystem
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L629)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L654)
 
 ### PluginFileSystem.readText
 

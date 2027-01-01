@@ -98,7 +98,7 @@ it("reports an empty file before opening SQLite and allows retry after replaceme
 })
 
 describe("RuntimePool LRU policy", () => {
-  it("reuses the unopened Rust worker and releases unused warm workers", async () => {
+  it("reuses the unopened worker and releases unused warm workers", async () => {
     const root = await realpath(
       await mkdtemp(path.join(tmpdir(), "lite-warm-pool-"))
     )
@@ -113,10 +113,6 @@ describe("RuntimePool LRU policy", () => {
     const pool = new RuntimePool(root, "/worker.js")
     const other = new RuntimePool(root, "/worker.js")
     try {
-      vi.stubEnv("EIDOS_LITE_RUNTIME_BACKEND", "js")
-      pool.warmForFirstOpen()
-      expect(fork).not.toHaveBeenCalled()
-      vi.stubEnv("EIDOS_LITE_RUNTIME_BACKEND", "rust")
       pool.warmForFirstOpen()
       pool.warmForFirstOpen()
       expect(fork).toHaveBeenCalledOnce()
@@ -129,7 +125,6 @@ describe("RuntimePool LRU policy", () => {
       await other.closeHandles()
       expect(killed).toHaveBeenCalledOnce()
     } finally {
-      vi.unstubAllEnvs()
       await Promise.all([pool.destroy(), other.destroy()])
       await rm(root, { recursive: true, force: true })
     }

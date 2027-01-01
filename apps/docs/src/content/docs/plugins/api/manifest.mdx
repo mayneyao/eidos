@@ -15,7 +15,7 @@ Signatures, parameters and return types are generated from the SDK. Optional mem
 
 ## PluginManifest
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L228)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L253)
 
 ### PluginManifest.apiVersion
 
@@ -153,10 +153,10 @@ hooks?: FileHookDeclaration[];
 
 Supported hosts: <Badge text="Lite" variant="note" />
 
-Declare only the operations you use. API 3.22 supports `classify` and `generateImage`. API 3.23 adds `transcribe` for local speech recognition. Approval covers the current Space and package revision. Provider calls may incur charges. Sending reference images requires confirmation each time.
+Declare only the operations you use, up to four unique entries. API 3.22 supports `classify` and `generateImage`. API 3.23 adds `transcribe` for local speech recognition. API 3.25 adds `translate` for local on-device translation; it also grants `translationStatus`, which cannot be listed in `ai`. Approval covers the current Space and package revision. Provider calls may incur charges. Sending reference images requires confirmation each time. Local translation never downloads models or sends text off device.
 
 ```ts
-ai?: Array<keyof PluginAI>;
+ai?: Array<Exclude<keyof PluginAI, "translationStatus">>;
 ```
 
 ### PluginManifest.eidosFiles
@@ -267,7 +267,7 @@ Related types: [PluginIconDefinition](/plugins/api/types/#pluginicondefinition),
 
 ## ThemeDeclaration
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L329)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L354)
 
 ### ThemeDeclaration.stylesheet
 
@@ -277,7 +277,7 @@ stylesheet: string
 
 ## FileTemplateDeclaration
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L333)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L358)
 
 ### FileTemplateDeclaration.id
 
@@ -311,7 +311,7 @@ content: string
 
 ## ViewDeclaration
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L373)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L398)
 
 ### ViewDeclaration.id
 
@@ -365,7 +365,7 @@ Related types: [ViewCapability](/plugins/api/types/#viewcapability), [ViewConfig
 
 ## ViewConfiguration
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L386)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L411)
 
 ### ViewConfiguration.type
 
@@ -388,7 +388,7 @@ Related types: [SettingDeclaration](/plugins/api/manifest/#settingdeclaration).
 
 ## ActionDeclaration
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L390)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L415)
 
 ### ActionDeclaration.id
 
@@ -430,7 +430,7 @@ Related types: [PluginIconDefinition](/plugins/api/types/#pluginicondefinition).
 
 ## FormatterDeclaration
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L399)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L424)
 
 ### FormatterDeclaration.id
 
@@ -452,7 +452,7 @@ extensions: string[];
 
 ## FileHookDeclaration
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L406)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L431)
 
 ### FileHookDeclaration.id
 
@@ -488,7 +488,7 @@ Related types: [FileHookEventType](/plugins/api/types/#filehookeventtype).
 
 ## Placement
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L444)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L469)
 
 ```ts
 export type Placement =
@@ -541,7 +541,7 @@ export type Placement =
 
 ## BluetoothServicePermission
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L532)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L557)
 
 ### BluetoothServicePermission.uuid
 
@@ -569,7 +569,7 @@ notify?: boolean;
 
 ## SettingDeclaration
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1094)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1119)
 
 ```ts
 export type SettingDeclaration = {

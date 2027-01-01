@@ -470,6 +470,39 @@ describe("Settings search through original controls", () => {
     }
   )
 
+  it("finds and saves the experimental local translation switch off by default", async () => {
+    await mount()
+    const selector =
+      '[data-setting-id="experimental.local-translation"] [role="switch"]'
+    const original = host.querySelector<HTMLButtonElement>(selector)!
+    expect(original).not.toBeNull()
+    expect(original.getAttribute("aria-checked")).toBe("false")
+    expect(host.textContent).toContain(
+      "In the sidebar browser, hover over a paragraph and press Option (Alt) to show or hide its translation."
+    )
+    for (const alias of ["sidebar browser", "侧边栏浏览器"]) {
+      await search(alias)
+      expect(host.querySelector('[role="option"] strong')?.textContent).toBe(
+        "Local translation"
+      )
+    }
+    await search("local translation")
+    await key("Enter")
+    expect(window.location.hash).toBe("#/settings/experimental")
+    expect(document.activeElement).toBe(original)
+    await act(async () => original.click())
+    expect(api.updatePreferences).toHaveBeenCalledWith({
+      experimentalTranslation: true,
+    })
+    expect(original.getAttribute("aria-checked")).toBe("true")
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await mount()
+    expect(host.querySelector(selector)?.getAttribute("aria-checked")).toBe(
+      "true"
+    )
+  })
+
   it("focuses the existing Files select, saves through its handler and reads back on reopening", async () => {
     await mount()
     const original = host.querySelector<HTMLSelectElement>(
@@ -773,18 +806,6 @@ describe("Settings search through original controls", () => {
     await key("Enter")
     expect(document.activeElement).toBe(button("Copy diagnostics"))
     expect(api.copyDiagnostics).not.toHaveBeenCalled()
-  })
-
-  it("selects the legacy file runtime under Experimental and switches back to Rust", async () => {
-    await mount()
-    await page("Experimental")
-    const picker = select("File runtime")
-    expect(picker.value).toBe("rust")
-    for (const runtimeBackend of ["js", "rust"]) {
-      await choose(picker, runtimeBackend)
-      expect(api.updatePreferences).toHaveBeenLastCalledWith({ runtimeBackend })
-      expect(picker.value).toBe(runtimeBackend)
-    }
   })
 
   it("pauses device polling while hidden without remounting the visited page", async () => {

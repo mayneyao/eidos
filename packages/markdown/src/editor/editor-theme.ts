@@ -23,6 +23,7 @@ export const MARKDOWN_EDITOR_THEME: EditorThemeClasses = {
   paragraph: "eme-paragraph",
   quote: "eme-quote",
   table: "eme-table",
+  tableScrollableWrapper: "eme-table-scroll",
   tableCell: "eme-table-cell",
   tableCellHeader: "eme-table-cell-header",
   tableCellSelected: "eme-table-cell-selected",

@@ -1037,6 +1037,24 @@ fn search_params_escape_like_wildcards() {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn datetime_filter_rejects_submillisecond_operands_as_invalid_values() {
+    let (_dir, _conn, table, fields) = tasks_fixture();
+    let created = field(&fields, "_created_at");
+    let compile = |instant: &str| {
+        let query = filter_query(FilterNode::Lt {
+            field_id: created.id.clone(),
+            value: json!(instant),
+        });
+        compile_query(&table, &fields, &query)
+    };
+    assert!(compile("2023-11-14T22:13:20.123Z").is_ok());
+    assert!(matches!(
+        compile("2023-11-14T22:13:20.123456Z"),
+        Err(eidos_file_core::EidosError::InvalidValue(_))
+    ));
+}
+
+#[test]
 fn invalid_query_type_and_operand_mismatches() {
     let fx = set_fixture();
     let title = field(&fx.fields, "title");

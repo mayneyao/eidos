@@ -46,14 +46,54 @@ function setting<Id extends string>(
   return { id, pageId, title, summary, aliases, target } as const
 }
 
+const TRANSLATION_SUMMARY =
+  "In the sidebar browser, hover over a paragraph and press Option (Alt) to show or hide its translation."
+
 /** Static text only. Preference values and account/Space identities never enter search. */
 export const SETTINGS = {
-  runtimeBackend: setting(
-    "experimental.runtime-backend",
+  experimentalTranslation: setting(
+    "experimental.local-translation",
     "experimental",
-    "File runtime",
-    "Restart Eidos Lite to apply. Choose JavaScript to use the previous desktop runtime.",
-    ["rust", "javascript", "fallback", "兼容", "回退", "运行时"]
+    "Local translation",
+    TRANSLATION_SUMMARY,
+    [
+      "translate",
+      "translation",
+      "tinytranslate",
+      "本地翻译",
+      "翻译",
+      "sidebar browser",
+      "侧边栏浏览器",
+    ]
+  ),
+  translationSource: setting(
+    "experimental.translation-source",
+    "experimental",
+    "Source language",
+    "Local translation",
+    ["source language", "translate from", "源语言", "翻译源语言"]
+  ),
+  translationTarget: setting(
+    "experimental.translation-target",
+    "experimental",
+    "Target language",
+    "Local translation",
+    ["target language", "translate to", "目标语言", "翻译目标语言"]
+  ),
+  translationPack: setting(
+    "experimental.translation-language-pack",
+    "experimental",
+    "Language pack",
+    "Download language pack",
+    [
+      "download",
+      "offline",
+      "offline translation",
+      "language pack",
+      "下载",
+      "语言包",
+      "离线翻译",
+    ]
   ),
   uiScale: setting(
     "preferences.ui-scale",
@@ -288,12 +328,17 @@ export function settingsCatalog(context: {
   platform: string
   builtInPlugins: EidosLiteBuiltInPlugins
   fileEditorGroups: readonly FileEditorGroup[]
+  experimentalTranslation?: boolean
 }): SettingDescriptor[] {
   const descriptors: SettingDescriptor[] = Object.values(SETTINGS).filter(
     (item) =>
       (item.id !== SETTINGS.models.id || context.builtInPlugins.agent) &&
       (item.id !== SETTINGS.password.id ||
-        supportsEncryptedSync(context.platform))
+        supportsEncryptedSync(context.platform)) &&
+      ((item.id !== SETTINGS.translationSource.id &&
+        item.id !== SETTINGS.translationTarget.id &&
+        item.id !== SETTINGS.translationPack.id) ||
+        context.experimentalTranslation === true)
   )
   for (const group of enabledShortcutGroups(context.builtInPlugins)) {
     for (const command of group.commands) {
@@ -340,6 +385,7 @@ const sectionAliases: Partial<Record<SettingsPageId, string[]>> = {
   preferences: ["preferences", "偏好设置"],
   shortcuts: ["keyboard shortcuts", "键盘快捷键"],
   "account-sync": ["account & services", "账户与服务", "账号与服务"],
+  experimental: ["experimental", "实验性"],
 }
 
 /** Deterministic bilingual matching. No I/O, DOM text, user values, or action callbacks. */

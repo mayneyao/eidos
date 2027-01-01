@@ -7,18 +7,11 @@ import {
   openEidosLiteFileRuntime,
 } from "./eidos-file-runtime"
 
-it.each([
-  ["rust", true],
-  ["rust", false],
-  ["js", true],
-  ["js", false],
-] as const)(
-  "reopens after deleting an imported CSV table in %s (keep default table: %s)",
-  async (backend, keepDefault) => {
+it.each([true, false])(
+  "reopens after deleting an imported CSV table (keep default table: %s)",
+  async (keepDefault) => {
     const root = await mkdtemp(path.join(tmpdir(), "eidos-csv-reopen-"))
     const file = path.join(root, "Assets", "assets.eidos")
-    const previous = process.env.EIDOS_LITE_RUNTIME_BACKEND
-    process.env.EIDOS_LITE_RUNTIME_BACKEND = backend
     let opened: Awaited<ReturnType<typeof openEidosLiteFileRuntime>> | undefined
     try {
       await mkdir(path.dirname(file))
@@ -79,8 +72,6 @@ it.each([
       ).toBe("Survivor")
     } finally {
       await opened?.close()
-      if (previous === undefined) delete process.env.EIDOS_LITE_RUNTIME_BACKEND
-      else process.env.EIDOS_LITE_RUNTIME_BACKEND = previous
       await rm(root, { recursive: true, force: true })
     }
   }

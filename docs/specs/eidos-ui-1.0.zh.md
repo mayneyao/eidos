@@ -1224,8 +1224,11 @@ draft 不推导 View 值；undo/redo 恢复已保存值，不重新求推导或�
 Select 或 Multi-select editor 中显式的“新建选项”操作必须先提交完整、更新后的 Field
 option catalog。只有 metadata mutation 成功后，UI 才能使用其返回的 revision 提交 cell
 value。Catalog mutation 被拒绝或 stale 时不得发出 cell mutation；之后的 cell mutation
-若失败，catalog entry 作为合法的零使用选项保留。此用户操作不同于 CSV import 中被禁止的
-implicit option inference。
+若失败，catalog entry 作为合法的零使用选项保留。此显式两步操作仍然可用，并与普通
+Runtime row submission 不同：之后普通 `mutateRows` 对显式传入 value 的写入可按
+Runtime §11.2 原子地追加缺失 option。UI 不得用 CSV import、replay 或由 creation
+query 推断的值隐式创建 option；经这些路径到达的未配置 value 仍合法，并按 unconfigured
+raw value 显示。
 
 当 Runtime 广告 calendarQueryVersion:2，所有共享 Grid、card、record/inspector、
 created/updated time、日期输入和 Calendar 均使用协商的 portable profile 与当前应用
@@ -1424,7 +1427,7 @@ advisory，绝不 resolve Field。Returned `createdRows` 和 revision 是 author
 changed import 遵守与 row mutation 相同的 dirty state、unknown-commit reconciliation
 和 optional undo-token rule。UI 可以 preview parsing、spreadsheet-formula risk 和
 batching，但 Runtime 才是权威；UI 不得 silent split 一次 atomic import 或 auto-create
-option value。
+option value。该 import 禁忌不改变 Runtime §11.2 的普通 `mutateRows` 规则。
 
 ## 12. Schema 与 View editing
 

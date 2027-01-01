@@ -2553,10 +2553,48 @@ forward Relation Field 使用 `[]`。其他所有 missing non-null user Field �
 timestamp。CSV import/replay 保留显式 null/false；省略 Checkbox Field 时使用 false，
 省略 Select 时不推断 create-time default，除非调用 ordinary row-create operation。
 
-display catalog 中不存在的 Select value 仍然有效。Multi-select 与 Relation value
-必须已 ordered/unique；Runtime 不会默默 deduplicate。JSON Field input 是 JCS
-text，而不是 object。date/datetime input 必须 canonical，除非明确选择的 schema/
-CSV conversion 另有规定。
+普通 `mutateRows` operation（包括恰好等同于该 mutation 的 CLI operation）
+会隐式扩展 Select 或 Multi-select Field 的 option catalog，但只适用于
+non-virtual Table 中 writable stored Field。create 或 update `values` map
+中显式传入、非空且尚未配置的每个 option name，都会在与 row 相同的
+transaction 内以 `{name, color}` 形式追加到 `settings.options`。扫描顺序为
+先 create（按 request order）、后 update（按 request order），同一 value 内
+按 array order；request 中重复出现的 name 只在首次出现时创建一个 entry。
+该扫描顺序只决定 catalog append 与 color assignment，不改变下文基于 set、
+与顺序无关的 row 与 Relation composition。既有 option entry 逐字保留，包括
+color 与任何 additional member。palette 为 `P = [gray, brown, pink, red,
+orange, yellow, green, cyan, blue, purple]`。按扫描顺序，每创建一个新 option，
+Runtime 取 catalog（已被本 operation 前面创建的 entry 扩展）中未使用、下标
+最小的 palette color；若十种 color 全部已用，则取 `P[s mod 10]`，其中 `s`
+等于本 operation 前 catalog entry 的数量，加本 operation 中已为该 Field
+创建的 entry 数量。empty name 与 null 不创建 option；cell value 按原样存储，
+且不在 catalog 中的 stored value 仍是 Eidos File 1.0 下的合法 canonical data，
+本段不改变该有效性。
+
+candidate 只来自这些显式 caller value，且在应用任何 default 或 inference
+之前收集。catalog extension 不适用于 omitted Field；create-time default
+（包括命名的已是 configured option 的已配置 `defaultOption`，以及按
+Eidos File 1.0 视为不存在、绝不创建 option 也不产生 value 的 dangling
+`defaultOption`）；由 `creationQuery` 推断的值；§13.2 的 CSV import；embedding
+import/replay 或 synchronization；`revertMutation`/undo replay；Field
+conversion 或其他 schema rewrite；virtual、derived、system 或其他 non-stored
+Field；以及 delete。它绝不 rename、recolor 或 delete 既有 option，也绝不
+设置 `defaultOption`。
+
+只有当 Field 至少有一个非空显式 candidate name 时，Runtime 才需要为扩展
+检查该 Field 的 catalog。此时 `settings` 必须是 JSON object，且若其
+`options` member 存在，必须是 array；否则整个 request 为 `invalid-schema`，
+rollback 且零 effect，Runtime 不得替换或覆盖 persisted `settings` value
+（例如不得以 empty object 代替）。Field 没有非空 candidate 时，Runtime 不因
+`options` shape 拒绝、改写其 `settings`。创建 option 是包含它的 mutation 的
+一部分：它将 operation timestamp 用于该 Field 的 `updated_at`，随 row 一起
+commit 或 rollback，并且本身就是 revision 与 no-op 判断中的 canonical
+change。它不需要新 capability 或 permission，并遵循包含它的 operation
+现有的 revision check、validation、commit-reconciliation、event 与 undo
+行为；本规则不额外创造 undo 保证。Multi-select 与 Relation value 必须已
+ordered/unique；Runtime 不会默默 deduplicate value。JSON Field input 是 JCS
+text，而不是 object。date/datetime input 必须 canonical，除非明确选择的
+schema/CSV conversion 另有规定。
 
 multi-row composition 基于 set，与 change order 无关。Runtime 首先为 create
 分配 ID，形成 request Table 中完整的 proposed surviving row set，并声明其 delete
@@ -2628,7 +2666,14 @@ rollback 全部 row、timestamp、detached Relation、metadata、generated
 invalidation 与 revision。
 
 只包含 equal update 的 request 返回 `changed=false`、不变 revision、empty
-`affectedRows`，且没有 timestamp/event/undo effect。empty `changes` 无效。
+`affectedRows`，且没有 timestamp/event/undo effect；但若它按 §11.2 创建了缺失
+的 option，则该创建本身是 canonical metadata change。此 catalog-only 情形下，
+result 为 `changed=true`，revision 恰增加一次；当没有 row 的 canonical cell
+改变时 `affectedRows` 为空（任何实际改变的 row，包括 Relation-detach side
+effect，仍按一般规则列出），equal row 的 `_updated_at` 不变，受影响 Field
+的 `updated_at` 与 meta `updated_at` 为 operation timestamp，第 8 步随后发出
+普通 revision event。此情形下 `returning` 仍然适用：每个存活的 created/updated
+row 都以新 revision 和请求的 projection 返回。empty `changes` 无效。
 Create 与 delete 始终是 actual change。只有当每个 persisted canonical value
 完全相同时，position 或 JCS reserialization 才是 no-op；改变任何 persisted
 position integer 都是 actual metadata change，即使 object identity 与 value

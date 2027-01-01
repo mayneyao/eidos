@@ -1,23 +1,27 @@
-# Eidos Plugins — API 3.22
+# Eidos Plugins — API 3.25
 
 Status: Normative source-tree contract; release availability is determined by the installed host
 
-Plugin API: 3.22.0
+Plugin API: 3.25.0
 
 ## Default models
 
 Standalone Eidos file views with approved skills may call `ctx.capabilities.askAgent(skillId, context)` to propose a side chat draft. Lite verifies the declared skill against the current approved package in this Space, prefixes the fully qualified command and previews the context (1–12,000 characters). Adding a draft requires a user action. The call does not send a message.
 
-Lite API 3.22 plugins may declare `classify`, `generateImage` or both in a
-nonempty, duplicate-free `ai` array. Each Space must approve the current package
-hash. Non-embedded Views and running actions may invoke approved operations on
-`ctx.capabilities.ai`. Calls use the current user-selected classification or
-image default. Plugins cannot override the model or read credentials. Missing
+Lite plugins may declare `classify`, `generateImage`, `transcribe` and/or
+`translate` in a nonempty, duplicate-free `ai` array of at most four
+operations, subject to each operation's minimum Plugin API (`classify` and
+`generateImage` 3.22, `transcribe` 3.23, `translate` 3.25). Each Space must
+approve the current package hash. Non-embedded Views and running actions may
+invoke approved operations on `ctx.capabilities.ai`. Calls use the current
+user-selected classification or image default. Plugins cannot override the
+model or read credentials. Missing
 defaults reject the call without falling back to chat. Classification accepts
 JSON object state and named choice, score or bool questions and returns answers
 under the same keys. Image generation accepts a text prompt and optional
 reference images and returns generated images with MIME types and base64 data.
-Neither operation writes files automatically.
+Neither operation writes files automatically. Local transcription and
+translation run on this device; local translation is specified below.
 
 ## Eidos file access and attachments
 
@@ -99,6 +103,55 @@ not invoke the provider when confirmation is declined. The confirmation
 discloses the prompt, reference count and possible charges. Plain
 text-to-image calls do not show this per-call confirmation. Plugins cannot
 override the model, read credentials or write files automatically.
+
+## Local plugin translation
+
+Lite API 3.25 adds `translate` to the manifest `ai` array. A package declaring
+it MUST require Plugin API 3.25.0 or newer. `translationStatus` is not a
+manifest operation and MUST NOT be listed in `ai`. `ai: ["translate"]` alone
+grants both `ctx.capabilities.ai.translate({source, target, text, signal?})`,
+which returns `Promise<{text: string}>`, and
+`ctx.capabilities.ai.translationStatus({source, target})`, which returns
+`Promise<{status: "ready" | "disabled" | "download-required"}>`. No separate
+manifest entry is required for status checks. Non-embedded Views and running
+actions with the current package hash approved for the Space may call both
+operations. Hosts that do not implement Lite API 3.25 or the `ai` feature MUST
+reject the declaration during compatibility checks.
+
+`source` and `target` are required, distinct, lowercase supported language
+codes from Lite's 82 TinyTranslate language packs. There is no automatic
+language detection and `"auto"` is not a valid code. `text` MUST be a nonempty
+string of at most 50,000 UTF-16 code units. Unsupported or identical language
+codes and invalid text MUST reject with `INVALID_REQUEST`.
+
+`signal` is an optional standard `AbortSignal` scoped to the calling sandbox
+and MUST NOT be serialized to the host. An already-aborted signal or one
+aborted while waiting rejects with `CANCELLED`. Aborting stops the caller
+waiting; an in-flight local worker may finish its current segment. The sandbox
+RPC method names are `ai.translate` and `ai.translationStatus`. Each RPC
+`params` value for a direct View or action request is the payload object
+directly (`{source, target, text}` and `{source, target}`), not a wrapper, with
+the same keys as the JavaScript input minus `signal`. Existing table-action
+invocation envelopes carry this object as `args`.
+
+Translation runs only on this device. Lite processes text in a local worker
+using the bundled TinyTranslate WASM runtime and hash-verified language packs
+cached locally. Text MUST NOT be sent to a remote model, provider or network
+service. Plugin calls MUST NOT download models, grant network access, choose a
+different model or fall back to another language pair, local model or cloud
+provider. `translate` MUST reject when local translation is disabled or the
+directed pair's verified packs are missing, without fetching or downloading
+anything. `translationStatus` reports `disabled` when Lite's experimental local
+translation preference is off, `download-required` when it is enabled but the
+pair's language packs are missing or unverified, and `ready` only when it is
+enabled and the packs are present. Only the user can enable local translation,
+choose the language pair and download a language pack in Lite Settings.
+Translation failures reject the promise using existing PluginError
+conventions: `INVALID_REQUEST` for invalid input or unsupported/identical
+language codes, `DEPENDENCY_MISSING` when local translation is disabled or the
+pair's verified packs are unavailable, `BUSY` when local translation is busy,
+`CANCELLED` when the caller aborts, and `IO_ERROR` for other local inference
+or model failures.
 
 ## Concurrent activity
 
@@ -1015,11 +1068,13 @@ Conformance requires testing the advertised profile, including:
 - Direct writes cannot bypass an existing plugin-service working copy.
 - Dispose/remount leaves no live handles or duplicate action registrations.
 - Shared table-view code runs in Lite and Serve with host-specific optional APIs.
+- Local translation stays on device, never downloads from plugin calls and
+  reports disabled or download-required without fallback.
 - Old executable requirements/manifests fail without replacing a working install.
 
 ## Plugin compatibility contract
 
-Lite advertises executable API 3.3.0; CLI Serve advertises API 3.0.0. The feature inventory in
+Lite advertises executable API 3.25.0; CLI Serve advertises API 3.7.0. The feature inventory in
 `packages/plugin-runtime/src/compatibility-data.json` is shared by TypeScript and
 Rust checks. View kinds produce view.page/view.file; declared bound-data
 capabilities produce data.document, data.eidos/schema, data.eidos/table and

@@ -84,6 +84,8 @@ JSON
 
 Match stable `_id` values when available. Keep `expect` exact; never broaden a zero- or multi-match result. Successful `data mutate` output already includes the new revision, returned rows, and pre-commit validation report.
 
+Writing a Select or Multi-select value whose name is not yet a configured option creates that option in the same atomic mutation (existing options, including their colors, are preserved; a new option takes the first unused palette color, starting with `gray`). This applies only to option names explicitly passed as cell values in ordinary inserts, upserts, matched updates, and mixed batches, so pass new option names directly instead of pre-creating catalog entries. Omitted-field defaults (including any `defaultOption`), creation-query-inferred values, CSV/import/replay, undo, conversions, and virtual or non-stored fields never create options this way; unconfigured values from those paths stay valid as written. An equal-value update that only adds a missing option still increments the revision once, although `affectedRows` stays empty and matched rows keep their existing row timestamps (`returning` rows are still returned at the new revision). `--dry-run` and any failed or stale-revision request create neither rows nor options. To rename or recolor options, or to set a Select default, use the schema commands instead; row writes never rename existing options and never set `defaultOption`.
+
 ## Upsert and batch rows by intent
 
 Use `data mutate` with `--key` when the user gives a stable business key but the Agent does not have Row IDs. It accepts one object or an array, updates a single matching row, or creates it when absent:

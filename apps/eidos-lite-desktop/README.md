@@ -487,6 +487,22 @@ pnpm build:eidos-lite
 pnpm dev:eidos-lite
 ```
 
+### Check a local Space against the Rust Runtime
+
+After preparing the current native modules with `pnpm dev:eidos-lite`, close
+the Space so its files are stable. From the repository root run
+
+```bash
+EIDOS_LITE_REGRESSION_SPACE=/absolute/path/to/space \
+  pnpm --filter @eidos.space/eidos-lite-desktop verify:space
+```
+
+The opt-in check opens temporary copies of regular `.eidos` files, reads
+table and saved-view pages and exercises edits in a separate test table.
+The internal file catalog is checked without test writes. Symlinks are
+skipped. Active SQLite journals or concurrent changes fail the check.
+The report includes relative file names on failure. Keep it private.
+
 ### Repeatable merge UI demo
 
 Run `pnpm demo:eidos-lite:merge` from the repository root. The command creates

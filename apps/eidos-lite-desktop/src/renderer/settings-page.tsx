@@ -21,9 +21,9 @@ import {
   Laptop,
   Copy,
   ExternalLink,
-  FlaskConical,
   FolderOpen,
   FileText,
+  FlaskConical,
   Info,
   Keyboard,
   LogIn,
@@ -70,6 +70,10 @@ import { SettingsSearch, isSettingsSearchShortcut } from "./settings-search"
 import { focusSetting } from "./settings-navigation"
 import { SettingsSidebarResizer } from "./settings-sidebar-resizer"
 import { SpaceScopedFileEditors } from "./space-file-editor-settings"
+import {
+  TranslationSettings,
+  type TranslationPreferences,
+} from "./translation-settings"
 
 const APPEARANCE_OPTIONS: Array<{
   value: EidosLiteAppearance
@@ -332,8 +336,14 @@ export function SettingsPage() {
         platform: appInfo?.platform ?? "unknown",
         builtInPlugins: preferences.builtInPlugins,
         fileEditorGroups,
+        experimentalTranslation: preferences.experimentalTranslation === true,
       }),
-    [appInfo?.platform, preferences.builtInPlugins, fileEditorGroups]
+    [
+      appInfo?.platform,
+      preferences.builtInPlugins,
+      preferences.experimentalTranslation,
+      fileEditorGroups,
+    ]
   )
 
   const currentAssociations =
@@ -368,6 +378,13 @@ export function SettingsPage() {
       }
     },
     [preferences]
+  )
+
+  const updateTranslationPreferences = useCallback(
+    async (patch: TranslationPreferences) => {
+      await updatePreferences(patch)
+    },
+    [updatePreferences]
   )
 
   const chooseSpaceLocation = useCallback(async () => {
@@ -1597,32 +1614,41 @@ export function SettingsPage() {
               hidden={activePage !== "experimental"}
             >
               <h2 id="settings-experimental">{t("Experimental")}</h2>
-              <div className="settings-group">
+              <div className="settings-group settings-translation">
                 <div
                   className="settings-row"
-                  {...settingTarget(SETTINGS.runtimeBackend.id)}
+                  {...settingTarget(SETTINGS.experimentalTranslation.id)}
                 >
                   <div className="settings-row-copy">
-                    <strong>{t(SETTINGS.runtimeBackend.title)}</strong>
-                    <small>{t(SETTINGS.runtimeBackend.summary)}</small>
+                    <strong>{t(SETTINGS.experimentalTranslation.title)}</strong>
+                    <small>{t(SETTINGS.experimentalTranslation.summary)}</small>
                   </div>
-                  <select
-                    className="settings-inline-picker"
-                    aria-label={t(SETTINGS.runtimeBackend.title)}
-                    value={preferences.runtimeBackend ?? "rust"}
-                    onChange={(event) =>
+                  <button
+                    type="button"
+                    role="switch"
+                    className="settings-switch"
+                    aria-label={t(SETTINGS.experimentalTranslation.title)}
+                    aria-checked={preferences.experimentalTranslation === true}
+                    onClick={() =>
                       void updatePreferences({
-                        runtimeBackend:
-                          event.target.value === "js" ? "js" : "rust",
+                        experimentalTranslation:
+                          preferences.experimentalTranslation !== true,
                       })
                     }
                   >
-                    <option value="rust">{t("Rust (default)")}</option>
-                    <option value="js">JavaScript</option>
-                  </select>
+                    <span />
+                  </button>
                 </div>
+                {preferences.experimentalTranslation === true ? (
+                  <TranslationSettings
+                    translationSource={preferences.translationSource}
+                    translationTarget={preferences.translationTarget}
+                    onChange={updateTranslationPreferences}
+                  />
+                ) : null}
               </div>
             </section>
+
             <section
               aria-labelledby="settings-about"
               hidden={activePage !== "about"}

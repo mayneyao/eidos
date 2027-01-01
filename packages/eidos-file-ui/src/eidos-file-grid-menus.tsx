@@ -79,6 +79,7 @@ import { EidosFileFieldSettingsContent } from "./eidos-file-view-fields-popover"
 
 import {
   eidosFileFieldDisplayName,
+  eidosFileFieldKey,
   isOptionalEidosFileSystemField,
 } from "./eidos-file-field-visibility"
 
@@ -204,12 +205,16 @@ export function EidosFileFieldMenu({
         )
         ?.focus({ preventScroll: true })
   }, [editingProperty, filtering])
+  // Reset sub-views only for a different field or a fresh open, not when the
+  // same field is re-derived after an in-place update (e.g. type conversion
+  // while the property editor is open).
+  const menuFieldKey = state ? eidosFileFieldKey(state.field) : null
   useEffect(() => {
     setExpanded(false)
     setCalculating(false)
     setFiltering(false)
     setEditingProperty(false)
-  }, [state, open])
+  }, [menuFieldKey, open])
   const changeOpen = (nextOpen: boolean) => {
     if (!nextOpen && filterPendingRef.current) return
     onOpenChange(nextOpen)

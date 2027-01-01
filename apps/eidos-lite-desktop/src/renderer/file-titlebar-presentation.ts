@@ -1,6 +1,7 @@
 export interface FileTitlebarPresentation {
   documentPath: string | null
   title: string
+  editorLabel?: string
   pending: boolean
 }
 
@@ -16,16 +17,16 @@ export function fileTitlebarPresentation(
 ): FileTitlebarPresentation {
   const documentPath = pendingDocumentPath ?? activeDocumentPath
   const name = documentPath ? fileName(documentPath) : spaceName
-  const title =
+  const editorLabel =
     documentPath &&
     !pendingDocumentPath &&
-    editor?.documentPath === documentPath &&
-    editor.label
-      ? `${editor.label}:\\${name}`
-      : name
+    editor?.documentPath === documentPath
+      ? editor.label
+      : undefined
   return {
     documentPath,
-    title,
+    title: name,
+    ...(editorLabel ? { editorLabel } : {}),
     pending: pendingDocumentPath !== null,
   }
 }

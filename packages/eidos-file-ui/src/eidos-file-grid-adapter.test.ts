@@ -202,6 +202,29 @@ describe("Eidos File Grid adapter", () => {
     }
   )
 
+  it.each(["select", "multi-select"] as const)(
+    "shares %s options until the catalog changes",
+    (type) => {
+      const options = [{ name: "Todo", color: "blue" }]
+      const column = field(type, { options })
+      function catalog(snapshot: EidosFileFieldInfo) {
+        const cell = eidosFileValueToGridCell(snapshot, null)
+        if (
+          cell.kind !== GridCellKind.Custom ||
+          !("allowedValues" in cell.data)
+        ) {
+          throw new Error("Expected select options")
+        }
+        return cell.data.allowedValues
+      }
+      const first = catalog(column)
+      expect(first).toMatchObject([{ name: "Todo", color: "blue" }])
+      expect(catalog({ ...column })).toBe(first)
+      const updated = field(type, { options: [{ name: "Todo", color: "red" }] })
+      expect(catalog(updated)).toMatchObject([{ name: "Todo", color: "red" }])
+    }
+  )
+
   it("adapts direct select values to the shared Grid cell shape", () => {
     const select = field("select", {
       options: [{ name: "Todo" }, { name: "Done", color: "green" }],

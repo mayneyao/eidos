@@ -1,9 +1,53 @@
-import { build } from "esbuild"
+import { build, type Plugin } from "esbuild"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 
-export function bundlePiWorker(entry: string) {
-  return build({
+const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+
+// Lite production executes Eidos Files through the Rust runtime only. Route
+// the worker bundle through the same Lite-private pure entries as the Vite
+// production builds, so the JS runtime modules are structurally unreachable
+// instead of relying on tree shaking alone. The signature scan after the
+// build is the backstop (keep in sync with vite.config.ts).
+const JS_RUNTIME_SIGNATURES = [
+  "Runtime.create requires an empty database",
+  "Eidos Runtime 1.0 is required",
+  "Eidos File already exists:",
+  "Eidos File not found:",
+  "Cursor sort value is invalid",
+  "Sort boundary is invalid",
+]
+
+const pureEidosFileEntry: Plugin = {
+  name: "lite-pure-eidos-file-entry",
+  // The default node host in the upstream barrel is unreachable from the
+  // worker entry and is tree-shaken out; its imports keep the default
+  // resolution so linking succeeds, and the signature scan below proves
+  // none of it reaches the output.
+  setup(builder) {
+    builder.onResolve(
+      { filter: /^@eidos\.space\/eidos-file\/node-sqlite$/ },
+      (args) =>
+        args.importer.includes("node-space-host")
+          ? undefined
+          : {
+              path: path.join(
+                appRoot,
+                "src/runtime/eidos-file-node-sqlite-entry.ts"
+              ),
+            }
+    )
+    builder.onResolve({ filter: /^@eidos\.space\/eidos-file$/ }, (args) =>
+      args.importer.includes("node-space-host")
+        ? undefined
+        : { path: path.join(appRoot, "src/runtime/eidos-file-pure-entry.ts") }
+    )
+  },
+}
+
+export async function bundlePiWorker(entry: string) {
+  const result = await build({
     entryPoints: [entry],
     write: false,
     bundle: true,
@@ -11,6 +55,7 @@ export function bundlePiWorker(entry: string) {
     // ESM worker has neither that file nor a CommonJS __dirname.
     loader: { ".wasm": "binary" },
     plugins: [
+      pureEidosFileEntry,
       // The bundled worker cannot find Pi's own package.json at runtime:
       // Pi walks up from the bundle location onto the host app's
       // package.json, so its VERSION becomes the Lite version and pi.dev
@@ -75,4 +120,15 @@ export function bundlePiWorker(entry: string) {
       js: 'import {createRequire as createPiRequire} from "node:module"; const require=createPiRequire(import.meta.url);',
     },
   })
+  for (const output of result.outputFiles) {
+    for (const signature of JS_RUNTIME_SIGNATURES) {
+      if (output.text.includes(signature)) {
+        throw Error(
+          `JS Eidos File Runtime signature "${signature}" in bundled worker; ` +
+            `Lite production must use the Rust runtime via the pure eidos-file entry`
+        )
+      }
+    }
+  }
+  return result
 }

@@ -46,6 +46,31 @@ describe("manifest and offline envelope", () => {
       parseManifest({ ...pkg, requires: { pluginApi: "3.22.0" } })
     ).toThrow("3.23")
   })
+  it("requires API 3.25 for ai.translate and rejects translationStatus in manifests", () => {
+    const pkg = {
+      ...manifest(),
+      requires: { pluginApi: "3.25.0" },
+      ai: ["translate"],
+    }
+    expect(parseManifest(pkg).ai).toEqual(["translate"])
+    expect(
+      parseManifest({
+        ...pkg,
+        ai: ["classify", "generateImage", "transcribe", "translate"],
+      }).ai
+    ).toEqual(["classify", "generateImage", "transcribe", "translate"])
+    for (const pluginApi of ["3.22.0", "3.24.0", "3.24.9"])
+      expect(() => parseManifest({ ...pkg, requires: { pluginApi } })).toThrow(
+        "3.25"
+      )
+    for (const ai of [
+      ["translationStatus"],
+      ["translate", "translationStatus"],
+      ["translate", "translate"],
+      ["chat"],
+    ])
+      expect(() => parseManifest({ ...pkg, ai })).toThrow()
+  })
   it("requires API 3.24 and a page view for browser.microphone", () => {
     const pageView = {
       id: "recorder",

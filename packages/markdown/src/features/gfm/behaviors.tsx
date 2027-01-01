@@ -6,7 +6,11 @@ export function GfmBehaviors() {
   return (
     <>
       <CheckListPlugin />
-      <TablePlugin hasCellMerge={false} hasCellBackgroundColor={false} />
+      <TablePlugin
+        hasCellMerge={false}
+        hasCellBackgroundColor={false}
+        hasHorizontalScroll
+      />
     </>
   )
 }

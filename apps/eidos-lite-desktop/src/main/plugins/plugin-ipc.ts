@@ -301,7 +301,9 @@ export function registerPluginIpc(
       })
       return response === 1
     },
-    asrService
+    asrService,
+    async () =>
+      (await controller.getPreferences()).experimentalTranslation === true
   )
   const owners = new Set<number>()
   const updatePluginLocale = (preferences: {

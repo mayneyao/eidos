@@ -8,6 +8,7 @@ import {
 } from "./agent"
 import { Globe } from "lucide-react"
 import { WebLinkProvider } from "./web-links"
+import { TranslationProvider } from "./translation"
 import { SidebarBrowser } from "./sidebar-browser"
 import {
   lazy,
@@ -845,6 +846,7 @@ function WorkspaceApp({
     })
   const [hideSystemFieldsInRecords, setHideSystemFieldsInRecords] =
     useState(false)
+  const [experimentalTranslation, setExperimentalTranslation] = useState("")
   const [weekStartsOnMonday, setWeekStartsOnMonday] = useState(
     DEFAULT_RENDERER_PREFERENCES.weekStartsOnMonday
   )
@@ -1603,6 +1605,13 @@ function WorkspaceApp({
       setWeekStartsOnMonday(preferences.weekStartsOnMonday)
       setHideSystemFieldsInRecords(
         preferences.hideSystemFieldsInRecords === true
+      )
+      setExperimentalTranslation(
+        preferences.experimentalTranslation
+          ? (preferences.translationSource ?? "en") +
+              ":" +
+              (preferences.translationTarget ?? "zh")
+          : ""
       )
       setTimeZone(preferences.timeZone)
       setMarkdownFileEditingMode(preferences.markdownFileEditingMode)
@@ -5659,6 +5668,12 @@ function WorkspaceApp({
                   }}
                 >
                   <strong>{titlebarPresentation.title}</strong>
+                  {titlebarPresentation.editorLabel &&
+                  !(titleHovered && titleAltPressed) ? (
+                    <small className="file-titlebar-editor-label">
+                      {titlebarPresentation.editorLabel}
+                    </small>
+                  ) : null}
                   {textPreview?.type === "media" &&
                   textPreview.relativePath === activeDocumentPath ? (
                     <MediaFileMetadata preview={textPreview} />
@@ -7569,9 +7584,11 @@ function WorkspaceApp({
   )
   return (
     <WebLinkProvider key={space.id} open={dock.open}>
-      <ShortcutHints macos={macos} shortcuts={keyboardShortcuts}>
-        <AddToChat.Provider value={addToChat}>{workbench}</AddToChat.Provider>
-      </ShortcutHints>
+      <TranslationProvider value={experimentalTranslation}>
+        <ShortcutHints macos={macos} shortcuts={keyboardShortcuts}>
+          <AddToChat.Provider value={addToChat}>{workbench}</AddToChat.Provider>
+        </ShortcutHints>
+      </TranslationProvider>
     </WebLinkProvider>
   )
 }

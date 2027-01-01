@@ -1,3 +1,4 @@
+import { isTranslationLanguage } from "../shared/translation"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { normalizeEidosLiteMenuOrders } from "../shared/menu-orders"
@@ -21,7 +22,6 @@ import {
 } from "../shared/keyboard-shortcuts"
 
 export const DEFAULT_EIDOS_LITE_PREFERENCES: EidosLitePreferences = {
-  runtimeBackend: "rust",
   menuOrders: {},
   uiZoom: 1,
   appearance: "system",
@@ -41,6 +41,7 @@ export const DEFAULT_EIDOS_LITE_PREFERENCES: EidosLitePreferences = {
   automaticUpdates: true,
   automaticSync: "interval",
   defaultSpaceLocation: null,
+  experimentalTranslation: false,
 }
 
 function appearance(value: unknown): EidosLiteAppearance {
@@ -140,7 +141,6 @@ export function normalizeEidosLitePreferences(
       candidate.workspaceLayout
     ),
     timeZone: normalizeEidosLiteTimeZone(candidate.timeZone),
-    runtimeBackend: candidate.runtimeBackend === "js" ? "js" : "rust",
     hideSystemFieldsInRecords: candidate.hideSystemFieldsInRecords === true,
     weekStartsOnMonday:
       typeof candidate.weekStartsOnMonday === "boolean"
@@ -171,6 +171,13 @@ export function normalizeEidosLitePreferences(
       typeof defaultSpaceLocation === "string" && defaultSpaceLocation.trim()
         ? defaultSpaceLocation
         : null,
+    experimentalTranslation: candidate.experimentalTranslation === true,
+    ...(isTranslationLanguage(candidate.translationSource) && {
+      translationSource: candidate.translationSource,
+    }),
+    ...(isTranslationLanguage(candidate.translationTarget) && {
+      translationTarget: candidate.translationTarget,
+    }),
   }
 }
 

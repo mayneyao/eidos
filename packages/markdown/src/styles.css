@@ -1763,10 +1763,18 @@ button.eme-efm-image-placeholder:not(:disabled) {
   font-size: 0.64em;
 }
 
-.eme-table {
-  width: max-content;
-  min-width: 100%;
+.eme-table-scroll {
+  width: 100%;
+  max-width: 100%;
   margin: 0 0 1.1em;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.eme-table {
+  width: 100%;
+  min-width: 100%;
+  margin: 0;
   border-spacing: 0;
   border-collapse: collapse;
   font: inherit;

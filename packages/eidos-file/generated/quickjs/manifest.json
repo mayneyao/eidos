@@ -31,7 +31,7 @@
       "packages/eidos-file/src/calendar-window.runtime.test.ts": "95f9ecd9a4b0a8a321c685636a4dc4c3502991c2cea0225ccc041676cc60e41a",
       "packages/eidos-file/src/calendar-window.test.ts": "95d36cf9b7a06832a18e7f1ffdf3114405cd7e146d7a1d4a057d2a560eb10386",
       "packages/eidos-file/src/calendar-window.ts": "a0bc3843aed308c2b91fdef6dbc711b86d1111fe81a120f676ece121b68956fd",
-      "packages/eidos-file/src/canonical-conversion.test.ts": "2f61f35fc63990f0166e629880877a59b656bc2c5fdfeb4bdd7c6eb4201510f4",
+      "packages/eidos-file/src/canonical-conversion.test.ts": "ec073e907a412ef4cff8ba41b0c71b1136310512791929a48927c48ef57c0d21",
       "packages/eidos-file/src/canonical-conversion.ts": "e610f1dd7e789d03107780994c6028fe8123667dfe6a0b5ae807fa442e200af5",
       "packages/eidos-file/src/canonical-json.ts": "c50003adfb81fdd49c2ef9cc726f6604b22e4c3cf8966987e4b26876b71b9da6",
       "packages/eidos-file/src/checkbox-binary.conformance.ts": "0d92ee3e469d23eebcf34e789ad69d7439f57b262f3d3b7772058366cf8c1be6",
@@ -73,13 +73,13 @@
       "packages/eidos-file/src/host.test.ts": "3d088bf43f3fe66e29dcc74b73f608aa57b8425224b6a28e485d904c582f74db",
       "packages/eidos-file/src/host.ts": "9bc3f8b5621d9be69d3d68aef2cab046c855adb05c06ebe1c0aa787e9cdcb0a0",
       "packages/eidos-file/src/identifiers.ts": "08fd8282af3f60635af2c1e8789f0d125f875a0be709cfdc425c665b24e6ab88",
-      "packages/eidos-file/src/index.ts": "35f3235a8baba180b0d5106dae100d0b24c82a6cc9b5b872609156da99a73021",
+      "packages/eidos-file/src/index.ts": "ff4db0ffef3db6b4a19af6e31716fdfc5bc9eebcdb71e7e2fc2cff8ba65fa445",
       "packages/eidos-file/src/json-array-values.ts": "dd58979ed0b16e873ebc8357c15654e1500b6f1b4cd987fe6c1dcc8a29a718c7",
       "packages/eidos-file/src/lookup-functions.ts": "40a47707c0e8c1994dcbed681d3f20fdd6830880d013b1d22394e52f2cc339a7",
       "packages/eidos-file/src/lookup.test.ts": "0ff0168c10832ca326c49cc3b4bab1c9c331247c1c2e6a0a98021c85a0a0a2fe",
       "packages/eidos-file/src/lookup.ts": "8fc34998c8d6fb97ab25bb5567aef03bdcc2fc9a728f2af4a706c8ec45e65578",
       "packages/eidos-file/src/node-sqlite.test.ts": "01c08e054d11cf651787cb1bc1a230effb66d74b19268859633136b61d17881e",
-      "packages/eidos-file/src/node-sqlite.ts": "17e1e2840d8e34f716931c2106acd2fe902b23018eb041b9128e08cf0ae54d62",
+      "packages/eidos-file/src/node-sqlite.ts": "48c22489340a3853ec05bcc9447bab9c3008ed5c0e38fedb84b9c55a0dbc7a71",
       "packages/eidos-file/src/plugin-config.test.ts": "f4a22b6e199809b3e4d50829ca3d4dea8513632cab98ec56576ffcd65ab639e2",
       "packages/eidos-file/src/plugin-config.ts": "6ea7ea451f90881177cb7acf4a3376b6e66a39818651c4967eab214066bd6337",
       "packages/eidos-file/src/protocol-types.test.ts": "9a1c5c99b8122c811eb2e9887e14f1af9e25e0227c51ebb50fa159dfd46ae6b3",
@@ -114,9 +114,11 @@
       "packages/eidos-file/src/runtime-service-list-filter.regression.test.ts": "baf42a901a8b7d619ba0b59ddea2b586eb40af92c1af1bd8189944dd2e76e294",
       "packages/eidos-file/src/runtime-service-wasm.test.ts": "45f0eb66ef443a22de91d67515cc1207ab2c0e8405fad42b2a5e6dc1bbb7f3f8",
       "packages/eidos-file/src/runtime-service.ts": "e86821eedc9e3aa79563e581182244be6883a582cf02f3e9a4c15911860b8e63",
-      "packages/eidos-file/src/runtime.ts": "56b9e87ee4f050b12f1e08c09647478a5a63a6fc96dc9197137bb85e204a4bf4",
+      "packages/eidos-file/src/runtime.ts": "df7a4581d2c75ea904179d4c58e68c972d86fcf6de1263af894904d4aa4f580a",
+      "packages/eidos-file/src/schema-merge-normalize.ts": "bc993a1c50d1e95df5b1c6eb822c829f24ae0bd87a6c59c90ac6d406965f2035",
       "packages/eidos-file/src/schema-merge.node-sqlite.test.ts": "27b9afc557a09d7f53f2d56b376ef8ec546dbf0bb5e562ddd58d17e684acd27d",
       "packages/eidos-file/src/schema.ts": "13f40952f3ef317211d21ac7ed804a61158260d3709d44751142722e61e79b21",
+      "packages/eidos-file/src/select-option-autocreate.test.ts": "0b4b14fbf21ff0b395af0604e1ea2f7ca6f7e8dcfb02a395832df3ab14ec0923",
       "packages/eidos-file/src/select-options.ts": "5b98e6451f0e4eed7342685eeeba6cee251572c4cf5e7233a37fda02177325f1",
       "packages/eidos-file/src/source-instant.test.ts": "bfc7aa8401e067f7e1f7fb3a0783a6e3466c23babbdbd579e56e41ee4349b95a",
       "packages/eidos-file/src/source-instant.ts": "69642a539ecb091a1902283c9e686b8201d3ee002546f85d81d5fb29160a409d",
@@ -124,7 +126,7 @@
       "packages/eidos-file/src/sqlite-wasm.ts": "687b9fe46f52967dcf186aecbfa8b1ddc4741f1499ae3b77d4707a1c1750a396",
       "packages/eidos-file/src/stable-row-scan.ts": "74230586a0f36e883c4167644238b8c2210b552569d6731fad3d48cfa70c2421",
       "packages/eidos-file/src/system-metadata-merge.test.ts": "e00cb3122717e9a0d46527fa146dcc4770a281aea5cd4ada86cb8778290db4c1",
-      "packages/eidos-file/src/system-metadata-merge.ts": "da4f02114b82b5513a2f342ee1689d313a077eb3e1b305ea14be666ebc9170e7",
+      "packages/eidos-file/src/system-metadata-merge.ts": "c732983ee1cf9a37477256d4e4c8f346b49e506546062ba329cd976fa7d5ae98",
       "packages/eidos-file/src/temporal-defaults.conformance.ts": "19dfc997fa149eebeed2382cdd4503346e5a77116302ca1f6c873b6776b2a12b",
       "packages/eidos-file/src/temporal-defaults.node-sqlite.test.ts": "8cfd82ee0bfc6b784420fc8e466e48344e6449b74ad0fe3c88dc119be2b33113",
       "packages/eidos-file/src/temporal-defaults.test.ts": "bddbe701f066f0209e53bbc5eebfcce9d1b7121f3b405dfb0b2b040f33430bc5",
@@ -140,7 +142,7 @@
       "packages/eidos-file/src/view-row-order.test.ts": "9ae4efca8d12da7902cc55b2474d00d90078c8f1b85d598f1f75e17d818d0eb2",
       "packages/eidos-file/src/view-row-order.ts": "24e0acccd2adfe8c3cb2efe9fb4cde376fb761f705c2d4f2665c20a3368f20ed",
       "packages/eidos-file/package.json": "cffe274357eb810230b1dd6ab6e04b0a5a6d443a733908bf03d7b751caf5d37a",
-      "pnpm-lock.yaml": "38513519079c5ca88f02ac1ee605934af93777a77bacfb11452996aaa48de6fc",
+      "pnpm-lock.yaml": "b5bbaa813e9998eb996b7aa89d4af2a82ab57f38cfd60df40539fb1408f6bcb1",
       "scripts/build-quickjs.mjs": "c8da25b2f9f668c82cdaf45a694afe36080e88994275deaccd3f2d9ababab617",
       "scripts/generated-assets.mjs": "763a5765d04d1686ac016999c2e0e3ab8ced03e034ececf93956ae79e6a1bc8f"
     }
@@ -150,7 +152,7 @@
       "packages/eidos-file/generated/quickjs"
     ],
     "files": {
-      "packages/eidos-file/generated/quickjs/eidos-runtime.js": "353682e925e0118cb65e9315cdf4e844771e2b012d8ce716e73dbb7c290fbe8a"
+      "packages/eidos-file/generated/quickjs/eidos-runtime.js": "6b4b3e63bbc32b62960033823aadbaf75e12934f980031b1e231da9a338f9d57"
     }
   }
 }

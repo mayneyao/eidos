@@ -2021,3 +2021,115 @@ fn cli_v2_namespaced_workflow() {
     assert_eq!(skill_init["skill"], "eidos");
     assert_eq!(skill_init["changed"], true);
 }
+
+#[test]
+fn agent_row_writes_create_missing_select_options() {
+    fn options_of(file: &str, field_name: &str) -> Value {
+        let conn = Connection::open(file).unwrap();
+        let settings: String = conn
+            .query_row(
+                "SELECT settings_json FROM eidos__fields WHERE name = ?1",
+                [field_name],
+                |row| row.get(0),
+            )
+            .unwrap();
+        serde_json::from_str::<Value>(&settings).unwrap()["options"].clone()
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = path_string(&dir.path().join("options.eidos"));
+    success(&[
+        "create",
+        &file,
+        "--table",
+        "Tasks",
+        "--fields",
+        r#"[{"name":"Title","type":"text"},{"name":"Status","type":"select"},{"name":"Tags","type":"multi-select"}]"#,
+    ]);
+
+    // Insert names new values: both catalogs gain the options atomically.
+    let inserted = success(&[
+        "data",
+        "mutate",
+        &file,
+        "--table",
+        "Tasks",
+        "--insert",
+        r#"{"Title":"Ship","Status":"Blocked","Tags":["Fresh","New"]}"#,
+        "--expected-revision",
+        "1",
+    ]);
+    assert_eq!(inserted["revision"], "2");
+    assert_eq!(
+        options_of(&file, "Status"),
+        json!([{"name": "Blocked", "color": "gray"}])
+    );
+    assert_eq!(
+        options_of(&file, "Tags"),
+        Value::Array(vec![
+            json!({"name": "Fresh", "color": "gray"}),
+            json!({"name": "New", "color": "brown"})
+        ])
+    );
+
+    // A dry-run insert creates neither the row nor its option.
+    let preview = success(&[
+        "data",
+        "mutate",
+        &file,
+        "--table",
+        "Tasks",
+        "--insert",
+        r#"{"Title":"Preview","Status":"Dry"}"#,
+        "--expected-revision",
+        "2",
+        "--dry-run",
+    ]);
+    assert_eq!(preview["dryRun"], true);
+    assert_eq!(success(&[&file, "inspect"])["revision"], "2");
+    assert_eq!(options_of(&file, "Status").as_array().unwrap().len(), 1);
+
+    // A matched update to a new name appends the next palette color.
+    let updated = success(&[
+        "data",
+        "mutate",
+        &file,
+        "--table",
+        "Tasks",
+        "--match",
+        r#"{"Title":"Ship"}"#,
+        "--set",
+        r#"{"Status":"Doing"}"#,
+        "--expected-revision",
+        "2",
+    ]);
+    assert_eq!(updated["revision"], "3");
+    assert_eq!(
+        options_of(&file, "Status"),
+        Value::Array(vec![
+            json!({"name": "Blocked", "color": "gray"}),
+            json!({"name": "Doing", "color": "brown"})
+        ])
+    );
+
+    // A failing batch rolls back rows and options together.
+    let failed = run_json(&[
+        "data",
+        "mutate",
+        &file,
+        "--table",
+        "Tasks",
+        "--insert",
+        r#"[{"Title":"Fine","Status":"Phantom"},{"Title":"Broken","Tags":"not-an-array"}]"#,
+        "--expected-revision",
+        "3",
+    ]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert_eq!(success(&[&file, "inspect"])["revision"], "3");
+    assert_eq!(options_of(&file, "Status").as_array().unwrap().len(), 2);
+    let rows = success(&["data", "query", &file, "--table", "Tasks"])["rows"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(rows.len(), 1);
+}

@@ -15,7 +15,13 @@ import { RICH_CHECK_LIST } from "../../markdown/markdown-transformers"
 import { gfmInsertions } from "./insertions"
 
 function TableBehavior() {
-  return <TablePlugin hasCellMerge={false} hasCellBackgroundColor={false} />
+  return (
+    <TablePlugin
+      hasCellMerge={false}
+      hasCellBackgroundColor={false}
+      hasHorizontalScroll
+    />
+  )
 }
 function TaskListBehavior() {
   return <CheckListPlugin />

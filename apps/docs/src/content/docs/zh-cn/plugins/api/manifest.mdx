@@ -15,7 +15,7 @@ import { Badge } from "@astrojs/starlight/components"
 
 ## PluginManifest
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L228)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L253)
 
 ### PluginManifest.apiVersion
 
@@ -153,10 +153,10 @@ hooks?: FileHookDeclaration[];
 
 支持宿主: <Badge text="Lite" variant="note" />
 
-只声明需要的操作。API 3.22 支持 `classify` 和 `generateImage`，API 3.23 新增本地语音转写 `transcribe`。授权限于当前 Space 和插件包版本。调用模型服务商可能产生费用，发送参考图仍需逐次确认。
+只声明需要的操作，最多四项且不重复。API 3.22 支持 `classify` 和 `generateImage`，API 3.23 新增本地语音转写 `transcribe`，API 3.25 新增本机翻译 `translate`；声明 `translate` 会同时授予 `translationStatus`，但不能在 `ai` 中列出它。授权限于当前 Space 和插件包版本。调用模型服务商可能产生费用，发送参考图仍需逐次确认。本地翻译不会下载模型或把文本发送到设备外。
 
 ```ts
-ai?: Array<keyof PluginAI>;
+ai?: Array<Exclude<keyof PluginAI, "translationStatus">>;
 ```
 
 ### PluginManifest.eidosFiles
@@ -267,7 +267,7 @@ theme?: ThemeDeclaration;
 
 ## ThemeDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L329)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L354)
 
 ### ThemeDeclaration.stylesheet
 
@@ -277,7 +277,7 @@ stylesheet: string
 
 ## FileTemplateDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L333)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L358)
 
 ### FileTemplateDeclaration.id
 
@@ -311,7 +311,7 @@ content: string
 
 ## ViewDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L373)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L398)
 
 ### ViewDeclaration.id
 
@@ -365,7 +365,7 @@ icon?: PluginIconDefinition;
 
 ## ViewConfiguration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L386)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L411)
 
 ### ViewConfiguration.type
 
@@ -388,7 +388,7 @@ properties: Record<
 
 ## ActionDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L390)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L415)
 
 ### ActionDeclaration.id
 
@@ -430,7 +430,7 @@ icon?: PluginIconDefinition;
 
 ## FormatterDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L399)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L424)
 
 ### FormatterDeclaration.id
 
@@ -452,7 +452,7 @@ extensions: string[];
 
 ## FileHookDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L406)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L431)
 
 ### FileHookDeclaration.id
 
@@ -488,7 +488,7 @@ access?: "read" | "write";
 
 ## Placement
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L444)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L469)
 
 ```ts
 export type Placement =
@@ -541,7 +541,7 @@ export type Placement =
 
 ## BluetoothServicePermission
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L532)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L557)
 
 ### BluetoothServicePermission.uuid
 
@@ -569,7 +569,7 @@ notify?: boolean;
 
 ## SettingDeclaration
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1094)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1119)
 
 ```ts
 export type SettingDeclaration = {

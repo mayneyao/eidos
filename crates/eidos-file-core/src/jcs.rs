@@ -202,6 +202,15 @@ mod tests {
     }
 
     #[test]
+    fn view_widths_preserve_binary64_precision_during_validation() {
+        let layout = r#"{"fieldWidths":{"title":2.0944444444444446}}"#;
+        assert!(is_canonical_jcs(layout));
+        assert!(!is_canonical_jcs(
+            r#"{"fieldWidths":{"title":2.09444444444444460}}"#
+        ));
+    }
+
+    #[test]
     fn round_trips_canonical_text() {
         for text in [
             "null",

@@ -94,7 +94,9 @@ export async function executionReview(
     )
   }
   if (manifest.ai) {
-    const remoteAi = manifest.ai.filter((op) => op !== "transcribe")
+    const remoteAi = manifest.ai.filter(
+      (op) => op !== "transcribe" && op !== "translate"
+    )
     if (remoteAi.length) {
       details.push(
         "Model access: " +
@@ -105,6 +107,11 @@ export async function executionReview(
     if (manifest.ai.includes("transcribe")) {
       details.push(
         "Local audio transcription: transcribe. This plugin can transcribe audio files locally on this device using your configured speech model."
+      )
+    }
+    if (manifest.ai.includes("translate")) {
+      details.push(
+        "Local translation: translate. This plugin can translate text locally on this device using cached language models. Translation does not download models or send text to external providers."
       )
     }
   }

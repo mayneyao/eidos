@@ -7,18 +7,17 @@ import {
   createEidosFileUuid,
   decodeEidosFileValues,
   encodeEidosFileValues,
-  EidosAdapterError,
   quoteIdentifier,
-  Runtime,
   type FileEntry,
 } from "@eidos.space/eidos-file"
-import { NodeSqliteConnectionPort } from "@eidos.space/eidos-file/node-sqlite"
 import {
   createEidosLiteFileRuntime,
   openEidosLiteFileRuntime,
+  type EidosLiteFileRuntime,
 } from "./eidos-file-runtime"
 import { scanFilesCatalog } from "./files-catalog-index"
 import { createFsMetaEidosFile } from "./fs-meta-file"
+import type { RustRuntimeClient } from "./rust-runtime-adapter"
 
 const roots: string[] = []
 afterEach(async () => {
@@ -60,30 +59,15 @@ async function fixture() {
   return { opened, file, table: snapshot.tables[0]!, field, entries, rows }
 }
 
-function scanSpy() {
-  const query = vi.spyOn(NodeSqliteConnectionPort.prototype, "query")
+function nativeBatchSpy(opened: EidosLiteFileRuntime) {
+  const runtime = opened.source.runtime as RustRuntimeClient
+  const spy = vi.spyOn(runtime, "findFileEntries")
   return {
-    query,
-    scans: () =>
-      query.mock.calls.filter(
-        ([sql]) => sql.includes("json_each(") && sql.includes("AS value")
-      ),
+    runtime,
+    spy,
+    calls: () => spy.mock.calls.map(([ids]) => [...ids]),
+    clear: () => spy.mockClear(),
   }
-}
-
-function withoutQueuedReadBridge() {
-  const open = Runtime.open
-  const create = Runtime.create
-  vi.spyOn(Runtime, "open").mockImplementation(async (...args) => {
-    const binding = await open(...args)
-    delete binding.hostBridge.queuedRead
-    return binding
-  })
-  vi.spyOn(Runtime, "create").mockImplementation(async (...args) => {
-    const binding = await create(...args)
-    delete binding.hostBridge.queuedRead
-    return binding
-  })
 }
 
 /** Writes only this test's private corruption/external-change fixture. */
@@ -114,17 +98,14 @@ function replaceFixtureFileValue(
 }
 
 it("coalesces one event-loop batch while retaining fresh per-ID results", async () => {
-  if (process.env.EIDOS_TEST_LEGACY_FILE_LOOKUP === "1") {
-    withoutQueuedReadBridge()
-  }
   const { opened, file, table, field, entries, rows } = await fixture()
-  const spy = scanSpy()
+  const spy = nativeBatchSpy(opened)
   try {
     expect(
       await Promise.all(entries.map((entry) => opened.findFileEntry(entry.id)))
     ).toEqual(entries)
-    expect(spy.scans()).toHaveLength(1)
-    spy.query.mockClear()
+    expect(spy.calls()).toEqual([entries.map((entry) => entry.id)])
+    spy.clear()
     const changed = {
       ...entries[0]!,
       name: "changed.png",
@@ -144,21 +125,8 @@ it("coalesces one event-loop batch while retaining fresh per-ID results", async 
         opened.findFileEntry(createEidosFileUuid()),
       ])
     ).toEqual([changed, entries[1], null])
-    expect(spy.scans()).toHaveLength(1)
-  } finally {
-    await opened.close()
-  }
-})
-
-it("keeps independent original lookups for a binding without the optional bridge", async () => {
-  withoutQueuedReadBridge()
-  const { opened, entries } = await fixture()
-  const spy = scanSpy()
-  try {
-    expect(
-      await Promise.all(entries.map((entry) => opened.findFileEntry(entry.id)))
-    ).toEqual(entries)
-    expect(spy.scans()).toHaveLength(4)
+    expect(spy.calls()).toHaveLength(1)
+    expect(spy.calls()[0]).toHaveLength(3)
   } finally {
     await opened.close()
   }
@@ -222,9 +190,9 @@ it("retains malformed File validation with independent errors per lookup", async
   }
 })
 
-it("flushes accepted lookups before close and rejects new requests without a scan", async () => {
+it("flushes accepted lookups before close and rejects new requests without a native call", async () => {
   const { opened, entries } = await fixture()
-  const spy = scanSpy()
+  const spy = nativeBatchSpy(opened)
   const settles = [0, 0]
   const first = opened.findFileEntry(entries[0]!.id).finally(() => {
     settles[0]! += 1
@@ -239,31 +207,31 @@ it("flushes accepted lookups before close and rejects new requests without a sca
   expect(await Promise.all([first, second])).toEqual(entries.slice(0, 2))
   await Promise.all([close, opened.close()])
   expect(settles).toEqual([1, 1])
-  const count = spy.scans().length
+  const count = spy.calls().length
   await expect(opened.findFileEntry(entries[3]!.id)).rejects.toMatchObject({
     code: "closed",
   })
-  expect(spy.scans()).toHaveLength(count)
+  expect(spy.calls()).toHaveLength(count)
 })
 
-it("falls back per ID when a combined result reaches the adapter's resource limit", async () => {
+it("falls back per ID when the combined native call fails", async () => {
   const { opened, entries } = await fixture()
-  const original = NodeSqliteConnectionPort.prototype.query
-  vi.spyOn(NodeSqliteConnectionPort.prototype, "query").mockImplementation(
-    function (this: NodeSqliteConnectionPort, sql, bindings) {
-      const result = original.call(this, sql, bindings)
-      if (sql.includes("AS value") && result.rows.length > 1)
-        throw new EidosAdapterError(
-          "resource-limit",
-          "Fixture combined response limit"
-        )
-      return result
-    }
-  )
+  const runtime = opened.source.runtime as RustRuntimeClient
+  const original = runtime.findFileEntries.bind(runtime)
+  const spy = vi
+    .spyOn(runtime, "findFileEntries")
+    .mockImplementation(async (ids) => {
+      if (ids.length > 1) throw new Error("Fixture combined response limit")
+      return original(ids)
+    })
   try {
     expect(
       await Promise.all(entries.map((entry) => opened.findFileEntry(entry.id)))
     ).toEqual(entries)
+    expect(spy.mock.calls.map(([ids]) => [...ids])).toEqual([
+      entries.map((entry) => entry.id),
+      ...entries.map((entry) => [entry.id]),
+    ])
   } finally {
     await opened.close()
   }
@@ -271,7 +239,7 @@ it("falls back per ID when a combined result reaches the adapter's resource limi
 
 it("bounds a batch to 64 IDs and settles every request across turns", async () => {
   const { opened } = await fixture()
-  const spy = scanSpy()
+  const spy = nativeBatchSpy(opened)
   try {
     expect(
       await Promise.all(
@@ -280,7 +248,8 @@ it("bounds a batch to 64 IDs and settles every request across turns", async () =
         )
       )
     ).toEqual(Array.from({ length: 65 }, () => null))
-    expect(spy.scans()).toHaveLength(2)
+    expect(spy.calls()).toHaveLength(2)
+    expect(spy.calls().map((call) => call.length)).toEqual([64, 1])
   } finally {
     await opened.close()
   }
@@ -333,23 +302,20 @@ it.each(["files.eidos", ".eidos/files.eidos"])(
           )[0]!
       )
       opened.rememberFileRows!(table.id, page.rows)
-      const spy = scanSpy()
+      const spy = nativeBatchSpy(opened)
       expect(
         await Promise.all(
           entries.map((entry) => opened.findFileEntry(entry.id))
         )
       ).toEqual(entries)
-      expect(spy.scans()).toHaveLength(0)
-      expect(
-        spy.query.mock.calls.some(([sql]) => sql.includes("WHERE _id IN"))
-      ).toBe(true)
+      expect(spy.calls()).toHaveLength(0)
       await writeFile(path.join(root, "one.png"), "larger contents")
       expect((await opened.findFileEntry(entries[0]!.id))?.size).toBe("15")
-      expect(spy.scans()).toHaveLength(0)
+      expect(spy.calls()).toHaveLength(0)
       await rm(path.join(root, "one.png"))
       if (relative.startsWith(".eidos/")) scanFilesCatalog(root)
       expect(await opened.findFileEntry(entries[0]!.id)).toBeNull()
-      expect(spy.scans()).toHaveLength(1)
+      expect(spy.calls()).toEqual([[entries[0]!.id]])
     } finally {
       await opened.close()
     }

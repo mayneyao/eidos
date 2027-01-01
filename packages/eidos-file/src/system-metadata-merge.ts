@@ -6,7 +6,6 @@ import type {
   EidosFileValidationResult,
 } from "./types"
 import { validateEidosFile } from "./validation"
-import { EidosFileRuntime } from "./runtime"
 import {
   EIDOS_FILE_VIEW_ROW_ORDER_FEATURE,
   enableViewRowOrderFeature,
@@ -124,6 +123,27 @@ export interface EidosSystemMergeInput {
   theirsKey: string
   operationInstant: string
 }
+
+export interface EidosSystemMergeRenameOperation {
+  tableId: string
+  fieldId: string
+  name: string
+}
+
+/**
+ * Trusted host-internal rename operation required by schema normalization.
+ * Applies each rename to one private Graft copy at `instant` (one
+ * transaction per rename). Hosts must supply only their own fixed
+ * implementation (for example the Lite native rename); never forward
+ * user/IPC-supplied functions. The JS Runtime default lives in the
+ * non-Lite node-sqlite wrapper, so this module stays free of any JS
+ * Runtime instantiation and tree-shakes for hosts with their own rename.
+ */
+export type EidosSystemMergeRenameFields = (
+  connection: EidosFileConnection,
+  operations: readonly EidosSystemMergeRenameOperation[],
+  instant: string
+) => void
 
 export interface EidosSchemaMergeField {
   tableId: string
@@ -256,9 +276,13 @@ export function planEidosSchemaMerge(
 /**
  * All four connections must be private writable copies; Result starts as an exact Ours copy.
  * Only schema and canonical metadata change. Each input keeps its own records for Graft to merge.
+ * `renameFields` is required and trusted host-internal: this pure entry
+ * never instantiates a Runtime. The former JS-default behavior is
+ * available as the non-Lite wrapper in `node-sqlite.ts`.
  */
-export function normalizeEidosSchemaMerge(
-  input: EidosSystemMergeInput & { choices: readonly EidosSchemaMergeChoice[] }
+export function normalizeEidosSchemaMergeWithRename(
+  input: EidosSystemMergeInput & { choices: readonly EidosSchemaMergeChoice[] },
+  renameFields: EidosSystemMergeRenameFields
 ): EidosSystemMergeResult {
   const plan = planEidosSchemaMerge(input)
   if (!plan.supported) throw new Error(plan.blockers.join(" "))
@@ -282,8 +306,8 @@ export function normalizeEidosSchemaMerge(
     if (field.conflicted && !choices.has(field.fieldId))
       throw new Error("Choose a structure for every conflicting field")
   const connections = [input.base, input.ours, input.theirs, input.result]
-  const latest = connections
-    .map(readSnapshot)
+  const snapshots = connections.map(readSnapshot)
+  const latest = snapshots
     .flatMap((snapshot) => [
       snapshot.meta.updated_at,
       ...[...snapshot.tables.values()].map((table) => table.updated_at),
@@ -294,24 +318,23 @@ export function normalizeEidosSchemaMerge(
     .at(-1)!
   const schemaInstant = new Date(Date.parse(latest) + 1).toISOString()
   const operationInstant = new Date(Date.parse(schemaInstant) + 1).toISOString()
-  for (const connection of connections) {
-    const runtime = new EidosFileRuntime(connection, false, {
-      nowInstant: () => schemaInstant,
-    })
+  connections.forEach((connection, connectionIndex) => {
+    const operations: EidosSystemMergeRenameOperation[] = []
     for (const field of plan.fields) {
       const side = choices.get(field.fieldId)
       const name =
         field.mergedName ??
         (side === "ours" ? field.oursName : field.theirsName)
-      // Runtime owns SQLite DDL, Views, derived dependencies, revisions and validation.
-      if (
-        runtime
-          .listFields(field.tableId)
-          .find((item) => item.id === field.fieldId)?.name !== name
-      )
-        runtime.updateField(field.tableId, field.fieldId, { name })
+      if (snapshots[connectionIndex]!.fields.get(field.fieldId)?.name !== name)
+        operations.push({
+          tableId: field.tableId,
+          fieldId: field.fieldId,
+          name,
+        })
     }
-  }
+    if (operations.length === 0) return
+    renameFields(connection, operations, schemaInstant)
+  })
   const outcome = mergeEidosSystemMetadata({ ...input, operationInstant })
   if (outcome.outcome !== "merged") return outcome
   const merged = readSnapshot(input.result)

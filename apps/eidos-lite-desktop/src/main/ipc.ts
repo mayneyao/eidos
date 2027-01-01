@@ -1,4 +1,14 @@
-import type { BrowserCommand } from "../shared/sidebar-browser"
+import type {
+  BrowserClearSiteDataRequest,
+  BrowserCommand,
+  BrowserImportCookiesRequest,
+} from "../shared/sidebar-browser"
+import {
+  normalizeBrowserTranslationRequest,
+  normalizeTranslationModelsRequest,
+  type TranslationStatus,
+} from "../shared/translation"
+import { prepareTranslationModels } from "./translation/service"
 import { registerAgentIpc } from "./agent/ipc"
 import { createAsrService } from "./agent/asr/asr-service"
 import { createPublicKey, randomUUID } from "node:crypto"
@@ -1809,7 +1819,9 @@ export function registerIpc(
   )
   ipcMain.handle(IPC_CHANNELS.settingsOpen, (event, page?: unknown) => {
     controller.showSettingsWindow(
-      page === "models" ? "/settings/models" : undefined,
+      page === "models" || page === "experimental"
+        ? `/settings/${page}`
+        : undefined,
       event.sender
     )
   })
@@ -2047,6 +2059,71 @@ export function registerIpc(
       if (!current || current.canonical.id !== command.space)
         throw Error("Invalid browser session")
       return browser.command(event.sender, command)
+    }
+  )
+  ipcMain.handle(IPC_CHANNELS.browserListExternalProfiles, (event) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      throw Error("Invalid browser owner")
+    if (!controller.sessionFor(event.sender))
+      throw Error("Invalid browser session")
+    return browser.listExternalProfiles()
+  })
+  ipcMain.handle(
+    IPC_CHANNELS.browserImportCookies,
+    (event, request: BrowserImportCookiesRequest) => {
+      if (event.senderFrame !== event.sender.mainFrame)
+        throw Error("Invalid browser owner")
+      const current = controller.sessionFor(event.sender)
+      if (!current || !request || current.canonical.id !== request.space)
+        throw Error("Invalid browser session")
+      return browser.importCookies(event.sender, request)
+    }
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.browserClearSiteData,
+    (event, request: BrowserClearSiteDataRequest) => {
+      if (event.senderFrame !== event.sender.mainFrame)
+        throw Error("Invalid browser owner")
+      const current = controller.sessionFor(event.sender)
+      if (!current || !request || current.canonical.id !== request.space)
+        throw Error("Invalid browser session")
+      return browser.clearSiteData(event.sender, request)
+    }
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.translationModels,
+    async (event, value: unknown): Promise<TranslationStatus> => {
+      const request = normalizeTranslationModelsRequest(value)
+      if (
+        !request ||
+        event.senderFrame !== event.sender.mainFrame ||
+        !controller.isSettingsSender(event.sender)
+      )
+        return { ok: false, error: "invalid" }
+      if (!(await controller.getPreferences()).experimentalTranslation)
+        return { ok: false, error: "disabled" }
+      return prepareTranslationModels(request)
+    }
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.browserTranslation,
+    async (event, value: unknown): Promise<TranslationStatus> => {
+      const request = normalizeBrowserTranslationRequest(value)
+      if (
+        !request ||
+        event.senderFrame !== event.sender.mainFrame ||
+        controller.sessionFor(event.sender)?.canonical.id !== request.space
+      )
+        return { ok: false, error: "invalid" }
+      const preferences = await controller.getPreferences()
+      if (request.action !== "stop" && !preferences.experimentalTranslation)
+        return { ok: false, error: "disabled" }
+      return browser.translatePage(
+        event.sender,
+        request,
+        preferences.translationSource ?? "en",
+        preferences.translationTarget ?? "zh"
+      )
     }
   )
   ipcMain.handle(IPC_CHANNELS.htmlPreviewOpen, (event, value: unknown) => {

@@ -10,26 +10,21 @@ import {
 import { DEFAULT_EIDOS_LITE_KEYBOARD_SHORTCUTS } from "../shared/keyboard-shortcuts"
 
 describe("Eidos Lite preferences", () => {
-  it("defaults existing profiles to Rust and restores the selected runtime on restart", async () => {
+  it("ignores the removed runtime backend preference in existing profiles", async () => {
     const directory = await fs.mkdtemp(
       path.join(os.tmpdir(), "eidos-lite-runtime-")
     )
     const file = path.join(directory, "preferences.json")
     try {
-      await fs.writeFile(file, '{"language":"zh"}')
-      await expect(
-        new EidosLitePreferencesStore(file).get()
-      ).resolves.toMatchObject({
-        runtimeBackend: "rust",
+      await fs.writeFile(file, '{"language":"zh","runtimeBackend":"js"}')
+      const preferences = await new EidosLitePreferencesStore(file).get()
+      expect(preferences).toMatchObject({
         language: "zh",
         agentBackground: "tasks",
       })
-      for (const runtimeBackend of ["js", "rust"] as const) {
-        await new EidosLitePreferencesStore(file).update({ runtimeBackend })
-        await expect(
-          new EidosLitePreferencesStore(file).get()
-        ).resolves.toMatchObject({ runtimeBackend, language: "zh" })
-      }
+      expect(preferences).not.toHaveProperty("runtimeBackend")
+      await new EidosLitePreferencesStore(file).update({ language: "en" })
+      expect(await fs.readFile(file, "utf8")).not.toContain("runtimeBackend")
     } finally {
       await fs.rm(directory, { recursive: true, force: true })
     }
@@ -59,6 +54,22 @@ describe("Eidos Lite preferences", () => {
       normalizeEidosLitePreferences({ markdownFileEditingMode: "source" })
         .markdownFileEditingMode
     ).toBe("source")
+  })
+  it("defaults experimental translation to off and only enables it for true", () => {
+    expect(DEFAULT_EIDOS_LITE_PREFERENCES.experimentalTranslation).toBe(false)
+    expect(normalizeEidosLitePreferences({}).experimentalTranslation).toBe(
+      false
+    )
+    expect(
+      normalizeEidosLitePreferences({ experimentalTranslation: true })
+        .experimentalTranslation
+    ).toBe(true)
+    for (const experimentalTranslation of [false, "yes", 1, null]) {
+      expect(
+        normalizeEidosLitePreferences({ experimentalTranslation })
+          .experimentalTranslation
+      ).toBe(false)
+    }
   })
   it("normalizes unknown or stale preference values", () => {
     expect(normalizeEidosLitePreferences(null)).toEqual(
@@ -103,9 +114,9 @@ describe("Eidos Lite preferences", () => {
         },
         automaticUpdates: false,
         defaultSpaceLocation: "/Users/example/Spaces",
+        experimentalTranslation: true,
       })
     ).resolves.toEqual({
-      runtimeBackend: "rust",
       menuOrders: {},
       uiZoom: 1.5,
       appearance: "dark",
@@ -128,12 +139,12 @@ describe("Eidos Lite preferences", () => {
       automaticUpdates: false,
       automaticSync: "interval",
       defaultSpaceLocation: "/Users/example/Spaces",
+      experimentalTranslation: true,
     })
 
     await expect(
       new EidosLitePreferencesStore(filePath).get()
     ).resolves.toEqual({
-      runtimeBackend: "rust",
       menuOrders: {},
       uiZoom: 1.5,
       appearance: "dark",
@@ -156,6 +167,7 @@ describe("Eidos Lite preferences", () => {
       automaticUpdates: false,
       automaticSync: "interval",
       defaultSpaceLocation: "/Users/example/Spaces",
+      experimentalTranslation: true,
     })
   })
 

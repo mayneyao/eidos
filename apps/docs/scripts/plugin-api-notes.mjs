@@ -5,8 +5,8 @@ export const notes = {
     "独立 Eidos 文件视图可提议使用本插件声明的 Skill，并附带最多 12,000 字符的上下文。用户预览后自行决定是否添加到侧边对话、是否发送。",
   ],
   "PluginManifest.ai": [
-    "Declare only the operations you use. API 3.22 supports `classify` and `generateImage`. API 3.23 adds `transcribe` for local speech recognition. Approval covers the current Space and package revision. Provider calls may incur charges. Sending reference images requires confirmation each time.",
-    "只声明需要的操作。API 3.22 支持 `classify` 和 `generateImage`，API 3.23 新增本地语音转写 `transcribe`。授权限于当前 Space 和插件包版本。调用模型服务商可能产生费用，发送参考图仍需逐次确认。",
+    "Declare only the operations you use, up to four unique entries. API 3.22 supports `classify` and `generateImage`. API 3.23 adds `transcribe` for local speech recognition. API 3.25 adds `translate` for local on-device translation; it also grants `translationStatus`, which cannot be listed in `ai`. Approval covers the current Space and package revision. Provider calls may incur charges. Sending reference images requires confirmation each time. Local translation never downloads models or sends text off device.",
+    "只声明需要的操作，最多四项且不重复。API 3.22 支持 `classify` 和 `generateImage`，API 3.23 新增本地语音转写 `transcribe`，API 3.25 新增本机翻译 `translate`；声明 `translate` 会同时授予 `translationStatus`，但不能在 `ai` 中列出它。授权限于当前 Space 和插件包版本。调用模型服务商可能产生费用，发送参考图仍需逐次确认。本地翻译不会下载模型或把文本发送到设备外。",
   ],
   "PluginManifest.browser": [
     "Lite API 3.24. Set `microphone: true` to let a standalone page request audio capture. Recording requires separate user consent. See [Record and transcribe audio](/plugins/audio/).",
@@ -15,6 +15,14 @@ export const notes = {
   "PluginAI.transcribe": [
     "Lite API 3.23. Declare `transcribe` in `ai`. Pass a complete `fs.getFile()` handle for large files. In-memory audio is limited to 16 MiB. See [audio formats, models and examples](/plugins/audio/).",
     "Lite API 3.23。在 `ai` 中声明 `transcribe`。大文件请传入 `fs.getFile()` 返回的完整句柄。内存音频上限为 16 MiB。参见[音频格式、模型和示例](/zh-cn/plugins/audio/)。",
+  ],
+  "PluginAI.translate": [
+    "Lite API 3.25. Declare `translate` in `ai`; it also grants `translationStatus`. Pass distinct supported lowercase language codes and 1–50,000 UTF-16 code units of text. Runs only on this device with cached, verified language packs; never downloads, uses the network or falls back. `signal` is client-side only and is never sent to the host. Rejects with `INVALID_REQUEST`, `DEPENDENCY_MISSING`, `BUSY`, `CANCELLED` or `IO_ERROR`. See [local translation](/plugins/translation/).",
+    "Lite API 3.25。在 `ai` 中声明 `translate`，同时授予 `translationStatus`。传入不同且受支持的小写语言代码，以及 1–50,000 个 UTF-16 代码单元的文本。仅在本机使用已缓存并通过校验的语言包运行，不会下载、访问网络或回退。`signal` 仅在客户端使用，绝不发送到宿主。失败以 `INVALID_REQUEST`、`DEPENDENCY_MISSING`、`BUSY`、`CANCELLED` 或 `IO_ERROR` 拒绝。参见[本地翻译](/zh-cn/plugins/translation/)。",
+  ],
+  "PluginAI.translationStatus": [
+    "Lite API 3.25. Granted by declaring `translate`; do not list `translationStatus` in the manifest. Accepts distinct supported lowercase language codes. Returns `ready`, `disabled` or `download-required` without starting inference or downloading models. See [local translation](/plugins/translation/).",
+    "Lite API 3.25。声明 `translate` 后自动授予，不能在清单中列出 `translationStatus`。传入不同且受支持的小写语言代码。返回 `ready`、`disabled` 或 `download-required`，不会启动推理或下载模型。参见[本地翻译](/zh-cn/plugins/translation/)。",
   ],
   "PluginFileSystem.getFile": [
     "Lite API 3.23. The handle reads lazily. Use `slice()` for a byte range or `stream()` for incremental reads. See [streaming files](/plugins/files/).",

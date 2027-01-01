@@ -5,21 +5,17 @@ import { fileURLToPath } from "node:url"
 
 import {
   EIDOS_RUNTIME_LIMITS,
+  type FileEntry,
   type RuntimeClient,
+  type RuntimeHostBridge,
 } from "@eidos.space/eidos-file"
 
-export type EidosLiteRuntimeBackend = "js" | "rust" | "shadow"
-
-export interface ShadowDiffRecord {
-  method: string
-  jsMs: number
-  rustMs: number
-  matched: boolean
-  diffSummary?: string
-}
+import type { LiteCsvNativeModule } from "./lite-csv-native"
+import type { LiteMetadataNativeModule } from "./lite-metadata-native"
 
 interface NativeEidosRuntimeInstance {
   call(method: string, requestJson: string): string
+  hostCall(method: string, requestJson: string): string
   readAsync(
     method: string,
     requestJson: string,
@@ -32,7 +28,8 @@ interface NativeEidosRuntimeInstance {
   close(): void
 }
 
-interface NativeEidosRuntimeModule {
+export interface NativeEidosRuntimeModule
+  extends LiteCsvNativeModule, LiteMetadataNativeModule {
   syncFilesCatalog(root: string, options: string[], paths?: string[]): void
   NativeEidosRuntime: {
     create(filePath: string, title: string): NativeEidosRuntimeInstance
@@ -54,6 +51,14 @@ export interface RustRuntimeClient extends RuntimeClient {
   rustDataVersion(): string
   setSpaceFileColumns(fields: string[], localFields: string[]): void
   rustLoadExtension(extPath: string): void
+  declaredVtabs(): Promise<Array<{ name: string; required: number }>>
+  validateOpen(): Promise<void>
+  assertAssetWritable(): Promise<void>
+  allocateFileEntry(
+    request: Parameters<RuntimeHostBridge["allocateFileEntry"]>[0]
+  ): Promise<FileEntry>
+  findFileEntries(ids: readonly string[]): Promise<Record<string, FileEntry>>
+  writeSnapshot(destinationPath: string, maxBytes: string): Promise<void>
 }
 
 const require = createRequire(import.meta.url)
@@ -65,12 +70,6 @@ export function syncFilesCatalog(
   loadAddon().syncFilesCatalog(root, options, paths)
 }
 let cachedAddon: NativeEidosRuntimeModule | null = null
-
-export function resolveEidosLiteRuntimeBackend(): EidosLiteRuntimeBackend {
-  const raw = process.env.EIDOS_LITE_RUNTIME_BACKEND?.trim().toLowerCase()
-  if (raw === "js" || raw === "shadow") return raw
-  return "rust"
-}
 
 function candidateAddonPaths(): string[] {
   const explicit = process.env.EIDOS_RUST_RUNTIME_NAPI_PATH?.trim()
@@ -108,7 +107,7 @@ function candidateAddonPaths(): string[] {
   ]
 }
 
-function loadAddon(): NativeEidosRuntimeModule {
+export function loadAddon(): NativeEidosRuntimeModule {
   if (cachedAddon) return cachedAddon
   const candidates = candidateAddonPaths()
   for (const candidate of candidates) {
@@ -295,6 +294,42 @@ function wrapNativeHandle(
     }
   }
 
+  // Host operations share the same serial queue as Runtime calls so they
+  // cannot race a mutation, a read, or close. The native side stays a
+  // private synchronous JSON boundary: hostCall(method, requestJson).
+  const invokeHost = async <T>(
+    method: string,
+    request?: unknown
+  ): Promise<T> => {
+    if (closing)
+      throw Object.assign(new Error("Runtime is closed"), { code: "closed" })
+    const result = queue.then(() => {
+      if (closing)
+        throw Object.assign(new Error("Runtime is closed"), { code: "closed" })
+      return JSON.parse(
+        handle.hostCall(method, JSON.stringify(request ?? {}))
+      ) as T
+    })
+    queue = result.then(
+      () => undefined,
+      () => undefined
+    )
+    try {
+      return await result
+    } catch (error) {
+      throw decodeRustError(error)
+    }
+  }
+
+  // Native unit results arrive as JSON `null`; the TS host contract for
+  // these operations is `void`, so normalize instead of leaking `null`.
+  const invokeHostVoid = async (
+    method: string,
+    request?: unknown
+  ): Promise<void> => {
+    await invokeHost<unknown>(method, request)
+  }
+
   return {
     negotiate: (req, ctx) => invoke("negotiate", req, ctx),
     getSnapshot: (req, ctx) => invoke("getSnapshot", req, ctx),
@@ -353,6 +388,21 @@ function wrapNativeHandle(
     setSpaceFileColumns: (fields, localFields) =>
       handle.setSpaceFileColumns(fields, localFields),
     rustLoadExtension: (extPath: string) => handle.loadExtension(extPath),
+    declaredVtabs: () =>
+      invokeHost<Array<{ name: string; required: number }>>(
+        "declaredVtabs",
+        {}
+      ),
+    validateOpen: () => invokeHostVoid("validateOpen", {}),
+    assertAssetWritable: () => invokeHostVoid("assertAssetWritable", {}),
+    allocateFileEntry: (request) =>
+      invokeHost<FileEntry>("allocateFileEntry", request),
+    findFileEntries: (ids) =>
+      invokeHost<Record<string, FileEntry>>("findFileEntries", {
+        ids: [...ids],
+      }),
+    writeSnapshot: (destinationPath, maxBytes) =>
+      invokeHostVoid("writeSnapshot", { destinationPath, maxBytes }),
   }
 }
 
@@ -379,104 +429,4 @@ export function openRustRuntimeService(
   } catch (error) {
     throw decodeRustError(error)
   }
-}
-
-/**
- * Shadow verification proxy: executes the primary JS RuntimeClient while
- * mirroring read-only calls to the Rust RuntimeClient to verify semantic parity
- * and capture live latency deltas without affecting user mutations.
- */
-export function createShadowRuntimeClient(
-  primary: RuntimeClient,
-  rustReadOnly: RustRuntimeClient,
-  onDiff?: (record: ShadowDiffRecord) => void
-): RuntimeClient {
-  const mirrorRead = async <T>(
-    method: string,
-    primaryCall: () => Promise<T>,
-    rustCall: () => Promise<T>,
-    normalize?: (v: T) => unknown
-  ): Promise<T> => {
-    const tJs0 = performance.now()
-    const jsResult = await primaryCall()
-    const jsMs = performance.now() - tJs0
-
-    const tRust0 = performance.now()
-    try {
-      const rustResult = await rustCall()
-      const rustMs = performance.now() - tRust0
-      const a = JSON.stringify(normalize ? normalize(jsResult) : jsResult)
-      const b = JSON.stringify(normalize ? normalize(rustResult) : rustResult)
-      onDiff?.({
-        method,
-        jsMs,
-        rustMs,
-        matched: a === b,
-        ...(a === b
-          ? {}
-          : { diffSummary: `js=${a.slice(0, 120)} rust=${b.slice(0, 120)}` }),
-      })
-    } catch (error) {
-      const rustMs = performance.now() - tRust0
-      onDiff?.({
-        method,
-        jsMs,
-        rustMs,
-        matched: false,
-        diffSummary: `rust threw: ${error instanceof Error ? error.message : String(error)}`,
-      })
-    }
-    return jsResult
-  }
-
-  const overrides: Partial<RuntimeClient> = {
-    getSnapshot: (req, ctx) =>
-      mirrorRead(
-        "getSnapshot",
-        () => primary.getSnapshot(req, ctx),
-        () => rustReadOnly.getSnapshot(req, ctx)
-      ),
-    queryRows: (req, ctx) =>
-      mirrorRead(
-        "queryRows",
-        () => primary.queryRows(req, ctx),
-        () => rustReadOnly.queryRows(req, ctx),
-        (page) => ({
-          tableId: page.tableId,
-          revision: page.revision,
-          rows: page.rows.map((r) => ({ id: r.id, values: r.values })),
-        })
-      ),
-    aggregate: (req, ctx) =>
-      mirrorRead(
-        "aggregate",
-        () => primary.aggregate(req, ctx),
-        () => rustReadOnly.aggregate(req, ctx),
-        (res) => res.results
-      ),
-    validate: (req, ctx) =>
-      mirrorRead(
-        "validate",
-        () => primary.validate(req, ctx),
-        () => rustReadOnly.validate(req, ctx),
-        (rep) => ({ valid: rep.valid, level: rep.level })
-      ),
-    close: async (ctx) => {
-      try {
-        await rustReadOnly.close(ctx)
-      } finally {
-        await primary.close(ctx)
-      }
-    },
-  }
-
-  return new Proxy(primary, {
-    get(target, prop, receiver) {
-      if (typeof prop === "string" && prop in overrides) {
-        return overrides[prop as keyof RuntimeClient]
-      }
-      const value = Reflect.get(target, prop, receiver) as unknown
-      return typeof value === "function" ? value.bind(target) : value
-    },
-  })
 }

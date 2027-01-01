@@ -33,7 +33,7 @@ export type PluginIconDefinition =
 
 ## ResourceSource
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L340)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L365)
 
 ```ts
 export type ResourceSource =
@@ -52,7 +52,7 @@ export type ResourceSource =
 
 ## ResourceViewInfo
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L343)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L368)
 
 ```ts
 export type ResourceViewInfo =
@@ -74,7 +74,7 @@ export type ResourceViewInfo =
 
 ## ViewCapability
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L367)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L392)
 
 ```ts
 export type ViewCapability =
@@ -86,7 +86,7 @@ export type ViewCapability =
 
 ## FileHookEventType
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L405)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L430)
 
 ```ts
 export type FileHookEventType = "document.saved" | "file.renamed"
@@ -94,7 +94,7 @@ export type FileHookEventType = "document.saved" | "file.renamed"
 
 ## FileHookEvent
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L413)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L438)
 
 ### FileHookEvent.type
 
@@ -145,7 +145,7 @@ Related types: [FileHookEventType](/plugins/api/types/#filehookeventtype).
 
 ## FileHookPlan
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L422)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L447)
 
 ### FileHookPlan.text
 
@@ -161,7 +161,7 @@ name?: string;
 
 ## FormatterInput
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L436)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L461)
 
 ### FormatterInput.text
 
@@ -183,7 +183,7 @@ signal: AbortSignal
 
 ## Disposable
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L463)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L488)
 
 ### Disposable.dispose
 
@@ -195,7 +195,7 @@ Returns: `void`.
 
 ## BackgroundMessage
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L484)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L509)
 
 ```ts
 export type BackgroundMessage =
@@ -211,7 +211,7 @@ export type BackgroundMessage =
 
 ## FileStat
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L573)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L598)
 
 ### FileStat.path
 
@@ -251,7 +251,7 @@ readonly modifiedAtMs?: number;
 
 ## FileListOptions
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L582)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L607)
 
 ### FileListOptions.extensions
 
@@ -273,7 +273,7 @@ includeDirectories?: boolean;
 
 ## FileMetaValue
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L665)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L690)
 
 ```ts
 export type FileMetaValue =
@@ -289,7 +289,7 @@ export type FileMetaValue =
 
 ## FileMetaValues
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L672)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L697)
 
 ```ts
 export type FileMetaValues = Record<string, FileMetaValue>
@@ -299,7 +299,7 @@ Related types: [FileMetaValue](/plugins/api/types/#filemetavalue).
 
 ## FileMetaPatch
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L673)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L698)
 
 ### FileMetaPatch.set
 
@@ -317,7 +317,7 @@ Related types: [FileMetaValues](/plugins/api/types/#filemetavalues).
 
 ## ExplorerState
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L677)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L702)
 
 ### ExplorerState.rootDirectory
 
@@ -342,7 +342,7 @@ sort: {
 
 ## FileMetadata
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L691)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L716)
 
 ### FileMetadata.path
 
@@ -382,7 +382,7 @@ readonly size: number;
 
 ## FileRef
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L734)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L759)
 
 ```ts
 interface FileRef extends Partial<FileMetadata> {
@@ -400,7 +400,7 @@ Related types: [FileMetadata](/plugins/api/types/#filemetadata).
 
 ## ViewBinding
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L737)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L762)
 
 ```ts
 export type ViewBinding =
@@ -424,7 +424,7 @@ Related types: [AgentViewResult](/plugins/api/types/#agentviewresult), [FileRef]
 
 ## AgentViewResult
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L746)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L771)
 
 ### AgentViewResult.proposeDraft
 
@@ -460,7 +460,7 @@ sessionId?: string;
 
 ## AgentToolUI
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L754)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L779)
 
 ### AgentToolUI.draft
 
@@ -498,7 +498,7 @@ fields: {
 
 ## AgentStep
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L763)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L788)
 
 ### AgentStep.timestamp
 
@@ -562,7 +562,7 @@ status: "running" | "done" | "failed" | "interrupted"
 
 ## AgentRequestUsage
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L782)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L807)
 
 ### AgentRequestUsage.costUsd
 
@@ -644,7 +644,7 @@ startedAt?: number;
 
 ## AgentSessionActivity
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L800)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L825)
 
 ### AgentSessionActivity.title
 
@@ -735,7 +735,7 @@ Related types: [AgentRequestUsage](/plugins/api/types/#agentrequestusage), [Agen
 
 ## AgentDatabaseGrant
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L829)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L854)
 
 ### AgentDatabaseGrant.path
 
@@ -769,7 +769,7 @@ completed: boolean
 
 ## AgentDatabase
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L836)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L861)
 
 ### AgentDatabase.status
 
@@ -820,7 +820,7 @@ Related types: [AgentDatabaseGrant](/plugins/api/types/#agentdatabasegrant).
 
 ## ActionBinding
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L879)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L904)
 
 ```ts
 export type ActionBinding =
@@ -837,7 +837,7 @@ Related types: [FileRef](/plugins/api/types/#fileref).
 
 ## TableActionItem
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L910)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L935)
 
 ### TableActionItem.id
 
@@ -867,7 +867,7 @@ targets: Array<"row" | "selection" | "view">
 
 ## TableActionRecord
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L917)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L942)
 
 ### TableActionRecord.id
 
@@ -889,7 +889,7 @@ readToken: string
 
 ## PluginPackage
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L975)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1000)
 
 ### PluginPackage.format
 
@@ -919,7 +919,7 @@ Related types: [PluginManifest](/plugins/api/manifest/#pluginmanifest).
 
 ## TextSnapshot
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L982)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1007)
 
 ### TextSnapshot.text
 
@@ -959,7 +959,7 @@ conflicted: boolean
 
 ## EidosConfigSnapshot
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1032)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1057)
 
 ### EidosConfigSnapshot.value
 
@@ -975,7 +975,7 @@ version: string
 
 ## EidosTableSnapshot
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1036)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1061)
 
 ### EidosTableSnapshot.fields
 
@@ -991,7 +991,7 @@ view: EidosFileViewInfo
 
 ## TableAggregateMetric
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1066)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1091)
 
 ```ts
 export type TableAggregateMetric = "count" | "sum" | "average" | "min" | "max"
@@ -999,7 +999,7 @@ export type TableAggregateMetric = "count" | "sum" | "average" | "min" | "max"
 
 ## TableAggregateDateInterval
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1068)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1093)
 
 ```ts
 export type TableAggregateDateInterval = "exact" | "day" | "month" | "year"
@@ -1007,7 +1007,7 @@ export type TableAggregateDateInterval = "exact" | "day" | "month" | "year"
 
 ## TableAggregateOptions
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1070)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1095)
 
 ### TableAggregateOptions.groupBy
 
@@ -1037,7 +1037,7 @@ Related types: [TableAggregateDateInterval](/plugins/api/types/#tableaggregateda
 
 ## TableAggregateItem
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1082)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1107)
 
 ### TableAggregateItem.key
 
@@ -1059,7 +1059,7 @@ value: number
 
 ## TableAggregateResult
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1088)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1113)
 
 ### TableAggregateResult.items
 
@@ -1077,7 +1077,7 @@ Related types: [TableAggregateItem](/plugins/api/types/#tableaggregateitem).
 
 ## SettingValue
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1093)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1118)
 
 ```ts
 export type SettingValue = boolean | string | number
@@ -1085,7 +1085,7 @@ export type SettingValue = boolean | string | number
 
 ## FileExportRequest
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1104)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1129)
 
 ### FileExportRequest.name
 
@@ -1107,7 +1107,7 @@ data: Uint8Array
 
 ## FileExportResult
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1111)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1136)
 
 ```ts
 export type FileExportResult = {
@@ -1117,7 +1117,7 @@ export type FileExportResult = {
 
 ## ObserverErrorHandler
 
-[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1133)
+[Source](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1158)
 
 ```ts
 export type ObserverErrorHandler = (error: {

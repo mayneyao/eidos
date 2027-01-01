@@ -69,6 +69,11 @@
       "from": "resources/vtab",
       "to": "vtab",
       "filter": ["**/*"]
+    },
+    {
+      "from": "assets/tinytranslate",
+      "to": "tinytranslate",
+      "filter": ["tinytranslate.wasm", "LICENSE", "NOTICE"]
     }
   ],
   "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",

@@ -65,6 +65,12 @@ import {
   type PluginMicrophoneAuthorization,
 } from "./plugin-permissions"
 import type { AsrService } from "../agent/asr/asr-service"
+import { isTranslationLanguage } from "../../shared/translation"
+import {
+  MAX_TRANSLATION_TEXT_CHARS,
+  prepareTranslationModels,
+  translateLocal,
+} from "../translation/service"
 export type { PluginDocumentSession } from "./document-host"
 interface Instance {
   viewId?: string
@@ -217,7 +223,10 @@ export class PluginService {
       plugin: string,
       detail: string
     ) => Promise<boolean>,
-    private readonly asrService?: AsrService
+    private readonly asrService?: AsrService,
+    private readonly translationEnabled: () =>
+      | boolean
+      | Promise<boolean> = () => false
   ) {}
   dispose(): void {
     this.fileStreams.dispose()
@@ -2030,6 +2039,180 @@ export class PluginService {
             throw new PluginError("BUSY", msg.slice("BUSY:".length).trim())
           }
           throw new PluginError("IO_ERROR", msg)
+        } finally {
+          releaseActionTimeout?.()
+          if (tableRunId && runAbort) {
+            const active = instance.tableModelRuns?.get(tableRunId)
+            active?.delete(runAbort)
+            if (active && !active.size)
+              instance.tableModelRuns?.delete(tableRunId)
+          }
+        }
+      }
+      if (
+        request.method === "ai.translate" ||
+        request.method === "ai.translationStatus"
+      ) {
+        const space = session.canonical.id
+        const pkg = await this.store.read(instance.hash)
+        if (
+          instance.embedded ||
+          binding.hash !== instance.hash ||
+          !pkg.manifest.ai?.includes("translate") ||
+          !this.backgroundOwnerActive(owner, space)
+        ) {
+          throw new PluginError(
+            "PERMISSION_DENIED",
+            "Local translation access not approved for this plugin and Space"
+          )
+        }
+        const authorize = async () => {
+          const config = await this.store.config()
+          const grant = config.spaces[space]?.plugins[instance.pluginId]
+          capabilityScope.assertActive()
+          if (
+            !grant?.enabled ||
+            grant.agentApproval !== instance.hash ||
+            config.installed[instance.pluginId]?.hash !== instance.hash ||
+            !this.backgroundOwnerActive(owner, space)
+          ) {
+            throw new PluginError(
+              "PERMISSION_DENIED",
+              "Local translation access approval expired"
+            )
+          }
+        }
+        await authorize()
+        let tableRunId: string | undefined
+        if (instance.extension && instance.table) {
+          const envelope = object(request.params)
+          if (typeof envelope.runId !== "string" || !envelope.runId)
+            throw new PluginError("PERMISSION_DENIED", "No table action")
+          tableRunId = envelope.runId
+          capabilityParams = envelope.args
+        }
+        const p = object(capabilityParams)
+        const isStatus = request.method === "ai.translationStatus"
+        const expectedKeys = isStatus ? "source,target" : "source,target,text"
+        if (
+          Object.keys(p).sort().join() !== expectedKeys ||
+          !isTranslationLanguage(p.source) ||
+          !isTranslationLanguage(p.target) ||
+          p.source === p.target ||
+          (!isStatus &&
+            (typeof p.text !== "string" ||
+              p.text.length === 0 ||
+              p.text.length > MAX_TRANSLATION_TEXT_CHARS))
+        ) {
+          throw new PluginError(
+            "INVALID_REQUEST",
+            "Invalid translation request"
+          )
+        }
+        const { source, target } = p
+        const isEnabled = async () => {
+          try {
+            return (await this.translationEnabled()) === true
+          } catch {
+            return false
+          }
+        }
+        const enabled = await isEnabled()
+        capabilityScope.assertActive()
+        if (isStatus) {
+          if (!enabled) {
+            return {
+              response: { ...base, result: { status: "disabled" } },
+            }
+          }
+          const prepared = await prepareTranslationModels({
+            source,
+            target,
+            download: false,
+          }).catch(() => {
+            throw new PluginError("IO_ERROR", "Cannot check translation models")
+          })
+          await authorize()
+          const stillEnabled = await isEnabled()
+          capabilityScope.assertActive()
+          const status =
+            !stillEnabled || (!prepared.ok && prepared.error === "disabled")
+              ? "disabled"
+              : prepared.ok
+                ? "ready"
+                : "download-required"
+          return { response: { ...base, result: { status } } }
+        }
+        if (!enabled) {
+          throw new PluginError(
+            "DEPENDENCY_MISSING",
+            "Local translation is disabled"
+          )
+        }
+        const releaseActionTimeout = instance.invocation?.waitForHostDialog()
+        let runAbort: AbortController | undefined
+        let signal = capabilityScope.signal
+        if (tableRunId) {
+          runAbort = new AbortController()
+          const runs =
+            instance.tableModelRuns ??
+            (instance.tableModelRuns = new Map<string, Set<AbortController>>())
+          const active = runs.get(tableRunId) ?? new Set<AbortController>()
+          active.add(runAbort)
+          runs.set(tableRunId, active)
+          signal = AbortSignal.any([capabilityScope.signal, runAbort.signal])
+        }
+        try {
+          const result = await translateLocal({
+            source,
+            target,
+            text: p.text as string,
+            download: false,
+          })
+          await authorize()
+          const stillEnabled = await isEnabled()
+          if (signal.aborted) {
+            throw new PluginError("CANCELLED", "Translation cancelled")
+          }
+          capabilityScope.assertActive()
+          if (!stillEnabled)
+            throw new PluginError(
+              "DEPENDENCY_MISSING",
+              "Local translation is disabled"
+            )
+          if (!result.ok) {
+            if (result.error === "disabled") {
+              throw new PluginError(
+                "DEPENDENCY_MISSING",
+                "Local translation is disabled"
+              )
+            }
+            if (result.error === "download-required") {
+              throw new PluginError(
+                "DEPENDENCY_MISSING",
+                "Local translation model is not downloaded"
+              )
+            }
+            if (result.error === "busy") {
+              throw new PluginError("BUSY", "Local translation is busy")
+            }
+            if (result.error === "invalid") {
+              throw new PluginError(
+                "INVALID_REQUEST",
+                "Invalid translation request"
+              )
+            }
+            throw new PluginError("IO_ERROR", "Local translation failed")
+          }
+          return {
+            response: { ...base, result: { text: result.text } },
+          }
+        } catch (error) {
+          if (error instanceof PluginError) throw error
+          if (runAbort?.signal.aborted || signal.aborted) {
+            throw new PluginError("CANCELLED", "Translation cancelled")
+          }
+          throw new PluginError("IO_ERROR", "Local translation failed")
         } finally {
           releaseActionTimeout?.()
           if (tableRunId && runAbort) {

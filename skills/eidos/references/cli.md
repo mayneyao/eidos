@@ -276,6 +276,22 @@ The changes use the Runtime `RowChange` shape and commit atomically. Add
 existing `rows add/update/delete` commands when separate operations or exact
 Row IDs are already part of the caller's plan.
 
+Select and Multi-select writes create missing options implicitly, but only
+for option names explicitly passed as stored cell values in an ordinary
+row mutation: a value naming an unconfigured option appends `{name, color}` to that Field's
+`settings.options` in the same transaction (existing entries preserved;
+new entries take the first unused palette color, starting with `gray`).
+The same rule covers `data mutate` inserts, upserts, matched updates, and
+`rows mutate` batches (including the equivalent `rows add`/`rows update`
+operations). Omitted-field defaults, creation-query inference, CSV or
+other import/replay, undo, Field conversion, and virtual/non-stored
+fields create no options; their unconfigured values remain valid as
+written. A write whose only effect is adding a missing option still
+bumps the revision once, with empty `affectedRows` and unchanged row
+timestamps. Dry runs and failed requests create no options.
+Renaming, recoloring, deleting options, and setting `defaultOption` remain
+schema operations.
+
 ## Attachment commands
 
 Use the attachment commands for local File-field resources instead of writing

@@ -53,7 +53,6 @@
 .pi-session-scroll {
   min-height: 0;
   overflow: auto;
-  scrollbar-width: thin;
   padding-bottom: 8px;
 }
 .pi-session-scroll p {
@@ -229,7 +228,7 @@
 }
 .pi-sessions .pi-new {
   margin-top: 5px;
-  font-weight: 500;
+  font-weight: 400;
 }
 .pi-sessions .pi-skills-link {
   margin-top: 1px;
@@ -257,6 +256,7 @@
   text-overflow: ellipsis;
   flex: 1;
   min-width: 0;
+  font-weight: 500;
 }
 .pi-main > header .pi-session-title {
   min-width: 0;
@@ -273,7 +273,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.9375rem;
-  font-weight: 620;
+  font-weight: 500;
   letter-spacing: -0.015em;
 }
 .pi-main > header > .version-header-actions {

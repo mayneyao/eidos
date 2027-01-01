@@ -11,14 +11,7 @@ import {
   projectEidosFileCalendarInstant,
   resolveEidosFileCalendarInstant,
 } from "@eidos.space/eidos-file"
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type {
   EidosFileFieldInfo,
   EidosFileRow,
@@ -493,6 +486,7 @@ export function EidosFileCalendarView({
   view,
   disabled = false,
   reloadToken = 0,
+  search = "",
   loadRows,
   loadPages,
   loadDayTotals,
@@ -514,6 +508,8 @@ export function EidosFileCalendarView({
   view: EidosFileViewInfo
   disabled?: boolean
   reloadToken?: number
+  /** External text search folded into the row query by the host loader. */
+  search?: string
   loadRows: (
     field: EidosFileFieldInfo,
     range: EidosFileCalendarRange,
@@ -663,12 +659,44 @@ export function EidosFileCalendarView({
   const previousInspectorRow = inspectorNeighbors.previous
   const nextInspectorRow = inspectorNeighbors.next
 
-  const requestRows = useCallback(async () => {
+  const rangeKey = `${range.start.getTime()}:${range.end.getTime()}`
+  // Hosts recreate loader callbacks and view/table objects on unrelated
+  // state changes (opening a record, opening view settings). Reload only
+  // when the semantic request changes: range, date field identity/type,
+  // saved query, external search, loader capability, limit, or an
+  // explicit reload token. Saved view objects are plain JSON data, so
+  // stringifying them is a stable semantic fingerprint here.
+  const requestKey = [
+    table.table.id,
+    String(table.viewRowOrderVersion ?? ""),
+    view.id,
+    dateFieldKey ?? "",
+    dateField
+      ? `${dateField.type}:${dateField.tableColumnName}:${eidosFileCalendarFieldType(dateField) ?? ""}`
+      : "",
+    rangeKey,
+    initialDayLimit,
+    reloadToken,
+    timeZone ?? "",
+    calendarTimeZoneData ?? "",
+    search,
+    loadPages ? "pages" : loadDayTotals ? "totals" : "rows",
+    view.query ?? "",
+    JSON.stringify(view.filter ?? null),
+    JSON.stringify(view.sorts ?? []),
+    JSON.stringify(view.orderMap ?? null),
+    JSON.stringify(view.hiddenFields ?? []),
+    JSON.stringify(view.properties ?? null),
+  ].join("\u0000")
+
+  const requestRows = async () => {
     if (!dateField) return
     const generation = requestGenerationRef.current + 1
     requestGenerationRef.current = generation
     setLoading(true)
     setLoadError(null)
+    // A real request change always starts from an empty page set so stale
+    // rows from another table, view, filter, or a failed load never show.
     setDayPages(new Map())
     onRowCountChange?.(null)
     try {
@@ -772,16 +800,7 @@ export function EidosFileCalendarView({
     } finally {
       if (generation === requestGenerationRef.current) setLoading(false)
     }
-  }, [
-    dateField,
-    days,
-    initialDayLimit,
-    loadDayTotals,
-    loadPages,
-    loadRows,
-    onRowCountChange,
-    range,
-  ])
+  }
 
   useEffect(() => {
     closeInspectorRow()
@@ -803,7 +822,10 @@ export function EidosFileCalendarView({
     return () => {
       requestGenerationRef.current += 1
     }
-  }, [dateField, onRowCountChange, reloadToken, requestRows])
+    // requestRows reads the latest render's loaders; requestKey alone
+    // decides when a reload happens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey])
 
   const upsertLoadedRow = (row: EidosFileRow) => {
     if (!dateField) return

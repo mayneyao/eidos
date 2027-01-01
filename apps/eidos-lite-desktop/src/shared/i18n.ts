@@ -37,6 +37,82 @@ const zh: Record<string, string> = {
   "Page unavailable": "无法加载网页",
   "Enter a valid HTTP or HTTPS address": "请输入有效的 HTTP 或 HTTPS 网址",
   Reload: "重新加载",
+  "Browser login & cookies": "浏览器登录与 Cookie",
+  "Reuse browser login": "复用浏览器登录状态",
+  "Import cookies for {host} from a local browser. Logins inside Eidos Lite also stay saved across sessions.":
+    "从本地浏览器导入 {host} 的 Cookie。你在 Eidos Lite 中登录的状态也会跨会话保留。",
+  "Detecting local browser profiles…": "正在检测本地浏览器配置…",
+  "No importable browser profiles found. Sign in directly here — Eidos Lite keeps your session saved.":
+    "未找到可导入的本地浏览器配置。你可以直接在此登录，Eidos Lite 会保留你的登录状态。",
+  "Clear cookies & data for {host}…": "清除 {host} 的 Cookie 和站点数据…",
+  "Imported 1 cookie for {domain} from {browser}":
+    "已从 {browser} 导入 1 条 {domain} 的 Cookie",
+  "Imported {count} cookies for {domain} from {browser}":
+    "已从 {browser} 导入 {count} 条 {domain} 的 Cookie",
+  "If the site still asks to sign in, sign in once here — Eidos Lite keeps your session saved.":
+    "如果网站仍提示登录，请在此登录一次，Eidos Lite 会持续保留登录状态。",
+  "No cookies found for {domain} in {browser}":
+    "在 {browser} 中未找到 {domain} 的 Cookie",
+  "Cleared cookies for {domain} and all its subdomains. Site data was cleared for the current origin only.":
+    "已清除 {domain} 及其所有子域的 Cookie。仅清除了当前源的站点数据。",
+  "Cleared cookies for {host} only. Site data was cleared for the current origin only.":
+    "仅清除了 {host} 的 Cookie。仅清除了当前源的站点数据。",
+  "This clears cookies for {domain} and all its subdomains, plus site data for the current origin ({origin}).":
+    "将清除 {domain} 及其所有子域的 Cookie，以及当前源（{origin}）的站点数据。",
+  "This clears cookies for {host} only, plus site data for the current origin ({origin}).":
+    "将仅清除 {host} 的 Cookie，以及当前源（{origin}）的站点数据。",
+  "Clear cookies & data": "清除 Cookie 和数据",
+  "Some site data could not be cleared.": "部分站点数据无法清除。",
+  "The page changed. Please try again.": "页面已更改。请重试。",
+  "macOS Keychain access was denied. Allow access when prompted, or sign in directly in Eidos Lite.":
+    "macOS 钥匙串访问被拒绝。请在弹窗时允许访问，或直接在 Eidos Lite 中登录。",
+  "Cookie import is only available for HTTP or HTTPS pages.":
+    "仅支持为 HTTP 或 HTTPS 页面导入 Cookie。",
+  "The selected browser profile could not be found.":
+    "找不到所选的浏览器配置文件。",
+  "Could not determine a valid domain for this page.":
+    "无法确定当前页面的有效域名。",
+  Experimental: "实验性",
+  "Local translation": "本地翻译",
+  "In the sidebar browser, hover over a paragraph and press Option (Alt) to show or hide its translation.":
+    "在侧边栏浏览器中，将鼠标悬停在段落上，按 Option（Alt）显示或收起译文。",
+  "Language pack": "语言包",
+  "Download language pack": "下载语言包",
+  "Ready for offline use": "可离线使用",
+  "Show original": "显示原文",
+  "Download the language pack in Settings to translate this page.":
+    "请先在设置中下载语言包，再翻译此页面。",
+  "Translate this page": "翻译此页面",
+  "Close translation": "关闭翻译",
+  "Copy translation": "复制译文",
+  "Downloading language pack…": "正在下载语言包…",
+  "Local translation is busy. Try again in a moment.":
+    "本地翻译正忙。请稍后重试。",
+  "Local translation is turned off.": "本地翻译已关闭。",
+  "Local translation needs a one-time download of about 45 MiB for this language pair.":
+    "本地翻译需要为此语言组合一次性下载约 45 MiB 的语言包。",
+  "Not now": "稍后再说",
+  "Source language": "源语言",
+  "Target language": "目标语言",
+  "Swap languages": "交换语言",
+  "The language pack could not be downloaded. Check your connection and try again.":
+    "无法下载语言包。请检查网络连接后重试。",
+  "This text or language pair could not be translated.":
+    "无法翻译此文本或此语言组合。",
+  Translated: "译文",
+  "Translated text": "译文文本",
+  "Translating…": "正在翻译…",
+  "Translating… {completed} of {total}": "正在翻译…已完成 {completed}/{total}",
+  "Translation failed. Try again.": "翻译失败。请重试。",
+  "Could not read this page for translation.": "无法读取此页面进行翻译。",
+  "No readable text found on this page.": "此页面未找到可读取的文本。",
+  "Page text was truncated at 100000 characters.":
+    "页面文本已在 100000 个字符处截断。",
+  From: "从",
+  To: "到",
+  Original: "原文",
+  "Loading merge conflicts…": "正在加载合并冲突…",
+  "Version history unavailable": "版本历史不可用",
   "Pi extension": "Pi 扩展",
   "Voice input": "语音输入",
   "Stop voice input": "停止语音输入",
@@ -2230,11 +2306,6 @@ const zh: Record<string, string> = {
   "Choose where new Spaces are created.": "选择新建 Space 的保存位置。",
   "Manage devices paired with this computer.": "管理与此电脑配对的设备。",
   General: "通用",
-  Experimental: "实验性",
-  "File runtime": "文件运行时",
-  "Rust (default)": "Rust（默认）",
-  "Restart Eidos Lite to apply. Choose JavaScript to use the previous desktop runtime.":
-    "重启 Eidos Lite 后生效。选择 JavaScript 可切回原来的桌面运行时。",
   Theme: "主题",
   "Select loaded files": "全选已加载文件",
   "Click to review; check files to save separately.":

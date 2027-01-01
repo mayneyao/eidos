@@ -1455,6 +1455,32 @@ body {
   cursor: pointer;
 }
 
+@media (width > 56rem) {
+  .settings-translation .settings-row {
+    align-items: center;
+  }
+}
+
+[data-translation-pack-setting] .settings-row-actions {
+  min-height: 1.85rem;
+  max-width: 100%;
+}
+
+[data-translation-pack-setting] [role="status"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+}
+
+[data-translation-pack-setting] [role="status"] svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--accent-strong);
+  flex: none;
+}
+
 .settings-shell-select:hover:not(:disabled) {
   border-color: color-mix(
     in oklab,
@@ -2284,6 +2310,20 @@ body {
   )
   .settings-titlebar {
   padding-right: calc(var(--window-controls-overlay-width) + 1.5rem);
+}
+
+.settings-shell[data-platform="win32"] .settings-sidebar {
+  padding-top: max(0px, calc((var(--window-titlebar-height) - 2rem) / 2));
+}
+
+.settings-shell[data-platform="win32"] .settings-sidebar-titlebar {
+  display: none;
+}
+
+.settings-shell[data-platform="win32"] .settings-search-field {
+  height: min(2rem, var(--window-titlebar-height));
+  min-height: 0;
+  padding-block: 0;
 }
 
 .space-sidebar {
@@ -3960,6 +4000,10 @@ body {
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
+.file-titlebar-editor-label {
+  max-width: 40%;
+}
+.file-titlebar-editor-label,
 .file-titlebar-path {
   min-width: 0;
   overflow: hidden;
@@ -3968,6 +4012,10 @@ body {
   color: var(--ink-muted);
   font-size: 0.6875rem;
   font-weight: 400;
+}
+.file-titlebar-document strong {
+  font-weight: 500;
+  font-size: 0.875rem;
 }
 .file-titlebar-document:hover strong {
   text-decoration: underline;

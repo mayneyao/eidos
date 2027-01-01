@@ -35,9 +35,9 @@ import { EidosFileError } from "./errors"
 import { MemoryByteSource, parseNonNegativeInt64 } from "./protocol-types"
 import { EidosFileRuntime } from "./runtime"
 import { initializeEidosFileSchema } from "./schema"
+import { normalizeEidosSchemaMerge } from "./schema-merge-normalize"
 import {
   mergeEidosSystemMetadata,
-  normalizeEidosSchemaMerge,
   planEidosSchemaMerge,
   type EidosSchemaMergeChoice,
   type EidosSchemaMergePlan,

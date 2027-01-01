@@ -17,6 +17,8 @@ export interface PluginRequest {
     | "ai.classify"
     | "ai.generateImage"
     | "ai.transcribe"
+    | "ai.translate"
+    | "ai.translationStatus"
     | "eidosFiles.open"
     | "eidosFiles.read"
     | "eidosFiles.createTable"
@@ -152,6 +154,8 @@ export function parseRequest(value: unknown): PluginRequest {
       "ai.classify",
       "ai.generateImage",
       "ai.transcribe",
+      "ai.translate",
+      "ai.translationStatus",
       "eidosFiles.open",
       "eidosFiles.read",
       "eidosFiles.createTable",

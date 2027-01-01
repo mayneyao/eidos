@@ -84,6 +84,42 @@ function piWorker(): Plugin {
   }
 }
 
+// Lite production runs Eidos Files only through the Rust runtime. The
+// package barrel/node-sqlite aliases below resolve to Lite-private pure
+// entries, so the JS `EidosFileRuntime` core, the `Runtime.create`/`open`
+// service, and the node-sqlite wrappers are unreachable from production
+// imports. This plugin is the bundle-level backstop: these literals are
+// unique to those JS runtime modules (keep in sync with
+// scripts/verify-electron-output.mjs) and survive minification, so a chunk
+// containing one cannot be tree-shaken output of a pure helper.
+const JS_RUNTIME_SIGNATURES = [
+  "Runtime.create requires an empty database",
+  "Eidos Runtime 1.0 is required",
+  "Eidos File already exists:",
+  "Eidos File not found:",
+  "Cursor sort value is invalid",
+  "Sort boundary is invalid",
+]
+
+function assertNoJsEidosRuntime(): Plugin {
+  return {
+    name: "lite-assert-no-js-eidos-runtime",
+    generateBundle(_options, bundle) {
+      for (const [fileName, item] of Object.entries(bundle)) {
+        if (item.type !== "chunk") continue
+        for (const signature of JS_RUNTIME_SIGNATURES) {
+          if (item.code.includes(signature)) {
+            this.error(
+              `JS Eidos File Runtime signature "${signature}" in ${fileName}; ` +
+                `Lite production must use the Rust runtime via the pure eidos-file entry`
+            )
+          }
+        }
+      }
+    },
+  }
+}
+
 function buildEnvironmentManifest(
   environment: EidosLiteEnvironmentName,
   graftSourceSnapshot: boolean,
@@ -169,14 +205,14 @@ const aliases = [
     find: "@eidos.space/eidos-file/node-sqlite",
     replacement: path.resolve(
       appRoot,
-      "../../packages/eidos-file/src/node-sqlite.ts"
+      "./src/runtime/eidos-file-node-sqlite-entry.ts"
     ),
   },
   {
     find: "@eidos.space/eidos-file",
     replacement: path.resolve(
       appRoot,
-      "../../packages/eidos-file/src/index.ts"
+      "./src/runtime/eidos-file-pure-entry.ts"
     ),
   },
 ]
@@ -252,6 +288,7 @@ export default defineConfig(({ mode, command }) => {
       },
       react(),
       tailwindcss(),
+      assertNoJsEidosRuntime(),
       electron({
         main: {
           ...(capturePort
@@ -270,11 +307,13 @@ export default defineConfig(({ mode, command }) => {
             "src/runtime/runtime-worker.ts",
             "src/runtime/plugin-decoder-worker.ts",
             "src/runtime/graft-worker.ts",
+            "src/main/translation/translation-worker.ts",
           ],
           vite: {
             define: environmentDefine,
             plugins: [
               cleanElectronOutput(path.join(appRoot, "dist-electron")),
+              assertNoJsEidosRuntime(),
               piWorker(),
               buildEnvironmentManifest(
                 defaultEnvironment,
@@ -312,6 +351,7 @@ export default defineConfig(({ mode, command }) => {
           input: "src/preload/preload.ts",
           vite: {
             define: environmentDefine,
+            plugins: [assertNoJsEidosRuntime()],
             resolve: { alias: aliases },
             build: {
               target: "chrome150",

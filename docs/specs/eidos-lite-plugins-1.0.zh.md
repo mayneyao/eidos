@@ -1,19 +1,22 @@
-# Eidos Plugins — API 3.22
+# Eidos Plugins — API 3.25
 
 状态：源码树实现契约；可用性以已安装宿主为准
 
-Plugin API：3.22.0
+Plugin API：3.25.0
 
 ## 默认模型
 
 独立 Eidos 文件视图可调用 `ctx.capabilities.askAgent(skillId, context)` 提议创建侧边对话草稿。Lite 会验证当前空间授权的插件包及其声明的 Skill，添加完整命令并预览上下文（1–12,000 个字符）。用户确认后才会添加草稿，不会自动发送。
 
-Lite API 3.22 的插件可在清单 `ai` 数组中声明 `classify`、`generateImage` 或两者，
-不得为空或重复。每个 Space 必须对当前插件包哈希授权。非嵌入 View 和正在执行的动作
-可通过 `ctx.capabilities.ai` 调用已批准的操作。调用使用用户当前的分类或生图默认模型，
+Lite 插件可在清单 `ai` 数组中声明 `classify`、`generateImage`、`transcribe` 和/或
+`translate`，数组至少一项、最多四项且不得重复；每个操作有各自的最低 Plugin API 版本
+（`classify` 和 `generateImage` 为 3.22，`transcribe` 为 3.23，`translate` 为 3.25）。
+每个 Space 必须对当前插件包哈希授权。非嵌入 View 和正在执行的动作可通过
+`ctx.capabilities.ai` 调用已批准的操作。调用使用用户当前的分类或生图默认模型，
 不允许插件覆盖模型或读取凭据。默认模型缺失时拒绝调用，不回退到聊天模型。
 分类接收 JSON 对象状态与命名的 choice、score、bool 问题，返回同名答案。
 生图接收文本提示和可选参考图，返回含 MIME 类型和 Base64 数据的图片列表。调用不会自动写回文件。
+本地转写和翻译在本机运行；本地翻译见下文说明。
 
 ## Eidos 文件访问与附件
 
@@ -77,6 +80,42 @@ Lite API 3.22 的插件可在清单 `ai` 数组中声明 `classify`、`generateI
 请求前，宿主必须针对该次调用单独征求确认，用户拒绝时不得调用提供商。确认必须披露提示词、
 参考图数量和可能产生的费用。纯文本生图不显示这项逐次确认。插件不能覆盖模型、读取凭据
 或自动写回文件。
+
+## 本地插件翻译
+
+Lite API 3.25 在清单 `ai` 数组中新增 `translate`。声明该操作的插件必须要求
+Plugin API 3.25.0 或更新版本。`translationStatus` 不是清单操作，绝不能在 `ai` 中声明。
+仅声明 `ai: ["translate"]` 即同时授予
+`ctx.capabilities.ai.translate({source, target, text, signal?})`（返回
+`Promise<{text: string}>`）与
+`ctx.capabilities.ai.translationStatus({source, target})`（返回
+`Promise<{status: "ready" | "disabled" | "download-required"}>`）。
+状态查询不需要单独的清单声明。非嵌入 View 和正在执行的动作在按 Space 批准当前包哈希后，
+均可调用这两个操作。不提供 Lite API 3.25 或 `ai` 能力的宿主必须在兼容检查中拒绝该声明。
+
+`source` 和 `target` 必填，必须是不同的、受支持的小写语言代码，取自 Lite 的 82 种
+TinyTranslate 语言包。不支持自动语言检测，`"auto"` 不是有效代码。`text` 必须是非空字符串，
+且不得超过 50,000 个 UTF-16 代码单元。不支持或相同的语言代码以及无效文本必须以
+`INVALID_REQUEST` 拒绝。
+
+`signal` 是可选的调用方沙箱内标准 `AbortSignal`，绝不能被序列化到宿主。
+传入已中止的信号或在等待期间中止时，以 `CANCELLED` 拒绝。中止会停止调用方等待；
+正在执行的本地 worker 可能仍会完成当前片段。沙箱 RPC 方法名为 `ai.translate` 和
+`ai.translationStatus`。对于直接的 View 或动作请求，每个 RPC 的 `params` 值就是载荷对象
+（`{source, target, text}` 和 `{source, target}`），不是包装对象，键与 JavaScript 输入相同，
+但不包含 `signal`。既有的表格动作调用封套通过 `args` 携带该对象。
+
+翻译只在本机进行。Lite 在本机 worker 中使用内置 TinyTranslate WASM 运行时和本地缓存、
+经哈希校验的语言包处理文本。文本绝不发送到远程模型、服务商或网络服务。插件调用不得
+下载模型、获得网络权限、选择其他模型，也不得回退到其他语言对、本地模型或云端服务。
+本地翻译关闭或该有向语言对的已校验语言包缺失时，`translate` 必须拒绝，且不得抓取或下载
+任何内容。`translationStatus` 在 Lite 的实验性本地翻译偏好关闭时报告 `disabled`，
+在已开启但该语言包缺失或未通过校验时报告 `download-required`，仅在已开启且语言包齐全时
+报告 `ready`。只有用户可以在 Lite 设置中开启本地翻译、选择语言对并下载语言包。
+翻译失败按现有 PluginError 约定拒绝 Promise：输入无效或语言代码不受支持／相同时返回
+`INVALID_REQUEST`；本地翻译关闭或语言包未通过校验或缺失时返回 `DEPENDENCY_MISSING`；
+本地翻译繁忙时返回 `BUSY`；调用方中止时返回 `CANCELLED`；其他本地推理或模型失败返回
+`IO_ERROR`。
 
 ## 并发活动
 
@@ -711,11 +750,12 @@ activate、task.declareOutputs、配置 key、数据 schema 无需一起修改�
 - 直接写入不能绕过已有插件工作副本。
 - 关闭重挂载无遗留句柄或重复注册。
 - 相同表格视图代码可在 Lite/Serve 使用，并判断宿主可选能力。
+- 本地翻译只在设备上运行，插件调用不会下载，缺失或关闭时报告状态且不回退。
 - 旧版本要求／声明失败时保留已有可用安装。
 
 ## 插件兼容契约
 
-Lite 声明可执行 API 3.3.0，CLI Serve 声明 API 3.0.0。TypeScript 与 Rust 共用
+Lite 声明可执行 API 3.25.0，CLI Serve 声明 API 3.7.0。TypeScript 与 Rust 共用
 packages/plugin-runtime/src/compatibility-data.json 的能力清单。
 View kind 产生 view.page/view.file，绑定数据能力产生 data.document、data.eidos/schema、data.eidos/table、data.eidos/config；普通文件视图需要 data.file 支持。
 主题保留独立未变更契约。旧 format 1 的诊断可能返回未声明版本，不能将其视为 API 3 一致性承诺。

@@ -299,7 +299,7 @@ const api: EidosLiteApi = {
   onSettingsNavigate: (listener) => {
     const handler = (
       _event: Electron.IpcRendererEvent,
-      page: "devices" | "account-sync" | "files" | "models"
+      page: "devices" | "account-sync" | "files" | "models" | "experimental"
     ) => listener(page)
     ipcRenderer.on(IPC_CHANNELS.settingsNavigate, handler)
     return () =>
@@ -495,6 +495,16 @@ const api: EidosLiteApi = {
       ipcRenderer.removeListener(IPC_CHANNELS.browserEvent, handler)
     }
   },
+  listBrowserExternalProfiles: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserListExternalProfiles),
+  importBrowserCookies: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserImportCookies, request),
+  clearBrowserSiteData: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserClearSiteData, request),
+  translationModels: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.translationModels, request),
+  browserTranslation: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.browserTranslation, request),
   openHtmlPreview: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.htmlPreviewOpen, request),
   onHtmlPreviewPointerDown: (listener) => {

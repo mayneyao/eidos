@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, createRef } from "react"
 import { createRoot } from "react-dom/client"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { it, expect, vi } from "vitest"
 import {
   $getRoot,
@@ -175,6 +177,45 @@ it("inserts references at the caret and preserves their order in history, undo a
     Reflect.deleteProperty(HTMLElement.prototype, "isContentEditable")
     vi.unstubAllGlobals()
   }
+})
+
+it("styles inline references as plain text aligned with the composer body", () => {
+  // jsdom rewrites import.meta.url away from file:, and Vitest returns an
+  // empty module for CSS ?raw imports, so locate the stylesheet from cwd
+  // (package dir under the Electron runner, repo root otherwise).
+  const candidates = [
+    join(process.cwd(), "src/renderer/agent/agent-panel.css"),
+    join(
+      process.cwd(),
+      "apps/eidos-lite-desktop/src/renderer/agent/agent-panel.css"
+    ),
+  ]
+  const cssPath = candidates.find((candidate) => existsSync(candidate))
+  if (!cssPath)
+    throw new Error(`agent-panel.css not found from ${process.cwd()}`)
+  const css = readFileSync(cssPath, "utf8")
+  const rule = (selector: string) =>
+    new RegExp(
+      selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\{([^}]*)\\}"
+    ).exec(css)?.[1] ?? ""
+  const button = rule(".pi-panel .pi-inline-ref button")
+  expect(button).toContain("vertical-align: baseline")
+  expect(button).toContain("align-items: baseline")
+  expect(button).toContain("background: transparent")
+  expect(button).toContain("padding: 0")
+  expect(button).toContain("margin: 0")
+  expect(button).toContain("border-radius: 0")
+  expect(button).toContain("font-size: inherit")
+  expect(button).toContain("line-height: inherit")
+  expect(button).toContain("color: var(--accent-strong)")
+  expect(button).not.toContain("color-mix")
+  expect(rule(".pi-inline-ref svg")).toContain("align-self: center")
+  expect(rule(".pi-panel .pi-inline-ref button:hover")).toContain(
+    "background: transparent"
+  )
+  expect(
+    rule('.pi-panel .pi-inline-ref button[aria-expanded="true"]')
+  ).toContain("vertical-align: baseline")
 })
 
 it("edits Markdown, keeps plain file names and clears rich content on send", async () => {

@@ -60,11 +60,17 @@ export function EidosFileRendererFieldPropertyPanel({
     },
     [onClose, onSnapshot, source, table.table.id]
   )
+  // The host hands over a field snapshot from when the editor opened;
+  // re-derive it from the live table so conversions show immediately.
+  const currentField =
+    table.fields.find(
+      (candidate) => eidosFileFieldKey(candidate) === eidosFileFieldKey(field)
+    ) ?? field
 
   return (
     <>
       <EidosFileFieldPropertyPanel
-        field={field}
+        field={currentField}
         tables={tables}
         disabled={disabled}
         onClose={() => onClose?.()}

@@ -33,7 +33,7 @@ export type PluginIconDefinition =
 
 ## ResourceSource
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L340)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L365)
 
 ```ts
 export type ResourceSource =
@@ -52,7 +52,7 @@ export type ResourceSource =
 
 ## ResourceViewInfo
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L343)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L368)
 
 ```ts
 export type ResourceViewInfo =
@@ -74,7 +74,7 @@ export type ResourceViewInfo =
 
 ## ViewCapability
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L367)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L392)
 
 ```ts
 export type ViewCapability =
@@ -86,7 +86,7 @@ export type ViewCapability =
 
 ## FileHookEventType
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L405)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L430)
 
 ```ts
 export type FileHookEventType = "document.saved" | "file.renamed"
@@ -94,7 +94,7 @@ export type FileHookEventType = "document.saved" | "file.renamed"
 
 ## FileHookEvent
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L413)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L438)
 
 ### FileHookEvent.type
 
@@ -145,7 +145,7 @@ document: {
 
 ## FileHookPlan
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L422)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L447)
 
 ### FileHookPlan.text
 
@@ -161,7 +161,7 @@ name?: string;
 
 ## FormatterInput
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L436)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L461)
 
 ### FormatterInput.text
 
@@ -183,7 +183,7 @@ signal: AbortSignal
 
 ## Disposable
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L463)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L488)
 
 ### Disposable.dispose
 
@@ -195,7 +195,7 @@ dispose(): void;
 
 ## BackgroundMessage
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L484)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L509)
 
 ```ts
 export type BackgroundMessage =
@@ -211,7 +211,7 @@ export type BackgroundMessage =
 
 ## FileStat
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L573)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L598)
 
 ### FileStat.path
 
@@ -251,7 +251,7 @@ readonly modifiedAtMs?: number;
 
 ## FileListOptions
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L582)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L607)
 
 ### FileListOptions.extensions
 
@@ -273,7 +273,7 @@ includeDirectories?: boolean;
 
 ## FileMetaValue
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L665)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L690)
 
 ```ts
 export type FileMetaValue =
@@ -289,7 +289,7 @@ export type FileMetaValue =
 
 ## FileMetaValues
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L672)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L697)
 
 ```ts
 export type FileMetaValues = Record<string, FileMetaValue>
@@ -299,7 +299,7 @@ export type FileMetaValues = Record<string, FileMetaValue>
 
 ## FileMetaPatch
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L673)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L698)
 
 ### FileMetaPatch.set
 
@@ -317,7 +317,7 @@ remove?: string[];
 
 ## ExplorerState
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L677)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L702)
 
 ### ExplorerState.rootDirectory
 
@@ -342,7 +342,7 @@ sort: {
 
 ## FileMetadata
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L691)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L716)
 
 ### FileMetadata.path
 
@@ -382,7 +382,7 @@ readonly size: number;
 
 ## FileRef
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L734)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L759)
 
 ```ts
 interface FileRef extends Partial<FileMetadata> {
@@ -400,7 +400,7 @@ readonly id: string;
 
 ## ViewBinding
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L737)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L762)
 
 ```ts
 export type ViewBinding =
@@ -424,7 +424,7 @@ export type ViewBinding =
 
 ## AgentViewResult
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L746)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L771)
 
 ### AgentViewResult.proposeDraft
 
@@ -460,7 +460,7 @@ sessionId?: string;
 
 ## AgentToolUI
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L754)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L779)
 
 ### AgentToolUI.draft
 
@@ -498,7 +498,7 @@ fields: {
 
 ## AgentStep
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L763)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L788)
 
 ### AgentStep.timestamp
 
@@ -562,7 +562,7 @@ status: "running" | "done" | "failed" | "interrupted"
 
 ## AgentRequestUsage
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L782)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L807)
 
 ### AgentRequestUsage.costUsd
 
@@ -644,7 +644,7 @@ startedAt?: number;
 
 ## AgentSessionActivity
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L800)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L825)
 
 ### AgentSessionActivity.title
 
@@ -735,7 +735,7 @@ usage?: {
 
 ## AgentDatabaseGrant
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L829)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L854)
 
 ### AgentDatabaseGrant.path
 
@@ -769,7 +769,7 @@ completed: boolean
 
 ## AgentDatabase
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L836)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L861)
 
 ### AgentDatabase.status
 
@@ -820,7 +820,7 @@ request(input: string): Promise<unknown>;
 
 ## ActionBinding
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L879)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L904)
 
 ```ts
 export type ActionBinding =
@@ -837,7 +837,7 @@ export type ActionBinding =
 
 ## TableActionItem
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L910)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L935)
 
 ### TableActionItem.id
 
@@ -867,7 +867,7 @@ targets: Array<"row" | "selection" | "view">
 
 ## TableActionRecord
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L917)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L942)
 
 ### TableActionRecord.id
 
@@ -889,7 +889,7 @@ readToken: string
 
 ## PluginPackage
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L975)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1000)
 
 ### PluginPackage.format
 
@@ -919,7 +919,7 @@ resources?: Record<string, string>;
 
 ## TextSnapshot
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L982)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1007)
 
 ### TextSnapshot.text
 
@@ -959,7 +959,7 @@ conflicted: boolean
 
 ## EidosConfigSnapshot
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1032)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1057)
 
 ### EidosConfigSnapshot.value
 
@@ -975,7 +975,7 @@ version: string
 
 ## EidosTableSnapshot
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1036)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1061)
 
 ### EidosTableSnapshot.fields
 
@@ -991,7 +991,7 @@ view: EidosFileViewInfo
 
 ## TableAggregateMetric
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1066)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1091)
 
 ```ts
 export type TableAggregateMetric = "count" | "sum" | "average" | "min" | "max"
@@ -999,7 +999,7 @@ export type TableAggregateMetric = "count" | "sum" | "average" | "min" | "max"
 
 ## TableAggregateDateInterval
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1068)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1093)
 
 ```ts
 export type TableAggregateDateInterval = "exact" | "day" | "month" | "year"
@@ -1007,7 +1007,7 @@ export type TableAggregateDateInterval = "exact" | "day" | "month" | "year"
 
 ## TableAggregateOptions
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1070)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1095)
 
 ### TableAggregateOptions.groupBy
 
@@ -1037,7 +1037,7 @@ sort?: "label" | "value-desc" | "value-asc";
 
 ## TableAggregateItem
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1082)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1107)
 
 ### TableAggregateItem.key
 
@@ -1059,7 +1059,7 @@ value: number
 
 ## TableAggregateResult
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1088)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1113)
 
 ### TableAggregateResult.items
 
@@ -1077,7 +1077,7 @@ totalRecords: number
 
 ## SettingValue
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1093)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1118)
 
 ```ts
 export type SettingValue = boolean | string | number
@@ -1085,7 +1085,7 @@ export type SettingValue = boolean | string | number
 
 ## FileExportRequest
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1104)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1129)
 
 ### FileExportRequest.name
 
@@ -1107,7 +1107,7 @@ data: Uint8Array
 
 ## FileExportResult
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1111)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1136)
 
 ```ts
 export type FileExportResult = {
@@ -1117,7 +1117,7 @@ export type FileExportResult = {
 
 ## ObserverErrorHandler
 
-[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1133)
+[源码](https://github.com/mayneyao/eidos/blob/dev/packages/plugin-sdk/src/index.ts#L1158)
 
 ```ts
 export type ObserverErrorHandler = (error: {

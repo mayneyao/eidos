@@ -29,80 +29,103 @@ export function assertPortableFsMeta(database: DatabaseSync): void {
   )
 }
 
+function vtabBinaryName(): string {
+  if (process.platform === "darwin") return "libfs_meta.dylib"
+  if (process.platform === "win32") return "fs_meta.dll"
+  return "libfs_meta.so"
+}
+
+function isSupportedVTabModule(moduleName: string): boolean {
+  return moduleName === "fs_meta" || moduleName === "vtab:fs_meta"
+}
+
+function isRegularFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile()
+  } catch {
+    return false
+  }
+}
+
+/** Candidate paths for the Node.js SQLite image, in priority order. */
+function candidateVTabExtensionPaths(): string[] {
+  const binaryName = vtabBinaryName()
+  const candidates: string[] = []
+  if (typeof process !== "undefined" && "resourcesPath" in process) {
+    candidates.push(
+      path.join(
+        (process as unknown as { resourcesPath: string }).resourcesPath,
+        "vtab",
+        binaryName
+      )
+    )
+  }
+  const currentDir = path.dirname(fileURLToPath(import.meta.url))
+  candidates.push(
+    path.resolve(currentDir, "../../resources/vtab", binaryName),
+    path.resolve(currentDir, "../resources/vtab", binaryName)
+  )
+  if (process.env.SQLITE_FS_META_PATH)
+    candidates.push(process.env.SQLITE_FS_META_PATH)
+  if (process.env.EIDOS_FS_META_PATH)
+    candidates.push(process.env.EIDOS_FS_META_PATH)
+  const siblingRepo = path.resolve(currentDir, "../../../../../sqlite-fs-meta")
+  candidates.push(
+    path.resolve(siblingRepo, "target/release", binaryName),
+    path.resolve(siblingRepo, "target/debug", binaryName)
+  )
+  return candidates
+}
+
 /**
- * Resolves the absolute path to an authorized native SQLite virtual table extension.
- * Currently supports 'fs_meta'.
+ * The independent image the Rust SQLite engine must load for a Node.js
+ * extension path: `<dir>/native/<binary>` next to the Node.js image.
+ * `scripts/prepare-vtab.mjs` copies the binary there because SQLite
+ * extensions keep their host API pointer in module-global storage — the
+ * same dynamic-library image must never be loaded into both engines in one
+ * process.
+ */
+export function nativeSiblingExtensionPath(nodeExtensionPath: string): string {
+  return path.join(
+    path.dirname(nodeExtensionPath),
+    "native",
+    path.basename(nodeExtensionPath)
+  )
+}
+
+/**
+ * Resolves the absolute path to an authorized native SQLite virtual table
+ * extension for loading into Node.js `node:sqlite`. Currently supports
+ * 'fs_meta'.
  */
 export function resolveVTabExtensionPath(moduleName: string): string | null {
-  if (moduleName !== "fs_meta" && moduleName !== "vtab:fs_meta") {
-    return null
+  if (!isSupportedVTabModule(moduleName)) return null
+  for (const candidate of candidateVTabExtensionPaths()) {
+    if (path.isAbsolute(candidate) && isRegularFile(candidate)) return candidate
   }
+  return null
+}
 
-  const platform = process.platform
-  let binaryName: string
-  if (platform === "darwin") {
-    binaryName = "libfs_meta.dylib"
-  } else if (platform === "win32") {
-    binaryName = "fs_meta.dll"
-  } else {
-    binaryName = "libfs_meta.so"
+/**
+ * Resolves the independent native-sibling image to load into the Rust
+ * SQLite engine. The Node.js image itself is never returned: when no
+ * `<dir>/native/<binary>` sibling exists this returns `null` instead of
+ * falling back to the Node.js path, which would corrupt both engines'
+ * extension host state in one process.
+ *
+ * `candidatePaths` defaults to the same candidates as
+ * {@link resolveVTabExtensionPath} and exists for focused tests.
+ */
+export function resolveNativeVTabExtensionPath(
+  moduleName: string,
+  candidatePaths: readonly string[] = candidateVTabExtensionPaths()
+): string | null {
+  if (!isSupportedVTabModule(moduleName)) return null
+  for (const candidate of candidatePaths) {
+    if (!path.isAbsolute(candidate)) continue
+    const sibling = nativeSiblingExtensionPath(candidate)
+    if (sibling === candidate) continue
+    if (isRegularFile(sibling)) return sibling
   }
-
-  // 1. Check process.resourcesPath (packaged Electron app)
-  if (typeof process !== "undefined" && "resourcesPath" in process) {
-    const packagedPath = path.join(
-      (process as unknown as { resourcesPath: string }).resourcesPath,
-      "vtab",
-      binaryName
-    )
-    if (fs.existsSync(packagedPath)) {
-      return packagedPath
-    }
-  }
-
-  // 2. Check local workspace resources/vtab directory
-  const currentDir = path.dirname(fileURLToPath(import.meta.url))
-  const localResourcePath = path.resolve(
-    currentDir,
-    "../../resources/vtab",
-    binaryName
-  )
-  if (fs.existsSync(localResourcePath)) {
-    return localResourcePath
-  }
-  const altResourcePath = path.resolve(
-    currentDir,
-    "../resources/vtab",
-    binaryName
-  )
-  if (fs.existsSync(altResourcePath)) {
-    return altResourcePath
-  }
-
-  // 3. Fallback to environment variables or relative sibling checkout
-  if (
-    process.env.SQLITE_FS_META_PATH &&
-    fs.existsSync(process.env.SQLITE_FS_META_PATH)
-  ) {
-    return process.env.SQLITE_FS_META_PATH
-  }
-  if (
-    process.env.EIDOS_FS_META_PATH &&
-    fs.existsSync(process.env.EIDOS_FS_META_PATH)
-  ) {
-    return process.env.EIDOS_FS_META_PATH
-  }
-
-  const siblingRepo = path.resolve(currentDir, "../../../../../sqlite-fs-meta")
-  const devBuildPath = path.resolve(siblingRepo, "target/release", binaryName)
-  if (fs.existsSync(devBuildPath)) {
-    return devBuildPath
-  }
-
-  const devDebugPath = path.resolve(siblingRepo, "target/debug", binaryName)
-  if (fs.existsSync(devDebugPath)) {
-    return devDebugPath
-  }
-
   return null
 }
