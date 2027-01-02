@@ -1,10 +1,10 @@
 ## Improvements
 
-- Track translation pack and speech recognition model downloads directly on the download button in Settings. Downloads follow your system proxy settings.
-- Browser icons in the sidebar browser’s login menu make it easier to tell profiles apart.
+- Import cookies for the current site in the sidebar browser’s login menu by pasting Cookie-Editor JSON or Netscape `cookies.txt`.
+- On macOS, clicking a permission-restricted installed browser in the login menu now opens System Settings → Privacy & Security → Full Disk Access directly, and uninstalled browser leftovers are no longer listed.
 
 ## Bug fixes
 
-- On Windows, the sidebar browser’s login menu now detects local Chrome, Edge, Brave, and Arc profiles and imports compatible cookies, with clear guidance when a browser locks its cookie database or uses App-Bound Encryption.
-- If the system denies access to browser profiles, the login menu now names the affected browsers and offers direct sign-in in Lite. Other available profiles stay visible.
-- On Windows and Linux, the Settings sidebar now has a title and space above and below the search box.
+- Fixed an issue where pressing `Cmd+K` (`Ctrl+K` on Windows/Linux) on the Release Notes or Mobile Guide page opened an invisible command palette that froze the page and prevented closing it.
+- On Windows, browsers protected by App-Bound Encryption are now detected upfront instead of showing unimportable profiles, guiding you to paste exported cookies or sign in directly in Lite.
+- Upgraded the bundled Graft SDK to `0.3.45` to isolate SQLite page caches across CLI versions (fixing false dirty-worktree merge rejections on databases 2 MiB and larger) and prevent transient SQLite lock errors from leaving a file stuck as modified after saving a version.
