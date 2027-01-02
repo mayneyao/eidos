@@ -142,7 +142,7 @@
       "packages/eidos-file/src/view-row-order.test.ts": "9ae4efca8d12da7902cc55b2474d00d90078c8f1b85d598f1f75e17d818d0eb2",
       "packages/eidos-file/src/view-row-order.ts": "24e0acccd2adfe8c3cb2efe9fb4cde376fb761f705c2d4f2665c20a3368f20ed",
       "packages/eidos-file/package.json": "cffe274357eb810230b1dd6ab6e04b0a5a6d443a733908bf03d7b751caf5d37a",
-      "pnpm-lock.yaml": "b5bbaa813e9998eb996b7aa89d4af2a82ab57f38cfd60df40539fb1408f6bcb1",
+      "pnpm-lock.yaml": "882aaee0f01166866a5eedcb088331b7e28bd9e74a4b0dcad6a72a2f930488cf",
       "scripts/build-quickjs.mjs": "c8da25b2f9f668c82cdaf45a694afe36080e88994275deaccd3f2d9ababab617",
       "scripts/generated-assets.mjs": "763a5765d04d1686ac016999c2e0e3ab8ced03e034ececf93956ae79e6a1bc8f"
     }

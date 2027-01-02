@@ -1,10 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { KeyRound, Loader2, Trash2 } from "lucide-react"
+import {
+  ClipboardPaste,
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  Trash2,
+} from "lucide-react"
 import { resolveCookieDomainScope } from "../shared/browser-site-scope"
 import type {
   BrowserBlockedSource,
   BrowserExternalProfile,
+  BrowserExternalSourceKind,
 } from "../shared/sidebar-browser"
 import { BrowserLogoIcon } from "./browser-logo-icon"
 import { useEidosLiteI18n } from "./i18n"
@@ -48,6 +55,12 @@ export function BrowserSessionMenu({
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
   const [importingKey, setImportingKey] = useState<string | null>(null)
+  const [requestingSource, setRequestingSource] =
+    useState<BrowserExternalSourceKind | null>(null)
+  const [needsPrivacySettings, setNeedsPrivacySettings] = useState(false)
+  const [showTextImport, setShowTextImport] = useState(false)
+  const [cookieText, setCookieText] = useState("")
+  const [importingText, setImportingText] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [confirmingClear, setConfirmingClear] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -62,7 +75,11 @@ export function BrowserSessionMenu({
     }
   }, [url, host])
   const scope = useMemo(() => resolveCookieDomainScope(host), [host])
-  const busy = Boolean(importingKey) || clearing
+  const busy =
+    Boolean(importingKey) ||
+    Boolean(requestingSource) ||
+    importingText ||
+    clearing
   const busyRef = useRef(busy)
   busyRef.current = busy
   const urlRef = useRef(url)
@@ -81,6 +98,9 @@ export function BrowserSessionMenu({
     if (open) return
     clearGeneration.current++
     setConfirmingClear(false)
+    setShowTextImport(false)
+    setCookieText("")
+    setNeedsPrivacySettings(false)
   }, [open])
 
   useEffect(() => {
@@ -226,6 +246,78 @@ export function BrowserSessionMenu({
     }
   }
 
+  async function handleRequestAccess(source: BrowserExternalSourceKind) {
+    setRequestingSource(source)
+    setError(null)
+    setInfo(null)
+    try {
+      const result =
+        await window.eidosLite.requestBrowserProfileAccess?.(source)
+      if (!result) return
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      setProfiles(result.profiles)
+      setBlockedBrowsers(result.blockedBrowsers ?? [])
+      setNeedsPrivacySettings(!result.granted)
+      if (!result.granted) {
+        void window.eidosLite.openBrowserPrivacySettings?.()
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setRequestingSource(null)
+    }
+  }
+
+  async function handleImportCookieText() {
+    if (!cookieText.trim()) return
+    setImportingText(true)
+    setError(null)
+    setInfo(null)
+    try {
+      const result = await window.eidosLite.importBrowserCookieText({
+        space,
+        id,
+        url,
+        text: cookieText,
+      })
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      if (result.importedCount > 0) {
+        const message =
+          result.importedCount === 1
+            ? t("Imported 1 cookie for {domain}", { domain: result.domain })
+            : t("Imported {count} cookies for {domain}", {
+                count: result.importedCount,
+                domain: result.domain,
+              })
+        onNotice({
+          message,
+          detail: t(
+            "If the site still asks to sign in, sign in once here — Eidos Lite keeps your session saved."
+          ),
+        })
+        setCookieText("")
+        setShowTextImport(false)
+        setOpen(false)
+      } else {
+        setInfo(
+          t("No cookies found for {domain} in the pasted text.", {
+            domain: result.domain,
+          })
+        )
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setImportingText(false)
+    }
+  }
+
   async function handleClearSiteData() {
     const generation = clearGeneration.current
     const targetUrl = url
@@ -269,6 +361,12 @@ export function BrowserSessionMenu({
   const clearSiteLabel = t("Clear cookies & data for {host}…", {
     host: scope?.domain ?? host,
   })
+  const permissionBlocked = blockedBrowsers.filter(
+    (b) => b.reason === "permission-denied"
+  )
+  const appBoundBlocked = blockedBrowsers.filter(
+    (b) => b.reason === "app-bound-encryption"
+  )
 
   return (
     <>
@@ -377,25 +475,164 @@ export function BrowserSessionMenu({
                   .map((b) => b.source)
                   .join(",")}
               >
-                <div className="browser-session-blocked-icons">
-                  {blockedBrowsers.map((browser) => (
-                    <BrowserLogoIcon
-                      key={browser.source}
-                      source={browser.source}
-                    />
-                  ))}
-                </div>
-                <p className="browser-session-note">
-                  {t(
-                    "Access to {browsers} profile data was denied. You can sign in directly in Eidos Lite.",
-                    {
-                      browsers: blockedBrowsers
-                        .map((b) => b.browserName)
-                        .join(", "),
-                    }
-                  )}
-                </p>
+                {permissionBlocked.length > 0 && (
+                  <>
+                    <div className="browser-session-list">
+                      {permissionBlocked.map((browser) => {
+                        const isRequesting = requestingSource === browser.source
+                        return (
+                          <button
+                            key={browser.source}
+                            type="button"
+                            className="browser-session-profile browser-session-authorize"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleRequestAccess(browser.source)
+                            }
+                          >
+                            {isRequesting ? (
+                              <Loader2
+                                size={14}
+                                aria-hidden="true"
+                                className="browser-session-spin"
+                              />
+                            ) : (
+                              <BrowserLogoIcon source={browser.source} />
+                            )}
+                            <span className="browser-session-profile-text">
+                              <span className="browser-session-profile-browser">
+                                {browser.browserName}
+                              </span>
+                              <span className="browser-session-profile-name">
+                                {t("Grant access in System Settings")}
+                              </span>
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {needsPrivacySettings ? (
+                      <div className="browser-session-privacy-action">
+                        <p className="browser-session-note">
+                          {t(
+                            "Allow Eidos Lite in System Settings → Privacy & Security → Full Disk Access, then reopen Eidos Lite."
+                          )}
+                        </p>
+                        <button
+                          type="button"
+                          className="browser-session-secondary-btn"
+                          onClick={() =>
+                            void window.eidosLite.openBrowserPrivacySettings?.()
+                          }
+                        >
+                          <ExternalLink size={13} aria-hidden="true" />
+                          <span>{t("Open System Settings")}</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="browser-session-note">
+                        {t(
+                          "Access to {browsers} profile data was denied. You can sign in directly in Eidos Lite.",
+                          {
+                            browsers: permissionBlocked
+                              .map((b) => b.browserName)
+                              .join(", "),
+                          }
+                        )}
+                      </p>
+                    )}
+                  </>
+                )}
+
+                {appBoundBlocked.length > 0 && (
+                  <div
+                    className="browser-session-app-bound"
+                    data-app-bound-browsers={appBoundBlocked
+                      .map((b) => b.source)
+                      .join(",")}
+                  >
+                    <div className="browser-session-blocked-icons">
+                      {appBoundBlocked.map((browser) => (
+                        <BrowserLogoIcon
+                          key={browser.source}
+                          source={browser.source}
+                        />
+                      ))}
+                    </div>
+                    <p className="browser-session-note">
+                      {t(
+                        "{browsers} uses Windows App-Bound Encryption. Paste exported cookies below, or sign in directly in Eidos Lite.",
+                        {
+                          browsers: appBoundBlocked
+                            .map((b) => b.browserName)
+                            .join(", "),
+                        }
+                      )}
+                    </p>
+                  </div>
+                )}
               </div>
+            )}
+
+            {showTextImport ? (
+              <div className="browser-session-text-import">
+                <textarea
+                  className="browser-session-textarea"
+                  rows={4}
+                  spellCheck={false}
+                  aria-label={t("Import from JSON or cookies.txt")}
+                  placeholder={t(
+                    "Paste Cookie-Editor JSON or Netscape cookies.txt…"
+                  )}
+                  value={cookieText}
+                  disabled={importingText}
+                  onChange={(event) => setCookieText(event.target.value)}
+                />
+                <div className="browser-session-text-actions">
+                  <button
+                    type="button"
+                    className="browser-session-clear-cancel"
+                    disabled={importingText}
+                    onClick={() => {
+                      setShowTextImport(false)
+                      setCookieText("")
+                    }}
+                  >
+                    <span>{t("Cancel")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="browser-session-import-submit"
+                    disabled={busy || !cookieText.trim()}
+                    onClick={() => void handleImportCookieText()}
+                  >
+                    {importingText ? (
+                      <Loader2
+                        size={14}
+                        aria-hidden="true"
+                        className="browser-session-spin"
+                      />
+                    ) : (
+                      <ClipboardPaste size={14} aria-hidden="true" />
+                    )}
+                    <span>{t("Import cookies")}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="browser-session-secondary-btn"
+                disabled={busy}
+                onClick={() => {
+                  setShowTextImport(true)
+                  setError(null)
+                  setInfo(null)
+                }}
+              >
+                <ClipboardPaste size={14} aria-hidden="true" />
+                <span>{t("Import from JSON or cookies.txt…")}</span>
+              </button>
             )}
 
             <hr className="browser-session-divider" />

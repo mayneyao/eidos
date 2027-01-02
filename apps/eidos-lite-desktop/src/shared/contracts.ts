@@ -3,9 +3,12 @@ import type {
   BrowserClearSiteDataResult,
   BrowserCommand,
   BrowserEvent,
+  BrowserExternalSourceKind,
   BrowserImportCookiesRequest,
+  BrowserImportCookieTextRequest,
   BrowserImportCookiesResult,
   BrowserListProfilesResult,
+  BrowserRequestProfileAccessResult,
 } from "./sidebar-browser"
 import { AGENT_CHANNELS, type AgentBridge } from "./agent/contracts"
 import type { TextSearchProgress, TextSearchOptions } from "./text-search"
@@ -190,7 +193,10 @@ export const IPC_CHANNELS = {
   browserCommand: "eidos-lite:browser-command",
   browserEvent: "eidos-lite:browser-event",
   browserListExternalProfiles: "eidos-lite:browser-list-external-profiles",
+  browserRequestProfileAccess: "eidos-lite:browser-request-profile-access",
+  browserOpenBrowserPrivacySettings: "eidos-lite:browser-open-privacy-settings",
   browserImportCookies: "eidos-lite:browser-import-cookies",
+  browserImportCookieText: "eidos-lite:browser-import-cookie-text",
   browserClearSiteData: "eidos-lite:browser-clear-site-data",
   translationModels: "eidos-lite:translation-models",
   translationProgress: "eidos-lite:translation-progress",
@@ -2349,8 +2355,15 @@ export interface EidosLiteApi extends PluginApi, AgentBridge {
   browserCommand(command: BrowserCommand): Promise<void>
   onBrowserEvent(handler: (event: BrowserEvent) => void): () => void
   listBrowserExternalProfiles(): Promise<BrowserListProfilesResult>
+  requestBrowserProfileAccess(
+    source: BrowserExternalSourceKind
+  ): Promise<BrowserRequestProfileAccessResult>
+  openBrowserPrivacySettings(): Promise<boolean>
   importBrowserCookies(
     request: BrowserImportCookiesRequest
+  ): Promise<BrowserImportCookiesResult>
+  importBrowserCookieText(
+    request: BrowserImportCookieTextRequest
   ): Promise<BrowserImportCookiesResult>
   clearBrowserSiteData(
     request: BrowserClearSiteDataRequest

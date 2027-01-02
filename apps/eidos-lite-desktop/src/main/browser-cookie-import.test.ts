@@ -12,8 +12,10 @@ import {
   deriveMacChromiumAesKey,
   extractWindowsDpapiKeyFromLocalState,
   firefoxExpiryToUnixSeconds,
+  hasWindowsAppBoundEncryption,
   hostMatchesDomainScope,
   mapCookieSameSiteCode,
+  parseImportedCookieText,
   resolveCookieDomainScope,
   toElectronCookieSetDetails,
 } from "./browser-cookie-import-core"
@@ -784,6 +786,185 @@ describe("BrowserCookieImportService", () => {
         ok: false,
         error:
           "Google Chrome is currently locking its cookie database. Close Google Chrome and try again, or sign in directly in Eidos Lite.",
+      })
+    } finally {
+      await rm(fixtureRoot, { recursive: true, force: true })
+    }
+  })
+
+  it("reports Windows browsers with app_bound_encrypted_key under blockedBrowsers instead of clickable profiles", async () => {
+    const fixtureRoot = await mkdtemp(
+      path.join(os.tmpdir(), "eidos-win-abe-test-")
+    )
+    try {
+      const localAppData = path.join(fixtureRoot, "AppData", "Local")
+      const chromeUserData = path.join(
+        localAppData,
+        "Google",
+        "Chrome",
+        "User Data"
+      )
+      await mkdir(path.join(chromeUserData, "Default", "Network"), {
+        recursive: true,
+      })
+      const localState = JSON.stringify({
+        os_crypt: {
+          app_bound_encrypted_key: "QVBQQu+/vQ==",
+          encrypted_key: "RFBBUEk=",
+        },
+      })
+      expect(hasWindowsAppBoundEncryption(localState)).toBe(true)
+      await writeFile(path.join(chromeUserData, "Local State"), localState)
+      await writeFile(
+        path.join(chromeUserData, "Default", "Network", "Cookies"),
+        "placeholder"
+      )
+
+      const service = new BrowserCookieImportService({
+        platform: "win32",
+        homeDir: fixtureRoot,
+        localAppDataDir: localAppData,
+      })
+      expect(await service.listProfiles()).toEqual({
+        ok: true,
+        profiles: [],
+        blockedBrowsers: [
+          {
+            source: "chrome",
+            browserName: "Google Chrome",
+            reason: "app-bound-encryption",
+          },
+        ],
+      })
+    } finally {
+      await rm(fixtureRoot, { recursive: true, force: true })
+    }
+  })
+
+  it("parses and imports Cookie-Editor JSON and Netscape cookies.txt scoped to the current site", async () => {
+    const now = 1_800_000_000
+    const jsonCookies = parseImportedCookieText(
+      JSON.stringify([
+        {
+          name: "session_id",
+          value: "json-token",
+          domain: ".example.com",
+          path: "/",
+          secure: true,
+          httpOnly: true,
+          sameSite: "lax",
+          expirationDate: now + 3600,
+        },
+        {
+          name: "other_site",
+          value: "must-skip",
+          domain: ".other.org",
+          path: "/",
+          secure: true,
+          expirationDate: now + 3600,
+        },
+      ]),
+      "example.com"
+    )
+    expect(jsonCookies).toHaveLength(2)
+
+    const netscapeText = [
+      "# Netscape HTTP Cookie File",
+      `#HttpOnly_.example.com\tTRUE\t/\tTRUE\t${now + 7200}\tsid\tnetscape-secret`,
+      `.unrelated.net\tTRUE\t/\tTRUE\t${now + 7200}\tother\tskip-me`,
+    ].join("\n")
+    const parsedNetscape = parseImportedCookieText(netscapeText, "example.com")
+    expect(parsedNetscape).toHaveLength(2)
+    expect(parsedNetscape[0]).toMatchObject({
+      host: ".example.com",
+      name: "sid",
+      value: "netscape-secret",
+      httpOnly: true,
+      secure: true,
+    })
+
+    const service = new BrowserCookieImportService({
+      platform: "win32",
+      nowUnixSeconds: () => now,
+    })
+    const written: CookiesSetDetails[] = []
+    let flushed = 0
+    const result = await service.importCookiesFromText({
+      url: "https://example.com/dashboard",
+      text: netscapeText,
+      targetSession: {
+        cookies: {
+          set: async (details) => {
+            written.push(details)
+          },
+          flushStore: async () => {
+            flushed += 1
+          },
+        },
+      },
+    })
+    expect(result).toEqual({
+      ok: true,
+      domain: "example.com",
+      importedCount: 1,
+      skippedCount: 1,
+      browserName: "Cookies",
+      profileName: "",
+    })
+    expect(written).toHaveLength(1)
+    expect(written[0]).toMatchObject({
+      url: "https://example.com/",
+      domain: ".example.com",
+      name: "sid",
+      value: "netscape-secret",
+      httpOnly: true,
+      secure: true,
+    })
+    expect(flushed).toBe(1)
+
+    const invalid = await service.importCookiesFromText({
+      url: "https://example.com/",
+      text: "not-valid-cookie-data",
+      targetSession: {
+        cookies: { set: async () => {}, flushStore: async () => {} },
+      },
+    })
+    expect(invalid.ok).toBe(false)
+  })
+
+  it("requests macOS profile access directly via readdir and returns refreshed profiles", async () => {
+    const fixtureRoot = await mkdtemp(
+      path.join(os.tmpdir(), "eidos-mac-request-test-")
+    )
+    try {
+      const chromeDefault = path.join(
+        fixtureRoot,
+        "Library",
+        "Application Support",
+        "Google",
+        "Chrome",
+        "Default"
+      )
+      await mkdir(chromeDefault, { recursive: true })
+      await writeFile(path.join(chromeDefault, "Cookies"), "")
+
+      const service = new BrowserCookieImportService({
+        platform: "darwin",
+        homeDir: fixtureRoot,
+        isMacAppInstalled: async () => true,
+      })
+      const result = await service.requestProfileAccess("chrome")
+      expect(result).toEqual({
+        ok: true,
+        granted: true,
+        profiles: [
+          {
+            source: "chrome",
+            browserName: "Google Chrome",
+            profileId: "Default",
+            profileName: "Default",
+          },
+        ],
       })
     } finally {
       await rm(fixtureRoot, { recursive: true, force: true })

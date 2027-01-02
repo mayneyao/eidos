@@ -362,8 +362,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/eidos-file-ui
       '@eidos.space/graft':
-        specifier: 0.3.42
-        version: 0.3.42
+        specifier: 0.3.45
+        version: 0.3.45
       '@eidos.space/graft-remote':
         specifier: 0.2.6
         version: 0.2.6
@@ -517,20 +517,20 @@ importers:
         version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@24.12.2)(jsdom@26.1.0(bufferutil@4.0.9)(supports-color@10.2.2)(utf-8-validate@6.0.5))(vite@8.1.6(@types/node@24.12.2)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.47.1)(tsx@4.21.0)(yaml@2.9.0))
     optionalDependencies:
       '@eidos.space/graft-darwin-arm64':
-        specifier: 0.3.42
-        version: 0.3.42
+        specifier: 0.3.45
+        version: 0.3.45
       '@eidos.space/graft-darwin-x64':
-        specifier: 0.3.42
-        version: 0.3.42
+        specifier: 0.3.45
+        version: 0.3.45
       '@eidos.space/graft-linux-arm64-gnu':
-        specifier: 0.3.42
-        version: 0.3.42
+        specifier: 0.3.45
+        version: 0.3.45
       '@eidos.space/graft-linux-x64-gnu':
-        specifier: 0.3.42
-        version: 0.3.42
+        specifier: 0.3.45
+        version: 0.3.45
       '@eidos.space/graft-win32-x64-msvc':
-        specifier: 0.3.42
-        version: 0.3.42
+        specifier: 0.3.45
+        version: 0.3.45
       '@esbuild/darwin-arm64':
         specifier: 0.28.1
         version: 0.28.1
@@ -2463,27 +2463,27 @@ packages:
     resolution: {integrity: sha512-EGXnXCExtIJ8Zl0VjSyeFz64rJ7Zu4Myheknr53R2AsfcPOrnoKbC1NlrNFK5H92B8S9SInXbOQVCMOWcsPIdg==}
     engines: {node: '>=22.19.0'}
 
-  '@eidos.space/graft-darwin-arm64@0.3.42':
-    resolution: {integrity: sha512-OKfVruWvfpVuWQdYm4dI3EHrRBoKmEsh5X1YOt9hxpq8k8cEE5DNZ54bV06M012i5Vkj4wsz275wK/jJ1vqXGg==}
+  '@eidos.space/graft-darwin-arm64@0.3.45':
+    resolution: {integrity: sha512-IFohZrNcQ2drltDupTmawO6GTYFVQW/n9MiL+dP9tdv9i7dK41AeK4j5cOeukaeI6j6p4p7sypBpnyRc9o4j5Q==}
     engines: {node: '>=20'}
     cpu: [arm64]
     os: [darwin]
 
-  '@eidos.space/graft-darwin-x64@0.3.42':
-    resolution: {integrity: sha512-QWWMlQ90osjHIhkesQ6FdSchrKpBS8vRG/jHbaOWo8W8APfuRam/lSaTeAEhy2KyFoyaYVmk3F/LnD8q8SdyhQ==}
+  '@eidos.space/graft-darwin-x64@0.3.45':
+    resolution: {integrity: sha512-krdFKknNN9GZOULxaPtAZbUDejrI1rv7kiP2cT+Z2tPZzr+ZGdFmY4bW19LPZGfT78G6GrwEMt6z2yIpdVFmng==}
     engines: {node: '>=20'}
     cpu: [x64]
     os: [darwin]
 
-  '@eidos.space/graft-linux-arm64-gnu@0.3.42':
-    resolution: {integrity: sha512-cojhQbBuQf5vyPCN1RkgxZn51QM9v1e3+Jx7dHR/W/WVMAX6JvzmpLeyy3ElZstmAuOuvEXVPS4g17cW8pQrYQ==}
+  '@eidos.space/graft-linux-arm64-gnu@0.3.45':
+    resolution: {integrity: sha512-7iu+4Fvy2dDF30gwo7cxdUMAf01/dqzgzNtuGgYykRqb6077JHIdaGkvOyQpYvQ3YVBIpavU9XVpmpc/E4zaHg==}
     engines: {node: '>=20'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@eidos.space/graft-linux-x64-gnu@0.3.42':
-    resolution: {integrity: sha512-ul2J7rb1oqk9ubBbOJ+ogjmHE3HvOwlXBfp1O+MAfFZ/UGMlXoiJT4sGG7e4kf8/K1C4BTiZhJMkYd+CXDkizQ==}
+  '@eidos.space/graft-linux-x64-gnu@0.3.45':
+    resolution: {integrity: sha512-SVZSVD+HFtOp5m1FLHcEnrSa7wYFrIYp7U32RY/Lz8Eq1PjYOG5F8G3JFAlG6N+uBbhQ0EHPEp5dAunLt9O+1g==}
     engines: {node: '>=20'}
     cpu: [x64]
     os: [linux]
@@ -2505,14 +2505,14 @@ packages:
     resolution: {integrity: sha512-hEVLpIQ/FpBHeDzUoCtXr7p0uXQYGx3jfVLwt3UY6Gv5yImR0qEQVk05fHLa42J9TuCmEYDtAXjNQo/l2Bc8fA==}
     engines: {node: '>=20'}
 
-  '@eidos.space/graft-win32-x64-msvc@0.3.42':
-    resolution: {integrity: sha512-IliPiZCpLqX1wjMs5w5uNzBhbPiz3rv8vqC1GDJrYLQRJinMsdXiSUtzo58toXwbhUL/V2LVJli4Rw8GPx89WA==}
+  '@eidos.space/graft-win32-x64-msvc@0.3.45':
+    resolution: {integrity: sha512-XjTVklZll6nOcF7jki2NGFUvutWk03J4dMMbbL9LMyrrnWz/vyRnXGgVBotTJRUg5loHqkfksGgQPKtyOVz5VA==}
     engines: {node: '>=20'}
     cpu: [x64]
     os: [win32]
 
-  '@eidos.space/graft@0.3.42':
-    resolution: {integrity: sha512-p7P+Qfb9nLKS/R3VL82LDQSFZB8sprWihHF9HWNmo0fcm/kXI5ylSwWK6bssFtH11f7RGCPjvxlMnC/lNW9yzA==}
+  '@eidos.space/graft@0.3.45':
+    resolution: {integrity: sha512-Rdqjc85IJudD3Y0NGNXmWfpAIaHrAe8uXeSGzWf9/ZetOBmmyHEEBtVZHLgGYLNDICBoZdZNFpkxmlHkOLUlOA==}
     engines: {node: '>=20'}
 
   '@electron-internal/extract-zip@1.0.5':
@@ -11867,16 +11867,16 @@ snapshots:
       marked: 18.0.11
       marked-cjk-friendly: 0.1.2(marked@18.0.11)
 
-  '@eidos.space/graft-darwin-arm64@0.3.42':
+  '@eidos.space/graft-darwin-arm64@0.3.45':
     optional: true
 
-  '@eidos.space/graft-darwin-x64@0.3.42':
+  '@eidos.space/graft-darwin-x64@0.3.45':
     optional: true
 
-  '@eidos.space/graft-linux-arm64-gnu@0.3.42':
+  '@eidos.space/graft-linux-arm64-gnu@0.3.45':
     optional: true
 
-  '@eidos.space/graft-linux-x64-gnu@0.3.42':
+  '@eidos.space/graft-linux-x64-gnu@0.3.45':
     optional: true
 
   '@eidos.space/graft-remote-cloudflare@0.2.6(@cloudflare/workers-types@5.20260821.1)':
@@ -11891,16 +11891,16 @@ snapshots:
 
   '@eidos.space/graft-remote@0.2.6': {}
 
-  '@eidos.space/graft-win32-x64-msvc@0.3.42':
+  '@eidos.space/graft-win32-x64-msvc@0.3.45':
     optional: true
 
-  '@eidos.space/graft@0.3.42':
+  '@eidos.space/graft@0.3.45':
     optionalDependencies:
-      '@eidos.space/graft-darwin-arm64': 0.3.42
-      '@eidos.space/graft-darwin-x64': 0.3.42
-      '@eidos.space/graft-linux-arm64-gnu': 0.3.42
-      '@eidos.space/graft-linux-x64-gnu': 0.3.42
-      '@eidos.space/graft-win32-x64-msvc': 0.3.42
+      '@eidos.space/graft-darwin-arm64': 0.3.45
+      '@eidos.space/graft-darwin-x64': 0.3.45
+      '@eidos.space/graft-linux-arm64-gnu': 0.3.45
+      '@eidos.space/graft-linux-x64-gnu': 0.3.45
+      '@eidos.space/graft-win32-x64-msvc': 0.3.45
 
   '@electron-internal/extract-zip@1.0.5': {}
 

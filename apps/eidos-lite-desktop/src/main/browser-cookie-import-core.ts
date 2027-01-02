@@ -68,6 +68,129 @@ export type WindowsCookieDecryptResult =
   | { status: "app-bound" }
   | { status: "failed" }
 
+export function hasWindowsAppBoundEncryption(localStateJson: string): boolean {
+  try {
+    const parsed = JSON.parse(localStateJson) as {
+      os_crypt?: { app_bound_encrypted_key?: unknown }
+    }
+    const raw = parsed?.os_crypt?.app_bound_encrypted_key
+    return typeof raw === "string" && raw.trim().length > 0
+  } catch {
+    return false
+  }
+}
+
+function normalizeImportedSameSite(
+  value: unknown
+): RawImportedCookie["sameSite"] {
+  if (typeof value !== "string") return "unspecified"
+  const normalized = value.trim().toLowerCase()
+  if (normalized === "no_restriction" || normalized === "none")
+    return "no_restriction"
+  if (normalized === "lax") return "lax"
+  if (normalized === "strict") return "strict"
+  return "unspecified"
+}
+
+function normalizeImportedExpiration(value: unknown): number | undefined {
+  const num =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value.trim())
+        : NaN
+  if (!Number.isFinite(num) || num <= 0) return undefined
+  return num > 1e11 ? Math.floor(num / 1000) : Math.floor(num)
+}
+
+export function parseImportedCookieText(
+  rawText: string,
+  fallbackHost: string
+): RawImportedCookie[] {
+  const trimmed = rawText.trim()
+  if (!trimmed) return []
+
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown
+      const items = Array.isArray(parsed)
+        ? parsed
+        : parsed &&
+            typeof parsed === "object" &&
+            Array.isArray((parsed as { cookies?: unknown }).cookies)
+          ? (parsed as { cookies: unknown[] }).cookies
+          : null
+      if (!items) return []
+      const cookies: RawImportedCookie[] = []
+      for (const item of items) {
+        if (!item || typeof item !== "object") continue
+        const record = item as Record<string, unknown>
+        const name = typeof record.name === "string" ? record.name.trim() : ""
+        if (!name) continue
+        const value =
+          typeof record.value === "string"
+            ? record.value
+            : record.value == null
+              ? ""
+              : String(record.value)
+        const rawHost =
+          typeof record.domain === "string" && record.domain.trim()
+            ? record.domain.trim()
+            : typeof record.host === "string" && record.host.trim()
+              ? record.host.trim()
+              : fallbackHost
+        const cookiePath =
+          typeof record.path === "string" && record.path.startsWith("/")
+            ? record.path
+            : "/"
+        cookies.push({
+          host: rawHost,
+          name,
+          value,
+          path: cookiePath,
+          secure: Boolean(record.secure),
+          httpOnly: Boolean(record.httpOnly),
+          sameSite: normalizeImportedSameSite(record.sameSite),
+          expirationDate: normalizeImportedExpiration(
+            record.expirationDate ?? record.expires ?? record.expiry
+          ),
+        })
+      }
+      return cookies
+    } catch {
+      return []
+    }
+  }
+
+  const cookies: RawImportedCookie[] = []
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    let line = rawLine.trim()
+    if (!line) continue
+    let httpOnly = false
+    if (line.startsWith("#HttpOnly_")) {
+      httpOnly = true
+      line = line.slice("#HttpOnly_".length)
+    } else if (line.startsWith("#")) {
+      continue
+    }
+    const parts = line.split("\t")
+    if (parts.length < 7) continue
+    const [domain, , cookiePath, secureFlag, expiryRaw, name, ...rest] = parts
+    if (!domain.trim() || !name.trim()) continue
+    cookies.push({
+      host: domain.trim(),
+      name: name.trim(),
+      value: rest.join("\t"),
+      path: cookiePath.startsWith("/") ? cookiePath : "/",
+      secure: secureFlag.trim().toUpperCase() === "TRUE",
+      httpOnly,
+      sameSite: "unspecified",
+      expirationDate: normalizeImportedExpiration(expiryRaw),
+    })
+  }
+  return cookies
+}
+
 export function extractWindowsDpapiKeyFromLocalState(
   localStateJson: string
 ): Buffer | null {

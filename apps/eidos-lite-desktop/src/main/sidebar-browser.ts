@@ -19,8 +19,10 @@ import {
   type BrowserCommand,
   type BrowserExternalSourceKind,
   type BrowserImportCookiesRequest,
+  type BrowserImportCookieTextRequest,
   type BrowserImportCookiesResult,
   type BrowserListProfilesResult,
+  type BrowserRequestProfileAccessResult,
 } from "../shared/sidebar-browser"
 import {
   buildElectronCookieUrl,
@@ -351,6 +353,56 @@ export class SidebarBrowser {
   }
   listExternalProfiles(): Promise<BrowserListProfilesResult> {
     return this.cookieImport.listProfiles()
+  }
+  requestExternalProfileAccess(
+    source: BrowserExternalSourceKind
+  ): Promise<BrowserRequestProfileAccessResult> {
+    if (!VALID_EXTERNAL_SOURCES.has(source)) {
+      throw Error("Invalid browser request")
+    }
+    return this.cookieImport.requestProfileAccess(source)
+  }
+  async openBrowserPrivacySettings(): Promise<boolean> {
+    if (process.platform !== "darwin") return false
+    await shell.openExternal(
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+    )
+    return true
+  }
+  async importCookieText(
+    owner: WebContents,
+    request: BrowserImportCookieTextRequest
+  ): Promise<BrowserImportCookiesResult> {
+    const win = BrowserWindow.fromWebContents(owner)
+    if (!win || win.webContents !== owner) throw Error("Invalid browser owner")
+    if (
+      !request ||
+      typeof request !== "object" ||
+      typeof request.id !== "string" ||
+      !request.id ||
+      request.id.length > 100 ||
+      typeof request.url !== "string" ||
+      typeof request.text !== "string" ||
+      request.text.length > 512 * 1024
+    ) {
+      throw Error("Invalid browser request")
+    }
+    const targetSession = profile(request.space)
+    const operation = this.captureTabOperation(
+      owner,
+      request.id,
+      request.space,
+      targetSession
+    )
+    if (!operation || browserUrl(request.url) !== operation.url.href)
+      throw Error(this.text("The page changed. Please try again."))
+    return await this.cookieImport.importCookiesFromText({
+      url: operation.url.href,
+      text: request.text,
+      targetSession,
+      onImported: operation.reloadIfUnchanged,
+      isCurrent: operation.isCurrent,
+    })
   }
   async importCookies(
     owner: WebContents,

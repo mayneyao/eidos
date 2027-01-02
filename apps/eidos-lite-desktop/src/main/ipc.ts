@@ -1,7 +1,9 @@
 import type {
   BrowserClearSiteDataRequest,
   BrowserCommand,
+  BrowserExternalSourceKind,
   BrowserImportCookiesRequest,
+  BrowserImportCookieTextRequest,
 } from "../shared/sidebar-browser"
 import {
   normalizeBrowserTranslationRequest,
@@ -2069,6 +2071,23 @@ export function registerIpc(
     return browser.listExternalProfiles()
   })
   ipcMain.handle(
+    IPC_CHANNELS.browserRequestProfileAccess,
+    (event, source: BrowserExternalSourceKind) => {
+      if (event.senderFrame !== event.sender.mainFrame)
+        throw Error("Invalid browser owner")
+      if (!controller.sessionFor(event.sender))
+        throw Error("Invalid browser session")
+      return browser.requestExternalProfileAccess(source)
+    }
+  )
+  ipcMain.handle(IPC_CHANNELS.browserOpenBrowserPrivacySettings, (event) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      throw Error("Invalid browser owner")
+    if (!controller.sessionFor(event.sender))
+      throw Error("Invalid browser session")
+    return browser.openBrowserPrivacySettings()
+  })
+  ipcMain.handle(
     IPC_CHANNELS.browserImportCookies,
     (event, request: BrowserImportCookiesRequest) => {
       if (event.senderFrame !== event.sender.mainFrame)
@@ -2077,6 +2096,17 @@ export function registerIpc(
       if (!current || !request || current.canonical.id !== request.space)
         throw Error("Invalid browser session")
       return browser.importCookies(event.sender, request)
+    }
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.browserImportCookieText,
+    (event, request: BrowserImportCookieTextRequest) => {
+      if (event.senderFrame !== event.sender.mainFrame)
+        throw Error("Invalid browser owner")
+      const current = controller.sessionFor(event.sender)
+      if (!current || !request || current.canonical.id !== request.space)
+        throw Error("Invalid browser session")
+      return browser.importCookieText(event.sender, request)
     }
   )
   ipcMain.handle(

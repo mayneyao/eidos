@@ -15,12 +15,21 @@ export type BrowserExternalProfile = {
 export type BrowserBlockedSource = {
   source: BrowserExternalSourceKind
   browserName: string
-  reason: "permission-denied"
+  reason: "permission-denied" | "app-bound-encryption"
 }
 
 export type BrowserListProfilesResult =
   | {
       ok: true
+      profiles: BrowserExternalProfile[]
+      blockedBrowsers?: BrowserBlockedSource[]
+    }
+  | { ok: false; error: string }
+
+export type BrowserRequestProfileAccessResult =
+  | {
+      ok: true
+      granted: boolean
       profiles: BrowserExternalProfile[]
       blockedBrowsers?: BrowserBlockedSource[]
     }
@@ -32,6 +41,13 @@ export type BrowserImportCookiesRequest = {
   source: BrowserExternalSourceKind
   profileId: string
   url: string
+}
+
+export type BrowserImportCookieTextRequest = {
+  space: string
+  id: string
+  url: string
+  text: string
 }
 
 export type BrowserImportCookiesResult =

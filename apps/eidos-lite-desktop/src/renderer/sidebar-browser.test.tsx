@@ -632,3 +632,129 @@ it("surfaces macOS permission-blocked browsers with their icons and guidance", a
     vi.unstubAllGlobals()
   }
 })
+
+it("requests macOS profile access on click and supports Windows App-Bound Encryption + JSON cookie paste import", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const requestBrowserProfileAccess = vi.fn(async () => ({
+    ok: true as const,
+    granted: false,
+    profiles: [],
+    blockedBrowsers: [
+      {
+        source: "chrome" as const,
+        browserName: "Google Chrome",
+        reason: "permission-denied" as const,
+      },
+    ],
+  }))
+  const openBrowserPrivacySettings = vi.fn(async () => true)
+  const importBrowserCookieText = vi.fn(async () => ({
+    ok: true as const,
+    domain: "example.com",
+    importedCount: 1,
+    skippedCount: 0,
+    browserName: "Cookies",
+    profileName: "",
+  }))
+  vi.stubGlobal("eidosLite", {
+    browserCommand: vi.fn(async () => {}),
+    onBrowserEvent: () => () => {},
+    listBrowserExternalProfiles: vi.fn(async () => ({
+      ok: true as const,
+      profiles: [],
+      blockedBrowsers: [
+        {
+          source: "chrome" as const,
+          browserName: "Google Chrome",
+          reason: "permission-denied" as const,
+        },
+        {
+          source: "edge" as const,
+          browserName: "Microsoft Edge",
+          reason: "app-bound-encryption" as const,
+        },
+      ],
+    })),
+    requestBrowserProfileAccess,
+    openBrowserPrivacySettings,
+    importBrowserCookies: vi.fn(),
+    importBrowserCookieText,
+    clearBrowserSiteData: vi.fn(),
+  })
+
+  const host = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(host)
+  try {
+    await act(async () =>
+      root.render(
+        <SidebarBrowser
+          active={true}
+          request="one"
+          space="space-1"
+          id="tab-1"
+          url="https://example.com"
+          open={() => {}}
+          update={() => {}}
+        />
+      )
+    )
+    const trigger = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Browser login & cookies"]'
+    )!
+    await act(async () => trigger.click())
+
+    // App-Bound Encryption notice renders with Edge icon
+    const abe = document.querySelector('[data-app-bound-browsers="edge"]')
+    expect(abe).toBeTruthy()
+    expect(abe?.textContent).toContain("Windows App-Bound Encryption")
+
+    // Clicking permission-denied Chrome triggers requestBrowserProfileAccess
+    // and automatically opens System Settings when macOS denies without prompt
+    const authBtn = document.querySelector<HTMLButtonElement>(
+      ".browser-session-authorize"
+    )!
+    await act(async () => authBtn.click())
+    expect(requestBrowserProfileAccess).toHaveBeenCalledWith("chrome")
+    expect(openBrowserPrivacySettings).toHaveBeenCalledTimes(1)
+    const privacyBtn = Array.from(document.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Open System Settings")
+    )!
+    expect(privacyBtn).toBeTruthy()
+    await act(async () => privacyBtn.click())
+    expect(openBrowserPrivacySettings).toHaveBeenCalledTimes(2)
+
+    // Expand JSON/cookies.txt import and submit
+    const toggleBtn = Array.from(document.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("Import from JSON or cookies.txt")
+    )!
+    await act(async () => toggleBtn.click())
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      ".browser-session-textarea"
+    )!
+    const sampleJson = JSON.stringify([
+      { name: "sid", value: "abc", domain: ".example.com" },
+    ])
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )!.set!.call(textarea, sampleJson)
+      textarea.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    const submitBtn = document.querySelector<HTMLButtonElement>(
+      ".browser-session-import-submit"
+    )!
+    await act(async () => submitBtn.click())
+    expect(importBrowserCookieText).toHaveBeenCalledWith({
+      space: "space-1",
+      id: "tab-1",
+      url: "https://example.com",
+      text: sampleJson,
+    })
+    expect(host.textContent).toContain("Imported 1 cookie for example.com")
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    vi.unstubAllGlobals()
+  }
+})
